@@ -177,6 +177,16 @@ SAID_IN_SCRIPTS: Final = (
     " AND c.subject_id = t.trial_id))"
 )
 """How many versions the agents of a try `t` said their scripts compared; null where none did."""
+TRIES_TOLD: Final = "strategy_file.tries_told"
+"""How many versions the maker of a file is said to have tried, where it is more than was said of
+the same bytes before."""
+TOLD: Final = (
+    "ifnull((SELECT max(json_extract(w.attrs, '$.tried')) FROM event w"
+    f" WHERE w.type = '{TRIES_TOLD}' AND w.subject_id = {{file}}), 1)"
+)
+"""The most versions the maker of a file was ever said to have tried, this one among them. It is of
+the file's bytes, whatever try, workspace or month it was said with, and of what was done before
+its first day was judged: so it is read as it is known now, and asking again lowers no mark."""
 _COUNTED: Final = (
     "SELECT coalesce(sum(begun.files), 0), min(e.recorded_us), max(e.recorded_us) FROM event e"
     f" JOIN ({STARTS}) begun ON begun.seq = e.seq WHERE ?2 IS NULL OR e.seq <= ?2"
@@ -975,6 +985,28 @@ def counted_in(con: sqlite3.Connection, trial: str | None = None) -> tuple[Files
     method = project.lineage(con, "method", METHOD)
     found = FilesTried(*con.execute(_COUNTED, (method, until)).fetchone())
     return found if held is None else found._replace(files=held), origin
+
+
+def tries_told(log: HostLog, file: str) -> int:
+    """The most versions the maker of these bytes was ever said to have tried (`TOLD`)."""
+    return int(log.read(f"SELECT {TOLD.format(file='?')}", (file,))[0][0])
+
+
+def tell_tries(
+    log: HostLog, workspace: str, file: str, tried: int | None, *, actor: tuple[str, str]
+) -> None:
+    """Keep how many versions the maker of a file is said to have tried, where that is more than
+    was said of these bytes before: fewer said later takes nothing away."""
+    if tried is None:
+        return
+    with log.unit(durable=True) as con:
+        if tried <= tries_told(log, file):
+            return
+        text = "The maker of a strategy file is said to have tried so many versions of it."
+        spec = {"work": False, "subject": "strategy_file", "required": ["tried"], "text": "none"}
+        define_in(log, con, "event_type", TRIES_TOLD, text, spec, workspace=workspace)
+        subject = ("strategy_file", file)
+        log.record(TRIES_TOLD, subject, {"tried": tried}, workspace=workspace, actor=actor)
 
 
 def said_in_scripts(log: HostLog, trial: str) -> int | None:

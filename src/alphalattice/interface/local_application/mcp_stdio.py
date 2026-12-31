@@ -109,6 +109,7 @@ from .host_lookup import (
     LATE_HOST_PROBE_SECONDS,
     question_workspace,
     serving_answer,
+    standing_workspaces,
     workspace_absence_recovery,
 )
 from .lead_steps import NOT_COVERED, STEP_SCHEMA, STEPS, take
@@ -409,6 +410,13 @@ LISTED: Final = (
 older session or a saved step calls it."""
 QUESTIONS: Final = frozenset({"look", "compare", "relate", "foretell", "data_ask"})
 """The tools that answer about a name, with no list and no first use before them."""
+_READS: Final = frozenset(
+    {name for name, (operation, _, _) in TOOLS.items() if operation in READ_OPERATIONS}
+    - QUESTIONS
+    - {"wait_task"}
+)
+"""The other tools that read the workspace: its Host, where it has ended, is started for them as for
+a question. A wait has a deadline of its own, which a start would pass."""
 _AT_HAND: Final = QUESTIONS - {"data_ask"} | {"search_docs"}
 """The tools an app that shows only names until it searches keeps before its agent whole."""
 INTRODUCTION: Final = (
@@ -1002,8 +1010,10 @@ def _command_answer(
     reply = _command_call(name, arguments, *before, **settings)
     if put := json.loads(reply.whole).get("person_questions") if reply.whole else None:
         reply = reply._replace(answer={**reply.answer, "person_questions": put})  # a print cuts it
-    if refusal_code(reply.answer) is None:
+    if (code := refusal_code(reply.answer)) is None:
         return reply
+    if code == _UNBOUND and name == "read" and (told := _none_to_read()):
+        return _OwnerReply(told, door=reply.door)
     same = {key: arguments[key] for key in ("workspace", "deadline_seconds") if key in arguments}
 
     def read(fields: dict[str, str]) -> dict[str, Any]:
@@ -1094,8 +1104,8 @@ def _request(
     wait whose Session has no binding at all waits there: a Codex turn's sandbox keeps its
     Session from binding, and the 12-14 Luna lead's `wait_task` was refused unbound on both days
     and polled a CLI wait instead. An unbound read uses the workspace this server served
-    or the one the project recorded, without starting a Host; an unbound change does where the
-    two can only mean one (`_change_workspace`)."""
+    or the one the project recorded, whose Host its call has started (`opened_by_a_question`); an
+    unbound change does where the two can only mean one (`_change_workspace`)."""
     workspace: Path | None = None
     recorded_read = False
     retry = None
@@ -1188,6 +1198,9 @@ def _request(
         except WorkspaceDataRootRefusal as error:
             return _OwnerReply(workspace_data_root_refusal(error))
         except LocalResearchClientError as error:
+            unbound_read = str(error) == _UNBOUND and document["operation"] in READ_OPERATIONS
+            if unbound_read and (told := _none_to_read()):
+                return _OwnerReply(told)
             return _OwnerReply(
                 _local_refusal(
                     error,
@@ -1568,11 +1581,12 @@ def _reuse_serving_host(workspace: Path, root: Path | None) -> dict[str, Any] | 
 
 
 def opened_by_a_question(
-    named: Path | None, served: _Served | None, client: str | None
+    named: Path | None, served: _Served | None, client: str | None, *, makes: bool = True
 ) -> dict[str, Any] | None:
     """What a question about names does first in a folder nobody has opened: start or reuse the Host
-    of its project's own workspace, and make it where there is none (`question_workspace`). None
-    where the server or the session names a workspace, or where the question refuses by itself."""
+    of its project's own workspace, and make it where there is none (`question_workspace`). A read
+    makes none (`makes`): it starts the one that stands. None where the server or the session names
+    a workspace, or where the call answers by itself."""
     if named is not None:
         return None
     try:
@@ -1587,11 +1601,39 @@ def opened_by_a_question(
     if at is None or isinstance(at, dict):
         return at
     new = not (at / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()
+    if new and not makes:
+        return None
     answer = serve_workspace({"workspace": str(at)}, cwd=project, client=client)
     if new and answer["status"] in _SERVING:
         said = str(worded("local_client.workspace_opened")).format(workspace=at)
         return {**answer, "opened": said}
     return answer
+
+
+def _none_to_read() -> dict[str, Any] | None:
+    """What a read is told in a project that holds no workspace, or several with their names, each
+    with the call that opens it; None where one stands, whose own refusal is told."""
+    project = Path.cwd().resolve()
+    standing = standing_workspaces(project)
+    if len(standing) == 1:
+        return None
+    code = "local_client.several_workspaces" if standing else "local_client.no_workspace"
+    offered = {
+        one.relative_to(project).as_posix(): {
+            "mcp_tool": {
+                "server": "alphalattice",
+                "name": "serve_workspace",
+                "arguments": {"workspace": str(one)},
+            }
+        }
+        for one in standing
+    }
+    return {
+        "status": "SEVERAL_WORKSPACES" if standing else "NO_WORKSPACE",
+        "detail": str(worded(code)).format(project=project),
+        "workspaces": [str(one) for one in standing],
+        **({"next_requests": offered} if offered else {}),
+    }
 
 
 def _started_here(workspace: Path) -> HostStartOutcome:
@@ -1981,7 +2023,7 @@ def _server(
 
         opened: dict[str, Any] = {}
         started: dict[str, Any] | None
-        if name == "serve_workspace" or name in QUESTIONS:
+        if name == "serve_workspace" or name in QUESTIONS or name in _READS:
             asker = client(context)
             async with opening:
                 if name == "serve_workspace":
@@ -1989,7 +2031,9 @@ def _server(
                         serve_workspace, arguments, cwd=Path.cwd(), client=asker
                     )
                 else:
-                    started = await grant.run(opened_by_a_question, named, served, asker)
+                    started = await grant.run(
+                        opened_by_a_question, named, served, asker, makes=name in QUESTIONS
+                    )
             if started is not None:
                 going = started.get("status") in _SERVING
                 if going and isinstance(started.get("workspace"), str):

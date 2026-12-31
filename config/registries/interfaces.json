@@ -779,7 +779,8 @@
         "request": {
           "allowed": [
             "names",
-            "since"
+            "since",
+            "until"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": [
@@ -857,7 +858,8 @@
           "allowed": [
             "amount",
             "names",
-            "since"
+            "since",
+            "until"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": [
@@ -883,7 +885,8 @@
         "request": {
           "allowed": [
             "names",
-            "since"
+            "since",
+            "until"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": [
@@ -1385,7 +1388,7 @@
       "consumers": [
         "cli:data ask"
       ],
-      "description": "Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a statement it refuses is told what to change.",
+      "description": "Answers one SELECT over the views listed by `data show` with up to 1,000 rows and saves a larger table as a workspace file when it fits the `data take` limits.",
       "implementations": [
         "alphalattice.control.product_host.composition.data_question:route"
       ],

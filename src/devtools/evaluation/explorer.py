@@ -730,7 +730,10 @@ class Explorer:
                 if "--file" in argv:
                     argv[argv.index("--file")] = rule
                 else:
-                    argv.insert(argv.index("--") if "--" in argv else len(argv), rule)
+                    # Without a file input, probe the named command's answer-format option.
+                    rule = "--fomrat"
+                    end = argv.index("--") if "--" in argv else len(argv)
+                    argv.insert(end, f"{rule}=json")
             answer = self._send(argv, where + " > " + kind)
             self.events[-1].attributes["alphalattice.mutation"] = kind
             row, corrected = self._mistake_answer(

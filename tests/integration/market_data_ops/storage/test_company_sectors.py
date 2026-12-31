@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import pyarrow as pa
+import pyarrow.compute as pc
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
@@ -279,9 +281,43 @@ def test_a_sector_is_the_one_said_by_then_and_in_force_that_day() -> None:
 
 
 @pytest.mark.proves("market_data_ops.each_answer_of_a_sector_is_kept")
+def test_a_narrower_child_does_not_change_the_parent_sector_receipt(tmp_path: Path) -> None:
+    with duckdb.connect() as store:
+        store.execute(sector_tables.DDL)
+        for listing in "abcd":
+            revision = "child" if listing in "abc" else "parent"
+            at = JULY if revision == "child" else MAY
+            row = (*_stands(listing, "Energy", f"{listing}-now")[:-2], revision, at)
+            sector_tables._write(store, "sector_classification_current", row)
+        for revision, count, at in (("parent", 4, MAY), ("child", 3, JULY)):
+            row = (f"receipt-{revision}", revision, revision, count, "COMPLETED", None, at)
+            sector_tables._write(store, "sector_reference_receipt", row)
+
+        moving = Moving(
+            "first", tmp_path, lambda: pytest.fail("no lake"), lambda: nullcontext(store)
+        )
+        company_sectors_move.moved_family().carry(moving)
+        family = company_sectors_move.told_family()
+        family.carry(moving)
+        laid = moving.kept(company_sectors_move._TOLD)
+        parent, child = laid.to_pylist()
+        assert parent["subject"] == "parent" and child["subject"] == "child"
+        assert set(json.loads(parent["text"])) == {"d"}
+        assert set(json.loads(child["text"])) == {"a", "b", "c"}
+        assert json.loads(parent["attrs"])["listings"] == 4
+        assert json.loads(child["attrs"])["listings"] == 3
+        assert all(old == new for old, new in family.proof(moving))
+
+        parent["attrs"] = json.dumps(json.loads(parent["attrs"]) | {"listings": 1})
+        moving.keep(company_sectors_move._TOLD, pa.Table.from_pylist([parent, child], laid.schema))
+        assert [(old == new) for old, new in family.proof(moving)] == [True, False, True, True]
+
+
+@pytest.mark.proves("market_data_ops.each_answer_of_a_sector_is_kept")
 def test_a_list_of_ten_thousand_companies_comes_over_whole(tmp_path: Path) -> None:
     """What each company of a long list had in use is proved from the one event that names them
-    all, within the memory a session has."""
+    all, within the memory a session has; so is what waits: the answers a list has not used and a
+    refresh that was put off. A carry that lost any of it is no proof, and lets nothing go."""
     several = "FROM range(10_000)"
     with duckdb.connect() as store:
         store.execute(sector_tables.DDL)
@@ -296,11 +332,27 @@ def test_a_list_of_ten_thousand_companies_comes_over_whole(tmp_path: Path) -> No
             f" range, 'Energy', NULL, sha256(range::VARCHAR), 'evidence', 'r', ? {several}",
             [MAY],
         )
+        store.execute(
+            "INSERT INTO sector_reference_staging SELECT 'next', 'c-' || range, 'fixture', 'c-' ||"
+            f" range, 'Health', NULL, sha256(range::VARCHAR), 'evidence', ? {several}",
+            [JULY],
+        )
+        put_off = (None, "DEFERRED", "retry", JULY, "data.rate_limited", 4, 2, "policy", MAY)
+        sector_tables._write(store, "sector_reference_progress", ("next", *put_off))
         row = ("taken", "list", "r", 10_000, "COMPLETED", None, MAY)
         sector_tables._write(store, "sector_reference_receipt", row)
         moving = Moving(
             "first", tmp_path, lambda: pytest.fail("no lake"), lambda: nullcontext(store)
         )
-        for family in (company_sectors_move.moved_family(), company_sectors_move.told_family()):
+        for family, counts in (
+            (company_sectors_move.moved_family(), [10_000]),
+            (company_sectors_move.told_family(), [10_000, 1, 10_000, 1]),
+        ):
             family.carry(moving)
-            assert [(old == new, old[0]) for old, new in family.proof(moving)] == [(True, 10_000)]
+            proved = [(old == new, old[0]) for old, new in family.proof(moving)]
+            assert proved == [(True, rows) for rows in counts]
+        laid = moving.kept(company_sectors_move._TOLD)
+        for lost in (sector_readings.TAKEN, sector_readings.WAITING, sector_readings.DEFERRED):
+            kept = laid.filter(pc.not_equal(laid["type"], lost))
+            moving.keep(company_sectors_move._TOLD, kept)
+            assert not all(old == new for old, new in family.proof(moving)), lost

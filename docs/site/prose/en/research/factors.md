@@ -45,7 +45,7 @@ It learns only from what was known at the time and is tested on the days after. 
 
 ## Limits {#limits}
 
-- Factor tests and the models that come with AlphaLattice need a workspace with the S&P 500. On the Nasdaq-100 alone, write the idea as a strategy and test that.
+- Any list can test a factor by ranking every stock beside the whole list. A factor that only picks one industry shows up there too. Tests inside sectors, and the models that come with AlphaLattice, need a workspace with the S&P 500.
 - A model file of your own is tested on the list it names.
 - Trading costs are not counted. A factor that passes need not make money when traded.
 - On today's list, a t value above the threshold still reads **Undetermined**.

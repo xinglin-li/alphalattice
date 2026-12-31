@@ -17,6 +17,8 @@ from scripts.run_current_universe_onboarding import _latest_common_us_session
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
 from alphalattice.capabilities.domain_contracts.host_stop import host_stop_scope
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.operation_files import OperationFiles
+from alphalattice.foundation.data_layer.store_move import switch
 from alphalattice.foundation.market_data_ops.runtime import universe_onboarding as onboarding_module
 from alphalattice.foundation.market_data_ops.runtime.universe_maintenance import (
     CurrentUniverseMaintenance,
@@ -47,7 +49,7 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
 from alphalattice.foundation.market_data_ops.storage import list_work_move, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel.identity import blake3_digest
-from tests._support.old_stores import LIST_WORK, into, keep_rows, taken
+from tests._support.old_stores import FETCHED, LIST_WORK, TOLD_SO_FAR, into, keep_rows
 from tests.workspace_maintenance.audit_workspace import audit_one, receipts_for
 from tests.workspace_maintenance.local_data_provider import flat_adjusted_close_history
 from tests.workspace_maintenance.registries import market_on_log
@@ -1472,11 +1474,13 @@ def test_audit_fallback_and_resumed_units_hold_nothing_across_the_provider(
 
 
 @pytest.mark.proves("market_data_ops.a_taking_in_left_half_done_by_an_older_release_begins_anew")
-def test_a_taking_in_an_older_release_left_half_done_begins_anew_under_its_own_name(
-    tmp_path, session_dates
+@pytest.mark.parametrize("kept", (True, False), ids=("with its rows", "without them"))
+def test_a_taking_in_an_older_release_left_half_done_goes_on_under_its_own_name(
+    tmp_path, session_dates, kept: bool
 ) -> None:
     """That release had one company fetched and not audited, and one still to fetch. Asked for
-    again, the same list is fetched whole and taken in; nothing waits for the older rows."""
+    again, the same list is taken in with the prices the source gave then, and only what has none
+    is fetched."""
     provider = HydrationFixtureProvider(session_dates, provider_wide_failures=0)
     folder = tmp_path / "one"
     runner = CurrentUniverseOnboarding(
@@ -1504,13 +1508,66 @@ def test_a_taking_in_an_older_release_left_half_done_begins_anew_under_its_own_n
     ]
     rows = {"current_universe_onboarding": [began], "current_universe_onboarding_listing": units}
     keep_rows(old, LIST_WORK, rows)
+    fetched = next(one.listing_id for one in listed.listings if one.symbol == "AAPL")
+    days = [day for day in session_dates if runner.history_start <= day <= AS_OF]
+    bar = (101.0, 102.0, 100.0, 101.0, 2_000)
+    if kept:
+        keep_rows(
+            old,
+            FETCHED,
+            {
+                "onboarding_raw_stage": [
+                    (*(runner.onboarding_id, "before", at, fetched, provider.name, day), *bar)
+                    for day in days
+                ]
+            },
+        )
     with into(folder, old) as moving:
-        taken(moving, list_work_move.moved_family())
+        family = list_work_move.moved_family()
+        moving.folder.mkdir()
+        log = moving.port().log
+        before = log.read(TOLD_SO_FAR)
+        settled = []
+        upgrade = switch((family,), moving, settled.append)
+        upgrade_runner = SimpleNamespace(subject="take over from 0.3.3.1")
+        files = OperationFiles(moving.workspace_id, runner.onboarding_id)
+        upgrade.ready(upgrade_runner)
+        assert log.read(TOLD_SO_FAR) == before
+        assert not files._folder().exists()
+        assert all(was == now for was, now in family.proof(moving))
+
+        def stopped(at):
+            family.take(at)
+            raise InterruptedError("before the log commits")
+
+        cut = switch((family._replace(take=stopped),), moving, settled.append)
+        with pytest.raises(InterruptedError, match="before the log commits"):
+            cut.take(upgrade_runner)
+        assert log.read(TOLD_SO_FAR) == before
+        assert not files.waiting()
+        assert not settled
+        written = sorted(files._folder().glob("*.parquet"))
+        assert len(written) == (2 if kept else 0)
+
+        upgrade.take(upgrade_runner)
+        told, waiting = log.read(TOLD_SO_FAR), files.waiting()
+        assert bool(waiting) is kept
+        if kept:
+            assert len(waiting) == 2
+        assert sorted(files._folder().glob("*.parquet")) == written
+        upgrade.take(upgrade_runner)
+        assert log.read(TOLD_SO_FAR) == told
+        assert files.waiting() == waiting
+        upgrade.settle(upgrade_runner)
+        assert settled == [family.tables]
         taken_over = runner.store.current_universe_onboarding_run(runner.onboarding_id)
         assert taken_over.lifecycle == "BLOCKED"
         done = runner.run(observed_at=OBSERVED_AT + timedelta(minutes=5))
         assert (done.status, done.feature_ready) == (CurrentUniverseOnboardingStatus.COMPLETED, 2)
-        assert provider.hydration_calls == {"AAPL": 1, "MSFT": 1}
+        assert provider.hydration_calls == {"MSFT": 1} | ({} if kept else {"AAPL": 1})
+        bars = runner.store.raw_bar_tables({fetched: None}, through=AS_OF)[fetched]
+        assert set(bars["close"].to_pylist()) == {101.0 if kept else 100.0}
+        assert runner.store._fetched(runner.onboarding_id).waiting() == []
 
 
 def test_resumed_quality_audit_holds_no_writable_connection(

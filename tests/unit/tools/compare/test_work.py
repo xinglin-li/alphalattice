@@ -26,12 +26,13 @@ def _course(name: str, daily: Any = 0.0, **changes: Any) -> Course:
     return Course(name=name, **(own | {"worth": worth[:, None], "index": worth} | changes))
 
 
-def _compare(*found: Course, since: str | None = None) -> Any:
+def _compare(*found: Course, since: str | None = None, until: str | None = None) -> Any:
     return work.answer(
         names=[one.name for one in found],
         say=lambda key, **filled: f"{key}({', '.join(map(str, filled.values()))})",
         courses=lambda _names, *, every: found if every else (),
         since=since,
+        until=until,
     )
 
 
@@ -236,3 +237,28 @@ def test_with_a_strategy_all_are_counted_from_the_first_open_after_the_day() -> 
     assert told.basis == "OPEN_TO_OPEN"
     assert told.subjects[0].figures["return"].first == DAYS[-300].item()
     assert told.deceives == ["replayed(book, 5)"]
+
+
+@pytest.mark.proves("tools.a_difference_is_told_with_how_sure_it_is")
+def test_historical_comparison_ends_both_its_return_and_its_chance_test_at_the_cutoff() -> None:
+    first, second = _course("A", SWING), _course("B", 0.001 + SWING)
+    actual_end = np.datetime64("2026-05-29")
+    base = np.datetime64("2025-11-03")
+    told = _compare(first, second, since=str(base), until="2026-05-31")
+    own, beside = told.subjects
+    end_index = int(np.searchsorted(DAYS, actual_end))
+    base_index = int(np.searchsorted(DAYS, base))
+    assert own.figures["return"].value == pytest.approx(
+        first.worth[end_index, 0] / first.worth[base_index, 0] - 1
+    )
+    assert all(
+        figure.last == actual_end.item()
+        for name, figure in beside.figures.items()
+        if name.startswith("lead_")
+    )
+    assert told.sentence.startswith("through_previous_close(2026-05-29, 2026-05-31)")
+
+    recent = _compare(first, second, until=str(actual_end)).subjects[1]
+    assert recent.figures["return"].count == 252
+    assert recent.figures["lead_a_year"].first == DAYS[0].item()
+    assert recent.figures["lead_a_year"].last == actual_end.item()

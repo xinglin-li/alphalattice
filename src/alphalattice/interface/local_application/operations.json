@@ -949,7 +949,7 @@
   "road_decision": "The decision at the road's checkpoint named by `road_checkpoint`, as a JSON object, inline or `@` and a file; the road walks on from it, and the same decision sent again is the one recorded.",
   "road_id": "An approved road, as its approval answered it.",
   "road_inputs": "The road's inputs as a JSON object, inline or `@` and a file; a name the road does not declare is refused.",
-  "rows_from": "What the table begins from: the name of one kept here, a SELECT over the views `data show` lists with `symbol` and `day` among its columns, or the full path of a CSV or Parquet file.",
+  "rows_from": "A table kept here by name, a SELECT over the views of `data show` with `symbol` and `day`, or the full path of a CSV or Parquet file.",
   "save_as": "The name to keep the table under, for a later question to begin from.",
   "schema_operation": "Only this operation's request schema and fields.",
   "score_plan_hash": "A score plan, by the hash its PLAN answered.",
@@ -961,7 +961,7 @@
   "spec": "The Portfolio book's controls (`strategy-book controls` lists them); those left out keep their defaults.",
   "sql": "One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return: that day's), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value, until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol, day, a column a factor) and more.",
   "status_section": "The optional Task status section to compute on an explicit read.",
-  "steps": "Steps in order: transform adds columns or declares a model (made_by), describe reads columns, check reads coverage and counts no look, sort groups by a signal, regress tests a signal (on) against a forward return (outcome) with controls (beside), and test compares outcomes or a sort by regime.",
+  "steps": "Steps in order, each by its `do`: transform, describe, check, sort, regress or test; positions or curve only first.",
   "storage_cap_bytes": "`auto`, or a positive whole byte cap for managed writes; changes no result identity.",
   "storage_plan_hash": "The storage clean-up plan to confirm, by the hash its PLAN answered.",
   "strategy_beside": "true: the strategy file runs beside what runs, and nothing goes.",
@@ -988,6 +988,7 @@
   "traded_a_day": "The most a strategy may buy in a day, and the most it may sell, as a share of its book.",
   "tried_in_scripts": "How many versions your scripts compared to choose this file, 0 for none.",
   "tryout_ranking_hash": "The five-minute trial's exact illustrative ranking, as filled by its offered request.",
+  "until": "The ending close, inclusive (YYYY-MM-DD).",
   "update_plan_hash": "An update plan, by the hash its PLAN answered.",
   "update_publication_hash": "The Portfolio update's publication a book comes from.",
   "update_task_id": "The Portfolio update Task a book comes from.",
@@ -1080,7 +1081,8 @@
   "ANALYZE_COMPARE": {
    "allowed": [
     "names",
-    "since"
+    "since",
+    "until"
    ],
    "required": [
     "names"
@@ -1107,7 +1109,8 @@
    "allowed": [
     "amount",
     "names",
-    "since"
+    "since",
+    "until"
    ],
    "required": [
     "names"
@@ -1116,7 +1119,8 @@
   "ANALYZE_RELATE": {
    "allowed": [
     "names",
-    "since"
+    "since",
+    "until"
    ],
    "required": [
     "names"
@@ -3343,6 +3347,7 @@
   "traded_a_day": "traded-a-day",
   "tried_in_scripts": "tried-in-scripts",
   "tryout_ranking_hash": "tryout-ranking",
+  "until": "until",
   "update_plan_hash": "plan",
   "update_publication_hash": "update-publication",
   "update_task_id": "update",
@@ -3934,7 +3939,7 @@
   "CRO_REVIEW_DOSSIER": "Delivers a book's CRO dossier and answer contract, in parts when it is large.",
   "CRO_REVIEW_FINDING": "Delivers one CRO finding with its verified cited evidence.",
   "CRO_REVIEW_SUBMIT": "Submits a CRO's answer to its dossier; accepted risks publish as a Task.",
-  "DATA_ASK": "Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a statement it refuses is told what to change.",
+  "DATA_ASK": "Answers one SELECT over the views listed by `data show` with up to 1,000 rows and saves a larger table as a workspace file when it fits the `data take` limits.",
   "DATA_CHANGE_CONFIRM": "Approves a proposed data change by plan hash, admitting its Task; `run` then applies it.",
   "DATA_FETCH": "Brings the daily prices, splits and dividends of up to 20 companies no index list here holds, by symbol or name, from Yahoo, and each company's list of filings and dated figures from the SEC; naming them is the yes, unless the person has the network off; what is held already is not asked for again.",
   "DATA_ISSUES": "Lists data issues with evidence, options, decisions and grants by page or exact case.",
@@ -5405,6 +5410,11 @@
     "kind": "id"
    }
   ],
+  "until": [
+   {
+    "kind": "day"
+   }
+  ],
   "update_plan_hash": [
    {
     "kind": "id"
@@ -6402,6 +6412,9 @@
    "integer"
   ],
   "tryout_ranking_hash": [
+   "string"
+  ],
+  "until": [
    "string"
   ],
   "update_plan_hash": [

@@ -828,7 +828,9 @@ def test_a_statement_names_the_symbols_that_stand_nowhere_and_fetches_none(
     ):
         found = history.read_sql(statement=asked)
         assert found is not None
-        (note,) = found["notes"]
+        (note,) = (
+            note for note in found["notes"] if note.startswith("No company here has the symbol ")
+        )
         assert "symbol RKLB," in note and "`alphalattice data fetch RKLB`" in note
     staged = tmp_path / "data" / "staging" / "from.parquet"
     alone = "SELECT day FROM price WHERE symbol = 'RKLB'"
@@ -1184,7 +1186,7 @@ def test_bounded_answers_name_where_a_conclusion_can_go_wrong(
             "survivors",
             _table("roster"),
             ("data", "deceives"),
-            lambda x: any("current list" in y for y in x),
+            lambda x: any("not each day's list" in y for y in x),
         ),
         WarningCase("overlap", sorted_table, ("data", "warnings"), overlap),
         WarningCase(

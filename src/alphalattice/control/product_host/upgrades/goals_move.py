@@ -276,8 +276,10 @@ def _take(moving: Moving) -> None:
         one = (row.type, row.subject)
         numbers[one] += 1
         told.append((row, id_of_row(workspace, *one, numbers[one])))
+    private = _private(folder, told)
+    _meets_no_other(moving, private)
     if not moving.port().in_block:  # what is only tried out leaves nothing
-        _keep_private(moving, folder, told)
+        _keep_private(moving, private)
     log = moving.port().log
     with log.unit() as connection:
         writing, known = Writing(log, connection, workspace), _known(log, workspace)
@@ -347,20 +349,59 @@ def _same(moving: Moving, row: Row, held: _Event) -> None:
         )
 
 
-def _keep_private(moving: Moving, folder: GoalFolder, told: Iterable[tuple[Row, UUID]]) -> None:
+class _Private(NamedTuple):
+    """What the folder says that no event may hold."""
+
+    kept: Mapping[str, Mapping[str, str]]
+    """The committees' seeds and the texts that hold a key, by kind and name."""
+    used: Mapping[str, dict[str, Any]]
+    """The used yeses of before the Door, by key."""
+
+
+def _private(folder: GoalFolder, told: Iterable[tuple[Row, UUID]]) -> _Private:
+    seeds = {one.name: json.loads(one.text)["seed"] for one in folder.files("committees")}
+    withheld = {str(event_id): _text(folder, row) for row, event_id in told if row.withheld}
+    return _Private(
+        {private_store.SEED: seeds, private_store.WITHHELD: withheld},
+        {one.name: json.loads(one.text) for one in folder.files("relays")},
+    )
+
+
+def _meets_no_other(moving: Moving, private: _Private) -> None:
+    """Refuse a private value where another stands under its name, by the name and never a value.
+
+    Raises:
+        ValueError: Another stands there; nothing is written, and both stay where they are.
+    """
+    root, workspace = moving.port().root, moving.workspace_id
+    decisions = _decisions(moving)
+    stand = [
+        (kind, name, value, private_store.kept(root, workspace, kind, name))
+        for kind, values in private.kept.items()
+        for name, value in values.items()
+    ] + [("used_yes", key, used, decisions.relay(key)) for key, used in private.used.items()]
+    for kind, name, value, there in stand:
+        if there not in (None, value):
+            raise ValueError(
+                f"{kind} {name} parts from the workspace's folder: this computer has another one"
+                " in its place"
+            )
+
+
+def _keep_private(moving: Moving, private: _Private) -> None:
     """Keep the seeds and the texts that hold a key where no read and no backup finds them, and
     the used yeses of before the Door among the Door's."""
-    root, workspace = moving.port().root, moving.workspace_id
-    seeds = {one.name: json.loads(one.text)["seed"] for one in folder.files("committees")}
-    private_store.keep(root, workspace, private_store.SEED, seeds)
-    withheld = {str(event_id): _text(folder, row) for row, event_id in told if row.withheld}
-    private_store.keep(root, workspace, private_store.WITHHELD, withheld)
-    decisions = Decisions(moving.home / DECISIONS_DATABASE, lambda: UUID(uuid7()))
-    for one in folder.files("relays"):
-        used = json.loads(one.text)
+    for kind, values in private.kept.items():
+        private_store.keep(moving.port().root, moving.workspace_id, kind, values)
+    decisions = _decisions(moving)
+    for key, used in private.used.items():
         operation = str(used.get("operation", "relay"))
         activation = operation.endswith(("_ACTIVATE", "_DEACTIVATE"))
-        decisions.hold_relay(one.name, operation, used, activation=activation)
+        decisions.hold_relay(key, operation, used, activation=activation)
+
+
+def _decisions(moving: Moving) -> Decisions:
+    return Decisions(moving.home / DECISIONS_DATABASE, lambda: UUID(uuid7()))
 
 
 def _text(folder: GoalFolder, row: Row) -> str:

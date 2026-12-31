@@ -1035,8 +1035,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "DATA_ASK": Command(
         "data",
         "ask",
-        "Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a "
-        "statement it refuses is told what to change.",
+        "Answers one SELECT over the views listed by `data show` with up to 1,000 rows "
+        "and saves a larger table as a workspace file when it fits the `data take` limits.",
         record_select="sql",
         effect="reads",
         listed="Use for any other figure, by one SELECT: price history, market data, "

@@ -428,15 +428,22 @@ class Decisions:
                 (json.dumps(asked), bool(used), int(bool(used)), question.question_id),
             )
 
+    def relay(self, key: str) -> dict[str, object] | None:
+        """The use a relayed answer was put to, by its key."""
+        return self._used("external_key", key)
+
     def relay_nonce(self, nonce: str) -> dict[str, object] | None:
         """Look up the prior answer the person's next confirmation refers to."""
+        return self._used("nonce", nonce)
+
+    def _used(self, column: str, value: str) -> dict[str, object] | None:
         if not self.path.is_file():
             return None
         from sqlite3 import connect  # lazy: most workspaces never open a decision file
 
         with closing(connect(self.path, timeout=1)) as connection:
             row = connection.execute(
-                "SELECT request FROM decision WHERE nonce = ?", (nonce,)
+                f"SELECT request FROM decision WHERE {column} = ?", (value,)
             ).fetchone()
         result: dict[str, object] | None = None if row is None else json.loads(row[0])
         return result

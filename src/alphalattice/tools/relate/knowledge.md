@@ -6,19 +6,23 @@
 What does it move with, and has that changed?
 它随什么波动，近期是否变化？
 
-`alphalattice analyze relate <names> [--since]`
+`alphalattice analyze relate <names> [--since] [--until]`
 
 It answers:
 
 - Does Exxon follow the market or the energy industry?
 - How much does Nvidia fall on the market's worst days?
-- Does my strategy just follow the S&P 500?
+- How closely did Nvidia move with the market from 2024-07-01 until 2024-12-31?
 - 埃克森美孚跟着大盘走，还是跟着能源板块走？
 - 大盘大跌的那几天，英伟达平均跌多少？
-- 苹果和大盘的走势有多一致？
+- 2024 年 7 月 1 日至 12 月 31 日，英伟达和大盘的走势有多接近？
 <!-- /use -->
 
 ## What its answer means
+
+An explicit end date is `until` (the `--until` option in the terminal). The answer names its last date first. If the market was closed that day, it uses the previous close.
+
+How closely did Nvidia move with the market from July 1 to December 31, 2024? 2024 年 7 月 1 日至 12 月 31 日，英伟达和大盘的走势有多接近？
 
 The first name is set beside the market (SPY), then its own Sector with the company itself left out, then up to three more names in the order given. `adds` is how much more of its daily moves is explained as each one joins, so what two of them share is counted once, for the one that comes first. `explained` is all of them together; the rest is its own.
 

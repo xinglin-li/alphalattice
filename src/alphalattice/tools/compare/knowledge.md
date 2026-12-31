@@ -6,19 +6,23 @@
 Which did better, and is the difference real?
 谁表现更好，差异是否显著？
 
-`alphalattice analyze compare <names> [--since]`
+`alphalattice analyze compare <names> [--since] [--until]`
 
 It answers:
 
-- Which has been worth holding these three years, JPMorgan or Bank of America?
 - Did my strategy really do better than the S&P 500?
 - Which swings more, Nvidia or Tesla?
-- 摩根大通和美国银行，三年来谁更值得拿？
+- Which gained more, Apple or Microsoft, from 2025-03-01 through 2025-07-31?
 - 我的策略真的比标普 500 好吗？
 - 英伟达和特斯拉，谁的波动更大？
+- 2025 年 3 月 1 日至 7 月 31 日，苹果与微软哪只涨得更多？
 <!-- /use -->
 
 ## What its answer means
+
+An explicit end date is `until` (the `--until` option in the terminal). The answer names its last date first. If the market was closed that day, it uses the previous close.
+
+Which gained more, Apple or Microsoft, from March 1 to July 31, 2025? 2025 年 3 月 1 日至 7 月 31 日，苹果与微软哪只涨得更多？
 
 What each came to is told for the last 252 sessions, as every tool here tells it, and the leads for all the days the names share, since a difference takes years to show. With a day named, everything counts from that day. A day counts where all the names have a price on it and on the one before. Dividends are put back in, and a strategy's days are after its costs, which the answer says: the book at work and a strategy's newest backtest may bear different ones, and that alone can set them apart. With the book or a strategy among the names, everything counts from open to open.
 

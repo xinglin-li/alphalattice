@@ -36,6 +36,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     SET_ENDED,
     SET_ENTERED,
     STARTS,
+    TRIES_TOLD,
 )
 from alphalattice.foundation.data_layer.history_forward_record import BOOK
 from alphalattice.foundation.data_layer.history_runtime import held, holding
@@ -101,6 +102,7 @@ CARRIED: Final[Mapping[str, str]] = {
     YEAR_OPENED: _HERE,
     YEAR_SHOWN: _HERE,
     SET_ENTERED: _HERE,
+    TRIES_TOLD: _HERE,
     SET_ENDED: _HERE,
     "strategy_days.exported": _HERE,
     "protected_validation.claimed": _HERE,

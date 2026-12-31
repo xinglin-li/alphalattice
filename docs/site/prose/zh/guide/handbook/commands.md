@@ -67,6 +67,7 @@
 - `--through`
 - `--tryout-ranking`
 - `--unit`
+- `--until`
 - `--until-offered`
 - `--update-publication`
 - `--view-entity-id`
@@ -1216,7 +1217,7 @@ alphalattice study verify 01a2bfb2-020
 比较一到五个标的在同一段时间内谁表现更好，并判断这种差别是否真实。返回各标的的收益数据，以及两者能否区分的结论，例如「分不出差别」。标的可以是公司代码或名称、SPY、持仓（运行中的策略）、strategy:<名称>或 sector:<名称>。
 
 - 必填：`<names>`。
-- 可选：`--since`。
+- 可选：`--since`、`--until`。
 
 - 适用情形 — 在同一时间区间比较多个标的的收益与风险。
 - 其他情形 — 只看一个名称时，用 `analyze look`。
@@ -1290,7 +1291,7 @@ alphalattice analyze gap KO PEP
 查看一到五个标的表现如何、走势怎样，返回其收益与近期价格波动。`--amount` 可算出某个收盘日投入的美元，现在值多少；`--since` 指定计算的起始交易日。
 
 - 必填：`<names>`。
-- 可选：`--amount`、`--since`。
+- 可选：`--amount`、`--since`、`--until`。
 
 - 适用情形 — 查看个股收益和近期价格波动。
 - 其他情形 — 要判断几个中哪个更好，用 `analyze compare`。
@@ -1324,7 +1325,7 @@ alphalattice analyze look EXA
 查看一到五个标的的日收益是否同步变动，以及这种联动关系是否已经改变。返回各标的之间的相关系数。
 
 - 必填：`<names>`。
-- 可选：`--since`。
+- 可选：`--since`、`--until`。
 
 - 适用情形 — 查看标的日收益的联动关系。
 
@@ -1360,22 +1361,23 @@ alphalattice analyze relate EXA EXB
 - 可选：`--keep-always`、`--save-as`、`--steps`。
 
 - 适用情形 — 对带日期的记录依次执行分析步骤。
-- 其他情形 — 只查询数据用 `data ask`；检验一条持仓规则用 `strategy judge`。
-- 后续步骤 — 可用保存的表名继续计算。
+- 其他情形 — 只查询数据用 `data ask`；检验一条持仓规则用 `strategy judge`；在大名单上做行业内比较的因子研究用 `study plan`。
+- 后续步骤 — `--save-as` 按名称保存结果表，`strategy new --from-table` 可读取它。
 
 **示例**
 
 ```sh
-alphalattice analyze table 'SELECT symbol, day, close FROM price ORDER BY symbol, day LIMIT 10' --steps '[{"do":"describe","columns":["close"]}]'
+alphalattice analyze table 'SELECT symbol, day, sector, close, volume FROM price' --steps \
+  '[{"do":"sort","by":"ts_sum(close*volume, 21) / ts_sum(close*volume, 252)","outcome":"after_21"}]'
 ```
 
 **回答节选**
 
 ```json
 {
-  "found.0.columns.close.mean": 101.376,
-  "found.0.do": "describe",
-  "table.rows": 10
+  "found.0.outcome": "after_21",
+  "found.0.spread.value": -0.00249869,
+  "table.names": 3
 }
 ```
 

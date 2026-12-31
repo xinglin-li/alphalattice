@@ -1387,6 +1387,8 @@
 "category": "INVALID_ARGUMENT",
 "classification_note": "The day to count from is no date."
 },
+"analysis.until_before_since": {"owner": "analysis", "category": "INVALID_ARGUMENT", "classification_note": "The requested end precedes the start."},
+"analysis.until_after_close": {"owner": "analysis", "category": "INVALID_ARGUMENT", "classification_note": "The requested end is after the newest stored close."},
 "analysis.market_comparison_unavailable": {
 "owner": "analysis",
 "category": "FAILED_PRECONDITION",

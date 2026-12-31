@@ -676,6 +676,19 @@ class TestOnOneHost:
         first, second = (one["files_tried"]["when_judged"] for one in (read, late))
         assert second - first == 1, "what a publisher tells is counted among no others"
         assert "strategy_judge.claim_told_late" in [one["code"] for one in late["warnings"]]
+        # Asked again with another claim, the scorecard keeps the first and says where they part;
+        # the mark counts the most tries that were told, and fewer told later take none away.
+        for tried, most in ((400, 400), (2, 400)):
+            asked = judge(live, "seen", strategy_claim=claim | {"tried": tried, "costs": 10})
+            codes = {one["code"]: one["detail"] for one in asked["warnings"]}
+            said = codes["strategy_judge.claim_told_otherwise"]
+            parts = ("`tried` 40", f"{tried}", "`costs` 0", "10", f"counts {most} tries")
+            assert all(part in said for part in parts) and "`last`" not in said, said
+            standing = file_result(log, asked["trial"])
+            assert standing is not None and standing.told == most
+            assert asked["claim"] == told
+        same = judge(live, "seen", strategy_claim=claim)  # a claim told again as it was
+        assert not [one for one in same.get("warnings", ()) if "claim_told" in one["code"]]
         for untrue, code in (
             ({"first": "2024-06-03"}, "strategy_judge.claim_days_turned"),
             ({"public": "2999-01-01"}, "strategy_judge.claim_public_late"),

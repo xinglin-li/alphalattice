@@ -67,9 +67,13 @@ def written_names(
     standing: Collection[str] = (),
 ) -> dict[str, str]:
     """The `names` a hand wrote, by the listing each is held under: the workspace's own list may
-    not have them. Nothing is read for none."""
-    held = by_ticker(names, market, manifest, standing) if names else {}
-    return {listing: name for name, listing in held.items()}
+    not have them. One it holds under none, as a company that was renamed or that nobody asked for
+    yet, is left out, for its list to say that it is missing. Nothing is read for none."""
+    if not names:
+        return {}
+    held = by_ticker(names, market, manifest, standing)
+    there = market.listings_held(manifest, listing_ids=held.values())
+    return {listing: name for name, listing in held.items() if listing in there}
 
 
 def written(market: MarketDataRepository) -> tuple[object, ...]:

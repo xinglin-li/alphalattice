@@ -103,6 +103,7 @@ from alphalattice.protocols.plugin_contract.readers import (
     NotHeld,
     PriceWindow,
     PriceWindows,
+    validate_until,
 )
 from alphalattice.protocols.plugin_contract.tool import Lack, Say, told_lack
 
@@ -359,6 +360,8 @@ def read_sql(
             statement=statement,
             waits=partial(told, operations, asked),
             factors=factors_here(operations),
+            count_capped=request.operation == "DATA_ASK",
+            save_capped=request.operation == "DATA_ASK" and not reads_only(caller),
         )
     except DataError as error:  # the read's own code, or the history unavailable
         used = {key: sent[key] for key in ("network_use",) if key in sent}  # read all the same
@@ -379,6 +382,23 @@ def read_sql(
         found["notes"] = [*found["notes"], f"{symbol}: {refusal_words(why)['detail']}"]
     if said_apart := _said_in_its_filings(statement, unread or {}):
         found["notes"] = [said_apart, *found["notes"]]
+    if found.get("total_rows") is not None:
+        fields = {
+            "total": f"{found['total_rows']:,}",
+            "shown": f"{found['shown_rows']:,}",
+        }
+        if whole := found.get("whole_table"):
+            summary = worded(
+                "data_ask.capped_file",
+                slots=fields | {"path": whole["path"], "columns": ", ".join(whole["columns"])},
+            )
+        elif (issue := found.get("file_issue", {})).get("row_limit") is not None:
+            summary = worded(
+                "data_ask.capped_limit", slots=fields | {"limit": f"{issue['row_limit']:,}"}
+            )
+        else:
+            summary = worded("data_ask.capped_preview", slots=fields)
+        return {"summary": summary} | found | sent
     return found | sent
 
 
@@ -1109,6 +1129,7 @@ def price_windows(
     caller: OperationCaller,
     since: str | None,
     say: Say,
+    until: str | None = None,
     used: Callable[[Mapping[str, Any]], None],
 ) -> PriceWindows | None:
     """Offer only complete asked-name windows from the secondary source, which is asked under the
@@ -1137,11 +1158,17 @@ def price_windows(
         )
     if not prices or len(prices) != len(symbols):
         return None
+    if until is not None:
+        through = validate_until(until, since, max(one.rows[-1][0] for one in prices))
     try:
         first = None if since is None else date.fromisoformat(since)
     except ValueError as error:
         raise NotHeld("analysis.day_invalid", asked=since) from error
+    if first is None and until is not None:
+        first = max(one.rows[0][0] for one in prices)
     sessions = exchange_sessions(first, through) if first is not None and first < through else []
+    if since is None and until is not None:
+        sessions = sessions[-253:]
     source = prices[0].source
     windows = {one.symbol: dict(one.rows) for one in prices}
     if len(sessions) >= 2 and all(
@@ -1172,6 +1199,8 @@ def market_quote(
     *,
     caller: OperationCaller,
     unknown: Callable[[str], NotHeld],
+    since: str | None = None,
+    until: str | None = None,
 ) -> MarketQuote | None:
     """The latest completed quote of a single asked market symbol."""
     symbol = _symbol(name)
@@ -1185,16 +1214,25 @@ def market_quote(
     currency = own.currency or of.currency
     if day is None or currency is None or (store := apart.store()) is None:
         raise NotHeld(NO_PRICES, asked=name)
-    rows = store.raw_close_volume_observations((apart.listing_id(symbol),), start=day, through=day)
-    if rows.num_rows != 1:
+    first = through = day
+    if until is not None:
+        through = validate_until(until, since, day)
+        first = own.first or day
+        if first > through:
+            raise NotHeld(NO_PRICES, asked=name)
+    rows = store.raw_close_volume_observations(
+        (apart.listing_id(symbol),), start=first, through=through
+    )
+    if not rows.num_rows or (until is None and rows.num_rows != 1):
         raise NotHeld(NO_PRICES, asked=name)
+    day = rows["session_date"][-1].as_py()
     return MarketQuote(
         symbol=symbol,
         market=of.id,
         day=day,
-        through=_settled(of, operations.goals.clock()),
+        through=_settled(of, operations.goals.clock()) if until is None else through,
         ends_at=market_days.session_end(of, day),
-        price=float(rows["close"][0].as_py()),
+        price=float(rows["close"][-1].as_py()),
         currency=currency,
         scale=of.quote_scale,
         basis=of.sources["yfinance"].prices,

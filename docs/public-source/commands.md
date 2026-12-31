@@ -69,6 +69,7 @@ Each command lists the shared options it accepts.
 - `--through` — The last session the update observes, as YYYY-MM-DD.
 - `--tryout-ranking` — The five-minute trial's exact illustrative ranking, as filled by its offered request.
 - `--unit` — One Evidence unit, by its id (u01, u02 ...).
+- `--until` — The ending close, inclusive (YYYY-MM-DD).
 - `--until-offered` — A request the caller waits for its Task to offer: a waiting STATUS answers as soon as it is offered, and WAKE_REGISTER also wakes once at its first offer. (one of strategy_controls)
 - `--update-publication` — The Portfolio update's publication a book comes from.
 - `--view-entity-id` — Only this entity's Evidence.
@@ -163,7 +164,7 @@ alphalattice activity wait --task=01a2bfb2-020
 
 Answers a question put to the prices, companies, lists and filings kept here, written as one SQL query.
 
-Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a statement it refuses is told what to change.
+Answers one SELECT over the views listed by `data show` with up to 1,000 rows and saves a larger table as a workspace file when it fits the `data take` limits.
 
 - Required `--sql`.
   - `--sql` — One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return: that day's), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value, until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol, day, a column a factor) and more.
@@ -1770,9 +1771,10 @@ Says which of two or more stocks, funds or strategies did better over the same d
 Which did better, and is the difference real?
 
 - Required `<name>`.
-- Optional `--since`.
+- Optional `--since`, `--until`.
   - `<name>` — 1-5 symbols, company names, `SPY`, `book` (the strategy in use), `strategy:<name>` or `sector:<name>`.
   - `--since` — The day to count from, at its close (YYYY-MM-DD).
+  - `--until` — The ending close, inclusive (YYYY-MM-DD).
 
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
@@ -1866,10 +1868,11 @@ Shows how a stock, a fund or a strategy at work has done: its return, its ups an
 How has it done, and how does it move?
 
 - Required `<name>`.
-- Optional `--amount`, `--since`.
+- Optional `--amount`, `--since`, `--until`.
   - `--amount` — Dollars put in at that close, to say what they are worth now. above 0
   - `<name>` — 1-5 symbols, company names, `SPY`, `book` (your latest research positions), `strategy:<name>` or `sector:<name>`.
   - `--since` — The day to count from, at its close (YYYY-MM-DD).
+  - `--until` — The ending close, inclusive (YYYY-MM-DD).
 
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
@@ -1909,9 +1912,10 @@ Says what a stock moves with, the whole market or its sector, how strongly, and 
 What does it move with, and has that changed?
 
 - Required `<name>`.
-- Optional `--since`.
+- Optional `--since`, `--until`.
   - `<name>` — 1-5 symbols, company names, `SPY`, `book` (the strategy in use), `strategy:<name>` or `sector:<name>`.
   - `--since` — The day to count from, at its close (YYYY-MM-DD).
+  - `--until` — The ending close, inclusive (YYYY-MM-DD).
 
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
@@ -1945,16 +1949,16 @@ alphalattice analyze relate EXA EXB
 
 ### analyze table
 
-Works out a question over many stocks at once: makes a column, sorts by it, and says what came after and whether chance would explain it.
+Makes a column over many stocks, sorts by it, and says what came after and whether chance explains it.
 
 Answers a question over one share, a few or the whole list in steps: describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it.
 
 - Required `<id>`.
 - Optional `--keep-always`, `--save-as`, `--steps`.
   - `--keep-always` — With --save-as, keep the saved table indefinitely instead of seven days.
-  - `<id>` — What the table begins from: the name of one kept here, a SELECT over the views `data show` lists with `symbol` and `day` among its columns, or the full path of a CSV or Parquet file.
+  - `<id>` — A table kept here by name, a SELECT over the views of `data show` with `symbol` and `day`, or the full path of a CSV or Parquet file.
   - `--save-as` — The name to keep the table under, for a later question to begin from.
-  - `--steps` — Steps in order: transform adds columns or declares a model (made_by), describe reads columns, check reads coverage and counts no look, sort groups by a signal, regress tests a signal (on) against a forward return (outcome) with controls (beside), and test compares outcomes or a sort by regime.
+  - `--steps` — Steps in order, each by its `do`: transform, describe, check, sort, regress or test; positions or curve only first.
 
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
@@ -1963,22 +1967,23 @@ Answers a question over one share, a few or the whole list in steps: describes a
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Run a sequence of analysis steps on dated rows.
-- Other cases — `data ask` for a plain query; `strategy judge` for a rule to be held.
-- Next — Go on from the saved table by its name.
+- Other cases — `data ask` for a plain query; `strategy judge` for a rule to be held; `study plan` for a factor compared inside sectors on the large list.
+- Next — `--save-as` keeps the table, which `strategy new --from-table` reads.
 
 **Example**
 
 ```sh
-alphalattice analyze table 'SELECT symbol, day, close FROM price ORDER BY symbol, day LIMIT 10' --steps '[{"do":"describe","columns":["close"]}]'
+alphalattice analyze table 'SELECT symbol, day, sector, close, volume FROM price' --steps \
+  '[{"do":"sort","by":"ts_sum(close*volume, 21) / ts_sum(close*volume, 252)","outcome":"after_21"}]'
 ```
 
 **Answer excerpt**
 
 ```json
 {
-  "found.0.columns.close.mean": 101.376,
-  "found.0.do": "describe",
-  "table.rows": 10
+  "found.0.outcome": "after_21",
+  "found.0.spread.value": -0.00249869,
+  "table.names": 3
 }
 ```
 

@@ -24,6 +24,7 @@ from alphalattice.foundation.market_data_ops.sources.membership import (
     UniverseSourceObservation,
     membership_identity,
 )
+from alphalattice.foundation.market_data_ops.storage import coverage
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel.clock import utc_now
 from tests._support.stepped_clocks import stepped_walls, writer_wall
@@ -217,6 +218,22 @@ def test_historical_listing_coverage_does_not_expand_the_current_manifest(tmp_pa
     assert history["watermark_hash"] != original["watermark_hash"]
     with pytest.raises(ValueError, match="covered_listing_identity_unavailable"):
         market.listing_scope(current, listing_ids=("A", "UNKNOWN"))
+    # A file's list goes on naming a company by hand after it left: one whose prices are held is
+    # still named by its listing, and one that bears another symbol now, or was never held, is
+    # none of the names a book is kept by, so that nothing later asks the store who it is.
+    took = replace(parent.profile, manifest_as_of=NOW.date() + timedelta(days=1))
+    renamed = tuple(
+        replace(one, provider_symbol="NEW", symbol="NEW") if one.listing_id == "C" else one
+        for one in parent.listings
+    )
+    after = replace(
+        parent, profile=took, listings=renamed, manifest_id="renamed", revision_sha256="d" * 64
+    )
+    market.bootstrap(after)
+    without_b = replace(after, listings=tuple(v for v in renamed if v.listing_id != "B"))
+    written = coverage.written_names(("A", "B", "C", "NEW", "NEVER"), market, without_b)
+    assert written == {"A": "A", "B": "B", "C": "NEW"}
+    assert len(market.listing_scope(without_b, listing_ids=tuple(written))) == 3
     # No journal means legacy current-only coverage. After bootstrap, exiting
     # B keeps its source but never adds it back to the current roster.
     assert market.research_listing_sources(current) == dict.fromkeys(

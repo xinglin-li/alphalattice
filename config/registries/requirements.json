@@ -6380,6 +6380,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_read_opens_the_one_workspace_that_stands": {
+      "description": "If a read only said that nothing served the workspace, every agent would start it and ask again, and in a folder of none or several it would guess.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The opening is the server's own, asked by a client over its event loop, which no unit test may open."
+    },
     "local_application.a_recall_query_and_limit_are_bounded_before_a_model_runs": {
       "description": "If a recall's empty, over-long or out-of-range query or limit reached a model, the model would embed or rank an unbounded request before the Host named the error.",
       "owner": "alphalattice.interface.local_application",
@@ -7854,7 +7861,7 @@
       "seconds": 1
     },
     "market_data_ops.a_taking_in_left_half_done_by_an_older_release_begins_anew": {
-      "description": "If a taking in an older release left half done answered for the same list after the upgrade, that list could never be taken in again.",
+      "description": "If a taking in an older release left half done answered for the same list after the upgrade, that list could never be taken in again, and prices already fetched would be asked for again.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "integration",
       "seconds": 5,

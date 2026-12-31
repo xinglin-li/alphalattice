@@ -83,7 +83,7 @@ Each workspace belongs to one person on one computer. There is no shared account
 - It does not promise to beat the market. See [Is this better than an index fund?](index-fund.md)
 - Studies and strategies use daily data of the US market, and hold long positions only. Other markets can be [asked about](../ask/performance.md#markets), and their shares [compared](../ask/compare.md#markets).
 - Factors, models and strategies do not read a data source of your own yet. A file of your own scores [can be tested](../extend/data-source.md#scores).
-- Factor and model studies do not run on the Nasdaq-100 yet.
+- Studies of factors and models do not run on the Nasdaq-100 yet. A factor can still be tested there, with every company ranked beside the whole list.
 - A filing larger than 20 MB is not read, and the report names the company.
 - It writes in English and Chinese only. See [which language it writes in](#languages).
 

@@ -112,7 +112,12 @@ class Told:
 
 
 def market_comparison_answer(
-    one: MarketComparison, say: Say, *, statistic: str | None = None
+    one: MarketComparison,
+    say: Say,
+    *,
+    statistic: str | None = None,
+    until: str | None = None,
+    date_first: bool = False,
 ) -> Told:
     """State the paired window and both currency views, with their own source closes."""
     cutoff = one.cutoff.isoformat()
@@ -160,7 +165,18 @@ def market_comparison_answer(
     sentence = say(
         "cross_market_span", count=one.pairs, cutoff=cutoff, one=summaries[0], other=summaries[1]
     )
+    if date_first:
+        sentence = ending_first(say, sentence, one.last_day or one.cutoff.date(), until)
     return Told(sentence, "CLOSE_TO_CLOSE", subjects)
+
+
+def ending_first(say: Say, said: str, last: date, until: str | None) -> str:
+    """Name the actual ending date before the findings and explain a different requested date."""
+    if until is not None and until != last.isoformat():
+        first = say("through_previous_close", last=last.isoformat(), asked=until)
+    else:
+        first = say("through_close", last=last.isoformat())
+    return f"{first} {said}"
 
 
 __all__ = [
@@ -172,6 +188,7 @@ __all__ = [
     "Say",
     "Subject",
     "Told",
+    "ending_first",
     "market_comparison_answer",
     "told_lack",
 ]

@@ -23,6 +23,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     BACKUP_FILE_COUNT,
     CHANCE_OF,
     METHOD,
+    TOLD,
     FileFault,
     complete,
     counted_in,
@@ -100,12 +101,15 @@ TOO_SHORT: Final = "span_too_short"
 """Why an ended try's chance has no score."""
 BOOK_MEASURES: Final = tuple(name for name in _METRICS if name.startswith("book_"))
 """What is measured of the file's book and of its list's alike."""
+_FILE: Final = "json_extract(r.params, '$.file')"
 _RESULT: Final = (
     "SELECT a.content_digest,"
     " max(CASE WHEN n.name IN (SELECT value FROM json_each(?)) THEN m.value END),"
     " max(CASE WHEN n.name IN (SELECT value FROM json_each(?)) THEN m.value END),"
     " EXISTS(SELECT 1 FROM definition_name d WHERE d.definition_id = a.type_id"
-    " AND d.family = 'artifact_type' AND d.name = ?)"
+    " AND d.family = 'artifact_type' AND d.name = ?),"
+    f" (SELECT {TOLD.format(file=_FILE)}"
+    " FROM trial t JOIN recipe r ON r.recipe_key = t.recipe_key WHERE t.trial_id = a.trial_id)"
     " FROM artifact a LEFT JOIN measure m ON m.artifact_id = a.artifact_id"
     " LEFT JOIN definition_name n ON n.definition_id = m.metric_id AND n.family = 'metric'"
     " WHERE a.trial_id = ? AND a.type_id IN (SELECT definition_id FROM definition_name"
@@ -309,6 +313,8 @@ class TryResult(NamedTuple):
     the error, when its own file stopped it."""
     error: float | None
     is_model: bool = False
+    told: int = 1
+    """The most versions its maker was ever said to have tried, this one among them."""
 
 
 class StandingResult(NamedTuple):
@@ -325,6 +331,8 @@ class StandingResult(NamedTuple):
     """When this store counted its first file."""
     chance: Chance
     files_from_backup: int | None = None
+    told: int = 1
+    """The most versions its maker was ever said to have tried, this one among them."""
 
 
 def measures_of(
@@ -706,7 +714,7 @@ def try_result(con: sqlite3.Connection, trial: str) -> TryResult | None:
     types = json.dumps([card.type for card in cards])
     artifact = SCORECARDS["model"].type
     found = con.execute(_RESULT, (*map(json.dumps, named), artifact, trial, types)).fetchone()
-    return None if found is None else TryResult(*found[:3], bool(found[3]))
+    return None if found is None else TryResult(*found[:3], bool(found[3]), found[4])
 
 
 def file_result(log: HostLog, trial: str) -> StandingResult | None:
@@ -730,6 +738,7 @@ def file_result(log: HostLog, trial: str) -> StandingResult | None:
         now.first_us,
         chance,
         origin,
+        found.told,
     )
 
 

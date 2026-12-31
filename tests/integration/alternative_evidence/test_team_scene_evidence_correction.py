@@ -1171,6 +1171,8 @@ def _a_correction_cut_short_is_completed_once(host, monkeypatch, *, filed: bool)
     assert retried["answer_number"] == 1  # never a second answer counted for the first
     if filed:
         client._test_session = "original"
+        if notice := retried.pop("session_binding", None):
+            assert notice["detail"]
     assert client.request(request) == retried
     floor = committee.thread_of(
         service.session.operations.goals.store, committee.thread_id(made["bundle_reference"])

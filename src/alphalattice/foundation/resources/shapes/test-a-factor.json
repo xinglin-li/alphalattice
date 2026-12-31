@@ -16,8 +16,8 @@
   ]
  },
  "gives": {
-  "en": "How well the factor predicted returns on held-out days, and whether that is significant after every factor tested.",
-  "zh": "因子在样本外的预测能力，以及按已检验因子数校正后是否显著。"
+  "en": "How well the factor ranked the returns that followed, and whether that is significant after every look taken. The large list adds a test inside sectors on held-out days.",
+  "zh": "因子排名与之后收益的相关程度，以及按已尝试次数校正后是否显著。使用大名单时，还可在行业内做样本外检验。"
  },
  "steps": {
   "a": {
@@ -59,11 +59,12 @@
   "t": {
    "kind": "test",
    "says": {
-    "en": "Test it on the held-out days",
-    "zh": "检验样本外预测能力"
+    "en": "Test whether it foretells the return",
+    "zh": "检验能否预测收益"
    },
    "option": "factor-test",
    "commands": [
+    "analyze table",
     "study run"
    ],
    "methods": [
@@ -94,6 +95,7 @@
    "option": "factor-test",
    "gate": true,
    "commands": [
+    "analyze table",
     "study show"
    ]
   },

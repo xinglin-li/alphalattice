@@ -34,8 +34,8 @@ _CHECKED_HERE: Final = frozenset(
 )
 _GIVEN_WHOLE: Final = frozenset({"step"})
 """What an agent takes from an answer as it stands: its own fields are checked here, not listed."""
-_BY_AN_ANSWER: Final = frozenset({"port", "resident", "no_resident"})
-"""How a refused start says to start again: its own call gives them, and no list names them."""
+_BY_AN_ANSWER: Final = frozenset({"port", "resident", "no_resident", "document"})
+"""What an answer's own call gives whole, as one that starts again does: no list names it."""
 _FIGURE: Final = re.compile(r"`(\w+)` \((fraction|ratio|usd|count|years)\)")
 _EVERY: Final = frozenset({"status", "error_info", "read_request", "next_requests", "network_use"})
 """What any answer may hold beside its own, which no tool says of itself."""

@@ -40,6 +40,8 @@ anything we can check.
 
 - The last year stays shut. A post younger than that has no days of its own here yet: say so.
 - `tries_borne` is the most versions its author may have tried for the lead still to count.
+- A claim is kept as it was first told, and a repeat with other days or costs says where they part.
+  `tried` alone counts at once: the mark takes the most versions ever told, and never fewer.
 - A short sale and borrowed money cannot be held here. Test the long half in a file of its own and
   call it the half.
 - One company, or a few chosen by hand today, were chosen knowing that they lived. The verdict says

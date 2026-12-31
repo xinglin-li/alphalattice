@@ -45,6 +45,7 @@ from devtools.architecture.git_inputs import read_blobs
 from devtools.architecture.neutral_changes import source_syntax_tree
 from devtools.architecture.operation_registry import _compatible, _typed
 from devtools.architecture.registries import tracked
+from devtools.architecture.user_pages import CODE_LINE
 
 SNAPSHOT = "config/registries/interfaces.json"
 COMMAND_TABLE = "src/alphalattice/interface/local_application/operations.json"
@@ -583,7 +584,9 @@ def _reference_example(
     told += guidance(command, language)
     lines = [*(f"- {part}" for part in told), *([""] if told else [])]
     if guide:
-        lines += [words["example"], "", "```sh", guide["example"]["line"], "```", ""]
+        line = guide["example"]["line"]
+        shown = line if len(line) <= CODE_LINE else _broken(shlex.split(line))
+        lines += [words["example"], "", "```sh", shown, "```", ""]
     elif typed := command_cards.example_as_typed(command):
         line, files = typed
         lines += [words["example"], "", "```sh", _broken(line), "```", ""]

@@ -35,6 +35,8 @@ Each figure carries the period it covers, its unit, the form it came from and th
 | Whether a figure was corrected | Has Boeing restated its 2024 net income? |
 | One figure across a list | Which companies on my list spent the most on buybacks last year? |
 
+For a query you write yourself, the `figure` table holds each reported figure and its period. See [how to query these figures in SQL](sql.md#tables).
+
 ## Limits {#limits}
 
 - A company you name is read from the SEC at once, for that question. To read every company on your lists it needs your agreement. They are then read one after another, and an answer says how many are done.

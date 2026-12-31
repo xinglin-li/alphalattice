@@ -2,24 +2,40 @@
 
 Each operation is one event that takes it over with its companies as they stood, and each wait a
 source asked it for is told after it. One that had not ended, or whose prices no publication had
-taken yet, is told as stopped: its companies are to be fetched again. What a stopped upkeep had
+taken yet, is told as stopped: its companies are to be fetched again, but for those a list being
+taken in had fetched and not audited, whose rows go to the operation's folder (`OperationFiles`)
+and are audited from there. What a stopped upkeep had
 changed in a company's prices is told as a change nothing says was written, which holds whether
 those prices are still there or not.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Final
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager
+from dataclasses import fields
+from typing import Any, Final
 
-from alphalattice.foundation.data_layer import told_move
+import pyarrow as pa
+import pyarrow.compute as pc
+
+from alphalattice.control.workspace_runtime.database import table_columns
+from alphalattice.foundation.data_layer import store_move, told_move
+from alphalattice.foundation.data_layer.operation_files import Laid, OperationFiles, standing
 from alphalattice.foundation.data_layer.store_move import MovedFamily, Moving
 from alphalattice.foundation.data_layer.told_move import said
+from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
+from alphalattice.foundation.market_data_ops.sources.sanitization import RAW_BAR_SCHEMA
 
-from .list_work import EVENTS, TAKEN_OVER
+from .list_work import EVENTS, TAKEN_OVER, ListWork
 
 _WAITING: Final = {"market_delta": "observed_at"}
-_FETCHED: Final = ("onboarding_raw_stage", "onboarding_action_stage")
+_FETCHED: Final = {
+    "prices": ("onboarding_raw_stage", (*RAW_BAR_SCHEMA.names, "ingestion_id", "observed_at")),
+    "actions": ("onboarding_action_stage", tuple(one.name for one in fields(CorporateActionEvent))),
+}
+"""The tables of what a list being taken in had fetched, by the names an operation's files have for
+their rows, each with its columns there."""
 _COLUMNS: Final = {
     "current_universe_onboarding": (
         "onboarding_id candidate_manifest_hash candidate_manifest_json acquisition_manifest_id"
@@ -60,9 +76,11 @@ work AS (
     updated_at FROM current_universe_maintenance)
 ), unit AS (
   SELECT u.* REPLACE (
-    CASE WHEN w.stopped THEN 'PENDING' ELSE u.state END AS state,
+    CASE WHEN w.stopped THEN if(f.listing_id IS NULL, 'PENDING', 'RAW_READY') ELSE u.state END
+      AS state,
     CASE WHEN NOT w.stopped THEN u.failure_code END AS failure_code,
-    CASE WHEN NOT w.stopped OR u.change IS NOT NULL THEN u.through END AS through,
+    CASE WHEN NOT w.stopped OR u.change IS NOT NULL OR f.listing_id IS NOT NULL THEN u.through END
+      AS through,
     CASE WHEN w.stopped THEN 0 ELSE u.attempts END AS attempts,
     CASE WHEN NOT w.stopped THEN u.receipt END AS receipt,
     CASE WHEN NOT w.stopped THEN u.wait_us END AS wait_us,
@@ -82,8 +100,10 @@ work AS (
     epoch_us(retry_grant_consumed_at) AS used_us, epoch_us(updated_at) AS updated_us,
     change_json AS change, maintenance_id AS work_id FROM current_universe_maintenance_listing
   ) u JOIN work w USING (work_id)
+  LEFT JOIN fetched f ON f.onboarding_id = u.work_id AND f.listing_id = u.listing_id
 )"""
-"""Each operation and each of its companies, whichever its kind; a stopped one's begin anew."""
+"""Each operation and each of its companies, whichever its kind; a stopped one's begin anew, but for
+those whose rows are `fetched`, which wait for their audit."""
 _UNIT: Final = [
     "listing_id",
     "symbol",
@@ -213,8 +233,110 @@ _NOW: Final = " UNION ALL ".join(
 
 
 def _beside(moving: Moving, _tables: told_move.Tables) -> told_move.Tables:
-    """What the workspace wrote that no publication has taken yet."""
-    return told_move.apart(told_move.old_rows(moving.source, _WAITING), _WAITING)
+    """What the workspace wrote that no publication has taken yet, and the companies whose rows
+    were fetched and not audited."""
+    rows = _rows(moving)["prices"].select(["onboarding_id", "listing_id"])
+    return told_move.apart(told_move.old_rows(moving.source, _WAITING), _WAITING) | {
+        "fetched": rows.group_by(["onboarding_id", "listing_id"]).aggregate([])
+    }
+
+
+def _rows(moving: Moving) -> dict[str, pa.Table]:
+    """What was fetched for the companies whose audit had not come, as an operation keeps it, of
+    the workspace's store and of that of the companies asked about."""
+    rows = _unaudited(moving.source)
+    if moving.asked is None or not len((asked := _unaudited(moving.asked))["prices"]):
+        return rows
+    if not len(rows["prices"]):
+        return asked
+    return {name: pa.concat_tables([rows[name], asked[name]]) for name in _FETCHED}
+
+
+def _unaudited(source: Callable[[], AbstractContextManager[Any]]) -> dict[str, pa.Table]:
+    """Those rows of one store. One without the tables, or without a column of today's, has none:
+    its companies are fetched again."""
+    prices, actions = ((table, ("onboarding_id", *columns)) for table, columns in _FETCHED.values())
+    with source() as store:
+        if not all(
+            {*columns} <= {name for name, _ in table_columns(store, table)}
+            for table, columns in (prices, actions)
+        ):
+            return {
+                name: pa.table(dict.fromkeys(columns, pa.array([], pa.string())))
+                for name, (_, columns) in zip(_FETCHED, (prices, actions), strict=True)
+            }
+        return {
+            "prices": store.sql(
+                _UNAUDITED.format(", ".join(prices[1]), prices[0])
+            ).to_arrow_table(),
+            "actions": store.sql(
+                _UNAUDITED.format(", ".join(actions[1]), actions[0])
+            ).to_arrow_table(),
+        }
+
+
+_UNAUDITED: Final = """
+SELECT {0} FROM {1} SEMI JOIN (
+  SELECT onboarding_id, listing_id FROM current_universe_onboarding_listing
+  JOIN current_universe_onboarding o USING (onboarding_id)
+  JOIN (SELECT DISTINCT onboarding_id, listing_id FROM onboarding_raw_stage)
+    USING (onboarding_id, listing_id)
+  WHERE state IN ('RAW_READY', 'QUALITY_ELIGIBLE') AND o.lifecycle <> 'COMPLETED'
+) USING (onboarding_id, listing_id)
+"""
+"""The rows of one table, of the companies that had been fetched and wait for their audit."""
+
+
+def _carry(moving: Moving) -> None:
+    """Lay down each operation as its events, and the rows it had fetched."""
+    _FAMILY.carry(moving)
+    for name, rows in _rows(moving).items():
+        moving.keep(f"fetched-{name}", rows)
+
+
+def _proof(moving: Moving) -> Iterator[tuple[store_move.Digest, store_move.Digest]]:
+    """What the old rows say, and what was laid down of them."""
+    yield from _FAMILY.proof(moving)
+    for name, rows in _rows(moving).items():
+        with store_move.beside(was=rows, now=moving.kept(f"fetched-{name}")) as both:
+            yield store_move.digest(both, "FROM was"), store_move.digest(both, "FROM now")
+
+
+def _take(moving: Moving) -> None:
+    """Tell the log of the operations, then keep the rows of each company that still waits for its
+    audit and has none in the operation's folder, as after a stop between the two."""
+    _FAMILY.take(moving)
+    laid = {name: moving.kept(f"fetched-{name}") for name in _FETCHED}
+    works = ListWork(moving.workspace_id)
+    for work in works.sessions() if len(laid["prices"]) else ():
+        own = {
+            name: rows.filter(pc.equal(rows["onboarding_id"], work)) for name, rows in laid.items()
+        }
+        if not len(own["prices"]):
+            continue
+        files = OperationFiles(moving.workspace_id, work)
+        stand = standing(files.waiting("prices", "fetched"), None)
+        waits = {
+            one.listing_id: one.updated_us
+            for one in works.companies(work)
+            if one.state == "RAW_READY" and one.listing_id not in stand
+        }
+        if waits:
+            whose = pa.array(waits, pa.string())
+            files.keep_in_move(
+                (
+                    Laid(
+                        *(name, "fetched"),
+                        rows.filter(pc.is_in(rows["listing_id"], whose)).drop_columns(
+                            "onboarding_id"
+                        ),
+                        tuple(sorted(waits)),
+                    )
+                    for name, rows in own.items()
+                ),
+                at_us=max(waits.values()),
+                rehearsing=moving.port().rehearsing,
+            )
 
 
 def _stood(step: told_move.Step, held: Sequence[told_move.Step]) -> bool:
@@ -226,13 +348,14 @@ def _stood(step: told_move.Step, held: Sequence[told_move.Step]) -> bool:
 WORK: Final = told_move.Told(
     *("list-work", _COLUMNS, EVENTS, _TOLD, _WAS, _NOW), beside=_beside, stood=_stood
 )
+_FAMILY: Final = WORK.family()
 
 
 def moved_family() -> MovedFamily:
     """The family these five tables move in, together, and the two of what a list being taken in
-    had fetched: nothing of those is told, since a stopped operation fetches its companies again."""
-    family = WORK.family()
-    return family._replace(tables=(*family.tables, *_FETCHED))
+    had fetched, whose rows an operation keeps in its folder until their audit."""
+    tables = (*_FAMILY.tables, *(table for table, _columns in _FETCHED.values()))
+    return _FAMILY._replace(tables=tables, carry=_carry, proof=_proof, take=_take)
 
 
 __all__ = ["WORK", "moved_family"]

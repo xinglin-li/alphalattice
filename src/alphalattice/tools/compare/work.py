@@ -20,7 +20,13 @@ from alphalattice.capabilities.quant.level_paths import YEAR_OF_SESSIONS
 from alphalattice.capabilities.validation.chance import SPOKEN_FROM, bar
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import lead
 from alphalattice.protocols.plugin_contract import tool as tool_contract
-from alphalattice.protocols.plugin_contract.readers import Course, NotHeld, Together, together
+from alphalattice.protocols.plugin_contract.readers import (
+    Course,
+    NotHeld,
+    Together,
+    courses_through,
+    together,
+)
 from alphalattice.protocols.plugin_contract.tool import Figure, Lack, Say, Subject, Told
 
 type Array = NDArray[np.float64]
@@ -40,6 +46,7 @@ def answer(
     say: Say,
     courses: Callable[..., tuple[Course, ...]],
     since: str | None = None,
+    until: str | None = None,
     market_comparison: tool_contract.MarketComparisonReader | None = None,
 ) -> Told:
     """Each thing named beside the first: what each came to, over the days every other tool takes,
@@ -51,20 +58,24 @@ def answer(
         courses: What a dollar in each came to.
         since: The day to count all of it from, at its close; where left out, the returns are of the
             last 252 sessions and the leads of every day all of them have.
+        until: The ending close; the newest one where left out.
     """
+    end = {} if until is None else {"until": until}
     if (
         market_comparison is not None
-        and (aligned := market_comparison(names, since=since)) is not None
+        and (aligned := market_comparison(names, since=since, **end)) is not None
     ):
-        return tool_contract.market_comparison_answer(aligned, say)
+        return tool_contract.market_comparison_answer(aligned, say, until=until, date_first=True)
     found = [*{one.name: one for one in courses(names, every=True)}.values()]
     if len(found) < 2:
         raise NotHeld("analysis.another_name_needed", asked=found[0].name)
+    if until is not None:
+        found = list(courses_through(found, since, until))
     days = together(found).after(since)
     lately = days if since is not None else days.last(YEAR)
     lacks: list[Lack] = []
     subjects = [
-        Subject(one.name, one.title, _own(one, at, lately, lacks), {})
+        Subject(one.name, one.title, _own(one, at, lately, lacks, bounded=until is not None), {})
         for at, one in enumerate(found)
     ]
     index = _index(found)
@@ -91,26 +102,27 @@ def answer(
         leads.append(_led(_titled(subjects[at], index, say), first.title, say))
     over = {"days": len(days.sessions), "first": str(days.starts[0])}
     longer = len(days.sessions) > len(lately.sessions)
+    sentence = say(
+        "over",
+        first=str(lately.starts[0]),
+        last=str(lately.sessions[-1]),
+        days=len(lately.sessions),
+        came=_listed(came, say),
+        led=say("over_all", **over, said=_listed(leads, say)) if longer else _listed(leads, say),
+    )
     return Told(
-        sentence=say(
-            "over",
-            first=str(lately.starts[0]),
-            last=str(lately.sessions[-1]),
-            days=len(lately.sessions),
-            came=_listed(came, say),
-            led=say("over_all", **over, said=_listed(leads, say))
-            if longer
-            else _listed(leads, say),
-        ),
+        sentence=tool_contract.ending_first(say, sentence, lately.sessions[-1].item(), until),
         basis="OPEN_TO_OPEN" if days.opens else "CLOSE_TO_CLOSE",
         subjects=subjects,
         lacks=lacks,
         deceives=_deceives(found, subjects, days, since, say),
-        following=_following(found, subjects),
+        following=_following(found, subjects) if until is None else {},
     )
 
 
-def _own(one: Course, at: int, days: Together, lacks: list[Lack]) -> dict[str, Figure]:
+def _own(
+    one: Course, at: int, days: Together, lacks: list[Lack], *, bounded: bool
+) -> dict[str, Figure]:
     """What one came to over these days, its deepest fall in them, and how far it swung in the last
     year of them."""
     begun, ended, count = days.starts[0], days.sessions[-1], len(days.sessions)
@@ -123,10 +135,13 @@ def _own(one: Course, at: int, days: Together, lacks: list[Lack]) -> dict[str, F
         "return": rests(np.prod(moves) - 1.0),
         "deepest_fall_since": rests(-abs(maximum_drawdown(np.log(moves)))),
     }
-    if count >= YEAR:
-        year = days.last(YEAR)
+    if bounded or count >= YEAR:
+        window = days if bounded else days.last(YEAR)
         figures["volatility_annualized"] = Figure(
-            annualized_volatility(year.returns[:, at]), year.starts[0].item(), ended.item(), YEAR
+            annualized_volatility(window.returns[:, at]),
+            window.starts[0].item(),
+            ended.item(),
+            len(window.sessions),
         )
     else:
         lacks.append(Lack(one.name, "volatility_annualized", _sessions(YEAR), count))

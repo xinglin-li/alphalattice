@@ -60,8 +60,7 @@
   "docs/public-source/commands.md": {
    "code": {
     "\"market.price.columns.close\": \"The last price of #8bee35bf": 1,
-    "\"market.price.columns.symbol\": \"The symbol the s #59473a37": 1,
-    "alphalattice analyze table 'SELECT symbol, day,  #7700d938": 1
+    "\"market.price.columns.symbol\": \"The symbol the s #59473a37": 1
    },
    "inside": {
     "admission": 8,
@@ -81,7 +80,6 @@
     "goal_id": 1,
     "last_day": 2,
     "litigation_inventory": 1,
-    "made_by": 1,
     "next_cursor": 2,
     "next_left": 1,
     "omitted_sections": 213,
@@ -139,8 +137,7 @@
   "docs/site/prose/zh/guide/handbook/commands.md": {
    "code": {
     "\"market.price.columns.close\": \"The last price of #8bee35bf": 1,
-    "\"market.price.columns.symbol\": \"The symbol the s #59473a37": 1,
-    "alphalattice analyze table 'SELECT symbol, day,  #7700d938": 1
+    "\"market.price.columns.symbol\": \"The symbol the s #59473a37": 1
    },
    "inside": {
     "回执": 1,
@@ -160,15 +157,15 @@
  },
  "commands": {
   "activity refusals": "view_last_days",
-  "analyze compare": "names! since",
+  "analyze compare": "names! since until",
   "analyze foretell": "ahead names!",
   "analyze gap": "pair!",
-  "analyze look": "amount names! since",
-  "analyze relate": "names! since",
+  "analyze look": "amount names! since until",
+  "analyze relate": "names! since until",
   "analyze table": "keep_always rows_from! save_as steps",
   "automation set": "automation_enabled automation_package_ids declared_capital_usd person_asked person_confirmation person_question_code person_repeat question_id strategy_package_id",
-  "data ask": "experience_statement!",
-  "data take": "experience_statement first_day last_day table_fields table_format table_list table_names",
+  "data ask": "sql!",
+  "data take": "first_day last_day sql table_fields table_format table_list table_names",
   "direction keep": "direction_said!",
   "evidence quote": "filing_quotes filing_search_id!",
   "evidence search": "companies filing_phrases filing_question filing_years",
@@ -201,5 +198,8 @@
   "study run": "experience_hypothesis experiment_plan_hash! person_sentence recovery_task_hash recovery_task_id",
   "study show": "experiment_plan_hash portfolio_session task_id"
  },
- "why": {}
+ "why": {
+  "data ask": "The pages show questions in words and the SELECT itself, never the field a call gives it by, which is now named sql.",
+  "data take": "The pages show questions in words and the SELECT itself, never the field a call gives it by, which is now named sql."
+ }
 }

@@ -11,12 +11,12 @@
     "en": [
       "Does Exxon follow the market or the energy industry?",
       "How much does Nvidia fall on the market's worst days?",
-      "Does my strategy just follow the S&P 500?"
+      "How closely did Nvidia move with the market from 2024-07-01 until 2024-12-31?"
     ],
     "zh": [
       "埃克森美孚跟着大盘走，还是跟着能源板块走？",
       "大盘大跌的那几天，英伟达平均跌多少？",
-      "苹果和大盘的走势有多一致？"
+      "2024 年 7 月 1 日至 12 月 31 日，英伟达和大盘的走势有多接近？"
     ]
   },
   "takes": [
@@ -33,7 +33,8 @@
     ],
     "properties": {
       "names": {},
-      "since": {}
+      "since": {},
+      "until": {}
     }
   },
   "positional": "names",

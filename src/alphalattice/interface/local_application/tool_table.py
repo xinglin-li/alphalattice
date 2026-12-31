@@ -34,6 +34,7 @@ class ToolInputs:
     names: tuple[str, ...] | None = None
     since: str | None = None
     amount: float | None = None
+    until: str | None = None
 
 
 _FORM: Final[dict[str, dict[str, Any]]] = {
@@ -175,11 +176,11 @@ REQUIREMENTS: Final[dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     "BOOK_RISK": (("task_id",), ("beside", "task_id")),
     "DIRECTION_LIST": ((), ()),
     "ANALYZE_TABLE": (("rows_from",), ("keep_always", "rows_from", "save_as", "steps")),
-    "ANALYZE_COMPARE": (("names",), ("names", "since")),
+    "ANALYZE_COMPARE": (("names",), ("names", "since", "until")),
     "ANALYZE_FORETELL": (("names",), ("ahead", "names")),
     "ANALYZE_GAP": (("pair",), ("pair",)),
-    "ANALYZE_LOOK": (("names",), ("amount", "names", "since")),
-    "ANALYZE_RELATE": (("names",), ("names", "since")),
+    "ANALYZE_LOOK": (("names",), ("amount", "names", "since", "until")),
+    "ANALYZE_RELATE": (("names",), ("names", "since", "until")),
 }
 """The fields each operation needs, and every field it takes."""
 FIELDS: Final[dict[str, dict[str, Any]]] = {
@@ -192,9 +193,8 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
     "rows_from": {
         "type": "string",
         "description": (
-            "What the table begins from: the name of one kept here, a SELECT over "
-            "the views `data show` lists with `symbol` and `day` among its "
-            "columns, or the full path of a CSV or Parquet file."
+            "A table kept here by name, a SELECT over the views of `data show` "
+            "with `symbol` and `day`, or the full path of a CSV or Parquet file."
         ),
     },
     "steps": {
@@ -202,12 +202,13 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
         "items": {"type": "object"},
         "maxItems": 20,
         "description": (
-            "Steps in order: transform adds columns or declares a model "
-            "(made_by), describe reads columns, check reads coverage and counts "
-            "no look, sort groups by a signal, regress tests a signal (on) "
-            "against a forward return (outcome) with controls (beside), and test "
-            "compares outcomes or a sort by regime. Asked first, positions lays "
-            "out shares held by day (of), and curve sets an account's worth (of) "
+            "Steps in order, each by its `do`: transform, describe, check, sort, "
+            "regress or test; positions or curve only first. Transform adds "
+            "columns or declares a model (made_by); describe reads columns; check "
+            "reads coverage and counts no look; sort groups by a signal; regress "
+            "tests a signal (on) against a forward return (outcome) with controls "
+            "(beside); test compares outcomes or a sort by regime. Positions lays "
+            "out shares held by day (of); curve sets an account's worth (of) "
             "beside a fund."
         ),
     },
@@ -265,6 +266,15 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
         "type": "number",
         "exclusiveMinimum": 0,
         "description": ("Dollars put in at that close, to say what they are worth now."),
+    },
+    "until": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+        "description": (
+            "The ending close, inclusive (YYYY-MM-DD). Leave it out to use the "
+            "newest close. If the market was closed that day, the answer uses the "
+            "previous close and names it."
+        ),
     },
 }
 """The request fields a tool brings, each with its JSON schema."""
@@ -561,9 +571,10 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "missing requested outcome when the prices are present. When made_by "
                 "declares a language model and knowledge_ends, sort and test show the "
                 "earlier sample separately and judge only later sessions. A regime is "
-                "a binary state known at the day's close. A list sort with a sector "
-                "column shows the leading industry in its highest group. Regress "
-                "reports a daily-standardized signal slope, its same-sample "
+                "a binary state known at the day's close. A list sort gives the "
+                "fewest and the most names compared on one day (`names_a_day`), and "
+                "with a sector column the leading industry in its highest group. "
+                "Regress reports a daily-standardized signal slope, its same-sample "
                 "unadjusted slope, their signed ratio, and descriptive control "
                 "slopes."
             ),

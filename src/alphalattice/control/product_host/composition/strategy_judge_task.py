@@ -142,6 +142,8 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     ledger,
     said_in_scripts,
     start,
+    tell_tries,
+    tries_told,
     versions_held,
     versions_shown,
 )
@@ -931,6 +933,8 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         claim, untrue = claim_of(request, file)
         if untrue is not None:
             return untrue
+        if claim is not None:  # before the file is entered or read: its mark counts the most told
+            tell_tries(log, held, file.hash, claim.tried, actor=actor)
         of = read_list(file.universe)
         # The store may not have been told its index lists yet, or be told of newer ones only once
         # another writer is done: until then no list of it is settled.
@@ -955,7 +959,7 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
                 search=search,
             )
             went_on = _went_on(operations, file, trial, file_result(log, trial), open_goal)
-            return went_on | _told_late(log, trial, claim, went_on)
+            return went_on | _told_late(log, trial, file.hash, claim, went_on)
         entry = checked_entry(workspace, file, entered, goal, now_us, standing=trial)
         before, unknown = request.changed_from, None
         if kind is STRATEGY and before:
@@ -981,7 +985,7 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         made = enter(log, held, entry, actor=actor)
         standing = file_result(log, made.trial_id)
         answer = _went_on(operations, file, made.trial_id, standing, open_goal)
-        answer |= _told_late(log, made.trial_id, claim, answer)
+        answer |= _told_late(log, made.trial_id, file.hash, claim, answer)
         if standing is not None:
             return answer
         if kind is STRATEGY:
@@ -1028,16 +1032,43 @@ def claim_of(
     return Claim(said.source.strip(), public, said.yearly, costs, first, last, said.tried), None
 
 
+def _claim_part(name: str, kept: str | float | None, told: str | float) -> str:
+    """One part in which what is told of a strategy now is not what its scorecard keeps."""
+    slots = {"field": name, "told": told if isinstance(told, str) else f"{told:g}"}
+    if kept is None:
+        return str(worded("strategy_judge.claim_part_new", slots=slots))
+    slots["kept"] = kept if isinstance(kept, str) else f"{kept:g}"
+    return str(worded("strategy_judge.claim_part", slots=slots))
+
+
 def _told_late(
-    log: HostLog, trial: str, claim: Claim | None, answer: Mapping[str, Any]
+    log: HostLog, trial: str, file: str, claim: Claim | None, answer: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """The warning beside a try that stands without the claim its request tells: a scorecard is
-    written once, and what was entered with it never changes."""
-    if claim is None or entry_of(log, trial).claim is not None:
+    """The warning beside a try that stands without the claim its request tells, or with another:
+    a scorecard is written once, and what was entered with it never changes. The versions the
+    maker is said to have tried are the one part that counts at once, by the most ever told."""
+    if claim is None or (kept := entry_of(log, trial).claim) == claim:
         return {}
+    said = claim._asdict().items()
+    was = {} if kept is None else kept._asdict()
+    apart = {  # where it was seen is a name for it, and what is not said again stands
+        name: told for name, told in said if name != "source" and told not in {None, was.get(name)}
+    }
     code = "strategy_judge.claim_told_late"
-    late = {"code": code, "detail": str(worded(code))}
-    return {"warnings": [*answer.get("warnings", ()), late]}
+    slots: dict[str, object] = {}
+    if kept is not None:
+        if not apart:
+            return {}
+        code = "strategy_judge.claim_told_otherwise"
+        slots["parts"] = str(worded("report.strategy.claim_joint")).join(
+            _claim_part(name, was[name], told) for name, told in apart.items()
+        )
+    detail = str(worded(code, slots=slots))
+    if "tried" in apart and (most := max(was.get("tried") or 1, tries_told(log, file))) > 1:
+        detail += " " + str(
+            worded("strategy_judge.claim_tries_counted", slots={"tried": f"{most:,}"})
+        )
+    return {"warnings": [*answer.get("warnings", ()), {"code": code, "detail": detail}]}
 
 
 def _judgment_source(

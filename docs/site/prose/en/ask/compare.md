@@ -31,9 +31,11 @@ The 8.3 points are about twice the margin of 4.2, which is the standard error. A
 | Too few sessions | The two share fewer than 504 trading days, about two years |
 | Cannot be told | The one ahead is a strategy tested on today's companies, so its past looks better than it was |
 
-The verdict uses every day the two share. If you name a starting day, the returns shown first count from there.
+By default the verdict uses every day the two share. When you give a starting date, the test starts there too.
 
 ## What you can ask {#ways}
+
+Name both dates to compare returns and test the difference over that period. With only an ending date, the returns cover up to 252 trading days, and the long comparison uses all the days the two share up to that close.
 
 | To know | Say |
 | --- | --- |

@@ -755,8 +755,9 @@ RESEARCH_ROUTES = {
     "analyze table": [
         ("Which stocks fell out of this comparison?", "比较时哪些股票缺失了\uff1f"),
         (
-            "Did last month's losers bounce back in weak markets too?",
-            "上个月跌得最狠的股票\uff0c在弱市也会反弹吗\uff1f",
+            "Make a factor: last month's traded value over the past year's."
+            " Does it foretell next month's return?",
+            "做一个因子\uff1a最近一个月的成交额除以过去一年的成交额\uff0c看它能不能预测下个月的收益。",
         ),
         (
             "Which industry fills most of the highest score group?",
@@ -829,7 +830,7 @@ def test_the_right_family_is_among_the_first_three(
     for asked in FRONT:
         told = search_docs.answer(asked, cli.needs)
         named = {one.get("family") for one in told["found"]} | {*told.get("more", ())}
-        assert {"study", "feature"} & named, asked
+        assert {"analyze", "study", "feature"} & named, asked
 
 
 @pytest.mark.proves("local_application.a_task_leads_to_its_command_as_agents_say_it")

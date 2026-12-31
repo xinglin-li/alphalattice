@@ -256,3 +256,41 @@ def test_no_number_is_rounded_whether_it_comes_in_rows_or_in_a_file(tmp_path: Pa
                 assert type(first) is type(exact) or not isinstance(first, Decimal)
                 if at < len(expected) - 1:
                     assert column.iloc[1] == 1 if beside == "1" else pd.isna(column.iloc[1])
+
+
+@pytest.mark.proves("composition.a_table_is_taken_whole_through_the_host")
+def test_a_capped_data_ask_keeps_its_whole_result_through_the_take_owner(host) -> None:
+    request = SimpleNamespace(
+        operation="DATA_ASK", sql="SELECT range AS n FROM range(1004) ORDER BY n"
+    )
+    answer = data_question.read_sql(cast(Any, request), host, caller="HUMAN")
+    assert answer["summary"].startswith("1,004 rows found. 1,000 shown.")
+    assert (answer["total_rows"], answer["shown_rows"], len(answer["rows"])) == (1004, 1000, 1000)
+    whole = answer["whole_table"]
+    file = Path(whole["path"])
+    assert whole["columns"] == ["n"] and whole["rows"] == 1004
+    assert file.parent == host.workspace_session.workspace / "output" / "taken"
+    with duckdb.connect() as con:
+        kept = con.read_parquet(str(file)).fetchall()
+    assert kept[:1000] == [tuple(row) for row in answer["rows"]]
+    assert kept[-1] == (1003,)
+
+
+@pytest.mark.proves("composition.a_table_is_taken_whole_through_the_host")
+def test_a_capped_answer_past_the_file_bound_counts_without_writing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(sql_read, "TAKEN_ROWS", 4)
+    file = tmp_path / "answer.parquet"
+    with duckdb.connect() as session:
+        told = sql_read.answer(
+            session,
+            statement="SELECT range FROM range(7)",
+            root=tmp_path,
+            rows=2,
+            count_all=True,
+            file=file,
+        )
+    assert told["total_rows"] == 7 and told["shown_rows"] == 2
+    assert told["file_issue"] == {"code": "data_take.too_many_rows", "row_limit": 4}
+    assert not file.exists()

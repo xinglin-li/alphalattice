@@ -80,6 +80,7 @@ def read(
     locale: str = "en",
     since: Since = Since(date(2025, 12, 19), 1),  # noqa: B008 - a value that never changes
     heard: dict[str, dict[str, Any]] | None = None,
+    told: int = 1,
     **kept: Any,
 ) -> dict[str, Any]:
     """A scorecard as it reads, and in `heard` the facts each of its sentences was given."""
@@ -95,7 +96,7 @@ def read(
 
     return read_scorecard(
         KEPT | {"span": KEPT["span"] | {"sessions": sessions}} | kept,
-        StandingResult("blake3:a", lead, error, then, now, DAY, chance),
+        StandingResult("blake3:a", lead, error, then, now, DAY, chance, told=told),
         KeptShut(date(2026, 12, 21), exported=exported, opened=None),
         since,
         say=say,
@@ -194,7 +195,23 @@ def test_a_claimed_figure_is_followed_down_to_the_judged_one(locale: str) -> Non
     assert [float(re.match(r"[+-][\d.]+", part)[0]) for part in parts] == [5.0, 6.0, 1.0, 8.0]
     assert sum((5.0, 6.0, 1.0, 8.0)) == pytest.approx(31.2 - 11.2)
     assert "claim_left_todays_list" in heard and "claim_its_costs" not in heard
+    assert "claim_open_days" not in heard
     assert said["word"] == read(0.03, then=1, now=1)["word"]
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize("locale", ["en", "zh-CN"])
+def test_the_days_still_filled_at_the_open_are_said_beside_the_figure_they_are_in(
+    locale: str,
+) -> None:
+    """The first and the last day of a run have no close to be filled at, and what they earned at
+    the open is in the figure of the clock's step: how many they are stands beside its points."""
+    claim = claimed()
+    claim["priced_again"]["steps"][3]["days_at_the_open"] = 2
+    said = read(0.03, then=1, now=1, claim=claim, locale=locale)
+    (sentence,) = [one for one in said["in_words"] if "+8.0" in one]
+    beside = re.split("[;.\uff1b\u3002]", sentence.partition("+8.0")[2])[0]
+    assert {"en": "(2 of its days", "zh-CN": "其中 2 个交易日"}[locale] in beside, sentence
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
@@ -258,6 +275,18 @@ def test_the_tries_a_publisher_tells_raise_the_mark_of_his_file_alone() -> None:
     assert (within, beyond) == ("better", "cannot be told from luck")
     assert (heard["claim_borne"]["borne"], heard["claim_tried"]["tried"]) == (borne, "40")
     assert (heard["bar_told"]["number"], heard["bar_told"]["told"]) == ("1", "39")
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize("kept", [None, 1, 12, 40], ids=lambda one: f"kept-{one}")
+def test_the_most_tries_ever_told_are_the_ones_that_count(kept: int | None) -> None:
+    """A file entered as the only one its publisher tried, or as one nobody asked about, and said
+    later to be one of forty, is held to forty; told fewer afterwards, it still is."""
+    claim = {} if kept is None else {"claim": claimed(tried=kept)}
+    first, more = (read(0.04, then=1, now=1, told=told, **claim) for told in (1, 40))
+    assert first["word"] == ("better" if kept in {None, 1} else "cannot be told from luck")
+    assert more["word"] == more["word_today"] == "cannot be told from luck"
+    assert more["lead"]["needed_to_be_better"] == pytest.approx(bar(40, 2250) * 0.015)
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")

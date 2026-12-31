@@ -45,6 +45,8 @@ TAKES: Final[Mapping[str, tuple[str, ...]]] = {
 """What each block is asked with, a transform's in the order they are done."""
 FURTHEST: Final = 252
 """How many sessions ahead a return may run."""
+MONTH: Final = 21
+"""How many sessions stand for a month, and from where on a return ahead says what it counts."""
 _AHEAD: Final = re.compile(r"after_(\d{1,3})(_less_market)?")
 _OFTEN: Final = {
     "avg": "ts_mean",
@@ -101,6 +103,10 @@ class _Host:
     overlapping: bool = False
     market_advanced: bool = False
     market_from_seq: int | None = None
+    compared: dict[str, None] = field(default_factory=dict)
+    """Each signal whose names were ranked beside the whole list of their day."""
+    ahead: dict[str, int] = field(default_factory=dict)
+    """Each return ahead of a month or more a question asked for, with its sessions."""
     checks: dict[str, CheckState] = field(default_factory=dict)
 
     def checked(self, name: str, state: CheckState) -> None:
@@ -228,7 +234,7 @@ def answer(
             market_from_seq=host.market_from_seq,
         )
     card = _card(found, count_outcomes=not check_only)
-    first, deceives = _first(found), [*begun.notes, *_deceives(found, say)]
+    first, deceives = _first(found), [*begun.notes, *_deceives(host, found, say)]
     # all is worked out and nothing refuses the question from here: a look counted is a look told
     said = [{"do": do, **tell()} for do, tell in answers]
     warnings = []
@@ -393,6 +399,8 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
     for name in drivers:
         seen.driver(name)
     spans = seen.outcome(outcome).spans
+    if spans >= MONTH:
+        host.ahead[outcome] = spans
     beside = {"shape": found.shape, "outcome": outcome}
     origin = seen.made_by([*drivers, outcome])
     if step["do"] == "test":
@@ -420,6 +428,8 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
     groups = int(step.get("groups", min(5, len(found.names)) if len(found.names) > 1 else 5))
     if not 2 <= groups <= 10:
         raise NotHeld("table.groups_invalid", asked=groups)
+    if found.shape is Shape.LIST and len(drivers) == 1:
+        host.compared[drivers[0]] = None
     if origin is not None:
         return _model_sorted(host, found, seen, step, drivers, outcome, groups, origin, beside)
     sorts = blocks.sort(seen, drivers, outcome, groups=groups)
@@ -840,7 +850,7 @@ def _first(found: Table) -> list[dict[str, Any]]:
     return [{name: values[at] for name, values in shown.items()} for at in last]
 
 
-def _deceives(found: Table, say: Say) -> list[str]:
+def _deceives(host: _Host, found: Table, say: Say) -> list[str]:
     said = []
     for word in _DECEIVES:
         own = [
@@ -850,7 +860,13 @@ def _deceives(found: Table, say: Say) -> list[str]:
         ]
         if own:
             said.append(say(word, columns=", ".join(own)))
-    return [*said, say("current_list_only")] if found.shape is Shape.LIST else said
+    said += [say("ranked_across_the_list", signal=signal) for signal in host.compared]
+    said += [say("sessions_ahead", outcome=name, spans=n) for name, n in host.ahead.items()]
+    if found.shape is not Shape.LIST:
+        return said
+    last = int((found.places[0] == len(found.sessions) - 1).sum())
+    names, day = f"{len(found.names):,}", str(found.sessions[-1])
+    return [*said, say("not_each_days_list", names=names, last=f"{last:,}", day=day)]
 
 
 def _plain(value: Any) -> Any:

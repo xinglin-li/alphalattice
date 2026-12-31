@@ -21,6 +21,7 @@ from alphalattice.protocols.plugin_contract.readers import (
     MarketQuote,
     NotHeld,
     PriceWindows,
+    courses_through,
     further,
 )
 from alphalattice.protocols.plugin_contract.tool import (
@@ -30,6 +31,7 @@ from alphalattice.protocols.plugin_contract.tool import (
     Say,
     Subject,
     Told,
+    ending_first,
 )
 
 type Array = NDArray[np.float64]
@@ -51,13 +53,18 @@ FEW: Final = 63
 
 
 def holdings_question(
-    names: Sequence[str], *, since: str | None = None, amount: float | None = None
+    names: Sequence[str],
+    *,
+    since: str | None = None,
+    until: str | None = None,
+    amount: float | None = None,
 ) -> bool:
     """Whether the question asks only for the book's delivered positions."""
     return (
         len(names) == 1
         and names[0].strip().casefold() == "book"
         and since is None
+        and until is None
         and amount is None
     )
 
@@ -70,8 +77,9 @@ def answer(
     book_now: Callable[[], BookNow],
     last_filings: Callable[[str], tuple[Filing, ...]],
     since: str | None = None,
+    until: str | None = None,
     amount: float | None = None,
-    market_quote: Callable[[str], MarketQuote | None] | None = None,
+    market_quote: Callable[..., MarketQuote | None] | None = None,
 ) -> Told:
     """What has become of each thing named, side by side over the days all of them have.
 
@@ -82,10 +90,11 @@ def answer(
         book_now: The research positions selected for this answer.
         last_filings: A company's last filings.
         since: The day to count from, at its close; the last 252 sessions where left out.
+        until: The ending close; the newest one where left out.
         amount: Dollars put in at that close.
         market_quote: The local close of a single name on an asked-about market, where applicable.
     """
-    if holdings_question(names, since=since, amount=amount):
+    if holdings_question(names, since=since, until=until, amount=amount):
         try:
             delivered = book_now()
         except NotHeld as error:
@@ -98,11 +107,14 @@ def answer(
                 raise NotHeld(str(error), **(error.said | {"detail": say(key)})) from error
             raise
         return _holdings_only(delivered, say)
-    if len(names) == 1 and market_quote is not None and (quote := market_quote(names[0])):
-        return _quote(quote, say)
+    end = {} if until is None else {"since": since, "until": until}
+    if len(names) == 1 and market_quote is not None and (quote := market_quote(names[0], **end)):
+        return _quote(quote, say, until=until)
     found = courses(names)
     if isinstance(found, PriceWindows):
-        return _price_only(found, amount, say)
+        return _price_only(found, amount, say, until=until)
+    if until is not None:
+        found = courses_through(found, since, until)
     shared = reduce(np.intersect1d, [one.sessions for one in found])
     # from the first day all of them have a price on to the last
     priced = np.flatnonzero(np.all([one.on(shared).known() for one in found], axis=0))
@@ -131,19 +143,28 @@ def answer(
         if not figures:  # no close so far back, or no company of a Sector has one at both ends
             day = shared[base] if asked is None else asked
             lacks.append(Lack(one.name, "return", f"a close by {day}", int(one.known().sum())))
-        if 0 <= turn < last and np.isfinite(came := one.path(turn, last)[-1]):
+        earliest = max(base, 0) if until is not None else 0
+        if earliest <= turn < last and np.isfinite(came := one.path(turn, last)[-1]):
             days = shared[turn].item(), shared[-1].item()
             figures["return_this_year"] = Figure(float(came) - 1.0, *days, last - turn)
         else:
             needs, has = f"a close by {new_year}", int(one.known().sum())
             lacks.append(Lack(one.name, "return_this_year", needs, has))
-        moves, short = _moves(one)
-        swing, history = _swing_at_market(original)
+        window = one.on(shared[earliest:]) if until is not None else one
+        moves, short = _moves(window, bounded=until is not None)
+        if until is None:
+            swing, history = _swing_at_market(original)
+        else:
+            swing, history = _relative_volatility(window.daily(), window.sessions)
         subjects.append(
             Subject(one.name, one.title, figures | moves | swing, {"volatility_history": history})
         )
         lacks += short
-    held = _held(book_now) if any(one.kind in {"SHARE", "BOOK"} for one in own) else None
+    held = (
+        _held(book_now)
+        if until is None and any(one.kind in {"SHARE", "BOOK"} for one in own)
+        else None
+    )
     subjects = [
         Subject(
             told.name,
@@ -152,21 +173,23 @@ def answer(
             facts | told.facts,
         )
         for one, told in zip(own, subjects, strict=True)
-        for facts in [_facts(one, held, last_filings)]
+        for facts in [_facts(one, held, last_filings, until=until)]
     ]
     late = further(found, shared[-1])
     return Told(
-        sentence=_sentence(own, subjects, base, asked, say),
+        sentence=ending_first(
+            say, _sentence(own, subjects, base, asked, say), shared[-1].item(), until
+        ),
         basis="OPEN_TO_OPEN" if opens else "CLOSE_TO_CLOSE",
         subjects=subjects,
         lacks=lacks,
         deceives=_deceives(own, subjects, base, asked, late, say),
-        following=_following(own, held, base),
+        following=_following(own, held, base) if until is None else {},
         warnings=_live_history(own, shared[-1].item(), say),
     )
 
 
-def _price_only(found: PriceWindows, amount: float | None, say: Say) -> Told:
+def _price_only(found: PriceWindows, amount: float | None, say: Say, *, until: str | None) -> Told:
     """Describe what the prices did, with the source's close and its actual days."""
     subjects, sentences = [], []
     for share in found.shares:
@@ -212,10 +235,11 @@ def _price_only(found: PriceWindows, amount: float | None, say: Say) -> Told:
     first = str(found.shares[0].closes[0][0])
     last = str(found.shares[0].closes[-1][0])
     sentences.append(say("fallback_basis", first=first, last=last))
-    return Told(" ".join(sentences), "CLOSE_TO_CLOSE", subjects)
+    sentence = ending_first(say, " ".join(sentences), found.shares[0].closes[-1][0], until)
+    return Told(sentence, "CLOSE_TO_CLOSE", subjects)
 
 
-def _quote(one: MarketQuote, say: Say) -> Told:
+def _quote(one: MarketQuote, say: Say, *, until: str | None) -> Told:
     """Give the completed interval's price and source basis in the market's terms."""
     unit = "GBp" if (one.currency, one.scale) == ("GBP", 0.01) else one.currency
     basis = say(
@@ -237,7 +261,7 @@ def _quote(one: MarketQuote, say: Say) -> Told:
         basis=basis,
     )
     caveats = [say("market_quote_only")]
-    if one.day < one.through:
+    if until is None and one.day < one.through:
         caveats.insert(0, say("market_quote_missing", day=one.through))
     facts = {
         "market": one.market,
@@ -251,7 +275,7 @@ def _quote(one: MarketQuote, say: Say) -> Told:
         "price_basis": one.basis,
     }
     return Told(
-        sentence,
+        ending_first(say, sentence, one.day, until),
         "CLOSE_TO_CLOSE" if exchange_close else "DAY_END",
         [Subject(one.symbol, one.symbol, {}, {"market_quote": facts})],
         deceives=caveats,
@@ -324,7 +348,7 @@ def _deepest(path: Array) -> tuple[int, int]:
     return low, int(np.nanargmax(path[: low + 1]))
 
 
-def _moves(one: Course) -> tuple[dict[str, Figure], list[Lack]]:
+def _moves(one: Course, *, bounded: bool = False) -> tuple[dict[str, Figure], list[Lack]]:
     """How it moves: its last day among all its days, its swing, its deepest fall and its bad days
     and months; and what it has too few days for."""
     came, days, count = one.daily(), one.sessions, len(one.sessions)
@@ -349,19 +373,20 @@ def _moves(one: Course) -> tuple[dict[str, Figure], list[Lack]]:
         found["last_day_stands"] = Figure(stands, first, last, held)
     else:
         lacks += [Lack(one.name, name, "a price the session before", held) for name in _OF_A_DAY]
-    begun = max(0, count - 1 - YEAR)
+    span = max(2, count - 1) if bounded else YEAR
+    begun = max(0, count - 1 - span)
     year = one.path(begun, count - 1)
-    swing, fall = swing_and_fall(year, YEAR)
+    swing, fall = swing_and_fall(year, span)
     if swing is not None and fall is not None:
         low, high = _deepest(year)
         found["volatility_annualized"] = Figure(
-            swing, days[begun].item(), last, YEAR, swings_error(swing, year[1:] / year[:-1] - 1.0)
+            swing, days[begun].item(), last, span, swings_error(swing, year[1:] / year[:-1] - 1.0)
         )
         found["deepest_fall"] = Figure(
             -abs(fall), days[begun + high].item(), days[begun + low].item(), low - high
         )
     else:
-        needs, has = f"{YEAR + 1} sessions in a row", int(np.isfinite(year).sum())
+        needs, has = f"{span + 1} sessions in a row", int(np.isfinite(year).sum())
         lacks += [Lack(one.name, name, needs, has) for name in _OF_A_YEAR]
     ends = _month_ends(one)
     months = [
@@ -381,7 +406,7 @@ def _moves(one: Course) -> tuple[dict[str, Figure], list[Lack]]:
         lacks += [
             Lack(one.name, name, f"{MONTHS} whole months", len(months)) for name in _OF_MONTHS
         ]
-    if one.traded is not None:
+    if one.traded is not None and np.isfinite(one.traded).any():
         kept = np.flatnonzero(np.isfinite(one.traded))[-TRADED:]
         mean = float(one.traded[kept].mean())
         found["traded_a_day"] = Figure(mean, days[kept[0]].item(), last, len(kept))
@@ -562,7 +587,11 @@ def _holding_facts(held: BookNow) -> dict[str, Any]:
 
 
 def _facts(
-    one: Course, held: BookNow | None, last_filings: Callable[[str], tuple[Filing, ...]]
+    one: Course,
+    held: BookNow | None,
+    last_filings: Callable[[str], tuple[Filing, ...]],
+    *,
+    until: str | None = None,
 ) -> dict[str, Any]:
     """What is told beside the numbers: of a share its Sector, its last filings and its place in
     the book, and of the book its largest holding."""
@@ -571,6 +600,8 @@ def _facts(
     if one.kind != "SHARE":
         return {}
     told: dict[str, Any] = {} if one.sector is None else {"sector": one.sector}
+    if until is not None:
+        return told
     filings = [
         {
             "form": filing.form,

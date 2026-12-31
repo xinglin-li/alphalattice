@@ -176,15 +176,19 @@ def question_workspace(project: Path) -> Path | None:
     workspace that stands in it, else `workspaces/my-research`, which the question opens where it
     may (`may_open`); None where several stand, where the one or its record leads out of the
     project by a link, or where the folder is not one to open."""
-    folders = [project, *_folders(project), *_folders(project / "workspaces")]
-    standing = [one for one in folders if (one / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()]
-    if standing:
+    if standing := standing_workspaces(project):
         (one, *others), root = standing, project.resolve()
         own = (one, one / RESEARCH_WORKSPACE_MANIFEST_NAME)  # the record says where its data is
         inside = all(each.resolve().is_relative_to(root) for each in own)
         return one if inside and not others else None
     workspace = project / OWN_WORKSPACE
     return workspace if may_open(workspace) else None
+
+
+def standing_workspaces(project: Path) -> list[Path]:
+    """The research workspaces of a project: itself, its folders and those of `workspaces/`."""
+    folders = [project, *_folders(project), *_folders(project / "workspaces")]
+    return [one for one in folders if (one / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()]
 
 
 def _folders(folder: Path) -> list[Path]:

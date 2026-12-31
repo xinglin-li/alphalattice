@@ -16,11 +16,12 @@ import numpy as np
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.control.product_host.composition import tool_calls
+from alphalattice.control.product_host.composition import record_operations, tool_calls
 from alphalattice.control.product_host.composition.strategy_scorecards import file_called
 from alphalattice.control.product_host.verdicts import index_days
 from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.strategy_file import STRATEGY
+from alphalattice.foundation.data_layer.history_entries import EntryTry
 from alphalattice.foundation.data_layer.history_file_tries import Claim
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.runtime.file_lists import Lacks, NamedList
@@ -179,23 +180,43 @@ def a_file_that_cannot_be_read(tmp_path: Path, _m: Any) -> Told:
     return file_called(tmp_path, blake3_digest(b"mine")), "mine"
 
 
-def a_strategy_asked_of_a_curve(_: Path, _m: Any) -> Told:
+def asked_of_a_curve(name: str) -> Told:
     """Its kind is known by its name: nothing of it is opened to refuse it."""
     opened: list[str] = []
 
     def opens(*_asked: Any, **_how: Any) -> Any:
         opened.append("opened")
-        raise NotHeld("analysis.name_unknown", asked="strategy:mine")
+        raise NotHeld("analysis.name_unknown", asked=name)
 
     operations = SimpleNamespace(workspace_session=SimpleNamespace(workspace=None))
     with pytest.raises(NotHeld) as refused:
         tool_calls._taken(
-            *(opens, ("SHARE", "INDEX"), opens, {}, operations, ["strategy:mine"]),
+            *(opens, ("SHARE", "INDEX"), opens, {}, operations, [name]),
             read_book=opens,
             allow_missing_book=False,
             every=True,
         )
     return (str(refused.value), opened), ("analysis.kind_not_taken", [])
+
+
+def a_strategy_asked_of_a_curve(_: Path, _m: Any) -> Told:
+    """A judged file is none of the kinds it takes."""
+    return asked_of_a_curve("strategy:mine")
+
+
+def the_book_asked_of_a_curve(_: Path, _m: Any) -> Told:
+    """Nor is the running book, whose reading would open its days."""
+    return asked_of_a_curve("book")
+
+
+def the_tries_told_on_the_record(_: Path, _m: Any) -> Told:
+    """The page of all that was done holds a file to as many tries as its scorecard does."""
+    entry = EntryTry(
+        *("trial", "completed", "Seen", None, 0, 0.04, 0.015, 2250, None, None),
+        todays_members=False,
+    )
+    told = [record_operations._try_word(entry._replace(told=n), 1) for n in (1, 40)]
+    return told, [Word.BETTER, Word.LUCK]
 
 
 def a_table_of_another_exchange(_: Path, _m: Any) -> Told:
@@ -239,6 +260,8 @@ CAUSES: list[Callable[[Path, Any], Told]] = [
     a_held_name_without_a_close,
     a_file_that_cannot_be_read,
     a_strategy_asked_of_a_curve,
+    the_book_asked_of_a_curve,
+    the_tries_told_on_the_record,
     a_table_of_another_exchange,
     a_models_list_short_on_a_day,
 ]

@@ -32,6 +32,6 @@ A formula looks back at most 276 trading days, about a year.
 
 - It uses prices and volume, not company figures.
 - For split-adjusted prices, use a ratio or return. A formula can use a price level with inputs reconstructed on the share basis of each session.
-- Testing a factor takes a workspace with the S&P 500. With the Nasdaq-100 alone, [write the idea as a strategy](strategy.md) and test that.
+- Any list can test a factor across all its stocks. A test inside sectors takes a workspace with the S&P 500. To test a rule that holds what the factor puts first, [write a strategy](strategy.md).
 
 For price conventions, trial comparisons and requirements for daily use, see [Write and test a formula factor](https://alphalattice.dev/docs/guide/handbook/formula-factors.md). For a factor that needs code, see [Write a plugin](https://alphalattice.dev/docs/guide/handbook/plugins.md).

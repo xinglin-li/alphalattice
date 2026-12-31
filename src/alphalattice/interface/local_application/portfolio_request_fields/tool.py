@@ -23,20 +23,20 @@ class RequestFields(RequestFieldModel):
     rows_from: str | None = Field(
         default=None,
         description=(
-            "What the table begins from: the name of one kept here, a SELECT over "
-            "the views `data show` lists with `symbol` and `day` among its "
-            "columns, or the full path of a CSV or Parquet file."
+            "A table kept here by name, a SELECT over the views of `data show` "
+            "with `symbol` and `day`, or the full path of a CSV or Parquet file."
         ),
     )
     steps: tuple[dict[str, Any], ...] | None = Field(
         default=None,
         description=(
-            "Steps in order: transform adds columns or declares a model "
-            "(made_by), describe reads columns, check reads coverage and counts "
-            "no look, sort groups by a signal, regress tests a signal (on) "
-            "against a forward return (outcome) with controls (beside), and test "
-            "compares outcomes or a sort by regime. Asked first, positions lays "
-            "out shares held by day (of), and curve sets an account's worth (of) "
+            "Steps in order, each by its `do`: transform, describe, check, sort, "
+            "regress or test; positions or curve only first. Transform adds "
+            "columns or declares a model (made_by); describe reads columns; check "
+            "reads coverage and counts no look; sort groups by a signal; regress "
+            "tests a signal (on) against a forward return (outcome) with controls "
+            "(beside); test compares outcomes or a sort by regime. Positions lays "
+            "out shares held by day (of); curve sets an account's worth (of) "
             "beside a fund."
         ),
         max_length=20,
@@ -93,4 +93,13 @@ class RequestFields(RequestFieldModel):
         default=None,
         description=("Dollars put in at that close, to say what they are worth now."),
         gt=0,
+    )
+    until: str | None = Field(
+        default=None,
+        description=(
+            "The ending close, inclusive (YYYY-MM-DD). Leave it out to use the "
+            "newest close. If the market was closed that day, the answer uses the "
+            "previous close and names it."
+        ),
+        pattern="^\\d{4}-\\d{2}-\\d{2}$",
     )

@@ -68,7 +68,8 @@ class _Handle:
     def bring_on_use(self, brings: dict[str, Any], *, before: Callable[[], None]) -> None:
         self.brings, self.before = brings, before
 
-    def market_fact(self, _name: str, _read: Callable[[], bool]) -> bool:
+    def market_fact(self, name: str, _read: Callable[[], bool]) -> bool:
+        assert name == "corrections_marked"
         return True
 
     def bring(self, table: str, engine: object, stood: object) -> object:

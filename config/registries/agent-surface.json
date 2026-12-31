@@ -68946,6 +68946,113 @@
         ],
         "default": null
       }
+    },
+    "answer:DATA_ASK.file_issue": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:DATA_ASK.shown_rows": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:DATA_ASK.summary": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:DATA_ASK.total_rows": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:DATA_ASK.whole_table": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "option:analyze compare/--until": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:analyze look/--until": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:analyze relate/--until": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "refusal:analysis.until_after_close": {},
+    "refusal:analysis.until_before_since": {},
+    "request:Request.until": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
     }
   },
   "frozen_at": "802c4cda09d4a91472af21cb944c7be0c7f27509",

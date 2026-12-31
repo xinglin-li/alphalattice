@@ -21,7 +21,18 @@ alphalattice --workspace . plugin verify ex-p
 
 「做一个因子：最近一个月的成交额除以过去一年的成交额，看它能不能预测下个月的收益」
 
-可得到每只股票的因子值，并用后续收益检验。以下命令可创建并检查示例因子。
+以下命令先写下步骤，再算出这个指标并用之后的收益检验，适用于任意名单。
+
+```powershell
+$rows = 'SELECT symbol, day, sector, close, volume FROM price'
+$ask = '[{"do":"sort","by":"ts_sum(close*volume, 21) / ts_sum(close*volume, 252)","outcome":"after_21"}]'
+Set-Content steps.json $ask
+alphalattice --workspace . analyze table $rows --steps '@steps.json'
+```
+
+结果会说明该指标的排名与下个月收益的排名是否一致，能否用随机波动解释，以及结论有哪些局限。
+
+如果希望每日更新时都计算这个因子，可将它加入工作区。以下命令可创建并检查示例因子。
 
 ```powershell
 alphalattice --workspace . plugin new ex-f --kind factor

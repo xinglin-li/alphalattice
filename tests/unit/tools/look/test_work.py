@@ -141,7 +141,8 @@ def test_a_look_counts_the_last_252_sessions_and_the_year_so_far_beside_them() -
     assert figures["falls_of_5pct"] == 1
     since = one.figures["return"]
     assert (since.first, since.last, since.count) == (DAYS[-253].item(), date(2026, 12, 21), 252)
-    assert told.sentence.startswith("lately(252, 2026-12-21, then(one_came_swing_fall_in_them(")
+    assert told.sentence.startswith("through_close(2026-12-21)")
+    assert "lately(252, 2026-12-21, then(one_came_swing_fall_in_them(" in told.sentence
     year = one.figures["return_this_year"]
     assert (year.first, year.count) == (date(2025, 12, 31), len(DAYS) - 1 - NEW_YEAR)
     assert _values(_look(_course(), since="2026-01-05").subjects[0])["return_this_year"] == (
@@ -165,9 +166,8 @@ def test_a_young_share_has_no_swing_of_a_year_and_no_return_before_its_first_pri
     young = _course(first=NEW_YEAR + 100)
     lately = _look(young)
     assert lately.subjects[0].figures["return"].count == len(young.sessions) - 1 < 252
-    assert lately.sentence.startswith(
-        f"lately({len(young.sessions) - 1}, 2026-12-21, then(one_came("
-    )
+    assert lately.sentence.startswith("through_close(2026-12-21)")
+    assert f"lately({len(young.sessions) - 1}, 2026-12-21, then(one_came(" in lately.sentence
     assert "return_this_year" in {one.figure for one in lately.lacks}
     told = _look(young, since="2025-12-31")
     figures = _values(told.subjects[0])
@@ -176,7 +176,7 @@ def test_a_young_share_has_no_swing_of_a_year_and_no_return_before_its_first_pri
     left = ("return", "volatility_annualized", "deepest_fall")
     assert not {*left} & set(figures)
     assert {name: lacks[name] for name in left} == dict.fromkeys(left, has)
-    assert told.sentence.startswith("no_price_by(2025-12-31")
+    assert "no_price_by(2025-12-31" in told.sentence
     first = str(DAYS[NEW_YEAR + 100])
     assert told.following["since_its_first_day"]["since"] == first
 
@@ -440,3 +440,33 @@ def test_a_holdings_answer_reads_its_own_delivery_and_names_its_basis(check):
         (own,) = told.subjects
         assert own.facts.get("position_basis") == "CONDITIONAL_ESTIMATE"
         assert "holdings_proposed" in told.sentence
+
+
+@pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
+def test_a_historical_look_uses_the_requested_span_for_every_figure() -> None:
+    one = _course()
+    daily = one.worth[NEW_YEAR + 1 : NEW_YEAR + 5, 0] / one.worth[NEW_YEAR : NEW_YEAR + 4, 0] - 1
+    first = date(2025, 12, 31)
+    last = date(2026, 1, 6)
+    told = _look(one, since=first.isoformat(), until=last.isoformat())
+    figures = told.subjects[0].figures
+    assert figures["return"].value == pytest.approx(0.2)
+    assert figures["volatility_annualized"].value == pytest.approx(
+        np.std(daily, ddof=1) * np.sqrt(252)
+    )
+    assert all(figure.first is None or first <= figure.first for figure in figures.values())
+    assert all(figure.last is None or figure.last <= last for figure in figures.values())
+    weekend = _look(one, since=first.isoformat(), until="2026-01-04")
+    assert weekend.subjects[0].figures["return"].last == date(2026, 1, 2)
+    assert weekend.sentence.startswith("through_previous_close(2026-01-02, 2026-01-04)")
+
+
+@pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
+@pytest.mark.parametrize(
+    ("until", "code"),
+    [("2025-12-30", "analysis.until_before_since"), ("2027-01-01", "analysis.until_after_close")],
+)
+def test_a_historical_look_refuses_an_invalid_end_by_name(until: str, code: str) -> None:
+    with pytest.raises(NotHeld, match=code) as error:
+        _look(_course(), since="2025-12-31", until=until)
+    assert error.value.said["until"] == until

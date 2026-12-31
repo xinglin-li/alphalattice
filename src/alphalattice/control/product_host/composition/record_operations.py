@@ -1033,8 +1033,9 @@ def _taught(entry: Entry, came: GoalSubmission | None, language: Language) -> li
 
 def _files_of(one: EntryTry, files: int) -> int:
     """How many files a try's bar counts now that `files` were tried: a restored one's stays as
-    it was."""
-    return one.files_from_backup or max(files, one.held_to or 0)
+    it was. The versions its own maker is said to have tried are counted beside them, as its
+    scorecard counts them."""
+    return (one.files_from_backup or max(files, one.held_to or 0)) + one.told - 1
 
 
 def _try_word(one: EntryTry, files: int) -> Word | None:

@@ -31,10 +31,12 @@ Both answers come from the example workspace.
 ## Read the answer {#read}
 
 - **Return** includes dividends. The return by price alone stands beside it.
-- **Volatility and drawdown** cover the last 252 trading days, about one year. Name a day and the drawdown since then is given too.
+- **Volatility and drawdown** normally cover the last 252 trading days, about one year. When you give both dates, they cover the period you asked about.
 - **A strategy** is told after trading costs. The answer says which of its days are a backtest and which were run for real.
 
 ## What you can ask {#ways}
+
+Name both dates to see performance over a past period. The first date starts at its close, and the last date is included. If there was no close on the ending date, the answer uses the preceding close and names it.
 
 | To know | Say |
 | --- | --- |
@@ -67,7 +69,9 @@ These can be asked about since 0.3.4. Two shares from different markets [can be 
 
 - It describes the past and forecasts nothing. For the next days, ask [how far it may move](range.md).
 - Under 63 trading days, a return says little, and the answer tells you so.
-- A company outside your lists is fetched from Yahoo Finance when you ask, unless you turned the network off. The S&P 500 beside it is fetched too; if only the index does not arrive, the company's own figures are still given and the answer says the index is missing. A question waits about 20 seconds for prices, however many companies it names. Companies whose prices have arrived are answered, and the answer lists the others so you can ask again. When Yahoo cannot be reached or its answer is incomplete, Market History can answer a price-only question about US shares if it covers the full period. It provides up to 100 sessions, with the last regular-session trade as the close and the price available the following morning. Returns exclude dividends.
+- When you ask about a company outside your lists, AlphaLattice fetches its prices from Yahoo Finance if the workspace network is on.
+- An answer waits about 20 seconds for prices. It names any that did not arrive, so you can ask about them again.
+- If Yahoo prices are unavailable or incomplete, Market History can answer a question about US share prices when it covers the whole period. These answers exclude dividends.
 
 ## Ask next {#next}
 

@@ -23,10 +23,13 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.product_host.publication.goals import REVISIONS_READ, GoalStore
 from alphalattice.control.product_host.upgrades import goals_move, store_move
 from alphalattice.foundation.data_layer import history, private_store
+from alphalattice.foundation.data_layer.chain import id_of_row
+from alphalattice.foundation.data_layer.goal_record import ENTERED
 from alphalattice.foundation.data_layer.history_runtime import held, workspace_on_log
 from alphalattice.foundation.data_layer.log import HostLog, replay
 from alphalattice.foundation.data_layer.project import differences
 from alphalattice.foundation.data_layer.root import data_root
+from alphalattice.foundation.data_layer.upgrade import UpgradeEnded
 from alphalattice.interface.local_application.goals import (
     Goal,
     GoalCompletion,
@@ -35,6 +38,7 @@ from alphalattice.interface.local_application.goals import (
     GoalSubmission,
     declaration_hash,
 )
+from alphalattice.kernel.door import DECISIONS_DATABASE, Decisions
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.old_goal_folder import OldGoals, moving, on_the_log
 from tests.integration.product_host.upgrades.test_store_move import backed_up as backed_up
@@ -338,3 +342,36 @@ def test_a_file_of_the_goals_that_does_not_read_is_named_before_anything_moves(
     assert move is not None and move.plan is not None
     assert f"attribution/{OPEN}/00000009.json is no JSON document" in str(move.plan.refusal)
     assert broken.is_file() and old.folder.head(OPEN) is not None
+
+
+@pytest.mark.usefixtures("backed_up")
+@pytest.mark.parametrize("arrives", ["seed", "text", "yes"])
+def test_a_private_value_that_meets_another_ends_the_road_by_its_name(
+    served: Path, old: OldGoals, arrives: str
+) -> None:
+    """The computer has a committee's seed, a withheld text or a used yes of the same name already,
+    from a newer data root: the person is told the name and no value, and each stands as it was."""
+    name, other = UPDATE, "7" * 64
+    kind = private_store.SEED if arrives == "seed" else private_store.WITHHELD
+    door = Decisions(served / DECISIONS_DATABASE, uuid4)
+    if arrives == "yes":
+        name = fixture_digest("yes")
+        door.hold_relay(name, "relay", {"words": other, "nonce": "m"}, activation=False)
+    else:
+        if arrives == "text":
+            old.enter(ENDED, {"operation": "RUN", "said": KEY})
+            name = str(id_of_row("w", ENTERED, ENDED, 1))
+        private_store.keep(data_root(), "w", kind, {name: other})
+    move = the_road(served)
+    assert move is not None and move.plan is not None
+    move.admit(move.plan.plan_hash)
+
+    with pytest.raises(UpgradeEnded, match="Nothing was changed"):
+        move.run()
+
+    assert move.state == "ENDED" and f"{name} parts from the workspace's folder" in move.failure
+    assert not any(value in move.failure for value in (other, KEY, "5" * 64))
+    stands = door.relay(name) or {"words": private_store.kept(data_root(), "w", kind, name)}
+    assert stands["words"] == other
+    assert not {kind_of for kind_of, _ in events(held())} & {*goals_move.EVENTS}
+    assert old.folder.files("committees") and old.folder.files("relays")

@@ -102,6 +102,7 @@ from alphalattice.protocols.plugin_contract.readers import (
     MarketComparison,
     MatchedShare,
     NotHeld,
+    validate_until,
 )
 
 if TYPE_CHECKING:
@@ -417,6 +418,7 @@ def compare_markets(
     names: Sequence[str],
     *,
     since: str | None = None,
+    until: str | None = None,
     whole_history: bool = False,
     caller: OperationCaller = "SERVICE_AUTOMATION",
 ) -> MarketComparison | None:
@@ -436,13 +438,21 @@ def compare_markets(
     first_close = market_days.close_times(first.market, first.prices.sessions)
     second_close = market_days.close_times(second.market, second.prices.sessions)
     paired = close_pairs(first_close, second_close)
+    if until is not None:
+        last = validate_until(until, since, first.prices.sessions[-1].item())
+        kept = first.prices.sessions[paired.first] <= np.datetime64(last)
+        paired = ClosePairs(paired.first[kept], paired.second[kept], paired.cutoff[kept])
     try:
         start = np.datetime64(date.fromisoformat(since), "D") if since is not None else None
     except ValueError as error:
         raise NotHeld("analysis.day_invalid", asked=since) from error
     selection: slice | NDArray[np.bool_]
     if start is not None:
-        selection = first.prices.sessions[paired.first] >= start
+        first_days = first.prices.sessions[paired.first]
+        if until is not None and len(first_days):
+            at = max(0, int(np.searchsorted(first_days, start, side="right")) - 1)
+            start = first_days[at]
+        selection = first_days >= start
     else:
         selection = (
             slice(None)
@@ -505,6 +515,7 @@ def compare_markets(
         one - other if one is not None and other is not None else None,
         first.prices.sessions[left[new]],
         usd[new],
+        last_day=first.prices.sessions[left[-1]].item() if until is not None else None,
     )
 
 

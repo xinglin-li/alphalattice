@@ -87,7 +87,10 @@ def test_each_step_holds_the_ones_before_it_and_the_rest_is_not_explained() -> N
     assert steps[0]["yearly_return"] == whole.annualized_return
     assert [one["basis_points_a_side"] for one in steps] == [5.0, 5.0, 2.5, 2.5, 2.5]
     assert {(one["first"], one["last"]) for one in steps[1:4]} == {(claim.first, claim.last)}
-    assert asked == [days[50:-19]]
+    # What was formed on the last two of them is held after them, and earned nothing in them.
+    assert asked == [days[50:-21]]
+    held_to = [one.holding_end_session.isoformat() for one in held.market.points[50:-21]]
+    assert (steps[1]["sessions"], max(held_to)) == (len(held_to), claim.last)
     on_the_day = at_the_close(other).path.net_simple_returns(2)
     assert steps[-1]["sessions"] == len(on_the_day)
     between = sum(

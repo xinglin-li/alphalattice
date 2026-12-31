@@ -263,10 +263,12 @@ def _table(rows: list[dict[str, Any]], schema: Any) -> Any:
 def test_a_new_store_holds_none_of_the_tables_that_ended(tmp_path: Path) -> None:
     """Opened, bootstrapped or restored, a store makes no table of a family that moved."""
     from alphalattice.control.product_host.storage.backup import MOVED_TABLES
+    from alphalattice.foundation.market_data_ops.storage import company_sectors_move
 
     store = MarketDataRepository(tmp_path / "workspace")
     store.bootstrap(acquisition_manifest())
     with closing(store._connect()) as connection:
         declare_market_store(connection)
-        ended = (*MOVED_TABLES, "sector_reference_progress", "sector_reference_staging")
-        assert [table for table in ended if table_columns(connection, table)] == []
+        assert [table for table in MOVED_TABLES if table_columns(connection, table)] == []
+    # A backup made before the upgrade holds what of a list's sectors still waited, too.
+    assert {*company_sectors_move.TABLES} <= {*MOVED_TABLES}

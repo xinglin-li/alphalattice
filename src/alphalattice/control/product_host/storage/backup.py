@@ -203,6 +203,8 @@ MOVED_TABLES: Final = (
     "sector_classification_current",
     "sector_classification_revision",
     "sector_reference_receipt",
+    "sector_reference_progress",
+    "sector_reference_staging",
     "provider_adjusted_series_revision",
     "raw_bar_rebase",
     "current_universe_quality_admission",

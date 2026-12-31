@@ -1,4 +1,12 @@
 {
+  "through_close": {
+    "en": "The last date counted was {last}.",
+    "zh": "计算截至 {last}。"
+  },
+  "through_previous_close": {
+    "en": "The last date counted was {last}. The requested date {asked} had no usable close.",
+    "zh": "计算截至 {last}。请求的日期 {asked} 无可用的收盘数据。"
+  },
   "fallback_return": {
     "en": "{name} moved {came} by price and last closed at ${price}.",
     "zh": "{name} 的价格变动为 {came}，最后收于 {price} 美元。"

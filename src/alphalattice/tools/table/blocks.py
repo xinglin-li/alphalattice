@@ -565,6 +565,7 @@ def _sorted(found: Table, signals: Sequence[Panel], came: Panel, spans: int, gro
         told["spread"] = judged(daily, spans) if np.isfinite(daily).sum() >= 2 else None
     if found.shape is Shape.LIST:
         told |= _across(signals[0], came, held, spans, groups)
+        told["names_a_day"] = _names_a_day(signals[0], came)
         if "sector" in found.columns:
             told["highest_group_industry"] = _industry(found, held == groups - 1)
     return Sorted(_told(told), daily, spans)
@@ -573,6 +574,13 @@ def _sorted(found: Table, signals: Sequence[Panel], came: Panel, spans: int, gro
 def _group(days: Panel, rows: int) -> dict[str, float | int | None]:
     seen = days[np.isfinite(days)]
     return {"mean": float(seen.mean()) if len(seen) else None, "days": len(seen), "rows": rows}
+
+
+def _names_a_day(signal: Panel, came: Panel) -> dict[str, int] | None:
+    """The fewest and the most names set beside each other on one day."""
+    beside = (np.isfinite(signal) & np.isfinite(came)).sum(axis=1)
+    beside = beside[beside > 1]
+    return {"fewest": int(beside.min()), "most": int(beside.max())} if len(beside) else None
 
 
 def _industry(found: Table, top: NDArray[np.bool_]) -> dict[str, Any] | None:

@@ -83,7 +83,7 @@ def as_told(
     own_rate = Decimal(bps_per_side) if judged.path.net_native is None else None
     steps = [_step("judged", judged, slice(None), own_rate)]
     days = judged.market.formation_sessions
-    own, why = _claimed_days(claim, days)
+    own, why = _claimed_days(claim, judged.market)
     outside = _not_judged(claim, judged.market)
     if why is None:
         steps.append(_step("shared_days" if outside else "its_days", judged, own, own_rate))
@@ -118,14 +118,20 @@ def as_told(
     return said
 
 
-def _claimed_days(claim: Claim, days: Sequence[date]) -> tuple[slice, str | None]:
-    """Where the days a publisher's figure is over stand among the judged ones; all of them, with
-    why, where he named none or too few of them were judged for a yearly figure."""
+def _claimed_days(claim: Claim, market: ListMarket) -> tuple[slice, str | None]:
+    """Where the holdings a publisher's figure is of stand among the judged ones; all of them, with
+    why, where he named no days or too few of them were judged for a yearly figure. Each is formed
+    on or after his first day and has ended by his last, as the judge bounds its own span: what is
+    formed on the last day is held after it, and earned nothing in his figure."""
     if claim.first is None and claim.last is None:
         return slice(None), "not_said"
     first = date.min if claim.first is None else date.fromisoformat(claim.first)
     last = date.max if claim.last is None else date.fromisoformat(claim.last)
-    on = [at for at, day in enumerate(days) if first <= day <= last]
+    on = [
+        at
+        for at, point in enumerate(market.points)
+        if first <= point.formation_session and point.holding_end_session <= last
+    ]
     if len(on) < YEAR_OF_SESSIONS:
         return slice(None), "not_judged"
     return slice(on[0], on[-1] + 1), None
@@ -209,8 +215,8 @@ def _net(path: BookPath, bps_per_side: Decimal | None) -> FloatArray:
 
 def _step(name: str, held: Held, days: slice, bps_per_side: Decimal | None) -> dict[str, Any]:
     """What a book and its list earned a year on some of their days, each trade charged so much
-    (`_net`)."""
-    sessions = held.market.formation_sessions[days]
+    (`_net`): from the close the first was decided on to the open the last holding ended at."""
+    points = held.market.points[days]
     ours, listed = (
         evaluate_net_simple_return_path(
             net_simple_returns=_net(path, bps_per_side)[days],
@@ -222,9 +228,9 @@ def _step(name: str, held: Held, days: slice, bps_per_side: Decimal | None) -> d
         "step": name,
         "yearly_return": ours,
         "list": listed,
-        "first": sessions[0].isoformat(),
-        "last": sessions[-1].isoformat(),
-        "sessions": len(sessions),
+        "first": points[0].formation_session.isoformat(),
+        "last": points[-1].holding_end_session.isoformat(),
+        "sessions": len(points),
         **({} if bps_per_side is None else {"basis_points_a_side": float(bps_per_side)}),
     }
 

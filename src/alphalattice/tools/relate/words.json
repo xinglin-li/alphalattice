@@ -1,4 +1,12 @@
 {
+  "through_close": {
+    "en": "The last date counted was {last}.",
+    "zh": "计算截至 {last}。"
+  },
+  "through_previous_close": {
+    "en": "The last date counted was {last}. The requested date {asked} had no usable close.",
+    "zh": "计算截至 {last}。请求的日期 {asked} 无可用的收盘数据。"
+  },
   "cross_market_span": {
     "en": "{count} pairs through {cutoff} UTC. {one} {other} These closes follow different local clocks, so same-date moves are not simultaneous.",
     "zh": "截至 UTC {cutoff}，共配对 {count} 组收盘价。{one} {other} 两地收盘时间不同，同一日期的涨跌不能视为同时发生。",

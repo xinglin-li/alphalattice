@@ -886,6 +886,7 @@ def test_every_documented_command_line_parses(
         "factor": "formula_factor",
         "featurePlan": "1" * 64,
         "inputBinding": "1" * 64,
+        "rows": "price",
     }
     first_use_commands = {
         'alphalattice --workspace "<workspace>" session bind',

@@ -67,7 +67,7 @@ def test_each_command_is_as_its_page_was_last_read_against() -> None:
     held = user_pages.ledger(ROOT)["commands"]
     now = user_pages.commands(ROOT)
     assert user_pages.untold(ROOT, held, now) == []
-    changed = user_pages.untold(ROOT, held, now | {"analyze compare": "names! since until"})
+    changed = user_pages.untold(ROOT, held, now | {"analyze compare": "names! since"})
     assert len(changed) == 1
     for said in ("until", "prose/en/ask/compare.md", "prose/zh/ask/compare.md", "--why"):
         assert said in changed[0]

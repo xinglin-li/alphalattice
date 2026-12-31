@@ -20,6 +20,10 @@ from uuid import UUID
 import pytest
 
 from alphalattice.capabilities.domain_contracts import waits
+from alphalattice.capabilities.domain_contracts.runtime_resources import (
+    REQUESTS_RESOURCE,
+    runtime_json,
+)
 from alphalattice.control.product_host.composition import (
     committee,
     entry,
@@ -632,11 +636,16 @@ def test_a_changed_file_runs_only_once_it_is_judged(journey: SimpleNamespace) ->
 @pytest.mark.proves("product_host.a_first_use_on_the_nasdaq_100_ends_in_reviewed_positions")
 def test_a_study_on_the_small_list_is_refused_by_name(journey: SimpleNamespace) -> None:
     """A study measures a company against its sector, and this list's sectors are too small. The
-    way on is ready to run and answers the same question: a strategy's file."""
+    ways on are ready to run: first the same question of the whole list, as its command shows it,
+    then what a study needs, then a strategy's file."""
     assert journey.study["failure_code"] == "research_authoring.list_too_small"
+    (table,) = journey.study["next_requests"].values()
+    shown = runtime_json(REQUESTS_RESOURCE)["commands"]["analyze table"]["example"]["fields"]
+    assert table == {"operation": "ANALYZE_TABLE", **shown}
     ways = journey.study["next_commands"]
     assert list(ways) == ["new", "check"]
     assert ways["new"].endswith("strategy new question-1 --like strongest-twenty")
     assert ways["check"].endswith("strategy check question-1")
     said = journey.study["detail"]
-    assert said.index("strategy judge") < said.index("--list large")
+    order = [said.index(way) for way in ("`table`", "--list large", "strategy judge")]
+    assert order == sorted(order)

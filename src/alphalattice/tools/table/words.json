@@ -15,9 +15,19 @@
     "en": "{columns}: worked out from a file's columns, and right only as far as they are.",
     "zh": "{columns}：由文件中的数据计算，结果取决于源数据的准确性。"
   },
-  "current_list_only": {
-    "en": "Stocks taken from a current list are the ones that stayed, and a company that closed or was acquired before a list here first named it is missing. Both can overstate the results for stocks that fell.",
-    "zh": "从当前名单取样，只含留存至今的公司；在本机名单首次收录之前已倒闭或被并购的公司没有数据。两者都可能高估下跌股票的结果。"
+  "ranked_across_the_list": {
+    "en": "{signal}: each name is ranked beside the whole list of its day, not inside its industry, so a column that only picks an industry shows here too.",
+    "zh": "{signal}：每个交易日在全部股票之间排序，未在行业内部比较。如果这一列只是选中了某个行业，这里同样会显示出效果。"
+  },
+  "sessions_ahead": {
+    "en": "{outcome}: the return over the {spans} sessions after each day's close. Sessions are counted, not calendar months; 21 are about one month.",
+    "zh": "{outcome}：每个交易日收盘之后 {spans} 个交易日的收益。按交易日计数，不按自然月；21 个交易日约为一个月。",
+    "never_one": "It is said of 21 sessions or more."
+  },
+  "not_each_days_list": {
+    "en": "These are the table's {names} names, not each day's list; {last} have a row on its last day, {day}. Today's list holds the companies that stayed, and one gone before a list here first named it is missing. Both flatter the past, most for stocks that fell.",
+    "zh": "参与比较的是表中的 {names} 只股票，并非各历史日期当时的名单；其中 {last} 只在最后一日（{day}）仍有记录。当前名单只含留存至今的公司，在本机名单首次收录之前已倒闭或被并购的公司没有数据。两者都会美化历史结果，对下跌股票的影响最明显。",
+    "never_one": "A list holds 30 names or more."
   },
   "overlapping_forward_returns": {
     "en": "Forward returns from nearby sessions can share days. The number of rows is not a count of independent returns.",

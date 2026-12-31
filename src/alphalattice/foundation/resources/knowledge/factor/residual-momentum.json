@@ -39,6 +39,7 @@
   "zh": "上述对比经风险调整，未调整的收益未必更高。"
  },
  "use": [
+  "analyze table",
   "study run"
  ],
  "checked": "2026-12-25"

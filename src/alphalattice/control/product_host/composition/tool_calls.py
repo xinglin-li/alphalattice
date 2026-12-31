@@ -227,7 +227,7 @@ def _worked_out(
     names = given.get("names") or ()
     asks_book = "courses" in named and any(name.strip().casefold() == BOOK for name in names)
     stopped = tool == "look" and work.holdings_question(
-        names, since=given.get("since"), amount=given.get("amount")
+        names, since=given.get("since"), until=given.get("until"), amount=given.get("amount")
     )
     delivery: SelectedBook | NotHeld | None = None
 
@@ -296,6 +296,7 @@ def _worked_out(
                         operations,
                         caller=caller,
                         since=given.get("since"),
+                        until=given.get("until"),
                         say=partial(_said, tool),
                         used=uses.append,
                     )
@@ -424,12 +425,12 @@ def _taken(
     asks = tuple(
         dict.fromkeys(INDEX if one.strip().upper() == INDEX else one.strip() for one in names)
     )
+    for name in filter(of_a_list, asks):  # known by its name, so no course or book is opened
+        if kind_of(name) not in kinds:
+            raise NotHeld("analysis.kind_not_taken", asked=name, takes=list(kinds))
     mentions_book = any(name.casefold() == BOOK for name in asks)
     if mentions_book and (not allow_missing_book or len(asks) == 1) and not read_book().in_use:
         raise NotHeld("analysis.nothing_at_work", asked=BOOK)
-    for name in filter(of_a_list, asks):  # known by its name, so no course is opened
-        if kind_of(name) not in kinds:
-            raise NotHeld("analysis.kind_not_taken", asked=name, takes=list(kinds))
     companies = [name for name in asks if is_company(name)]
     if prepared_index(operations.workspace_session.workspace) is None:
         if (of_lists := [*filter(of_a_list, asks)]) and not (

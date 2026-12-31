@@ -80,7 +80,13 @@ def _request_argv(request: dict[str, Any], document: Path) -> list[str]:
     if operation == "STRATEGY_JUDGE" and fields.get("file_kind") == "model":
         fields = model_judgment_fields(fields)
     own = tool_lines.fields_of(name)
-    primary = {field for field in fields if field in own and own[field].document}
+    documents = [field for field in table["primary"] if field in own and own[field].document]
+    primary = fields.keys() & set(documents)
+    if primary and table["types"][documents[0]] == ["string"]:
+        # A path fills the text form with the file's bytes. A saved offer keeps the typed field.
+        offered = document.with_name(f"{document.stem}-offer.json")
+        offered.write_text(json.dumps({"next_requests": {"fixture": request}}), encoding="utf-8")
+        return [*name.split(), "--from", str(offered)]
     argv = tool_lines.line_of(name, {k: v for k, v in fields.items() if k not in primary}, None)
     if primary:
         end = argv.index("--") if "--" in argv else len(argv)

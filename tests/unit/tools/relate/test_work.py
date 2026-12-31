@@ -28,7 +28,13 @@ def _course(name: str, *daily: Any, **changes: Any) -> Course:
 SPY = _course("SPY", MARKET, kind="INDEX")
 
 
-def _relate(asked: Course, *beside: Course, names: Any = (), since: str | None = None) -> Any:
+def _relate(
+    asked: Course,
+    *beside: Course,
+    names: Any = (),
+    since: str | None = None,
+    until: str | None = None,
+) -> Any:
     """The Host's courses, asked once: the names, then SPY and the asked one's Sector."""
     held = {one.name: one for one in (asked, SPY, *beside)}
     sector = f"sector:{asked.sector}"
@@ -40,6 +46,7 @@ def _relate(asked: Course, *beside: Course, names: Any = (), since: str | None =
             held[one] for one in dict.fromkeys((*names, *also)) if beside and every
         ),
         since=since,
+        until=until,
     )
 
 
@@ -138,3 +145,14 @@ def test_what_explains_nothing_of_its_own_is_refused_by_name() -> None:
         with pytest.raises(NotHeld, match=f"analysis.{code}") as refused:
             _relate(*found, names=names)
         assert refused.value.said == {"asked": said}
+
+
+@pytest.mark.proves("tools.what_a_thing_moves_with_is_counted_once")
+def test_historical_relationship_uses_no_regressions_after_that_span() -> None:
+    first = _course("XOM", MARKET * 0.7 + OWN * 0.4)
+    told = _relate(first, since="2025-06-02", until="2026-05-31")
+    by_market = told.subjects[1].figures
+    cutoff = np.datetime64("2026-05-29").item()
+    assert all(figure.last == cutoff for figure in by_market.values())
+    assert "slope_change" not in by_market
+    assert told.sentence.startswith("through_previous_close(2026-05-29, 2026-05-31)")

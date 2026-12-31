@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:91f0cb47dd05fbf8d1abed633c8a1c2a697e5649277a0cc6e4db88f2290b4ed2",
+   "successor": "blake3:c6e9fb7c74f835259b556e4a41892c336c453679a23fde786617e3b08554f1cd",
+   "change": "A strategy file goes on each day when a company it names is held nowhere any more, and is kept only by names the workspace holds",
+   "reason": "No book, score or verdict worked out before moves; a day that was refused for such a name runs again. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:7bfd353d24e35671fce32499fcd1dbe59a11a6da0d1635ad79f32c815bd7e7a8",
+   "successor": "blake3:08dd206331ca03c383260eec3dfae1072ea70509ad8c15cc15bc94c1f5b1f166",
+   "change": "A strategy file goes on each day when a company it names is held nowhere any more, and is kept only by names the workspace holds",
+   "reason": "No book, score or verdict worked out before moves; a day that was refused for such a name runs again. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:c6a72ef29a2897d210034b1f0a80c2656a0c117159cd205681e0f065e82618d1",
+   "successor": "blake3:bfdbdb3606e577b384e3b60218ed5d3b4b9cb05e0bb3177c3742e133744eb72c",
+   "change": "A strategy file goes on each day when a company it names is held nowhere any more, and is kept only by names the workspace holds",
+   "reason": "No book, score or verdict worked out before moves; a day that was refused for such a name runs again. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:cba7b412f41653323ae8aa2385c1da337df6106095724b5efac4674c5383a3c5",
+   "successor": "blake3:d7ef6013e1e1d1dc61db08f5f47aa792f25f28608712c7ebd4f47c5d18a9beb6",
+   "change": "A strategy file goes on each day when a company it names is held nowhere any more, and is kept only by names the workspace holds",
+   "reason": "No book, score or verdict worked out before moves; a day that was refused for such a name runs again. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:fff84a80235b34f2db837cc745949f0c714a158cb7a9e9e192a9b6a56c7694a4",
+   "successor": "blake3:491070cf526089aba1a91800bfdc9e81fb3a2dd2d3db722c8bb01660dad69054",
+   "change": "A strategy file goes on each day when a company it names is held nowhere any more, and is kept only by names the workspace holds",
+   "reason": "No book, score or verdict worked out before moves; a day that was refused for such a name runs again. The development replay of this change against its base, run on a Mac, read ALL EQUAL over 12,668 records and 11 listings."
+  }
+ ]
+}

@@ -29,6 +29,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     SET_ENDED,
     SET_ENTERED,
     STARTS,
+    TOLD,
 )
 from alphalattice.foundation.data_layer.history_work_facts import CONCLUDED
 from alphalattice.foundation.data_layer.log import HostLog
@@ -148,6 +149,7 @@ _MEASURED: Final = (
 written, so a page reads its own tries and never every result of the metric. `came` is the try,
 and nothing where its result came after the set that asked it was ended. A bar is read as of
 `until`, where that set was ended or the goal closed, as the work's own page reads it."""
+_TOLD: Final = TOLD.format(file="json_extract(r.params, '$.file')")
 _FROM_BACKUP: Final = BACKUP_FILE_COUNT.format(trial="t.trial_id", until="asked.until")
 _TRIED: Final = (
     "asked AS MATERIALIZED (SELECT h.goal_id AS subject_id, coalesce(own.trial_id,"
@@ -171,6 +173,7 @@ _TRIED: Final = (
     " 'idea', iif(?8, (SELECT x.text FROM event_text x WHERE x.seq = asked.seq), NULL),"
     " 'asked_us', a.recorded_us,"
     f" 'files_from_backup', {_FROM_BACKUP},"
+    f" 'told', {_TOLD},"
     f" 'lead', {_MEASURED.format(names=(LEAD, RANKING))},"
     f" 'error', {_MEASURED.format(names=(LEAD_ERROR, RANKING_ERROR))},"
     f" 'sessions', {_MEASURED.format(names=(SESSIONS, RANKED_DAYS))},"
@@ -389,6 +392,8 @@ class EntryTry(NamedTuple):
     """What a strategy's file added to those judged before it, a year, with its error. Its
     scorecard alone says it; None where nobody read it, or it was not asked then."""
     files_from_backup: int | None = None
+    told: int = 1
+    """The most versions its maker was ever said to have tried, this one among them."""
 
 
 class EntryTask(NamedTuple):

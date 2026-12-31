@@ -115,7 +115,7 @@ def test_only_a_database_in_a_research_input_source_is_a_binding_copy(tmp_path):
 @pytest.mark.proves("market_data_ops.binding_names_a_copy_by_its_research_input_place")
 def test_an_input_goes_with_every_path_of_its_view() -> None:
     """Another process gets the name alone."""
-    dated = inputs.FrozenInput(BINDING, 4, 6, None, {}, None, None)
+    dated = inputs.FrozenInput(BINDING, 4, 6, None, {}, None, None, store=None)
     view = inputs.InputPath.of(Path("research-inputs"), dated)
     database = (view / blake3_filename(BINDING) / "source" / "x").with_name("market-data.duckdb")
     assert database.frozen is database.absolute().frozen is dated
@@ -125,7 +125,7 @@ def test_an_input_goes_with_every_path_of_its_view() -> None:
 @pytest.mark.proves("market_data_ops.an_inputs_moment_is_the_earlier_it_is_sealed_with")
 def test_an_input_nothing_dates_is_refused() -> None:
     """It is never read as of now."""
-    undated = inputs.FrozenInput(BINDING, None, None, None, {}, None, None)
+    undated = inputs.FrozenInput(BINDING, None, None, None, {}, None, None, store=None)
     with pytest.raises(DataError) as unknown:
         _ = undated.moment_us
     assert unknown.value.failure.code == "world_reads.input_moment_unknown"

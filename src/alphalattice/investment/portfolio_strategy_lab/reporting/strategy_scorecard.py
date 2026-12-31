@@ -111,7 +111,7 @@ def read_scorecard(
         since: The days since its bytes are first known to have stood as they are.
     """
     lead = None if standing.lead is None else Lead(standing.lead, standing.error)
-    whole, told = standing, told_tries(scorecard)
+    whole, told = standing, told_tries(scorecard, standing)
     standing = standing._replace(
         files_then=standing.files_then + told, files_now=standing.files_now + told
     )
@@ -152,7 +152,8 @@ def direction_of(
     not run."""
     if standing.lead is None:
         return None
-    lead, files = Lead(standing.lead, standing.error), standing.files_now + told_tries(scorecard)
+    lead = Lead(standing.lead, standing.error)
+    files = standing.files_now + told_tries(scorecard, standing)
     now = word(
         *(lead, files, scorecard["span"]["sessions"]),
         adds=adds_of(scorecard),
@@ -171,11 +172,13 @@ def _direction(
     return found | {"in_words": direction_words(found, say, partial(_points, say=say))}
 
 
-def told_tries(scorecard: Mapping[str, Any]) -> int:
-    """How many versions a strategy's publisher said to have tried before this one: they raise the
-    bar of this file alone, and are counted among no others."""
-    tried: int = (scorecard.get("claim") or {}).get("tried", 1)
-    return tried - 1
+def told_tries(scorecard: Mapping[str, Any], result: TryResult | StandingResult) -> int:
+    """How many versions a strategy's publisher said to have tried beside this one, by the most
+    that was ever told of it: they raise the bar of this file alone, and are counted among no
+    others."""
+    kept: int = (scorecard.get("claim") or {}).get("tried", 1)
+    most: int = max(kept, result.told)
+    return most - 1
 
 
 def _borne(lead: Lead, adds: Lead | None, sessions: int) -> int:
@@ -402,7 +405,8 @@ def read_try(
     mark it had to pass then and the one of today. Over less than a year the lead is the span's own
     and is never made a yearly one."""
     lead = None if result.lead is None else Lead(result.lead, result.error)
-    files_then, files_now = (files + told_tries(scorecard) for files in (files_then, files_now))
+    told = told_tries(scorecard, result)
+    files_then, files_now = files_then + told, files_now + told
     span = scorecard["span"]
     sessions = 0 if lead is None else span["sessions"]  # a file that did not run has none
     todays, adds = on_todays_members(scorecard), adds_of(scorecard)
@@ -640,7 +644,7 @@ def _in_words(
             say("native_scope"),
         ]
     if now is not then:
-        here = standing.files_now - told_tries(scorecard)
+        here = standing.files_now - told_tries(scorecard, standing)
         sentences.insert(
             1 + len(first),
             say("today", number=f"{here:,}", verdict=say(f"word_{now.name.lower()}")),
@@ -695,7 +699,7 @@ def _meant(
     scorecard: Mapping[str, Any],
     say: Callable[..., str],
 ) -> str:
-    span, told = scorecard["span"], told_tries(scorecard)
+    span, told = scorecard["span"], told_tries(scorecard, standing)
     if then is Word.TOO_SHORT:
         return say("short", missing=SPOKEN_FROM - span["sessions"])
     if then is Word.WORSE:
@@ -814,7 +818,10 @@ def claim_words(scorecard: Mapping[str, Any], say: Callable[..., str]) -> list[s
             "bps": f"{step.get('basis_points_a_side', 0):g}",
         }
         name = "its_costs_none" if step["step"] == "its_costs" and not claim.get("costs") else None
-        parts.append(say(f"claim_{name or step['step']}", **slots))
+        part = say(f"claim_{name or step['step']}", **slots)
+        if at_open := step.get("days_at_the_open"):  # they are in the figure these points are of
+            part += say("claim_open_days", days=f"{at_open:,}")
+        parts.append(part)
     joined = say("claim_joint").join(parts)
     words.append(say("claim_judged_steps" if rest is None else "claim_steps", steps=joined))
     for left in again["left_out"]:

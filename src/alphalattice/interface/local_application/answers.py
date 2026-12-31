@@ -946,6 +946,8 @@ class ExperienceSqlAnswer(_Answer):
     """One read-only SELECT's answer: its columns and rows, times in ISO form."""
 
     model_config = ConfigDict(extra="forbid")
+    summary: str | None = None
+    """When capped, the total and displayed row counts and the whole file or its limit."""
     columns: list[str]
     """The statement's column names, in order."""
     types: list[str] | None = None
@@ -954,6 +956,14 @@ class ExperienceSqlAnswer(_Answer):
     """Its first rows, at most 1,000, each cell in JSON's types."""
     truncated: bool
     """Whether the statement had more rows than were given."""
+    total_rows: int | None = None
+    """The whole row count, when the preview was capped."""
+    shown_rows: int | None = None
+    """How many rows the preview shows, when capped."""
+    whole_table: dict[str, Any] | None = None
+    """When exported, the workspace file's path, column names and row count."""
+    file_issue: dict[str, Any] | None = None
+    """Why no file was written, with the row limit when exceeded."""
     notes: list[str]
     """What the answer must be read with, such as from when a list is known."""
     network_use: dict[str, Any] | None = None
@@ -1423,7 +1433,7 @@ class StrategyJudgeAnswer(_Answer):
     with the ones before it, what its list earned the same way, the steps `left_out` with why, and
     how much of the publisher's figure is `not_explained`. Where that figure is over days that
     were not judged here, `not_compared` names them and no part of the gap is laid to them. It is
-    no verdict."""
+    no verdict. It stays as it was first told; the most versions ever told raise the mark."""
     tries_borne: int | None = None
     """For such a strategy, the most tries among which its lead would still pass: 0 where it does
     not as the only one, and 100 for a hundred or more."""

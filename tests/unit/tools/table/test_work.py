@@ -211,6 +211,69 @@ def test_a_question_is_answered_in_one_call_and_its_table_begins_the_next():
     assert host.looked == [1, 1]
 
 
+SHARE = "ts_sum(close*volume, 21) / ts_sum(close*volume, 252)"
+
+
+def _traded(host: Host, foretells: float) -> None:
+    """Shares of one price whose volume drifts, and whose returns follow the last month's share of
+    the year's by so much."""
+    rng = np.random.default_rng(1230)
+    drift = np.cumsum(rng.normal(0.0, 0.05, host.returns.shape), axis=0)
+    volume = np.exp(drift - 0.5 * drift.mean(axis=0))
+    summed = np.vstack([np.zeros(volume.shape[1]), np.cumsum(volume, axis=0)])
+    share = (summed[252:] - summed[231:-21]) / (summed[252:] - summed[:-252])
+    ranks = share.argsort(axis=1).argsort(axis=1) / share.shape[1] - 0.5
+    host.returns = rng.normal(0.0, 0.02, host.returns.shape)
+    host.returns[252:] += foretells * ranks[:-1]
+    rows = host.rows
+
+    def priced(source: str, **how: Any) -> TableRows:
+        found = rows(source, **how)
+        ours = {
+            "close": TableColumn(np.full(len(found.columns["day"].values), 50.0)),
+            "volume": TableColumn(volume[FIRST : host.last].ravel()),
+        }
+        return replace(found, columns={**found.columns, **ours})
+
+    host.rows = priced
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+@pytest.mark.parametrize(
+    ("foretells", "stands", "lang", "says"),
+    [
+        pytest.param(
+            0.004,
+            True,
+            "en",
+            ("not inside its industry", "the 21 sessions after", "table's 100 names", "100 have"),
+            id="planted",
+        ),
+        pytest.param(
+            0.0,
+            False,
+            "zh-CN",
+            ("未在行业内部比较", "21 个交易日的收益", "100 只股票", "其中 100 只"),
+            id="noise",
+        ),
+    ],
+)
+def test_a_factor_is_tried_on_any_list_in_one_step(foretells, stands, lang, says):
+    """A hundred names in two industries: what was planted is found, noise is turned down, and the
+    answer says what it compared, over how long, of which names and at which look."""
+    host = Host(names=100)
+    _traded(host, foretells)
+    step = {"do": "sort", "by": SHARE, "outcome": "after_21"}
+    told = host.ask(PRICE, step, lang=lang)
+    (sort,) = told["found"]
+    assert (sort["rank_correlation"]["stands"], sort["spread"]["stands"]) == (stands, stands)
+    assert sort["names_a_day"] == {"fewest": 100, "most": 100}
+    assert sort["rank_correlation"]["days"] == LAST - FIRST - 251
+    assert (told["looks"], sort["spans"]) == (1, 21)
+    for part in says:
+        assert sum(part in one for one in told["deceives"]) == 1, (part, told["deceives"])
+
+
 @pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
 def test_a_table_whose_rows_are_gone_is_made_again_by_its_own_steps():
     """Its second table too, though that one's name stands for nothing any more."""

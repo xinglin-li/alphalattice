@@ -145,7 +145,7 @@ def _taken(
         "sector_revision": one["sector_revision"],
         "receipt_hash": one["receipt_hash"],
         "read_us": read_us,
-        "listings": len(answers) or one["listing_count"],
+        "listings": one.get("listing_count", len(answers)),
     }
     text = sector_readings.written(answers) if answers else None
     return _event(sector_readings.TAKEN, manifest, attrs, one["at_us"] or read_us) | {"text": text}
@@ -182,6 +182,44 @@ alike, and the two queries. An event's companies are read as one map: joined to 
 the whole text, which for a list of 5,000 is more than a session may take."""
 
 
+_WAITS: Final = {
+    _RECEIPT: (
+        "SELECT manifest_revision, sector_revision, receipt_hash, epoch_us(observed_at),"
+        " listing_count FROM {}",
+        "SELECT subject, attrs ->> 'sector_revision', attrs ->> 'receipt_hash', occurred_us,"
+        " CAST(attrs ->> 'listings' AS INTEGER)"
+        f" FROM event WHERE type = '{sector_readings.TAKEN}'"
+        " AND attrs ->> 'receipt_hash' IS NOT NULL",
+    ),
+    _WAITING: (
+        "SELECT manifest_revision, listing_id, provider, provider_symbol, sector_name, sector_key,"
+        " payload_hash, evidence_hash, epoch_us(retrieved_at) FROM {}",
+        "SELECT subject, one ->> 'listing_id', one ->> 'provider', one ->> 'provider_symbol',"
+        " one ->> 'sector_name', one ->> 'sector_key', one ->> 'payload_hash',"
+        " one ->> 'evidence_hash', CAST(one ->> 'retrieved_at' AS BIGINT) FROM (SELECT subject,"
+        " unnest(from_json(text, '[\"JSON\"]')) AS one FROM event"
+        f" WHERE type = '{sector_readings.WAITING}')",
+    ),
+    _PROGRESS: (
+        "SELECT manifest_revision, status, {1}, epoch_us(retry_after_at), epoch_us(updated_at)"
+        " FROM {0} WHERE status <> 'COMPLETED'",
+        "SELECT subject, attrs ->> 'status', attrs ->> 'failure_code',"
+        " CAST(attrs ->> 'retry_us' AS BIGINT), occurred_us"
+        f" FROM event WHERE type = '{sector_readings.DEFERRED}'",
+    ),
+}
+"""What each told table says, and what the events do: the sets a list took, by their receipts, the
+answers it has not used yet, and the refreshes that were put off, each with when it is due."""
+
+
+def _held(store: Any, table: str) -> store_move.Digest:
+    """What an old table says; nothing where the store has none."""
+    columns = {name for name, _ in table_columns(store, table)}
+    why = "failure_code" if "failure_code" in columns else "NULL::VARCHAR"
+    rows = _WAITS[table][0].format(table, why) if columns else "SELECT 1 WHERE false"
+    return store_move.digest(store, rows)
+
+
 def proof(moving: Moving) -> Iterator[tuple[store_move.Digest, store_move.Digest]]:
     """Every change ever said, in the store and in what was laid down."""
     changes = company_sectors.OLD[1]
@@ -206,10 +244,11 @@ def proof(moving: Moving) -> Iterator[tuple[store_move.Digest, store_move.Digest
 
 def proof_told(moving: Moving) -> Iterator[tuple[store_move.Digest, store_move.Digest]]:
     """What each company's sector stands as in its list, in the store and by the event that names
-    its answer."""
+    its answer; then what each list took, was answered and has not used, and put off."""
     with moving.source() as store:
         if company_sectors.held_before(store) is None:
             return
+        held = [_held(store, table) for table in _WAITS]
         current = _with_ids(store, company_sectors.OLD[0])
     with store_move.beside(
         current=current,
@@ -222,6 +261,8 @@ def proof_told(moving: Moving) -> Iterator[tuple[store_move.Digest, store_move.D
             store_move.digest(both, old.format(said)),
             store_move.digest(both, new.format(said, sector_readings.TAKEN)),
         )
+        for old_rows, (_, told) in zip(held, _WAITS.values(), strict=True):
+            yield old_rows, store_move.digest(both, told)
 
 
 def _with_ids(store: Any, table: str) -> pa.Table:

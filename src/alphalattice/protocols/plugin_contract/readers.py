@@ -27,6 +27,24 @@ class NotHeld(ValueError):
         """What the refusal says beside its code: the name asked, the nearest that stand."""
 
 
+def validate_until(until: str, since: str | None, newest: date) -> date:
+    """Check the requested end before selecting any historical figures."""
+    try:
+        end = date.fromisoformat(until)
+    except ValueError as error:
+        raise NotHeld("analysis.day_invalid", asked=until) from error
+    if since is not None:
+        try:
+            start = date.fromisoformat(since)
+        except ValueError as error:
+            raise NotHeld("analysis.day_invalid", asked=since) from error
+        if end < start:
+            raise NotHeld("analysis.until_before_since", until=until, since=since)
+    if end > newest:
+        raise NotHeld("analysis.until_after_close", until=until, newest=newest.isoformat())
+    return end
+
+
 @dataclass(frozen=True, slots=True)
 class MarketQuote:
     """One completed daily quote, in the source's own unit."""
@@ -99,6 +117,8 @@ class MarketComparison:
     sessions: NDArray[np.datetime64]
     usd_worth: NDArray[np.float64]
     """The paired return series, with both legs advanced and only dated USD marks."""
+    last_day: date | None = None
+    """The last session date on the first listing?s clock for a historical window."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -407,6 +427,16 @@ class Course:
             price=None if self.price is None else self.price[rows],
             traded=None if self.traded is None else self.traded[rows],
         )
+
+
+def courses_through(found: Sequence[Course], since: str | None, until: str) -> tuple[Course, ...]:
+    """Keep the original trading clocks and only sessions through the requested day."""
+    newest = max(one.sessions[-1] for one in found).item()
+    end = np.datetime64(validate_until(until, since, newest), "D")
+    kept = tuple(one.on(one.sessions[one.sessions <= end]) for one in found)
+    if not all(len(one.sessions) for one in kept):
+        raise NotHeld("analysis.no_day_in_common")
+    return kept
 
 
 @dataclass(frozen=True, slots=True)

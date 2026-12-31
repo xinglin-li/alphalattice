@@ -273,7 +273,7 @@ def _word(judge: Judge, scorecard: Mapping[str, Any], standing: StandingResult) 
     result = judge.result(dict(scorecard), standing.scorecard)
     read = judge.read_try(
         scorecard,
-        TryResult(standing.scorecard, result.lead, result.error),
+        TryResult(standing.scorecard, result.lead, result.error, told=standing.told),
         files_then=standing.files_then,
         files_now=standing.files_now,
     )

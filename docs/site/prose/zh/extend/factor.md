@@ -32,6 +32,6 @@ description: 用价格和成交量写一个公式，检验它能否预测之后�
 
 - 只使用价格和成交量，不使用财务数据。
 - 使用拆股调整后的价格时，请采用比率或收益率。如按各交易日当时的股份基准重建数据，公式可使用价格水平。
-- 检验因子需要包含标普 500 的工作区。只有纳斯达克 100 时，可以把想法[写成策略](strategy.md)检验。
+- 任意股票池都可以在全部股票之间检验因子，行业内检验需要包含标普 500 的工作区。要检验按因子选股的持仓规则，可以[写成策略](strategy.md)。
 
 价格口径、试验比较及每日启用条件见[编写并检验公式因子](https://alphalattice.dev/docs/zh/guide/handbook/formula-factors.md)。需要写代码的因子，见[编写插件](https://alphalattice.dev/docs/zh/guide/handbook/plugins.md)。

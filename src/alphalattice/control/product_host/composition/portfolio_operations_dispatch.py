@@ -19,6 +19,10 @@ from uuid import UUID
 from pydantic import ValidationError
 
 from alphalattice.capabilities.domain_contracts import spans
+from alphalattice.capabilities.domain_contracts.runtime_resources import (
+    REQUESTS_RESOURCE,
+    runtime_json,
+)
 from alphalattice.capabilities.domain_contracts.source_identity import (
     source_role_acquisition,
 )
@@ -170,6 +174,12 @@ _MEASURED_BY_SECTOR = frozenset(
 """Where a study or a trained strategy begins: each measures a company against its sector."""
 
 
+def _over_the_whole_list() -> dict[str, object]:
+    """The call that asks a factor or a sign of a list of any size: its command's own example."""
+    shown = runtime_json(REQUESTS_RESOURCE)["commands"]["analyze table"]["example"]
+    return {"operation": "ANALYZE_TABLE", **shown["fields"]}
+
+
 class PortfolioOperationsDispatch(_PortfolioOperationsCore):
     """One request's execution: delivery, observation, memory and the Host's own operations."""
 
@@ -268,6 +278,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     {
                         "status": "REFUSED",
                         "failure_code": "research_authoring.list_too_small",
+                        "next_requests": {"table": _over_the_whole_list()},
                         "next_commands": self.judge_task.instead_of_a_study(),
                     }
                 )

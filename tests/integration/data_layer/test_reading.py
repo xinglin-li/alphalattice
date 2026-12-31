@@ -1431,8 +1431,10 @@ def test_an_agent_statement_is_one_select_answered_with_no_file_network_or_path(
         answered = reader.read("sql", statement=f"SELECT dividend, total_return {where}")
         assert answered["rows"] == [[dividend, total_return]]
         assert answered["notes"] == [sql_read.ONE_DAYS]
-        own = reader.read("sql", statement=f"SELECT sum(total_return) AS total_return {where}")
-        assert own["notes"] == [], "the statement's own column by that name is not the day's"
+        aggregate = reader.read("sql", statement=f"SELECT max(total_return) AS level {where}")
+        assert aggregate["notes"] == [sql_read.ONE_DAYS]
+        own = reader.read("sql", statement=f"SELECT sum(close) AS total_return {where}")
+        assert own["notes"] == [], "this alias does not read the daily return"
         assert "since" in reader.read("surface")["market"]["price"]["columns"]
         dated = reader.read("sql", statement=f"SELECT since {where}")
         assert dated["rows"] == [[since]]
@@ -1465,7 +1467,10 @@ def test_an_agent_statement_is_one_select_answered_with_no_file_network_or_path(
         read = reader.read("sql", statement=asked)
         assert read["rows"] == words
         assert read["truncated"] == ("range(1500)" in asked)
-        assert bool(read["notes"]) == ("FROM member" in asked), "a list says from when it is known"
+        daily_notes = read["notes"].count(sql_read.ONE_DAYS)
+        assert daily_notes == int("total_return" in asked)
+        list_notes = [note for note in read["notes"] if note != sql_read.ONE_DAYS]
+        assert bool(list_notes) == ("FROM member" in asked), "a list says from when it is known"
         return
     with pytest.raises(DataError) as refused:
         reader.read("sql", statement=asked)

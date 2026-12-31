@@ -22,6 +22,8 @@ Exxon followed energy, hardly the market. It even held steady on the days the S&
 
 ## What you can ask {#ways}
 
+Name the start and end dates to see how daily returns moved together during a past period. With only an ending date, it uses up to 252 trading days through that date.
+
 | To know | Say |
 | --- | --- |
 | How it behaves in a sell-off | How much does Nvidia fall on the market's worst days? |

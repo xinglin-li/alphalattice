@@ -137,19 +137,20 @@
     "zh": "比较几只股票、基金或策略在相同日期的表现，并判断差异是否显著。"
    },
    "en": [
-    "Which has been worth holding these three years, JPMorgan or Bank of America?",
     "Did my strategy really do better than the S&P 500?",
-    "Which swings more, Nvidia or Tesla?"
+    "Which swings more, Nvidia or Tesla?",
+    "Which gained more, Apple or Microsoft, from 2025-03-01 through 2025-07-31?"
    ],
    "zh": [
-    "摩根大通和美国银行，三年来谁更值得拿？",
     "我的策略真的比标普 500 好吗？",
-    "英伟达和特斯拉，谁的波动更大？"
+    "英伟达和特斯拉，谁的波动更大？",
+    "2025 年 3 月 1 日至 7 月 31 日，苹果与微软哪只涨得更多？"
    ],
    "tasks": [
     "compare the returns of two or more stocks, funds or an index since a date and test whether the difference is real",
     "total return, volatility and maximum drawdown of several stocks since a date, dividends reinvested",
-    "did A outperform B"
+    "did A outperform B",
+    "which of two stocks gained more over a past date range or ending on a date"
    ],
    "example": {
     "fields": {
@@ -157,7 +158,8 @@
       "JPM",
       "BAC"
      ],
-     "since": "2023-12-22"
+     "since": "2023-12-22",
+     "until": "2026-06-30"
     }
    },
    "instead": {
@@ -278,26 +280,28 @@
     "zh": "查看一只股票、基金或在用策略的历史表现：收益、波动和最大回撤。"
    },
    "en": [
-    "How much is Nvidia up this year?",
     "If I had put $10,000 in Microsoft three months ago, what is it worth?",
-    "Is Nvidia more volatile than usual?"
+    "Is Nvidia more volatile than usual?",
+    "How much did Nvidia gain from 2025-05-01 to 2025-09-20?"
    ],
    "zh": [
-    "英伟达今年涨了多少？",
     "三个月前买一万美元微软，现在值多少？",
-    "英伟达最近的波动比平时大吗？"
+    "英伟达最近的波动比平时大吗？",
+    "英伟达从 2025 年 5 月 1 日到 9 月 20 日涨了多少？"
    ],
    "tasks": [
     "one stock's total return, volatility and maximum drawdown this year or since a date",
     "one stock's total return since a year, its worst falls and the growth of an amount",
-    "how has a stock performed"
+    "how has a stock performed",
+    "the return or drawdown of one stock between an earlier starting date and an ending close"
    ],
    "example": {
     "fields": {
      "names": [
       "NVDA"
      ],
-     "since": "2025-12-24"
+     "since": "2025-12-24",
+     "until": "2026-06-30"
     }
    },
    "instead": {
@@ -335,21 +339,24 @@
    "en": [
     "Does Exxon follow the market or the energy industry?",
     "How much does Nvidia fall on the market's worst days?",
-    "Does my strategy just follow the S&P 500?"
+    "How closely did Nvidia move with the market from 2024-07-01 until 2024-12-31?"
    ],
    "zh": [
     "埃克森美孚跟着大盘走，还是跟着能源板块走？",
     "大盘大跌的那几天，英伟达平均跌多少？",
-    "苹果和大盘的走势有多一致？"
+    "2024 年 7 月 1 日至 12 月 31 日，英伟达和大盘的走势有多接近？"
    ],
    "tasks": [
-    "beta and correlation of a stock with the market, a sector or another stock, and whether they changed"
+    "beta and correlation of a stock with the market, a sector or another stock, and whether they changed",
+    "historical correlation or co-movement of a stock with the market over a past date range"
    ],
    "example": {
     "fields": {
      "names": [
       "XOM"
-     ]
+     ],
+     "since": "2025-02-03",
+     "until": "2026-06-30"
     }
    },
    "reference": {
@@ -377,17 +384,17 @@
   },
   "analyze table": {
    "line": {
-    "en": "Works out a question over many stocks at once: makes a column, sorts by it, and says what came after and whether chance would explain it.",
+    "en": "Makes a column over many stocks, sorts by it, and says what came after and whether chance explains it.",
     "zh": "一次计算许多股票：生成一列数据，按它分组，说明之后的收益如何，以及能否用随机波动解释。"
    },
    "en": [
+    "Make a factor: last month's traded value over the past year's. Does it foretell next month's return?",
     "Which stocks fell out of this comparison, and which industry fills the highest score group?",
-    "Did last month's losers bounce back in weak markets too?",
     "Which of these five banks tends to move first?"
    ],
    "zh": [
+    "做一个因子：最近一个月的成交额除以过去一年的成交额，看它能不能预测下个月的收益。",
     "比较时哪些股票缺失了？得分最高的一组主要来自哪个行业？",
-    "上个月跌得最狠的股票，在弱市也会反弹吗？",
     "这五家银行里，哪一家的走势通常领先？"
    ],
    "tasks": [
@@ -395,35 +402,29 @@
     "the biggest losers or gainers and their later returns",
     "event study over the whole list",
     "make a column from daily prices and test it against chance",
-    "does a past return, volume or volatility predict the next month across stocks"
+    "does a past return, volume or volatility predict the next month across stocks",
+    "test a factor or a sign on the Nasdaq-100 or any other list, without splitting it by sector",
+    "whether a pattern also holds in weak markets"
    ],
    "example": {
     "fields": {
-     "rows_from": "SELECT day, symbol, sector, total_return FROM price",
+     "rows_from": "SELECT symbol, day, sector, close, volume FROM price",
      "steps": [
       {
-       "do": "transform",
-       "new": {
-        "past": "ts_sum(log(1 + total_return), 21)"
-       }
-      },
-      {
        "do": "sort",
-       "by": "past",
-       "outcome": "after_21",
-       "groups": 10
+       "by": "ts_sum(close*volume, 21) / ts_sum(close*volume, 252)",
+       "outcome": "after_21"
       }
-     ],
-     "save_as": "losers"
+     ]
     }
    },
    "instead": {
-    "en": "`data ask` for a plain query; `strategy judge` for a rule to be held.",
-    "zh": "只查询数据用 `data ask`；检验一条持仓规则用 `strategy judge`。"
+    "en": "`data ask` for a plain query; `strategy judge` for a rule to be held; `study plan` for a factor compared inside sectors on the large list.",
+    "zh": "只查询数据用 `data ask`；检验一条持仓规则用 `strategy judge`；在大名单上做行业内比较的因子研究用 `study plan`。"
    },
    "next": {
-    "en": "Go on from the saved table by its name.",
-    "zh": "可用保存的表名继续计算。"
+    "en": "`--save-as` keeps the table, which `strategy new --from-table` reads.",
+    "zh": "`--save-as` 按名称保存结果表，`strategy new --from-table` 可读取它。"
    },
    "reference": {
     "when": {
@@ -439,11 +440,11 @@
      "zh": "若后续分析需要复用结果，请用 --save-as 保存表格。"
     },
     "example": {
-     "line": "alphalattice analyze table 'SELECT symbol, day, close FROM price ORDER BY symbol, day LIMIT 10' --steps '[{\"do\":\"describe\",\"columns\":[\"close\"]}]'",
+     "line": "alphalattice analyze table 'SELECT symbol, day, sector, close, volume FROM price' --steps '[{\"do\":\"sort\",\"by\":\"ts_sum(close*volume, 21) / ts_sum(close*volume, 252)\",\"outcome\":\"after_21\"}]'",
      "fields": [
-      "data.table.rows",
-      "data.found.0.do",
-      "data.found.0.columns.close.mean"
+      "data.table.names",
+      "data.found.0.outcome",
+      "data.found.0.spread.value"
      ]
     }
    }
@@ -4579,12 +4580,12 @@
    "en": [
     "Which factors, models and dates can a new study use?",
     "Show me the options and an editable form for a new study.",
-    "I want to test a pattern in the prices; where do I start?"
+    "I want a formal study of a factor inside its sectors; where do I start?"
    ],
    "zh": [
     "新研究能选哪些因子、模型和日期？",
     "新研究的选项和可改的表格给我看看。",
-    "想检验股价里的一个规律，从哪里开始？"
+    "想做一项在行业内比较的因子研究，从哪里开始？"
    ],
    "tasks": [
     "which factors, models, periods and settings can a Factor, Alpha or Portfolio study have, before it is declared"
@@ -5148,7 +5149,7 @@
  "families": {
   "activity": "It lists requests and Tasks, not what research came to: `record list`.",
   "analyst-reads": "It sets who reads a review's bundles; the reading itself is `bundle prepare`.",
-  "analyze": "It tells how names did and moved, how far they may move, and what came after a pattern, never advice. To save a pattern's test as a study of factors use `study plan`; whether a rule would have beaten its list is `strategy judge`; which companies fit a condition is `data ask`; what a book could lose is `portfolio risk`.",
+  "analyze": "It tells how names did, may move and fared after a pattern, never advice. A formal factor study is `study plan`; a rule against its list, `strategy judge`; companies by a condition, `data ask`; a book's losses, `portfolio risk`.",
   "answer": "It opens a saved file as it was; for today's state use the read that made it, or `workspace show`.",
   "automation": "It makes no positions now: `research-update run`. Whether the strategy does well is `strategy watch`.",
   "backup": "It frees no disk space: `storage reclaim`.",
@@ -7396,9 +7397,14 @@
    ],
    "rows": [
     {
-     "asks": "Do last month's biggest gainers keep rising? Does this pattern predict returns?",
+     "asks": "Does this factor, sign or pattern foretell the return? Do last month's biggest gainers keep rising?",
+     "route": "`alphalattice analyze table 'SELECT symbol, day, sector, close, volume FROM price' --steps '[{\"do\":\"sort\",\"by\":\"ts_sum(close*volume, 21) / ts_sum(close*volume, 252)\",\"outcome\":\"after_21\"}]'`",
+     "note": "One call answers it on any list. Write the factor in `by`, as a formula over the columns the SELECT gives (`open`, `high`, `low` and `total_return` stand in `price` too), and set `outcome` to the sessions ahead: `after_21` is about a month. Windows PowerShell drops the quotes of a JSON argument: put the steps in a file and pass `--steps '@steps.json'`. Give the person `rank_correlation` and `spread`, each with whether it `stands`, the days and `names_a_day`, how many `looks` this goal has taken, and what `deceives` says: names are compared across the whole list, not inside industries. `--save-as` keeps a column made by a `transform` step under a name, and `strategy new --from-table` writes a strategy file that ranks by it. A factor the daily update is to work out is a `feature`. It needs no yes and is no advice."
+    },
+    {
+     "asks": "Study a factor formally: inside its sectors, on held-out days, counted among the factors tried.",
      "route": "`alphalattice study controls` → `alphalattice study plan` → `alphalattice study run`",
-     "note": "Pick the factor by what `factor_names` says of it: last month's return is `rev_21` with its sign turned, so a negative direction says that the gainers kept rising. State the study horizon of 1, 5 or 21 sessions. For a roughly monthly holding period, set `factor.prediction_horizon_sessions` to `21`. Use the admitted input and report each evidence class with its reason codes. Workspace stores and the data root belong to the Host."
+     "note": "It needs the large list. Pick the factor by what `factor_names` says of it: last month's return is `rev_21` with its sign turned, so a negative direction says that the gainers kept rising. State the study horizon of 1, 5 or 21 sessions. For a roughly monthly holding period, set `factor.prediction_horizon_sessions` to `21`. Use the admitted input and report each evidence class with its reason codes. Workspace stores and the data root belong to the Host."
     },
     {
      "asks": "Test a factor, Alpha model, Risk model or book, or change its declaration.",

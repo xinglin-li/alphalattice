@@ -11,14 +11,16 @@ long as one of its companies needs it, with a place of no rows after it for the 
     operations/<a short digest of the workspace and the operation>/<the content's digest>.parquet
 
 The file is written before the log is held, so nobody who writes the log waits for a disk, and a
-stop between the two leaves a file no event names. The folder stands beside `staging/`, and no
-backup carries it: a restored operation finds its files gone and fetches those companies again.
+stop between the two leaves a file no event names. A store move already holds the log and its
+workspace's writer lease. The folder stands beside `staging/`, and no backup carries it: a restored
+operation finds its files gone and fetches those companies again.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from functools import partial, reduce
 from pathlib import Path
@@ -196,16 +198,32 @@ class OperationFiles:
         """
         return self._step(files, (), "let_go", at_us)
 
+    def keep_in_move(self, files: Iterable[Laid], *, at_us: int, rehearsing: bool) -> None:
+        """Keep these files in the move's log unit under its workspace writer lease.
+
+        A rehearsal checks the rows and tells the same events, without publishing any files.
+        """
+        self._step(files, (), "let_go", at_us, mode="rehearsal" if rehearsing else "move")
+
     def _step(
-        self, files: Iterable[Laid], ends: Collection[int], why: Why, at_us: int
+        self,
+        files: Iterable[Laid],
+        ends: Collection[int],
+        why: Why,
+        at_us: int,
+        *,
+        mode: Literal["operation", "rehearsal", "move"] = "operation",
     ) -> list[Kept]:
         """Give these files their places and end those of others, all of it or none."""
-        log, folder = _log(), self._folder()
-        with ONE_WRITER:
-            folder.mkdir(parents=True, exist_ok=True)
+        log = _log()
+        folder = None if mode == "rehearsal" else self._folder()
+        # The move already has the log and excludes this workspace's other writers.
+        with ONE_WRITER if mode == "operation" else nullcontext():
+            if folder is not None:
+                folder.mkdir(parents=True, exist_ok=True)
             # `map` holds no table once it is written; a loop's own name would, until the next.
             written = [*map(partial(_written, folder), files)]
-            with log.unit(durable=True) as connection:
+            with log.unit(durable=mode == "operation") as connection:
                 say = partial(tell, log, connection, EVENTS, self.workspace_id, occurred_us=at_us)
                 define(log, connection, EVENTS, "operation_file.ended", self.workspace_id)
                 [(last,)] = log.read(
@@ -346,12 +364,13 @@ def _place(folder: Path, digest: str, body: bytes) -> None:
         write_sealed_file(path, body, digest=digest, published=True)
 
 
-def _written(folder: Path, laid: Laid) -> tuple[Kept, dict[str, str]]:
-    """Write one table's rows: their file, which has no place yet, and the days it covers."""
+def _written(folder: Path | None, laid: Laid) -> tuple[Kept, dict[str, str]]:
+    """Give one table's rows their digest and days, and write the file if given a folder."""
     rows = checked(laid).rows
     body = parquet_bytes(rows)
     digest = blake3_digest(body)
-    _place(folder, digest, body)
+    if folder is not None:
+        _place(folder, digest, body)
     days = pc.min_max(rows[TABLES[laid.table].day])
     first, last = days["min"].as_py(), days["max"].as_py()
     covers = {} if first is None else {"first_session": str(first), "last_session": str(last)}

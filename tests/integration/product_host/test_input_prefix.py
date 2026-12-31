@@ -586,7 +586,7 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
         store = input_workspace / "market-data.duckdb"
         panels, whose = world_reads.panels(store), world_reads.workspace(store)
         now = world_reads.cutoff(datetime.now(UTC))  # its rows as they stand
-        copy = FrozenInput("sealed", now, now, None, {}, whose, input_workspace)
+        copy = FrozenInput("sealed", now, now, None, {}, whose, input_workspace, store=None)
         with pytest.MonkeyPatch.context() as sealed:  # a research input's copy never moves
             sealed.setattr(world_reads, "panels", lambda _path: panels)
             sealed.setattr(world_reads, "binding", lambda _path: "sealed")

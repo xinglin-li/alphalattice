@@ -26,7 +26,7 @@ from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
-from mcp import types
+from mcp import Client, types
 from mcp.types import CONNECTION_CLOSED
 from scripts.release import install_smoke, release_boot
 
@@ -936,6 +936,54 @@ def test_a_question_opens_its_folder_and_says_how_long_the_host_goes_on(
     assert starts == [(own, root, not held)] * 2
     assert str(own) in first["opened"] and "opened" not in again
     assert first["lives"] == again["lives"] == str(worded(f"host.lives.{lives}_the_app"))
+
+
+@pytest.mark.proves("local_application.a_read_opens_the_one_workspace_that_stands")
+def test_a_read_starts_the_one_workspace_that_stands_and_is_told_of_none_or_several(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A folder with none is made none by a read, and of several each is named with its call."""
+    for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(tmp_path)
+    started: list[Path] = []
+
+    def launch(workspace: Path, *_: object, **__: object) -> tuple[int, str]:
+        started.append(workspace)
+        return 0, "the launch line"
+
+    monkeypatch.setattr(mcp_stdio, "serve_held", launch)
+    host = Mock(exchange=lambda _: ({"status": "OK"}, b"{}"))
+    monkeypatch.setattr(mcp_stdio, "LocalResearchClient", lambda *_, **__: host)
+    monkeypatch.setattr(mcp_stdio, "workspace_connection_key", str)
+
+    work = execution_port().open_threads("mcp-stdio-reads", workers=CONNECTION_WIDTH + 1)
+
+    async def shown(name: str) -> dict[str, Any]:
+        kept, grant = mcp_stdio._Resources(tmp_path), ConnectionGrant(work)
+        server = mcp_stdio._server(None, lambda _: nullcontext(), Mock(), kept, grant)
+        async with Client(server) as app:
+            return json.loads((await app.call_tool(name, {})).content[0].text)
+
+    held: list[str] = []
+    for name, status in (
+        (None, "NO_WORKSPACE"),
+        ("mine", "OK"),
+        ("workspaces/other", "SEVERAL_WORKSPACES"),
+    ):
+        if name is not None:
+            (tmp_path / name).mkdir(parents=True)
+            (tmp_path / name / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text("{}", encoding="utf-8")
+            held.append(name)
+        for tool in ("workspace_show", "goal_show"):
+            told = asyncio.run(shown(tool))
+            assert told["status"] == status, told
+            if status != "OK":
+                assert told["workspaces"] == [str(tmp_path / one) for one in held]
+            if status == "SEVERAL_WORKSPACES":
+                assert {*told["next_requests"]} == {*held}
+    work.close()
+    assert started == [tmp_path / "mine"] * 2
 
 
 _ASKED: dict[str, dict[str, Any]] = {
@@ -1978,7 +2026,9 @@ _UNVERIFIED: Final = "local_client.workspace_binding_unverified:native_bridge."
 @pytest.mark.parametrize(
     ("served", "recorded", "binding", "read", "change"),
     [
-        pytest.param("", "", "", "local_client.workspace_unbound", "same", id="nothing-stands"),
+        pytest.param(
+            *("", "", "", "NO_WORKSPACE", "local_client.workspace_unbound"), id="nothing-stands"
+        ),
         pytest.param("a", "", "", "served", "served", id="served"),
         pytest.param("new", "", "", "served", "served", id="served-a-new-folder"),
         pytest.param("", "a", "", "recorded", "recorded", id="recorded"),
@@ -2102,6 +2152,8 @@ def test_a_change_that_names_no_workspace_goes_where_only_one_can_be_meant(
             unnamed = reply.sent["operation"] not in READ_OPERATIONS and went != "bound"
             assert shown.get("workspace") == (str(reached[0]) if unnamed else None)
             return went
+        if "failure_code" not in answer:
+            return answer["status"]
         ways = answer.get("next_commands") or {}
         if answer["failure_code"] in (_TWO, _REPLACED):
             known = {"served"} | ({"recorded"} if recorded else set())
@@ -2135,7 +2187,6 @@ def test_a_change_that_names_no_workspace_goes_where_only_one_can_be_meant(
         )
 
     assert sent("workspace_show", {}) == read
-    change = read if change == "same" else change
     assert sent("committee_submit", _STANCE) == change
     if served or recorded:  # with neither, the line itself says what it needs one for
         assert by_command("read", "workspace show", {}) == read
@@ -2242,13 +2293,14 @@ def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchang
 
     monkeypatch.chdir(tmp_path)
     overview = tool_request("workspace_show", {})
-    for sent in (overview, tool_request("task_cancel", {"task_id": str(uuid4())})):
-        unbound = mcp_stdio._request(None, bind, sent).answer
-        assert unbound["failure_code"] == "local_client.workspace_unbound"
-        assert "serve_workspace" in unbound["detail"]
-        serve = unbound["next_requests"]["serve"]["mcp_tool"]
-        assert serve["name"] == "serve_workspace"  # with the folder it opens, else it is refused
-        assert serve["arguments"] == {"workspace": str(tmp_path / "workspaces" / "my-research")}
+    assert mcp_stdio._request(None, bind, overview).answer["status"] == "NO_WORKSPACE"
+    change = tool_request("task_cancel", {"task_id": str(uuid4())})
+    unbound = mcp_stdio._request(None, bind, change).answer
+    assert unbound["failure_code"] == "local_client.workspace_unbound"
+    assert "serve_workspace" in unbound["detail"]
+    serve = unbound["next_requests"]["serve"]["mcp_tool"]
+    assert serve["name"] == "serve_workspace"  # with the folder it opens, else it is refused
+    assert serve["arguments"] == {"workspace": str(tmp_path / "workspaces" / "my-research")}
     # A sentence needs no workspace, and one that does not open takes nothing from its answer.
     asked = "How much could I lose with these positions?"
     bare = mcp_stdio._looked_up(None, bind, asked, served=None)

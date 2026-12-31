@@ -626,6 +626,11 @@ class StorePort:
         """Whether an `admitting` block is open."""
         return self._block is not None
 
+    @property
+    def rehearsing(self) -> bool:
+        """Whether the current admissions and events will be rolled back."""
+        return self._block is not None and not self._block.keep
+
     def committed_for(self, run: str) -> int | None:
         """The snapshot of the block's commit that a run's name stands in; None where the catalog
         holds none."""

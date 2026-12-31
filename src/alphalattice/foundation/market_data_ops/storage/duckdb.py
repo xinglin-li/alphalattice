@@ -6958,10 +6958,21 @@ class MarketDataRepository(WorkspaceRepository):
 
         The caller's frozen Panel/holding authority supplies the scope. Data
         resolves identifiers only within the bound market/provider; it does not
-        manufacture a larger current Universe manifest to make a consumer pass. A name that was
-        asked about is resolved in the store of its own, under the id its prices stand by.
+        manufacture a larger current Universe manifest to make a consumer pass.
         """
         requested = tuple(sorted(set(listing_ids)))
+        known = self.listings_held(manifest, listing_ids=requested)
+        if not requested or set(requested) - known.keys():
+            raise ValueError("market_data.covered_listing_identity_unavailable")
+        return tuple(known[item] for item in requested)
+
+    def listings_held(
+        self, manifest: UniverseManifest, *, listing_ids: Collection[str]
+    ) -> dict[str, ManifestListing]:
+        """Those of these securities this workspace holds, by id: of the manifest, or of its
+        market and provider though they left it. A name that was asked about is resolved in the
+        store of its own, under the id its prices stand by."""
+        requested = sorted(set(listing_ids))
         known = {item.listing_id: item for item in manifest.listings}
         missing = [item for item in requested if item not in known]
         apart = [item.removeprefix(ASKED) for item in missing if item.startswith(ASKED)]
@@ -6974,9 +6985,7 @@ class MarketDataRepository(WorkspaceRepository):
                 for item in asked._identities(manifest, apart)
             )
             known |= {item.listing_id: item for item in named}
-        if not requested or set(requested) - known.keys():
-            raise ValueError("market_data.covered_listing_identity_unavailable")
-        return tuple(known[item] for item in requested)
+        return {item: known[item] for item in requested if item in known}
 
     def _identities(
         self, manifest: UniverseManifest, listing_ids: Sequence[str]

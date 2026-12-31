@@ -9,14 +9,14 @@
   },
   "says": {
     "en": [
-      "Which has been worth holding these three years, JPMorgan or Bank of America?",
       "Did my strategy really do better than the S&P 500?",
-      "Which swings more, Nvidia or Tesla?"
+      "Which swings more, Nvidia or Tesla?",
+      "Which gained more, Apple or Microsoft, from 2025-03-01 through 2025-07-31?"
     ],
     "zh": [
-      "摩根大通和美国银行，三年来谁更值得拿？",
       "我的策略真的比标普 500 好吗？",
-      "英伟达和特斯拉，谁的波动更大？"
+      "英伟达和特斯拉，谁的波动更大？",
+      "2025 年 3 月 1 日至 7 月 31 日，苹果与微软哪只涨得更多？"
     ]
   },
   "takes": [
@@ -33,7 +33,8 @@
     ],
     "properties": {
       "names": {},
-      "since": {}
+      "since": {},
+      "until": {}
     }
   },
   "positional": "names",

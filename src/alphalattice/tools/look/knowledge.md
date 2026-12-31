@@ -6,19 +6,23 @@
 How has it done, and how does it move?
 它表现如何，波动多大？
 
-`alphalattice analyze look <names> [--since] [--amount]`
+`alphalattice analyze look <names> [--since] [--amount] [--until]`
 
 It answers:
 
-- How much is Nvidia up this year?
 - If I had put $10,000 in Microsoft three months ago, what is it worth?
 - Is Nvidia more volatile than usual?
-- 英伟达今年涨了多少？
+- How much did Nvidia gain from 2025-05-01 to 2025-09-20?
 - 三个月前买一万美元微软，现在值多少？
 - 英伟达最近的波动比平时大吗？
+- 英伟达从 2025 年 5 月 1 日到 9 月 20 日涨了多少？
 <!-- /use -->
 
 ## What its answer means
+
+An explicit end date is `until` (the `--until` option in the terminal). The answer names its last date first. If the market was closed that day, it uses the previous close.
+
+How much did Nvidia gain from May 1 to September 20, 2025? 英伟达从 2025 年 5 月 1 日到 9 月 20 日涨了多少？
 
 A return counts from the close of the day named, or of the last session before it; with no day named, it is over the last 252 sessions, or all there are of a younger share. `return_this_year` counts from the last close of the year before, whatever was asked. With the book or a strategy among the names, everything counts from open to open instead, beginning at the first open after that close, and the volatility and the deepest fall are those of the opens. `basis` says which. `return` puts every dividend back in on the day it was paid, `return_by_price` leaves them out, and `index_return` is SPY over the same days with its dividends.
 

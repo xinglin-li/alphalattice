@@ -330,6 +330,15 @@ CREATE TABLE current_universe_maintenance_listing (maintenance_id VARCHAR, listi
   retry_grant_wait_until TIMESTAMP, retry_grant_consumed_at TIMESTAMP,
   PRIMARY KEY (maintenance_id, listing_id));
 """
+FETCHED = """
+CREATE TABLE onboarding_raw_stage (onboarding_id VARCHAR, ingestion_id VARCHAR,
+  observed_at TIMESTAMP, listing_id VARCHAR, provider VARCHAR, session_date DATE, open DOUBLE,
+  high DOUBLE, low DOUBLE, close DOUBLE, volume BIGINT);
+CREATE TABLE onboarding_action_stage (onboarding_id VARCHAR, listing_id VARCHAR,
+  provider VARCHAR, effective_date DATE, action_kind VARCHAR, new_shares_per_old_share DOUBLE,
+  cash_amount DOUBLE, provisional BOOLEAN, provenance VARCHAR);
+"""
+"""What a list being taken in had fetched, until each company's audit had come."""
 _CANDIDATES = '{"candidates": [{"symbol": "AAPL"}, {"symbol": "MSFT"}]}'
 _TAKING = ("candidate", _CANDIDATES, "us:acquisition:list", "revision", "2016-08-03", _DAY)
 _CHANGED = '{"new_sessions": ["2026-07-31"]}'
@@ -540,6 +549,7 @@ __all__ = [
     "DATA_QUALITY",
     "DECISIONS",
     "FACTOR_DAYS",
+    "FETCHED",
     "LIST_CHANGES",
     "LIST_DECISIONS",
     "LIST_PANELS",

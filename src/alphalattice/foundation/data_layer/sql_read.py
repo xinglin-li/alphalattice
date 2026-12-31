@@ -104,7 +104,14 @@ def bring(con: Any, root: Path, kept: Iterable[tuple[str, str, str]] | None) -> 
 
 
 def answer(
-    con: Any, *, statement: str, root: Path, rows: int = ROWS, waits: str | None = None
+    con: Any,
+    *,
+    statement: str,
+    root: Path,
+    rows: int = ROWS,
+    waits: str | None = None,
+    count_all: bool = False,
+    file: Path | None = None,
 ) -> dict[str, Any]:
     """The columns, their `types` as DuckDB names them and the first `rows` rows of one SELECT on
     the locked session `con`, and whether more were cut. Refused by name as `_admitted` refuses
@@ -114,10 +121,16 @@ def answer(
 
     named, tree = _admitted(con, statement)
     try:
-        result = con.execute(statement)
-        columns = [column[0] for column in result.description]
-        types = [str(column[1]) for column in result.description]
-        found = result.fetchmany(rows + 1)
+        entire: dict[str, Any] = {}
+        if count_all:
+            query = con.sql(statement)
+            columns, types = query.columns, list(map(str, query.types))
+            found, entire = _capped(con, statement, named, rows, file, waits)
+        else:
+            result = con.execute(statement)
+            columns = [column[0] for column in result.description]
+            types = [str(column[1]) for column in result.description]
+            found = _preview(result, rows)
     except duckdb.Error as error:
         raise _refused(error, "experience.sql_refused", statement, named) from None
     table = [[_plain(value) for value in row] for row in found[:rows]]
@@ -136,14 +149,64 @@ def answer(
             *_notes(con, tree, named, waits),
             *_not_here(con, tree, named),
         ],
+        **entire,
     }
 
 
 def _gives_a_days_return(
     columns: Iterable[str], tree: dict[str, Any], named: Iterable[str]
 ) -> bool:
-    """Whether an answer gives `price`'s own `total_return`, and nothing the statement calls so."""
-    return "total_return" in map(str.lower, columns) and "total_return" in _lines(tree, named)
+    """Whether the query uses the price view's own daily return."""
+    if "price" not in named:
+        return False
+    read = _columns_read(tree)
+    return (read is not None and "total_return" in map(str.lower, read)) or (
+        "total_return" in map(str.lower, columns) and "total_return" in _lines(tree, named)
+    )
+
+
+def _preview(result: Any, shown: int) -> list[tuple[Any, ...]]:
+    """Convert only the bounded rows that will be shown as JSON."""
+    return result.fetchmany(shown + 1)
+
+
+def _capped(
+    con: Any,
+    statement: str,
+    named: tuple[str, ...],
+    shown: int,
+    file: Path | None,
+    waits: str | None,
+) -> tuple[list[tuple[Any, ...]], dict[str, Any]]:
+    """Preview and export the same materialized result, including for a volatile SELECT."""
+    con.execute(f"CREATE TEMP TABLE data_ask_whole AS {statement}").complete()
+    try:
+        (total,) = storage.first(con.execute("SELECT count(*) FROM data_ask_whole"))
+        if total <= shown:
+            return _preview(con.execute("FROM data_ask_whole"), shown), {}
+        details: dict[str, Any] = {"total_rows": total, "shown_rows": shown}
+        if total > TAKEN_ROWS:
+            details["file_issue"] = {"code": "data_take.too_many_rows", "row_limit": TAKEN_ROWS}
+        elif SURFACE["history"].keys() & set(named):
+            details["file_issue"] = {"code": "data_take.history_view"}
+        elif file is not None:
+            try:
+                taken, _ = take_with_tree(
+                    con,
+                    statement=statement,
+                    file=file,
+                    parquet=True,
+                    waits=waits,
+                    exact=True,
+                    held=True,
+                )
+            except DataError as error:
+                details["file_issue"] = {"code": error.failure.code}
+            else:
+                details["whole_table"] = {"rows": taken["rows"], "columns": list(taken["columns"])}
+        return _preview(con.execute("FROM data_ask_whole"), shown), details
+    finally:
+        con.execute("DROP TABLE data_ask_whole").complete()
 
 
 def take(
@@ -188,6 +251,7 @@ def take_with_tree(
     waits: str | None,
     requested: str | None = None,
     exact: bool = False,
+    held: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """What `take` says of the file it wrote, and the statement's parse tree. An `exact` Parquet
     file holds a sum of whole numbers as the decimal it is, and each column's type by its name."""
@@ -204,7 +268,8 @@ def take_with_tree(
     path = sql_path(file)
     try:
         with storage.transaction(con):
-            con.execute(f"CREATE OR REPLACE TEMP VIEW taken AS {statement}").complete()
+            source = "FROM data_ask_whole" if held else statement
+            con.execute(f"CREATE OR REPLACE TEMP VIEW taken AS {source}").complete()
             table = con.sql("FROM taken")
             kinds = [*zip(table.columns, map(str, table.types), strict=True)]
             chosen = _whole(kinds) if exact else "FROM taken"

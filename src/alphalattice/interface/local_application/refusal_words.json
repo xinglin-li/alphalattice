@@ -1349,8 +1349,8 @@
   "next_action": "CORRECT_DECLARATION_AND_REPLAN"
  },
  "research_authoring.list_too_small": {
-  "detail": "This workspace's list is the Nasdaq-100: some of its sectors hold fewer than five companies, too few for a study or a trained strategy. A strategy file answers the same question, so go on now without asking: run `next_commands.new`; in that file rank `rise` by last month's rise, `-day.factors[\"rev_21\"]`, or by a factor from `day.returns`, with `parts = 21`; then `next_commands.check` and `strategy judge`. Only a study itself needs a new first use, with `--list large` and `--new-research`.",
-  "next_action": "JUDGE_A_STRATEGY_FILE_INSTEAD"
+  "detail": "This workspace's list is the Nasdaq-100. A study or a trained strategy compares companies inside their sectors and needs five in each; some of this list's sectors hold fewer. Two other ways answer on this list without the person's yes. `table` ranks each name beside the whole list: `by` takes any formula, and `outcome` the sessions ahead, `after_21` for about a month. A study itself needs the large list, a new first use with `--list large` and `--new-research`. The other way is a strategy file, which `new` writes, `check` checks and `strategy judge` tries: it ranks by `rise`, where last month's rise is `-day.factors[\"rev_21\"]` and `day.returns` gives others, and `parts = 21` holds for about a month.",
+  "next_action": "TEST_IT_ON_THE_WHOLE_LIST"
  },
  "research_authoring.panel_clock_authority_unverified": {
   "message_id": "research_authoring.panel_clock_authority_unverified",
@@ -3366,6 +3366,14 @@
  "analysis.day_invalid": {
   "detail": "What `asked` holds is not a day. Write it as YYYY-MM-DD.",
   "next_action": "WRITE_THE_DAY_AS_YYYY_MM_DD"
+ },
+ "analysis.until_before_since": {
+  "detail": "The `until` date must be on or after `since`.",
+  "next_action": "NONE"
+ },
+ "analysis.until_after_close": {
+  "detail": "The `until` date must be on or before the newest close shown in `newest`.",
+  "next_action": "NONE"
  },
  "analysis.another_name_needed": {
   "detail": "What `asked` holds has nothing to be set beside. Name one more thing after it.",

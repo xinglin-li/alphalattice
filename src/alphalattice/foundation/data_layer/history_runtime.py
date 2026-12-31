@@ -1866,18 +1866,55 @@ def read_sql(
     statement: str,
     waits: Callable[[], str | None] = lambda: None,
     factors: Callable[[], Factors | None] = lambda: None,
+    count_capped: bool = False,
+    save_capped: bool = False,
 ) -> dict[str, Any] | None:
     """One agent SELECT over the registered views, answered from a locked session
     (`sql_read.answer`) by a reader of its own, since one may take as long as a reader's deadline
     and no page waits for it; as one gen_ai `search_memory` span. `waits` is run as that reader
     says (`StatementReader.read`); `factors` gives what the workspace that asks may read of its
     factors, and is called only for a statement that may name one. None if unavailable."""
+    preview = _search_memory(
+        "sql",
+        lambda read: len(read["rows"]),
+        statement=statement,
+        waits=waits,
+        factors=factors,
+    )
+    if preview is None or not count_capped or not preview["truncated"]:
+        return preview
+    if save_capped and (opened := _reader("asking")) is not None and opened[0].taken is not None:
+        try:
+            with taken.staged(opened[0].taken, parquet=True) as table:
+                found = _read_capped(statement, waits, factors, file=table.staged)
+                if found is not None and (whole := found.get("whole_table")) is not None:
+                    table.name_it()
+                    whole["path"] = str(table.file)
+                return found
+        except DataError as error:
+            found = _read_capped(statement, waits, factors)
+            if found is not None and found["truncated"]:
+                found.setdefault("file_issue", {"code": error.failure.code})
+            return found
+    return _read_capped(statement, waits, factors)
+
+
+def _read_capped(
+    statement: str,
+    waits: Callable[[], str | None],
+    factors: Callable[[], Factors | None],
+    *,
+    file: Path | None = None,
+) -> dict[str, Any] | None:
+    """Read the exact row count and, when given a place, export that same table."""
     return _search_memory(
         "sql",
         lambda read: len(read["rows"]),
         statement=statement,
         waits=waits,
         factors=factors,
+        count_all=True,
+        file=file,
     )
 
 
