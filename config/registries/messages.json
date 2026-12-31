@@ -1704,6 +1704,8 @@
     "experience.sql_names_a_path": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The answer held a path of this machine, which is never given.", "zh-CN": "结果中含有本机的路径，路径从不给出。"}},
     "experience.sql_off_the_surface": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The statement reads something `data show` does not list.", "zh-CN": "语句读取了 `data show` 未列出的内容。"}},
     "experience.no_market": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The market has nothing to read yet.", "zh-CN": "市场数据尚无可读内容。"}},
+    "experience.no_factor_values": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The workspace has no factor values to read yet.", "zh-CN": "工作区尚无可读取的因子值。"}},
+    "experience.sql_names_no_workspace": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The question reads a workspace's factors and names no workspace.", "zh-CN": "查询读取工作区的因子，但未指定工作区。"}},
     "experience.sql_refused": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The statement was not answered.", "zh-CN": "语句未能执行。"}},
     "experience.sql_too_long": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The question ran out of time.", "zh-CN": "查询超时。"}},
     "experience.sql_too_large": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The question ran out of memory.", "zh-CN": "查询超出内存上限。"}},

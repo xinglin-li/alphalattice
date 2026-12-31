@@ -19,6 +19,7 @@ import pyarrow.compute as pc
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import history_runtime as history
+from alphalattice.foundation.data_layer.factor_view import Part
 from alphalattice.foundation.data_layer.store import CHOICES, feature_table
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.storage import lake_values, value_reads
@@ -192,6 +193,12 @@ class FeatureValueStore:
         """One look at the rows (`value_reads.reading`)."""
         with value_reads.reading(self.database, self._layer) as rows:
             yield rows
+
+    def asked(self, *, by_us: int | None = None) -> tuple[Part, ...]:
+        """What a statement may read of the workspace's rows (`value_reads.ValueRows.asked`), as
+        they stand or as the workspace read them at a moment."""
+        with value_reads.reading(self.database, self._layer, by_us=by_us) as rows:
+            return () if rows is None else rows.asked()
 
     def held(
         self, catalog_hash: str, listings: Sequence[str], within: tuple[date, date] = EVER

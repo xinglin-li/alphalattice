@@ -250,9 +250,9 @@ knows past prices and no news, and it is no advice.
 
 ## Ask the market in one sentence of SQL
 
-`data show` lists what stands here: each day's prices and returns, the companies,
-the index lists and the filings, with a line for every column, the days covered and
-questions already put to it. `data ask` answers one SELECT over them:
+`data show` lists what stands here: each day's prices and returns, the factor values,
+the companies, the index lists and the filings, with a line for every column, the days
+covered and questions already put to it. `data ask` answers one SELECT over them:
 
 ```
 alphalattice data ask "SELECT symbol, name FROM company WHERE name ILIKE '%berkshire%'"
@@ -296,8 +296,8 @@ it, and the answer says so. A statement it cannot answer is told what to change.
 Questions are answered one at a time, each within 20 seconds, 1 GB and an answer of
 4 MB. One that needs more is stopped, no page waits for it, and the answer says how to
 make it smaller. A long answer shows its first rows, each with every column, and the
-count of all; `--section rows.26:` reads on from the 27th, and `--output` keeps them all. The last year's prices are open here, and a strategy test still judges
-a file without that year. See the [command reference](commands.md).
+count of all; `--section rows.26:` reads on from the 27th, and `--output` keeps them all. The last year's prices and factor values are open here, and a strategy test still
+judges a file without that year. An idea you chose after looking at it has seen that year. See the [command reference](commands.md).
 
 `data ask` gives at most 1,000 rows inside its answer. `data take` writes the whole table to one
 CSV file, for a script or a spreadsheet:
@@ -312,7 +312,23 @@ The answer names any requested company with no rows in the requested dates. It g
 file, what each column holds, the SELECT behind it and a line of Python that
 opens it: a CSV with Python's own library, a Parquet file with DuckDB. Days are in ISO form, numbers are in full and an empty field is
 no value. A file holds up to 5,000,000 rows in the workspace's `output/taken` folder; it is yours,
-and nothing deletes it. Factors are not here: `strategy days` writes them, up to a year ago.
+and nothing deletes it. Take factors by a SELECT over `factor`. `strategy days` writes them as
+each day knew them, for a span that ends a year before the last session.
+
+## Ask for factor values in SQL
+
+Starting in AlphaLattice 0.3.4, `factor` holds the factor values your workspace uses, a row a
+share and day, with a column for each factor of its own catalog, yours included:
+
+```
+alphalattice data ask "SELECT symbol, mom_252_21 FROM factor WHERE day = (SELECT max(day) FROM factor) ORDER BY mom_252_21 DESC LIMIT 10"
+```
+
+Only the workspace you ask in answers, with the values it chose. The answer's `notes` say of
+each factor whether its values are the machine's, which your workspaces share, or of a factor of
+your own; the days they stand on, with any trading day between that has none; and the day the
+newest were told. `known_since` gives that day for a row. Nothing is worked out for a question: a
+factor with no value yet is refused by name.
 
 ## Use these commands from a script of your own
 

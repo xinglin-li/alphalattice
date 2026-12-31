@@ -15,6 +15,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition.data_question import (
     QuestionHost,
     bring,
+    factors_here,
     needed,
     refused_in_words,
     told,
@@ -40,9 +41,10 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
     request, operations = call.request, call.operations
     # One telling serves every read of this take.
     waits = cache(partial(told, operations, request.experience_statement or ""))
+    factors = cache(factors_here(operations))
 
     def read(statement: str) -> dict[str, Any]:
-        found = history.read_sql(statement=statement, waits=waits)
+        found = history.read_sql(statement=statement, waits=waits, factors=factors)
         if found is None:
             raise DataError("the history is not open", code="data_layer.history_unavailable")
         return found
@@ -93,7 +95,11 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
         if chosen.listed is not None:
             resolved_input("table_list", asked.listed, chosen.listed)
         found = history.take_table(
-            statement=chosen.statement, parquet=parquet, waits=waits, requested=chosen.requested
+            statement=chosen.statement,
+            parquet=parquet,
+            waits=waits,
+            factors=factors,
+            requested=chosen.requested,
         )
     except NotHeld as error:
         return {**refused(public_failure(error, "data_take.name_unknown")), **error.said}

@@ -1472,6 +1472,13 @@
       "seconds": 30,
       "lower_layer": "It drives the live Host scheduler and consumes the Task lifecycle committed by Task Control's persisted runner."
     },
+    "composition.every_door_asks_the_factors_of_its_own_workspace": {
+      "description": "If one of the doors that open a statement did not say which workspace asks, its question of factor values would be refused or answered with another's.",
+      "lower_layer": "The four doors read through one open Host's log, lake and reading process, which no unit test may start.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 30
+    },
     "composition.every_finished_work_has_a_report": {
       "description": "If a work that was stopped, dropped or only ran one file had no report, or each kind had one of another form, a person would be left with work that has no end to read.",
       "lower_layer": "The report is made of the log's page and each kind's own record; only a real log and a real goal store hold both.",
@@ -2579,6 +2586,13 @@
       "layer": "integration",
       "seconds": 5
     },
+    "data_layer.a_workspace_asks_its_own_factor_values": {
+      "description": "If a question could read another workspace's factor values, or later ones than it asks of, or got an empty table for a factor that is not there, an agent would answer with values its workspace never used.",
+      "lower_layer": "The view is bound by DuckDB over a real lake's choices, values and the log's builds, in the reading process; unit tests may not load DuckDB.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 30
+    },
     "data_layer.a_workspace_attaches_the_catalog_once": {
       "description": "A workspace connection attaches the catalog read-only only when its instance lacks it, and makes each served view its own.",
       "owner": "alphalattice.foundation.data_layer",
@@ -3574,6 +3588,12 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 10
+    },
+    "data_layer.the_factor_view_is_of_the_workspace_that_asks": {
+      "description": "If one workspace's factors stayed in the register for the next question, or a note named the wrong owner or days, an agent would ask for columns it lacks or repeat what is not so.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
     },
     "data_layer.the_persons_word_stands_on_a_finished_work": {
       "description": "The person's last word on a finished work stands in its own workspace alone and names the one it replaced, and both stay on the log.",
@@ -5762,6 +5782,12 @@
       "layer": "integration",
       "seconds": 20,
       "lower_layer": "The question is issued by a served Host's goal opening and answered by the CLI from an agent's session; a unit test has neither the Host's decision store nor the session binding the relay is checked against."
+    },
+    "local_application.a_command_has_one_card": {
+      "description": "If what is said of a command lay in several places, or its example were none that would pass, an agent's call would be refused for its form again.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
     },
     "local_application.a_commands_language_reaches_the_host": {
       "description": "The language a command names reaches the Host with its request, for the pages the Host writes; a request naming none, or one the Host does not know, reads as English.",

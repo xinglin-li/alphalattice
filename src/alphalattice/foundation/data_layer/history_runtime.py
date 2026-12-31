@@ -53,11 +53,12 @@ import alphalattice.foundation.data_layer.taken as taken
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.capabilities.domain_contracts.environment import offline
-from alphalattice.foundation.data_layer import operation_folder
+from alphalattice.foundation.data_layer import factor_view, operation_folder
 from alphalattice.foundation.data_layer.admit import secrets_in
 from alphalattice.foundation.data_layer.asking import STATEMENTS_IDLE, StatementReader
 from alphalattice.foundation.data_layer.breakdown import goal_trace as traced_goal
 from alphalattice.foundation.data_layer.breakdown import whole_calls
+from alphalattice.foundation.data_layer.factor_view import Factors
 from alphalattice.foundation.data_layer.log import (
     HostLog,
     _committed_guard,
@@ -1861,13 +1862,23 @@ def read_experience_class(
 
 
 def read_sql(
-    *, statement: str, waits: Callable[[], str | None] = lambda: None
+    *,
+    statement: str,
+    waits: Callable[[], str | None] = lambda: None,
+    factors: Callable[[], Factors | None] = lambda: None,
 ) -> dict[str, Any] | None:
     """One agent SELECT over the registered views, answered from a locked session
     (`sql_read.answer`) by a reader of its own, since one may take as long as a reader's deadline
     and no page waits for it; as one gen_ai `search_memory` span. `waits` is run as that reader
-    says (`StatementReader.read`). None if unavailable."""
-    return _search_memory("sql", lambda read: len(read["rows"]), statement=statement, waits=waits)
+    says (`StatementReader.read`); `factors` gives what the workspace that asks may read of its
+    factors, and is called only for a statement that may name one. None if unavailable."""
+    return _search_memory(
+        "sql",
+        lambda read: len(read["rows"]),
+        statement=statement,
+        waits=waits,
+        factors=factors,
+    )
 
 
 def take_table(
@@ -1875,6 +1886,7 @@ def take_table(
     statement: str,
     parquet: bool,
     waits: Callable[[], str | None] = lambda: None,
+    factors: Callable[[], Factors | None] = lambda: None,
     requested: str | None = None,
 ) -> dict[str, Any] | None:
     """The whole table of one agent SELECT over the market's views, written to one file by the
@@ -1890,6 +1902,7 @@ def take_table(
             file=table.staged,
             parquet=parquet,
             waits=waits,
+            factors=factors,
             requested=requested,
         )
         if found is None:
@@ -1904,6 +1917,7 @@ def read_table(
     to: Path,
     at_most: int,
     waits: Callable[[], str | None] = lambda: None,
+    factors: Callable[[], Factors | None] = lambda: None,
     cutoff_us: int | None = None,
     exact: bool = True,
 ) -> dict[str, Any] | None:
@@ -1917,6 +1931,7 @@ def read_table(
         file=to,
         at_most=at_most,
         waits=waits,
+        factors=factors,
         cutoff_us=cutoff_us,
         exact=exact,
     )
@@ -1933,9 +1948,13 @@ def older_listings(cutoff_us: int) -> dict[str, list[str]]:
     return found
 
 
-def read_surface(*, waits: Callable[[], str | None] = lambda: None) -> dict[str, Any] | None:
+def read_surface(
+    *,
+    waits: Callable[[], str | None] = lambda: None,
+    factors: Callable[[], Factors | None] = lambda: None,
+) -> dict[str, Any] | None:
     """What such a SELECT may read, as it stands (`sql_read.described`); None if unavailable."""
-    return _search_memory("surface", lambda read: len(read["market"]), waits=waits)
+    return _search_memory("surface", lambda read: len(read["market"]), waits=waits, factors=factors)
 
 
 def recall_experiences(
@@ -2086,6 +2105,9 @@ def _search_memory(
     reading, log, workspace = opened
     if asking:
         filters["waits"] = partial(_told, log, filters["waits"])
+        factors = filters.pop("factors")
+        if factor_view.may_name(filters.get("statement", factor_view.FACTOR)):
+            filters["factors"] = factors()
         if workspace is not None and ("source_" in filters.get("statement", "source_").lower()):
             filters["brought"] = _source_files(log, workspace)
     else:

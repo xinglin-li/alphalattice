@@ -118,7 +118,7 @@ def test_a_whole_number_beyond_double_precision_stays_whole(host, monkeypatch):
         " FROM (VALUES (9007199254740992::BIGINT), (1::BIGINT)) AS x(n)"
     )
 
-    def sql(*, statement, to, at_most, cutoff_us=None, **options):
+    def sql(*, statement, to, at_most, factors, cutoff_us=None, **options):
         assert cutoff_us is None
         with storage.memory() as connection:
             return sql_read.table(

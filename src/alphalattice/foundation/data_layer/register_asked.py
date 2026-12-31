@@ -164,8 +164,9 @@ def _fields(given: str | None, factors: Callable[[], Collection[str]]) -> tuple[
             continue
         if field in factors():
             raise DataError(
-                f"{field} is a factor; `alphalattice strategy days` writes the factors of a span"
-                " that ends a year before the last session",
+                f"{field} is a factor: take it by a SELECT over `factor`, which `alphalattice data"
+                " show` lists. `alphalattice strategy days` writes the factors of a span that ends"
+                " a year before the last session",
                 code="data_take.field_is_a_factor",
             )
         called = SURFACE["columns_also"].get(field)

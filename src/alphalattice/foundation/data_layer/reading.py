@@ -30,7 +30,7 @@ from typing import IO, Any, Final
 
 import alphalattice.foundation.data_layer.return_series as return_series
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import past_members, sql_read, table_rows
+from alphalattice.foundation.data_layer import factor_view, past_members, sql_read, table_rows
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import read_committed_log
 from alphalattice.foundation.data_layer.root import (
@@ -472,6 +472,8 @@ def _read(session: Any, root: Path, name: str, filters: dict[str, Any]) -> Any:
 def _asked(session: Any, root: Path, name: str, filters: dict[str, Any]) -> Any:
     """An agent's statement, one's whole table, what one may read, or that the views stand open."""
     sql_read.bring(session, root, filters.pop("brought", None))
+    factors = filters.pop("factors", None)
+    factor_view.lay(session, factors)
     if name == "sql":
         return sql_read.answer(session, root=root, **filters)
     if name == "take":
@@ -480,6 +482,7 @@ def _asked(session: Any, root: Path, name: str, filters: dict[str, Any]) -> Any:
         if (cutoff_us := filters.pop("cutoff_us", None)) is None:
             return sql_read.table(session, **filters)
         with closing(_statement_session(root, cutoff_us=cutoff_us)) as known:
+            factor_view.lay(known, factors)
             return sql_read.table(known, **filters)
     return None if name == "ready" else sql_read.described(session, **filters)
 

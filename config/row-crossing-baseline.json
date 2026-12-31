@@ -50,8 +50,6 @@
     "src/alphalattice/foundation/factor_research/inputs/execution_target.py::row-crossing[to_pylist]": 2,
     "src/alphalattice/foundation/factor_research/programs/program.py::row-crossing[to_pylist]": 1,
     "src/alphalattice/foundation/factor_research/programs/walk_forward.py::row-crossing[to_pylist]": 4,
-    "src/alphalattice/foundation/feature_engine/inputs/closure_source.py::row-crossing[fetchall]": 5,
-    "src/alphalattice/foundation/feature_engine/inputs/closure_source.py::row-crossing[to_pylist]": 1,
     "src/alphalattice/foundation/feature_engine/panels/closure.py::row-crossing[to_pylist]": 1,
     "src/alphalattice/foundation/feature_engine/panels/closure_source.py::row-crossing[fetchall]": 2,
     "src/alphalattice/foundation/feature_engine/panels/closure_source.py::row-crossing[to_pylist]": 5,

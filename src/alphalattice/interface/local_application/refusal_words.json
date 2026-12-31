@@ -175,6 +175,8 @@
  "experience.sql_names_a_path": {"detail": "The answer held a path of this machine, which is never given.", "next_action": "SELECT_THE_HISTORY_NOT_THE_MACHINE"},
  "experience.sql_off_the_surface": {"detail": "The statement reads something `data show` does not list.", "next_action": "SELECT_FROM_A_LISTED_VIEW"},
  "experience.no_market": {"detail": "The market has nothing to read yet.", "next_action": "PREPARE_THE_DATA"},
+ "experience.no_factor_values": {"detail": "The workspace has no factor values to read yet.", "next_action": "PREPARE_THE_DATA"},
+ "experience.sql_names_no_workspace": {"detail": "The question reads a workspace's factors and names no workspace.", "next_action": "ASK_IN_A_WORKSPACE"},
  "experience.sql_refused": {"detail": "The statement was not answered.", "next_action": "CORRECT_THE_STATEMENT"},
  "experience.sql_too_long": {"detail": "The question ran out of time.", "next_action": "ASK_A_SMALLER_QUESTION"},
  "experience.sql_too_large": {"detail": "The question ran out of memory.", "next_action": "ASK_A_SMALLER_QUESTION"},

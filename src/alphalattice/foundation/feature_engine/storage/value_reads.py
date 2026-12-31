@@ -18,6 +18,7 @@ from typing import Any, Final
 
 import pyarrow as pa
 
+from alphalattice.foundation.data_layer.factor_view import Part
 from alphalattice.foundation.data_layer.history_runtime import catalog_session, log_reader
 from alphalattice.foundation.data_layer.store import CHOICES, feature_table
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
@@ -146,6 +147,26 @@ class ValueRows:
             return [(catalog_hash, tuple(layer.part(catalog_hash).factor_ids))]
         raise ValueError("feature.catalog_binding_mismatch")
 
+    def asked(self) -> tuple[Part, ...]:
+        """The rows of every listing the workspace reads of each installed part, for a statement
+        in another process (`factor_view`), the base first; not a part it reads no row of."""
+        chosen = {
+            part.binding.catalog_hash: self._standing(part.binding.catalog_hash, ())
+            for part in self._layer.parts
+            if feature_table(part.binding.catalog_hash) in self._made
+        }
+        if not chosen:
+            return ()
+        any_row = " UNION ALL ".join(
+            f"(SELECT '{name}' AS part FROM ({rows}) LIMIT 1)" for name, rows in chosen.items()
+        )
+        read = set(self.cursor.execute(any_row).fetchnumpy()["part"])
+        return tuple(
+            Part(tuple(part.factor_ids), chosen[name], self._standing(name, tuple(part.factor_ids)))
+            for part in self._layer.parts
+            if (name := part.binding.catalog_hash) in read
+        )
+
     def of_parts(
         self, parts: Iterable[str], listings: Sequence[str], within: tuple[date, date]
     ) -> str | None:
@@ -173,10 +194,16 @@ class ValueRows:
         )
 
     def _part(self, part: str, columns: Sequence[str], within: tuple[date, date]) -> str:
+        query = self._standing(part, columns, within)
+        return f"{query} AND c.listing_id IN (SELECT world::UUID FROM {_NAMES})"
+
+    def _standing(
+        self, part: str, columns: Sequence[str], within: tuple[date, date] | None = None
+    ) -> str:
         query = lake_values.standing(part, columns, self._absent, within=within)
         for value in (self.workspace, part):
             query = query.replace("?", f"'{value}'", 1)
-        return f"{query} AND c.listing_id IN (SELECT world::UUID FROM {_NAMES})"
+        return query
 
     def _register_cutoffs(self, rows: str) -> None:
         """The texts of the cutoff sets these rows name, from the receipts of the builds that
@@ -197,9 +224,12 @@ def seen_us(database: Path, read: Any, workspace: str) -> int | None:
 
 
 @contextmanager
-def reading(database: Path, layer: FeatureCatalogLayer) -> Iterator[ValueRows | None]:
-    """A look at the factor rows of the workspace in `database`; None while the machine keeps no
-    catalog, no build of any workspace wrote one, or the log does not know the workspace."""
+def reading(
+    database: Path, layer: FeatureCatalogLayer, *, by_us: int | None = None
+) -> Iterator[ValueRows | None]:
+    """A look at the factor rows of the workspace in `database`, as it read them at a moment where
+    one is given; None while the machine keeps no catalog, no build of any workspace wrote one, or
+    the log does not know the workspace."""
     workspace = world_reads.workspace(database)
     with log_reader() as (root, read), catalog_session() as cursor:
         if (
@@ -211,7 +241,7 @@ def reading(database: Path, layer: FeatureCatalogLayer) -> Iterator[ValueRows | 
             return
         with storage.transaction(cursor) as snapshot:
             snapshot.discard()  # a read: it ends in ROLLBACK
-            seen = seen_us(database, read, workspace)
+            seen = seen_us(database, read, workspace) if by_us is None else by_us
             yield ValueRows(cursor, workspace, layer, root=root, read=read, seen_us=seen)
 
 

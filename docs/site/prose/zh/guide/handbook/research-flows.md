@@ -292,7 +292,7 @@ alphalattice data fetch RKLB
 - `--section rows.26:` 从第 27 行继续读取。
 - `--output` 保存全部行。
 
-去年的价格可以在这里查看。策略检验仍可用没有去年数据的文件作出结论。
+最近一年的价格和因子值在这里可以查询。策略检验评判文件时，仍不使用这一年的数据。看过这一年的数据再选定的想法，等于已经见过这一年。
 
 见[命令参考](commands.md)。
 
@@ -309,7 +309,20 @@ alphalattice data take "SELECT day, avg(total_return) AS market FROM price GROUP
 - 回答给出文件位置、每列的含义、产生该文件的 SELECT 语句，以及一行用于打开它的 Python 代码：CSV 用 Python 自带的库，Parquet 用 DuckDB。
 - 日期采用 ISO 格式，数字完整保留，空字段表示没有数值。
 - 一个文件最多 5,000,000 行，保存在工作区的 `output/taken` 文件夹中。文件归你所有，不会被删除。
-- 因子不在这里。`strategy days` 写出因子，最多可以追溯一年。
+- 因子值用查询 `factor` 的 SELECT 导出。`strategy days` 按每一天当时已知的情况写出因子，时间段须在最后一个交易日的一年之前结束。
+
+## 用 SQL 查询因子值 {#ask-for-factor-values-in-sql}
+
+从 0.3.4 起，`factor` 提供本工作区使用的因子值：每只股票每个交易日一行，目录中的每个因子一列，包括你自己添加的因子。
+
+```
+alphalattice data ask "SELECT symbol, mom_252_21 FROM factor WHERE day = (SELECT max(day) FROM factor) ORDER BY mom_252_21 DESC LIMIT 10"
+```
+
+- 只返回当前工作区选用的值，不会读到其他工作区的选择。
+- 回答的 `notes` 逐个说明因子值的来源：本机各工作区共用，或属于你自己添加的因子；并给出覆盖的日期、其间缺少数值的交易日，以及最新数值的记录日期。
+- `known_since` 是该行最新数值的记录日期。
+- 查询不会计算新的因子值。还没有数值的因子会被拒绝，并注明名称。
 
 ## 在自己的脚本中使用这些命令 {#use-these-commands-from-a-script-of-your-own}
 

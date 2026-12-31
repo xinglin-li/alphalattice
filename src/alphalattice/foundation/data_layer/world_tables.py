@@ -402,6 +402,11 @@ VIEWS: Final[Mapping[str, dict[str, Any]]] = ChainMap(
 """Every registered view by its name, the market's first."""
 
 
+FACTOR: Final = "factor"
+"""The view of a workspace's factor values, in the register while a workspace's stand in the
+session (`factor_view.lay`)."""
+
+
 def _written() -> frozenset[str]:
     """The names of the tables, views and macros the package's own SQL makes."""
     schema = resources.files(__package__).joinpath("schema")
@@ -418,7 +423,7 @@ def _taken() -> tuple[set[str], set[str]]:
     """The names a table or a view has already, and the words of `data show`."""
     words = {word for view in VIEWS.values() for word in view.get("also", ())}
     made = _SQL_NAMES | {one for table in WORLD for one in names(table)}
-    return set(made), words | VIEWS.keys()
+    return set(made), words | VIEWS.keys() | {FACTOR}
 
 
 def names(table: str) -> tuple[str, ...]:

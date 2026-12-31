@@ -51,7 +51,7 @@ from alphalattice.interface.local_application.cli_contract import REQUEST_PROVEN
 from alphalattice.kernel.clock import utc_now
 from alphalattice.protocols.plugin_contract import readers
 
-from .data_question import INDEX, told
+from .data_question import INDEX, factors_here, told
 from .day_facts import listing_prices, project_held_prices
 
 if TYPE_CHECKING:
@@ -150,6 +150,7 @@ def _source_rows(
                     to=to,
                     at_most=AT_MOST,
                     waits=waits,
+                    factors=factors_here(operations, by_us=known_us),
                     cutoff_us=known_us,
                     exact=exact,
                 )

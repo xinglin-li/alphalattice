@@ -484,8 +484,10 @@ def copy_workspace(
         link_data = True
 
     def copy_file(src: str, dst: str) -> str:
-        if Path(src).is_relative_to(Path(source) / carried_record.FOLDER):
-            shutil.copy2(src, dst)  # the copy's first open takes it in and lets it go
+        if Path(src).is_relative_to(Path(source) / carried_record.FOLDER.parent):
+            shutil.copy2(
+                src, dst
+            )  # what is held beside a copy, its first open takes in and lets go
             os.chmod(dst, os.stat(dst).st_mode | stat.S_IWRITE)
             return dst
         data = _shared_data(Path(src))

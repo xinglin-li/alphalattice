@@ -173,7 +173,8 @@ def test_a_refused_question_says_what_to_change_first(monkeypatch) -> None:
         raise DataError(f"{statement} is off the surface", code="experience.sql_off_the_surface")
 
     monkeypatch.setattr(data_question.history, "read_sql", refuses)
-    no_history = SimpleNamespace(review=None)
+    here = SimpleNamespace(workspace=Path())
+    no_history = SimpleNamespace(review=None, workspace_session=here)
     asked = SimpleNamespace(operation="DATA_ASK", experience_statement="prices")
     said = data_question.route(SimpleNamespace(request=asked, operations=no_history, caller=None))
     assert said["failure_code"] == "experience.sql_off_the_surface"

@@ -95,7 +95,8 @@ class RequestFields(RequestFieldModel):
     """One read-only SELECT in DuckDB's SQL, 1 to 8,192 characters, over `price` (symbol, sector,
     day, open, high, low, close, volume, dividend, total_return), `company` (symbol,
     former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until),
-    `filing` (symbol, form, public_day, period_end, title) and the history's views."""
+    `filing` (symbol, form, public_day, period_end, title), `factor` (symbol, day, known_since
+    and a column for each factor of the workspace) and the history's views."""
     companies: tuple[Ticker, ...] | None = Field(default=None, min_length=1, max_length=20)
     """One to 20 companies or funds, each by its symbol, or by its name once the SEC's file of
     companies is here."""

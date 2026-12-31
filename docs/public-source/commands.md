@@ -156,7 +156,7 @@ Wait, with no timer, for a Task or a goal's work to end or need you.
 Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a statement it refuses is told what to change.
 
 - Required `<id>`.
-  - `<id>` — One read-only SELECT in DuckDB's SQL, 1 to 8,192 characters, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title) and the history's views.
+  - `<id>` — One read-only SELECT in DuckDB's SQL, 1 to 8,192 characters, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title), `factor` (symbol, day, known_since and a column for each factor of the workspace) and the history's views.
 
 - `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
@@ -165,7 +165,7 @@ Answers one read-only SELECT over the views `data show` lists, at most 1,000 row
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
-- Use it — Read a bounded result from a read-only SQL query.
+- Use it — Ask prices, factor values, companies, lists and filings in one read-only SQL query, with a bounded result.
 - Other cases — Use data take when you need the whole result in a file.
 - Next — Use data take to export the same query.
 
@@ -253,7 +253,7 @@ Writes a whole table of prices, companies, lists or filings to one CSV file, or 
 - Optional `<id>`, `--as`.
 - `--fields`, `--first-day`, `--last-day`. Use these only with company names or a list.
 - `<statement>`, `--names`, `--list`. Supply exactly one input: a SELECT, company names, or a list.
-  - `<id>` — One read-only SELECT in DuckDB's SQL, 1 to 8,192 characters, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title) and the history's views.
+  - `<id>` — One read-only SELECT in DuckDB's SQL, 1 to 8,192 characters, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title), `factor` (symbol, day, known_since and a column for each factor of the workspace) and the history's views.
   - `--first-day` — The span's first day, as YYYY-MM-DD.
   - `--last-day` — The span's last day, as YYYY-MM-DD; for a strategy's days, at the latest a year before the last session held.
   - `--fields` — The table's columns, with commas between, of `price` and `company` as `data show` lists them; every number of a day when absent.

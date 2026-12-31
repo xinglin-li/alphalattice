@@ -28,11 +28,18 @@ from alphalattice.control.product_host.composition.company_name_display import (
 from alphalattice.control.product_host.composition.company_reports import Company, bring_reports
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.maintenance.data_update import PROFILE
+from alphalattice.control.product_host.research_authoring.feature_activations import (
+    activated_feature_specs,
+    workspace_feature_catalog,
+)
 from alphalattice.control.product_host.scripts import runs
 from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.evidence.alternative_evidence.sources.admission import files_permitted
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.factor_view import Factors
+from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
+from alphalattice.foundation.feature_engine.storage.value_store import FeatureValueStore
 from alphalattice.foundation.market_data_ops.runtime.asked_names import (
     NO_PRICES,
     NO_SUCH_COMPANY,
@@ -64,6 +71,7 @@ from alphalattice.interface.local_application.cli_contract import (
     worded,
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.message_catalog import factor_named
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
@@ -198,10 +206,34 @@ def names_told(operations: QuestionHost) -> str | None:
     )
 
 
+def factors_here(
+    operations: QuestionHost, *, by_us: int | None = None
+) -> Callable[[], Factors | None]:
+    """What a statement asked here may read of the workspace's factors, now or at a moment."""
+    return partial(_factors, operations.workspace_session.workspace, by_us)
+
+
+def _factors(workspace: Path, by_us: int | None) -> Factors:
+    """The factors of the workspace's installed catalog, its own included, each with its line, and
+    where its values of them stand."""
+    catalog = workspace_feature_catalog(workspace)
+    store = FeatureValueStore(
+        MarketDataRepository(workspace).path, FeatureCatalogLayer.over(catalog)
+    )
+    lines = {
+        one.factor_id: f"{factor_named(one.factor_id)} Formula: {one.formula}"
+        for one in catalog.factors
+    }
+    own = frozenset(one.factor_id for one in activated_feature_specs(workspace))
+    return Factors(store.asked(by_us=by_us), lines, own)
+
+
 def read_surface(operations: QuestionHost) -> dict[str, object]:
     """What a SELECT may read here, as it stands (`history.read_surface`)."""
     try:
-        found = history.read_surface(waits=partial(told, operations))
+        found = history.read_surface(
+            waits=partial(told, operations), factors=factors_here(operations)
+        )
     except DataError as error:
         return refused(public_failure(error, "experience.history_unavailable"))
     return refused("experience.history_unavailable") if found is None else found
@@ -218,6 +250,7 @@ def read_sql(
         found = history.read_sql(
             statement=request.experience_statement,
             waits=partial(told, operations, request.experience_statement),
+            factors=factors_here(operations),
         )
     except DataError as error:  # the read's own code, or the history unavailable
         return refused_in_words(error)
@@ -843,6 +876,8 @@ def refused_in_words(error: DataError) -> dict[str, Any]:
         "experience.sql_off_the_surface",
         "experience.sql_refused",
         "experience.no_market",
+        "experience.no_factor_values",
+        "experience.sql_names_no_workspace",
         "experience.sql_busy",
         "experience.sql_too_long",
         "experience.sql_too_large",

@@ -628,7 +628,14 @@ def test_an_agent_statement_is_answered_through_the_cli(
         assert str(workspace.parent.resolve()).lower() not in json.dumps(body["data"]).lower()
     code, body, _ = ask("data", "show")
     assert (code, body["outcome"], body["operation"]) == (0, "OK", "DATA_SHOW"), body
-    assert set(body["data"]["market"]) == {"price", "company", "member", "filing", "figure"}
+    assert set(body["data"]["market"]) == {
+        "price",
+        "company",
+        "member",
+        "filing",
+        "figure",
+        "factor",
+    }
 
 
 def test_every_answer_is_one_envelope_and_exits_by_its_outcome(

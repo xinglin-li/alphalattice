@@ -17,7 +17,7 @@ SELECT r.market_id, d.market, d.zone, d.of_the_unnamed, d.quote_scale, d.reach, 
 ) r JOIN declared_market d ON d.mic = r.mic;
 
 CREATE VIEW market_quote_terms AS
-SELECT l.listing_id, l.currency, n.quote_scale, n.reach, n.day_ends, n.price_basis
+SELECT l.listing_id, l.currency, n.zone, n.quote_scale, n.reach, n.day_ends, n.price_basis
 FROM lake.world.listing l LEFT JOIN market_named n ON n.market_id = l.market_id
 WHERE NOT l.retracted
   AND NOT EXISTS (SELECT 1 FROM lake.world.superseded s WHERE s.table_id = world_table_id('listing') AND s.version_id = l.version_id)

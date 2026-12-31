@@ -9,6 +9,7 @@ import csv
 import json
 import os
 import threading
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -20,11 +21,18 @@ import duckdb
 import pandas as pd
 import pytest
 
-from alphalattice.control.product_host.composition import data_question, data_take
+from alphalattice.control.product_host.composition import agent_tables, data_question, data_take
 from alphalattice.control.product_host.composition.data_question import Brought
+from alphalattice.control.product_host.research_authoring.feature_activations import (
+    workspace_feature_catalog,
+)
 from alphalattice.foundation.data_layer import create_data_root, history, history_runtime, sql_read
+from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
+from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
+from alphalattice.protocols.plugin_contract.readers import NotHeld
 from alphalattice.script import tables
-from tests.integration.data_layer.test_reading import _market
+from tests.integration.data_layer.test_reading import _market, _values
+from tests.workspace_maintenance.data_update_support import _activate, _formula
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/data_take.py"
 FIELDS = ("table_names", "table_list", "table_fields", "table_format", "first_day", "last_day")
@@ -64,6 +72,54 @@ def _take(host: Any, **given: str) -> dict[str, Any]:
     request = SimpleNamespace(**(blank | given))
     call = SimpleNamespace(request=request, operations=host, caller="HUMAN")
     return data_take.route(cast(Any, call))
+
+
+@pytest.mark.proves("composition.every_door_asks_the_factors_of_its_own_workspace")
+def test_every_door_asks_the_factors_of_its_own_workspace(
+    host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The list of what stands, an answer, a file and a table read the values this workspace chose;
+    a table as of a day before they were told is refused, and a workspace with none is told so."""
+    monkeypatch.setattr(history, "data_root", lambda: tmp_path / "data")
+    assert agent_tables.rows_of(host, "SELECT symbol, day, close FROM price").columns
+    shipped = FeatureCatalogLayer.over(FeatureCatalog.load()).parts[0]
+    began_us = time.time_ns() // 1000
+    keys = [("SPLT", "2026-12-02"), ("SPLT", "2026-12-03")]
+    values = {name: dict.fromkeys(keys, 0.25) for name in shipped.factor_ids}
+    _values(history.store(), "w1", shipped.binding.catalog_hash, values, began_us=1)
+    statement = "SELECT symbol, day, mom_252_21 FROM factor ORDER BY day"
+
+    shown = cast(Any, data_question.read_surface(host))["market"]["factor"]
+    assert shown["rows"] == 2 and "Formula:" in shown["columns"]["mom_252_21"]
+    asked = SimpleNamespace(experience_statement=statement)
+    answer = cast(Any, data_question.read_sql(cast(Any, asked), host))
+    assert answer["rows"] == [[*key, 0.25] for key in keys]
+    assert "the machine's values, which its workspaces share" in answer["notes"][0]
+    taken = _take(host, experience_statement=statement)
+    assert taken["rows"] == 2 and answer["notes"][0] in taken["notes"]
+    assert [*agent_tables.rows_of(host, statement).columns["mom_252_21"].values] == [0.25, 0.25]
+    with pytest.raises(NotHeld) as early:
+        agent_tables.rows_of(host, statement, known_us=began_us)
+    assert early.value.args[0] == "experience.no_factor_values"
+
+    _activate(workspace := host.workspace_session.workspace, _formula("my_rule", "close / open"))
+    asked.experience_statement = "SELECT my_rule FROM factor WHERE my_rule IS NOT NULL"
+    waiting = cast(Any, data_question.read_sql(cast(Any, asked), host))
+    assert waiting["failure_code"] == "experience.sql_refused"
+    assert waiting["statement_error"].startswith("my_rule ")
+    own = FeatureCatalogLayer.over(workspace_feature_catalog(workspace)).parts[-1]
+    mine = {name: dict.fromkeys(keys[1:], 0.5) for name in own.factor_ids}
+    _values(history.store(), "w1", own.binding.catalog_hash, mine, began_us=2)
+    answer = cast(Any, data_question.read_sql(cast(Any, asked), host))
+    assert answer["rows"] == [[0.5]]
+    assert answer["notes"][0].startswith("my_rule: this workspace's own")
+
+    asked.experience_statement = statement
+    (another := tmp_path / "another").mkdir()
+    host.workspace_session.workspace = another
+    refused = cast(Any, data_question.read_sql(cast(Any, asked), host))
+    assert refused["failure_code"] == "experience.no_factor_values"
+    assert "prepare its data first" in refused["statement_error"]
 
 
 def _standing(host: Any) -> list[str]:

@@ -14126,6 +14126,11 @@
 "count": 1,
 "description": "Milliseconds in a second, for the SDK's own shutdown."
 },
+"src/alphalattice/foundation/data_layer/factor_view.py::_NAMED::4": {
+"class": "LIMIT",
+"count": 1,
+"description": "The most factors, and the most days, one note names; the rest are counted."
+},
 "src/alphalattice/foundation/data_layer/sql_read.py::TAKEN_ROWS::5000000": {
 "class": "LIMIT",
 "count": 1,

@@ -33,9 +33,21 @@ from pathlib import Path
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import past_members, source_tables, sql_known, sql_slips
+from alphalattice.foundation.data_layer import (
+    factor_view,
+    past_members,
+    source_tables,
+    sql_known,
+    sql_slips,
+)
 from alphalattice.foundation.data_layer.root import sql_path
-from alphalattice.foundation.data_layer.world_tables import MARKS, SURFACE, VIEWS, declared_views
+from alphalattice.foundation.data_layer.world_tables import (
+    FACTOR,
+    MARKS,
+    SURFACE,
+    VIEWS,
+    declared_views,
+)
 from alphalattice.kernel import storage
 
 ROWS: Final = 1000
@@ -359,6 +371,7 @@ def _admitted(con: Any, statement: str) -> tuple[tuple[str, ...], dict[str, Any]
     named = _on_the_surface(tree)
     if not SURFACE["market"].keys().isdisjoint(named) and not _has_market(con):
         raise DataError(NO_MARKET, code="experience.no_market")
+    factor_view.needed(named)
     return named, tree
 
 
@@ -504,12 +517,14 @@ def _not_here(con: Any, tree: dict[str, Any], named: Iterable[str]) -> list[str]
     here and fetches nothing."""
     if SURFACE["market"].keys().isdisjoint(named):
         return []
+    factors = factor_view.notes(con, _columns_read(tree), named)
     asked = dict.fromkeys(
         value for node, _ in _scoped(tree, frozenset()) for value in _compared(node)
     )
     if not asked:
-        return []
+        return factors
     held, said = past_members.bore_before(con, asked)
+    said = [*factors, *said]
     if not (left := [one for one in asked if one not in held]):
         return said
     return [
@@ -518,6 +533,17 @@ def _not_here(con: Any, tree: dict[str, Any], named: Iterable[str]) -> list[str]
         f" `alphalattice data fetch {' '.join(map(shlex.quote, left))}` brings its"
         " prices, then ask again.",
     ]
+
+
+def _columns_read(tree: dict[str, Any]) -> set[str] | None:
+    """The columns a statement names anywhere; None where it takes every one of a view."""
+    read = set()
+    for node, _ in _scoped(tree, frozenset()):
+        if node.get("class") == "STAR":
+            return None
+        if node.get("class") == "COLUMN_REF":
+            read.add(str(node["column_names"][-1]))
+    return read
 
 
 def _compared(node: Mapping[str, Any]) -> Iterator[str]:
@@ -548,6 +574,8 @@ def described(con: Any, *, waits: str | None = None) -> dict[str, Any]:
     its questions, how many rows it holds and the first and last day they are of; each view of the
     history with its line and the names of its columns."""
     here = SURFACE["sources"] | (SURFACE["market"] if _has_market(con) else {})
+    if FACTOR in here and not here[FACTOR]["parts"]:
+        here = {name: view for name, view in here.items() if name != FACTOR}
     # One script whose statements the engine works one after another: every view in one statement
     # passes the session's memory.
     first, *others = (
@@ -602,6 +630,8 @@ def _on_the_surface(parsed: dict[str, Any]) -> tuple[str, ...]:
             if node.get("catalog_name") or node.get("schema_name") or name.lower() not in ctes:
                 if name.lower() in VIEWS and not node.get("catalog_name"):
                     named.append(name.lower())
+                elif name.lower() == FACTOR:
+                    raise factor_view.no_workspace()
                 else:
                     off = _nearest_view(name)
         elif kind == "TABLE_FUNCTION":
@@ -686,6 +716,8 @@ def _refused(error: Exception, code: str, statement: str, named: Iterable[str]) 
             " own such as last(close ORDER BY day)",
             code=code,
         )
+    if name and (waiting := factor_view.waits(name, named)):
+        return DataError(waiting, code=code)
     if name:
         columns = {column: view for view in named for column in VIEWS[view]["columns"]}
         called = SURFACE["columns_also"].get(name.lower())

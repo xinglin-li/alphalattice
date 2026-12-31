@@ -39,10 +39,18 @@ from alphalattice.foundation.data_layer import history_forward_record as forward
 from alphalattice.foundation.data_layer import lessons as lessons_owner
 from alphalattice.foundation.data_layer import log as log_module
 from alphalattice.foundation.data_layer.chain import canonical
+from alphalattice.foundation.data_layer.factor_view import Factors
 from alphalattice.foundation.data_layer.log import HostLog, envelope, uuid7
 from alphalattice.foundation.data_layer.project import lineage, recipe_key
 from alphalattice.foundation.data_layer.reading import compare, reading_session
 from alphalattice.foundation.data_layer.store import as_columns, stage
+from alphalattice.foundation.feature_engine.storage.lake_values import (
+    BUILT,
+    RECEIPTS,
+    PartRows,
+    publish,
+)
+from alphalattice.foundation.feature_engine.storage.value_reads import ValueRows
 from alphalattice.interface.local_application.answers import ResearchHistoryAnswer
 from tests._support.history_fixtures import open_store_fixture
 from tests.integration.data_layer import test_project as project_fixture
@@ -1327,7 +1335,12 @@ def test_several_splits_are_put_back_in_the_order_of_their_days(tmp_path, order)
         pytest.param("SELECT * FROM range(1500)", None, [[n] for n in range(1000)], id="row-bound"),
         pytest.param("SELECT * FROM prices", OFF, "read `price`", id="nearest-view"),
         pytest.param("SELECT * FROM raw_bar_latest", OFF, "read `price`", id="an-inner-view"),
-        pytest.param("SELECT * FROM factor", OFF, "data show", id="a-factor"),
+        pytest.param(
+            "SELECT * FROM factor",
+            "experience.sql_names_no_workspace",
+            "this question names none",
+            id="factors-of-no-workspace",
+        ),
         pytest.param(
             "SELECT clos FROM price", REFUSED, "the nearest is close", id="nearest-column"
         ),
@@ -1456,6 +1469,176 @@ def test_an_agent_statement_is_one_select_answered_with_no_file_network_or_path(
     assert refused.value.failure.code == code and words in said, said
     assert folder.as_posix().lower() not in said.replace("\\", "/").lower(), said
     assert "secret-workspace" not in said, said
+
+
+BASE, OWN = ("blake3:" + letter * 64 for letter in "ab")
+"""The part of a catalog every workspace has, and the part of one's own factor."""
+
+
+def _values(port, workspace, part, values, *, began_us):
+    """A build of one part: each factor's value by share and day."""
+    keys = [*dict.fromkeys(key for given in values.values() for key in given)]
+    told = [
+        f"{part[-1]}{share}{day}{[v[share, day] for v in values.values()]}" for share, day in keys
+    ]
+    listing = {one: str(uuid.UUID(int=n + 1)) for n, one in enumerate(MARKET)}
+    rows = {
+        "listing_id": [listing[share] for share, _ in keys],
+        "session_date": pa.array([date.fromisoformat(day) for _, day in keys]),
+        "input_digest": told,
+        "row_hash": told,
+        "cutoff_set_hash": ["c"] * len(keys),
+    }
+    rows |= {name: [given[key] for key in keys] for name, given in values.items()}
+    text = dict.fromkeys(
+        ("receipt_hash", "raw_input_hash", "action_set_hash", "market_reference_revision"), "{}"
+    )
+    text |= {
+        "part": part,
+        "coverage": "{}",
+        "idempotency_key": "k",
+        "cutoffs": [],
+        "ineligible": [],
+    }
+    text |= {"first_session": date(2026, 11, 30), "last_session": date(2026, 12, 3)}
+    receipts = pa.Table.from_pylist(
+        [text | {"listing_id": one} for one in sorted(set(rows["listing_id"]))], RECEIPTS
+    )
+    publish(port, workspace, [PartRows(part, pa.table(rows))], receipts, began_us=began_us)
+
+
+@pytest.fixture(scope="module")
+def factors_asked(tmp_path_factory):
+    """The market with two workspaces' factor values: both chose NEWN's; w2 chose another value of
+    SPLT's; w1 has a factor of its own and, later, a corrected value of SPLT's last day; none has a
+    row on 2 December. What each workspace's Host hands down, w1's also as it read before."""
+    root = tmp_path_factory.mktemp("factors-asked") / "data"
+    create_data_root(root)
+    _market(root)
+    days = ("2026-11-30", "2026-12-01", "2026-12-03")
+
+    def momentum(splt):
+        by_day = [*(("SPLT", *one) for one in zip(days, splt, strict=True)), ("NEWN", days[2], 7.0)]
+        return {(share, day): value for share, day, value in by_day}
+
+    def layer(*parts):
+        made = [
+            SimpleNamespace(binding=SimpleNamespace(catalog_hash=part), factor_ids=names)
+            for part, names in parts
+        ]
+        return SimpleNamespace(parts=made)
+
+    given = {}
+    with HostLog.open(root) as log:
+        port = open_store_fixture(root, log)
+        ours = layer((BASE, ("momentum",)), (OWN, ("my_rule",)))
+
+        def asked(workspace, held, lines, own=(), seen_us=None):
+            rows = ValueRows(port.lake, workspace, held, root=root, read=log.read, seen_us=seen_us)
+            return Factors(rows.asked(), {one: f"What {one} is." for one in lines}, frozenset(own))
+
+        try:
+            _values(port, "w1", BASE, {"momentum": momentum([1.0, 2.0, 3.0])}, began_us=1)
+            _values(port, "w1", OWN, {"my_rule": {("SPLT", days[2]): 0.5}}, began_us=2)
+            _values(port, "w2", BASE, {"momentum": momentum([1.0, 2.0, 30.0])}, began_us=3)
+            ((before,),) = log.read("SELECT max(occurred_us) FROM event WHERE type = ?", (BUILT,))
+            _values(port, "w1", BASE, {"momentum": {("SPLT", days[2]): 3.5}}, began_us=4)
+            named = ("momentum", "my_rule", "my_next")
+            given["w1"] = asked("w1", ours, named, ("my_rule", "my_next"))
+            given["w1 before"] = asked("w1", ours, named, ("my_rule", "my_next"), before)
+            given["w2"] = asked("w2", layer((BASE, ("momentum",))), ("momentum",))
+            given["w3"] = asked("w3", layer((BASE, ("momentum",))), ("momentum",))
+        finally:
+            port.close()
+    with closing(asking.statement_reader(root)) as reader:
+        yield reader, given
+
+
+_OF_SPLT = "SELECT day, momentum FROM factor WHERE symbol = 'SPLT' ORDER BY day"
+_SHARED = "momentum: the machine's values, which its workspaces share, as this one chose them"
+_GAP = "on 3 days from 2026-11-30 to 2026-12-03; none on 1 trading day between: 2026-12-02"
+
+
+@pytest.mark.proves("data_layer.a_workspace_asks_its_own_factor_values")
+@pytest.mark.parametrize(
+    ("workspace", "statement", "last", "words"),
+    [
+        pytest.param("w1", _OF_SPLT, ["2026-12-03", 3.5], [_SHARED, _GAP], id="its-newest"),
+        pytest.param("w2", _OF_SPLT, ["2026-12-03", 30.0], [_SHARED, _GAP], id="another-choice"),
+        pytest.param("w1 before", _OF_SPLT, ["2026-12-03", 3.0], [_GAP], id="as-known-then"),
+        pytest.param(
+            "w1",
+            "SELECT day, my_rule FROM factor WHERE my_rule IS NOT NULL",
+            ["2026-12-03", 0.5],
+            ["my_rule: this workspace's own, on 2026-12-03 alone"],
+            id="a-factor-of-its-own",
+        ),
+        pytest.param(
+            "w1",
+            "SELECT f.momentum, p.close FROM factor f JOIN price p USING (symbol, day)"
+            " WHERE symbol = 'NEWN'",
+            [7.0, 12.1],
+            [_SHARED],
+            id="beside-the-price",
+        ),
+        pytest.param(
+            "w2",
+            "SELECT my_rule FROM factor",
+            "experience.sql_refused",
+            "`factor` has symbol, day, known_since, momentum",
+            id="another-workspaces-factor",
+        ),
+        pytest.param(
+            "w1",
+            "SELECT my_next FROM factor",
+            "experience.sql_refused",
+            "my_next is a factor of this workspace with no value here yet",
+            id="not-worked-out-yet",
+        ),
+        pytest.param(
+            "w3", _OF_SPLT, "experience.no_factor_values", "prepare its data first", id="no-value"
+        ),
+    ],
+)
+def test_a_workspace_asks_the_factor_values_it_chose(
+    factors_asked, workspace, statement, last, words
+):
+    """Its own choice as it stands or stood, whose the values are and the days with none; never
+    another's, and an empty table for no name it lacks."""
+    reader, given = factors_asked
+    if isinstance(last, str):
+        with pytest.raises(DataError) as refused:
+            reader.read("sql", statement=statement, factors=given[workspace])
+        assert refused.value.failure.code == last and words in str(refused.value)
+        return
+    read = reader.read("sql", statement=statement, factors=given[workspace])
+    assert read["rows"][-1] == last
+    said = " ".join(read["notes"])
+    assert all(one in said for one in words) and "were told on 20" in said, said
+    assert not reader.read("sql", statement="SELECT max(day) FROM price")["notes"]
+
+
+@pytest.mark.proves("data_layer.a_workspace_asks_its_own_factor_values")
+def test_the_register_shows_a_workspace_its_own_factors(factors_asked):
+    """What one may ask is said for the workspace that asks, every column of it with its line, and
+    a table that begins from it knows its values at their day's close."""
+    reader, given = factors_asked
+    shown = reader.read("surface", factors=given["w1"])["market"]["factor"]
+    assert (shown["rows"], shown["first_day"], shown["last_day"]) == (4, "2026-11-30", "2026-12-03")
+    assert shown["columns"]["my_rule"] == "What my_rule is."
+    whole = reader.read("sql", statement="SELECT * FROM factor", factors=given["w1"])
+    assert whole["columns"] == [*shown["columns"]]
+    assert (
+        "my_rule" not in reader.read("surface", factors=given["w2"])["market"]["factor"]["columns"]
+    )
+    assert "factor" not in reader.read("surface")["market"]
+    statement = "SELECT symbol, day, momentum, known_since FROM factor"
+    file = reader.root / "staging" / "asked.parquet"
+    asked = {"statement": statement, "file": file, "at_most": 10**6, "factors": given["w1 before"]}
+    told = reader.read("table", **asked, cutoff_us=2 * 10**15)
+    known = [(one["name"], one["known"]) for one in told["columns"]]
+    assert known == [("symbol", 0), ("day", 0), ("momentum", 0), ("known_since", None)]
+    assert 3.0 in pq.read_table(file)["momentum"].to_pylist()
 
 
 @pytest.mark.proves("data_layer.a_statement_is_taken_to_the_one_folder")
