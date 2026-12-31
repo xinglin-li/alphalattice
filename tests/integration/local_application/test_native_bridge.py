@@ -1096,7 +1096,7 @@ def test_host_readiness_checks_dependencies_against_bound_host(tmp_path, monkeyp
         assert "uv run" not in offered
     if missing == "user_layer":
         facts = items[missing]["facts"]
-        assert (facts["over"], facts["next_action"]) == (["index_lines"], "REVIEW_THE_USER_LAYER")
+        assert facts["over"] == ["index_lines"] and "next_action" not in facts
         assert {item["path"]: item["reason"] for item in facts["due"]} == {
             "cards/alphalattice_risk.md": "unverified",
             "memory/book-moved.md": "package_changed",

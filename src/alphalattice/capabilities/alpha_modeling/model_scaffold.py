@@ -143,7 +143,7 @@ def scaffold_model(declaration: Path, *, root: Path | None = None) -> dict[str, 
         root: The checkout; the one this module is in when omitted.
 
     Returns:
-        `SCAFFOLDED`, the files written, and what to do next.
+        `SCAFFOLDED`, the files written, and the parts of the adapter left to write.
 
     Raises:
         ValueError: `model_extension.library_outside_lock:<names>` for a declared library the lock
@@ -190,7 +190,11 @@ def scaffold_model(declaration: Path, *, root: Path | None = None) -> dict[str, 
         "status": "SCAFFOLDED",
         "model_id": model_id,
         "files": [path.relative_to(checkout).as_posix() for path in files],
-        "next_action": "WRITE_FIT_AND_PREDICT_THEN_MODEL_CHECK",
+        "unwritten": ["fit", "predict"],
+        "detail": (
+            f"The adapter's `fit` and `predict` are not written yet, and `model check {model_id}` "
+            "fails until both are."
+        ),
     }
 
 

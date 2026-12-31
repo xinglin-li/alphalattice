@@ -337,25 +337,17 @@ def new_plugin(workspace: Path, name: str, kind: str = "factor") -> dict[str, An
                 written.write(text)
         except FileExistsError as error:
             raise ValueError(f"plugin_new.exists:{name}") from error
-    steps = (
-        (
-            "DECLARE_THE_SOURCE_THEN_PLUGIN_RECORD",
-            f"declare the source in plugins/{name}/plugin.json, write fetch() in {module}.py and "
-            f"name what to ask in sample.json; then `plugin record {name}`, which asks the real "
-            f"addresses once, and `plugin verify {name}`",
-        )
-        if kind == KIND
-        else (
-            "WRITE_RUN_THEN_PLUGIN_VERIFY",
-            f"write run() in plugins/{name}/{module}.py, then `plugin verify {name}`",
-        )
-    )
     return {
         "status": "WRITTEN",
         "plugin": name,
         "files": [f"plugins/{name}/{file}" for file in files],
-        "next_action": steps[0],
-        "next": steps[1],
+        "detail": (
+            f"plugins/{name}/plugin.json declares the source, fetch() in {module}.py reads it and "
+            "sample.json names what is asked. A record asks the real addresses once, and a "
+            "verification replays that record."
+            if kind == KIND
+            else f"run() in plugins/{name}/{module}.py is what the platform calls."
+        ),
     }
 
 
@@ -432,8 +424,8 @@ def verify_plugin(workspace: Path, name: str, *, run: Runner | None = None) -> d
         "fingerprint": fingerprint,
         "passed": passed,
         **({"unproved": unproved} if unproved else {}),
-        "next_action": "ENABLE_IT_IN_PLUGINS_TOML",
-        "next": f'add "{name}" = "{fingerprint}" under [enabled] in the workspace\'s plugins.toml',
+        "detail": f'It is on once the workspace\'s plugins.toml holds "{name}" = "{fingerprint}" '
+        "under [enabled].",
     }
 
 
@@ -535,8 +527,6 @@ def record_plugin(
         "rows": brought.table.num_rows,
         "absent": list(brought.absent),
         "file": f"plugins/{name}/{source_authoring.RECORDED}",
-        "next_action": "PLUGIN_VERIFY",
-        "next": f"`plugin verify {name}`",
     }
 
 
@@ -623,8 +613,7 @@ def library_plugin(
         ),
     }
     if found.installed:
-        next_step = {"next_action": "PLUGIN_RECORD", "next": f"`plugin record {name}`"}
-        return {"status": "LIBRARY_INSTALLED", **told, **next_step}
+        return {"status": "LIBRARY_INSTALLED", **told}
     return {
         "status": "LIBRARY_PLANNED",
         **told,

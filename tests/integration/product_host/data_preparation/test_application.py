@@ -502,7 +502,7 @@ def test_one_sentence_ends_in_reviewed_positions(
 def test_a_first_use_taken_up_again_goes_on_where_it_stands(journey: SimpleNamespace) -> None:
     """The same command after the review offers the committee, and starts nothing anew."""
     assert journey.again["status"] == "ENDED"
-    assert journey.again["next_action"] == "CONVENE_THE_COMMITTEE"
+    assert "committee" in journey.again["next_requests"]
     assert journey.asked["STRATEGY_DEPLOY"] == journey.asked["WORKSPACE_PREPARE_CONFIRM"] == 1
 
 

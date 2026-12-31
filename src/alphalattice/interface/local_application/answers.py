@@ -1072,8 +1072,6 @@ class FilingSearchAnswer(_Answer):
     Of one company, the years asked whose annual report does not hold the words."""
     claim_limit: str | None = None
     """What the answer does not show."""
-    next_action: str
-    """What to do with it."""
     next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
     """The request that opens the filings found, or that asks the same question again."""
     network_use: dict[str, Any] | None = None
@@ -1104,8 +1102,6 @@ class FilingSentencesAnswer(_Answer):
     """The tickers of the companies found of which no filing was opened: nothing is said of them."""
     opened_of: dict[str, int]
     """How many filings this search has opened, and the most it may."""
-    next_action: str
-    """What to do with it."""
     next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
     """The request that names the sentences, once filings are open."""
     attributed_goal_id: str | None = None
@@ -1311,9 +1307,7 @@ class StrategySetAnswer(_Answer):
     versions: VersionsJudged | None = None
     """Its table; absent until its versions are checked and entered."""
     detail: str | None = None
-    """What the open question the versions are of asks next."""
-    next_action: str | None = None
-    """`JUDGE_THE_NEXT_VERSION_OR_CLOSE` while that question is open."""
+    """Where the open question the versions are of stands."""
     next_commands: dict[str, str] | None = None
     """The commands that end that question: `close` writes its end to fill in, `send` sends it."""
     question_missing: str | None = None
@@ -1350,9 +1344,7 @@ class StrategyJudgeAnswer(_Answer):
     """What the request left unsaid that only its agent knows, by the option that says it. The file
     is judged all the same, and nobody can say it later."""
     detail: str | None = None
-    """How to say it with the next version; of a judged one, what its open question asks next."""
-    next_action: str | None = None
-    """`JUDGE_THE_NEXT_VERSION_OR_CLOSE` while the question of a judged version is open."""
+    """How to say it with the next version; of a judged one, where its open question stands."""
     next_commands: dict[str, str] | None = None
     """The commands that end that question: `close` writes its end to fill in, `send` sends it."""
     question_missing: str | None = None

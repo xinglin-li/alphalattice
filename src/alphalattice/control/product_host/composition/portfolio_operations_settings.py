@@ -609,7 +609,8 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
             ),
         ]
         if request.operation == "WORKSPACE_SHOW":
-            body["intents"] = list(self._intents())
+            # By its flow's name: which one is worth more is the reader's to say.
+            body["intents"] = sorted(self._intents(), key=lambda way: str(way.get("flow", "")))
             body["committee_daily"] = committee.daily_answer(self.workspace_session.workspace)
             context = cast(dict[str, Any], body.get("research_context") or {})
             if (context.get("preparation") or {}).get("status") == "INITIALIZATION_REQUIRED":

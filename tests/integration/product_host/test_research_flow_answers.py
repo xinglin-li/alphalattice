@@ -1636,7 +1636,7 @@ def test_the_first_intent_is_the_way_forward_and_names_it_in_words() -> None:
     )
     (none,) = forward(empty)
     assert none["status"] == "NO_RESEARCH_STRATEGY_INSTALLED"
-    assert none["detail"] == RUN_FORWARD_WORDS[False] and "need no Factor study" in none["detail"]
+    assert none["detail"] == RUN_FORWARD_WORDS[False] and "needs no Factor study" in none["detail"]
     assert none["next_requests"] == {
         "strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}
     }

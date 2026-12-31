@@ -772,7 +772,6 @@ class ResearchExperimentApplication:
                 else ", and this input has none current: EXPERIMENT_FOUNDATIONS "
                 "lists the sealed ones, and a curated Factor study previews and seals one."
             ),
-            "next_action": "DRAFT_FROM_A_FOUNDATION" if drafts else "SEAL_A_FOUNDATION",
             "next_requests": drafts or {"foundations": {"operation": "EXPERIMENT_FOUNDATIONS"}},
         }
 
@@ -1982,7 +1981,7 @@ class ResearchExperimentApplication:
                 if model_training_source
                 else {}
             ),
-            "next_action": "EXPERIMENT_RUN",
+            "next_action": None,
             "next_requests": {
                 "run": {"operation": "EXPERIMENT_RUN", "experiment_plan_hash": plan.plan_hash},
                 "inspect": _preview_readback_request(plan.plan_hash),
@@ -2072,6 +2071,7 @@ class ResearchExperimentApplication:
             "retention": self._previews.retention,
             "retained_previews": len(self._previews),
             "preview_capacity": self._previews.capacity,
+            "next_action": None,
         }
         if task is not None:
             body["existing_task"] = {
@@ -2081,7 +2081,6 @@ class ResearchExperimentApplication:
             }
         if entry is None:
             body["status"] = "ADMITTED_AS_TASK" if task is not None else "MISSING"
-            body["next_action"] = "EXPERIMENT_READBACK" if task is not None else "EXPERIMENT_PLAN"
             body["explanation"] = (
                 "This workspace holds no preview under this hash. A preview is kept "
                 "until it expires; PLAN the declaration again explicitly."
@@ -2138,13 +2137,11 @@ class ResearchExperimentApplication:
             # treats as one; the code names what moved beneath the preview.
             body["invalidated_by"] = invalid_code
         if status == "AVAILABLE":
-            body["next_action"] = "EXPERIMENT_RUN"
             body["next_requests"] = {
                 "run": {"operation": "EXPERIMENT_RUN", "experiment_plan_hash": plan_hash},
                 "replan": self._replan_request(plan),
             }
         else:
-            body["next_action"] = "EXPERIMENT_PLAN"
             body["next_requests"] = {"replan": self._replan_request(plan)}
         return body
 

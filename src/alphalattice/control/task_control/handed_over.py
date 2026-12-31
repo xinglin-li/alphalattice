@@ -93,8 +93,7 @@ def _answer(kinds: Sequence[str], of: Mapping[str, Any]) -> dict[str, Any]:
         for one in kinds
     ]
     claimed = {} if kind == CURVE else {"claim": "claim", "claim_form": dict(_CLAIM)}
-    told = {"status": "WHAT_TO_BRING", "kind": kind, **claimed, "needs": needs}
-    return told | {"next_action": "BRING_WHAT_ITS_KIND_NEEDS"}
+    return {"status": "WHAT_TO_BRING", "kind": kind, **claimed, "needs": needs}
 
 
 def _commands(kind: str, of: Mapping[str, Any]) -> dict[str, list[str]]:

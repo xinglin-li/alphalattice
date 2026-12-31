@@ -126,7 +126,7 @@ def _data_confirm(
         "status": "APPROVED",
         "task_id": str(admitted.task_id),
         "lifecycle": admitted.lifecycle,
-        "next_action": "RESEARCH_UPDATE_RUN" if resume else "DATA_UPDATE_RUN",
+        "next_action": None,
         "next_requests": resume
         or {"run": {"operation": "DATA_UPDATE_RUN", "update_plan_hash": request.update_plan_hash}},
     }

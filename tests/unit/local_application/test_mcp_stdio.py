@@ -314,7 +314,7 @@ def test_the_tools_are_the_registrys_own_each_named_by_its_command(
     # Its answer is the launch line and the Workbench step, or the launch's own answer.
     printed = "STARTED: it serves.\nPortfolio Research workspace: http://h/launch?key=k\n"
     answer = mcp_stdio.served_answer(workspace, 0, printed)
-    assert answer["status"] == "STARTED" and answer["next_action"] == "OPEN_THE_WORKBENCH"
+    assert answer["status"] == "STARTED" and "next_action" not in answer
     assert answer["lines"][1].endswith("launch?key=k")
     own = {"status": "REFUSED", "failure_code": "local_web.service_not_started"}
     assert mcp_stdio.served_answer(workspace, 2, json.dumps(own)) == own

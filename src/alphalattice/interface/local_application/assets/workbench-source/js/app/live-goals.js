@@ -240,7 +240,7 @@ const LiveGoals = (() => {
   function conversation(b) {
     const r = b.record || {}, messages = [...(r.conversation || [])].reverse(), openAssignments = (r.open_assignments || []).length;
     const pending = r.open_assignments?.[0];
-    const assignments = html`${openAssignments ? noteLine(t('Open assignments'), html`${t('workbench.page.count_assignments_not_closed', {n: count(openAssignments)})}${pending.reason ? html` · ${t(pending.reason)} ${t(pending.next_action)}` : ''}`) : ''}${r.closed_assignments?.length ? noteLine(t('Closed assignments'), count(r.closed_assignments.length)) : ''}`;
+    const assignments = html`${openAssignments ? noteLine(t('Open assignments'), html`${t('workbench.page.count_assignments_not_closed', {n: count(openAssignments)})}${pending.reason ? html` · ${t(pending.reason)} ${t('Ask the assigned specialist to submit the prepared answer.')}` : ''}`) : ''}${r.closed_assignments?.length ? noteLine(t('Closed assignments'), count(r.closed_assignments.length)) : ''}`;
     if (!messages.length) return html`${assignments}${emptyState(html`${t(b.goal.state === 'OPEN' ? 'No Team exchange under this goal yet' : 'No recorded conversation under this goal')}${infoMark(t('No Team exchange is retained with this goal\'s explicit binding. Recorded deliverables are in Results; goal changes are in Timeline. Unbound sessions and unobserved native history are not added here.'))}`, html`${btn(t('Results'), 'go', 'goal-results', 'text-btn')}${btn(t('Timeline'), 'go', 'goal', 'text-btn')}`, openAssignments || r.closed_assignments?.length ? '' : 'page-empty', 'elsewhere')}`;
     // Bound messages supply authors; recipient locators use Team's recorded exact-session binding.
     const sessions = LiveTeam.scene().sessions;

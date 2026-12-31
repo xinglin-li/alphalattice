@@ -327,7 +327,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "While first use is held, continue first use, run its offered review road, or convene its committee."
+    "meaning": "`CONTINUE_FIRST_USE` while a first use still owes its review or its committee; `next_requests` offers which."
    },
    {
     "name": "yaml",
@@ -348,9 +348,7 @@
    {
     "field": "next_action",
     "values": [
-     "CONTINUE_FIRST_USE",
-     "RUN_THE_ROAD",
-     "CONVENE_THE_COMMITTEE"
+     "CONTINUE_FIRST_USE"
     ],
     "reason": "First use offers an editable completion after its road publishes the review and its offered committee closes."
    }
@@ -1376,7 +1374,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "What to do next: `SELECT_INPUT_VERSION` after a reuse; `REPAIR_FAILURE_THEN_CONFIRM_RETRY` for a blocked capture."
+    "meaning": "`REPAIR_FAILURE_THEN_CONFIRM_RETRY` for a blocked capture; absent otherwise."
    },
    {
     "name": "task_id",
@@ -3006,7 +3004,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "`READ_THE_PACKAGE_CONTROLS`: the running Host already serves the installed packages; read a package's controls, then plan and run its book. Only after a new installation."
+    "meaning": "Never sent: what may follow stands in `next_requests`."
    },
    {
     "name": "next_requests",
@@ -3298,7 +3296,7 @@
     "name": "next_action",
     "kind": "string|null",
     "required": true,
-    "meaning": "The operation to send next: `WORKSPACE_PREPARE_READBACK`, `WORKSPACE_PREPARE_PLAN`, or with prepared inputs `RESEARCH_STRATEGY_CONTROLS` (`CONTROLS` once a research strategy is installed); none when no step is open."
+    "meaning": "A stopped preparation's way on: `DATA_ISSUES` while it waits for a data choice, `WORKSPACE_PREPARE_PLAN` where it must be planned again; null otherwise. What may follow stands in `next_requests`."
    },
    {
     "name": "next_requests",
@@ -3516,7 +3514,7 @@
     "name": "next_action",
     "kind": "string|null",
     "required": true,
-    "meaning": "The step to take next: `WORKSPACE_PREPARE_CONFIRM`, `ADMIT_SOURCE_ACCESS_THEN_PREVIEW_AGAIN`, `ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS` where they turned the network off, `RESEARCH_STRATEGY_CONTROLS` once inputs are prepared and no research strategy is installed (`CONTROLS` once one is), or a readback's; none when no step is open."
+    "meaning": "The person's yes the plan waits for: `WORKSPACE_PREPARE_CONFIRM`, `ADMIT_SOURCE_ACCESS_THEN_PREVIEW_AGAIN`, or `ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS` where they turned the network off; null once inputs are prepared and while a data update runs."
    },
    {
     "name": "resource_estimate",
@@ -4276,7 +4274,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "`DRAFT_FROM_A_FOUNDATION` when a current Foundation can start the study, else `SEAL_A_FOUNDATION`; only when `sources` is empty."
+    "meaning": "Never sent: what may follow stands in `next_requests`."
    },
    {
     "name": "next_requests",
@@ -4535,9 +4533,9 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "What to ask next: `EXPERIMENT_RUN`."
+    "meaning": "Null: nothing is owed or waited for. What may follow stands in `next_requests`."
    },
    {
     "name": "resource_estimate",
@@ -4647,9 +4645,9 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "What follows: `EXPERIMENT_RUN` when available, `EXPERIMENT_READBACK` when a Task carries the plan, else `EXPERIMENT_PLAN`."
+    "meaning": "Null: nothing is owed or waited for. What may follow stands in `next_requests`."
    },
    {
     "name": "existing_task",
@@ -6621,9 +6619,9 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "The effective decision's way on: follow the plan's next action under the operator offline switch, wait for the offline run to finish, retry when allowed, or ask a person to allow workspace access."
+    "meaning": "What the decision waits for: `WAIT_FOR_THE_OFFLINE_RUN_TO_FINISH` or `ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS`; null where the network is on, or a goal's delegation or the operator's switch decides it."
    },
    {
     "name": "next_requests",
@@ -6673,9 +6671,9 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "The effective decision's way on after the setting: follow the plan's next action under the operator offline switch, wait for the offline run to finish, retry when allowed, or ask a person to allow workspace access."
+    "meaning": "What the decision waits for after the setting: `WAIT_FOR_THE_OFFLINE_RUN_TO_FINISH` or `ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS`; null where the network is on, or a goal's delegation or the operator's switch decides it."
    },
    {
     "name": "next_requests",
@@ -7269,9 +7267,9 @@
    },
    {
     "name": "next_lawful_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "What may be done next: `FREEZE_A_VISIBLE_DEVELOPMENT_RESULT`, `WAIT_FOR_PROTECTED_AUTHORITY` or `READ_RELEASED_RESULT`."
+    "meaning": "`WAIT_FOR_PROTECTED_AUTHORITY` while a frozen candidate waits for it; null otherwise."
    },
    {
     "name": "stage_11_action_available",
@@ -7591,7 +7589,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "On an agent's read of a research update's published review: `CONVENE_THE_COMMITTEE` with its `committee` request (on a daily date with the daily committee setting not on, `COMPLETE_THE_GOAL` while the Session goal is open and `GIVE_THE_PM_VIEW` otherwise: unanswered, with the committee optional; set off by the person, with no `committee` request), or `REPORT_THE_COMMITTEE` with its `committee_report` once the floor opened on that publication has closed."
+    "meaning": "On an agent's read of a later date's published review with no committee to convene: `COMPLETE_THE_GOAL` while the Session's goal is open. Otherwise absent: the `committee` request stands beside `detail`, which says why the date has one, or `committee_report` once its floor has closed."
    },
    {
     "name": "committee_unreadable",
@@ -9003,7 +9001,7 @@
     "name": "next_action",
     "kind": "string",
     "required": true,
-    "meaning": "What the agent does next: `CORRECT_THE_NAMED_ITEMS_AND_SUBMIT_AGAIN`, `RETURN_THE_RECEIPT_TO_YOUR_LEAD`, or `REPORT_REVIEW_STALLED`; refused on a review bundle's thread, `START_THE_MEMBER` (MEMBER, KEY) or `RETURN_THE_RECEIPT_TO_YOUR_LEAD` (ENDED); the lead's earlier bundle refused as stale or ambiguous after a second preparation, on its Task's own publication whose review stands published, `CONVENE_THE_COMMITTEE` or `REPORT_THE_COMMITTEE`, or with the person's daily committee setting off the PM's view (`COMPLETE_THE_GOAL` or `GIVE_THE_PM_VIEW`) in the review's own words with no committee request, its failure code kept."
+    "meaning": "`RETURN_THE_RECEIPT_TO_YOUR_LEAD` once accepted; else the way out: `CORRECT_THE_NAMED_ITEMS_AND_SUBMIT_AGAIN` or `REPORT_REVIEW_STALLED`; refused on a review bundle's thread, `START_THE_MEMBER` (MEMBER, KEY) or `RETURN_THE_RECEIPT_TO_YOUR_LEAD` (ENDED); the lead's earlier bundle refused as stale or ambiguous after a second preparation, on its Task's own publication whose review stands published, `SEND_THE_OFFERED_REQUEST` for that review's committee or report, or with the person's daily committee setting off the PM's view (`COMPLETE_THE_GOAL` or `GIVE_THE_PM_VIEW`) in the review's own words with no committee request, its failure code kept."
    },
    {
     "name": "blocker",
@@ -9137,9 +9135,9 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "The operation to send next: `DATA_UPDATE_RUN`, or `DATA_CHANGE_CONFIRM` when a change waits for approval."
+    "meaning": "`DATA_CHANGE_CONFIRM` when a change waits for approval; null otherwise."
    },
    {
     "name": "candidate_recheck",
@@ -9339,7 +9337,7 @@
     "name": "next_action",
     "kind": "string|null",
     "required": true,
-    "meaning": "`DATA_UPDATE_PLAN` when the inputs await a pending membership update or onboarding; none otherwise."
+    "meaning": "Null: nothing is owed or waited for. What may follow stands in `next_requests`."
    },
    {
     "name": "sector_reference",
@@ -9413,9 +9411,9 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "The operation that applies the change: `DATA_UPDATE_RUN`."
+    "meaning": "Null: nothing is owed or waited for. What may follow stands in `next_requests`."
    },
    {
     "name": "attributed_goal_id",
@@ -9605,9 +9603,9 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "The operation to send next: `RESUME_APPROVED_WORK`, or `DATA_ISSUES` when the choice already stands."
+    "meaning": "`RESUME_APPROVED_WORK` once the choice stands; `DATA_ISSUES` where it was refused; null when it was already applied."
    },
    {
     "name": "next_requests",
@@ -10101,9 +10099,9 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "What goes on: `PORTFOLIO_UPDATE_RUN` after a plan; `PREPARE_CURRENT_INPUT_OR_UPDATE_DAILY_OBSERVATIONS` while observations are pending."
+    "meaning": "`PREPARE_CURRENT_INPUT_OR_UPDATE_DAILY_OBSERVATIONS` while observations are pending; null once a plan is made."
    },
    {
     "name": "update_plan_hash",
@@ -10717,7 +10715,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "On an agent's read whose review stands published: `CONVENE_THE_COMMITTEE` with its `committee` request (on a daily date with the daily committee setting not on, `COMPLETE_THE_GOAL` while the Session goal is open and `GIVE_THE_PM_VIEW` otherwise: unanswered, with the committee optional; set off by the person, with no `committee` request), or `REPORT_THE_COMMITTEE` with its `committee_report` once the floor opened on that publication has closed."
+    "meaning": "On an agent's read of a later date whose review stands published with no committee to convene: `COMPLETE_THE_GOAL` while the Session's goal is open. Otherwise absent: the `committee` request stands beside `detail`, which says why the date has one, or `committee_report` once its floor has closed."
    },
    {
     "name": "committee_unreadable",
@@ -10939,7 +10937,7 @@
     "name": "intents",
     "kind": "array",
     "required": true,
-    "meaning": "First, `RUN_FORWARD`: with no strategy installed its `detail` names the shortest way to a book that runs forward (the research strategy's controls and required studies, no Factor study), and an installed strategy with no book yet offers its book controls; then each research input's standard flows, what each needs and asks next, with the requests ready to send; and each installed research strategy's `RUN_FORWARD`, its `status` `BOOK_NOT_ACTIVATED` while its finished book was never activated, its `activation` as the book's controls offer it and, while it runs forward, its daily update's plan in `next_requests.update`; with no strategy installed, one `RUN_FORWARD` whose `strategy_controls` names each missing component's first step. Its activation carries review_standing from the exact book Task's published Evidence/CRO review owner."
+    "meaning": "What this workspace holds open, by the name of its flow. `RUN_FORWARD`: with no strategy installed its `detail` says what a book that runs forward stands on (the research strategy's controls and required studies, no Factor study), and an installed strategy with no book yet offers its book controls; each research input's standard flows, what each needs and holds, with the requests ready to send; and each installed research strategy's `RUN_FORWARD`, its `status` `BOOK_NOT_ACTIVATED` while its finished book was never activated, its `activation` as the book's controls offer it and, while it runs forward, its daily update's plan in `next_requests.update`; with no strategy installed, one `RUN_FORWARD` whose `strategy_controls` names each missing component's first step. Its activation carries review_standing from the exact book Task's published Evidence/CRO review owner."
    },
    {
     "name": "committee_daily",
@@ -11823,9 +11821,9 @@
    },
    {
     "name": "next_action",
-    "kind": "string",
+    "kind": "string|null",
     "required": true,
-    "meaning": "`SERVE_AGAIN_WHEN_WORK_NEEDS_IT`: start the Host again for the next work."
+    "meaning": "Null: nothing is owed. `serve` starts a Host again."
    }
   ]
  },
@@ -12708,7 +12706,7 @@
     "name": "next_action",
     "kind": "string",
     "required": false,
-    "meaning": "The next action its checkpoint names (for the evidence review, `DISPATCH_ANALYSTS`, `READ_EACH_BUNDLE_HERE`, `DISPATCH_CRO` or `CONVENE_THE_COMMITTEE`), the same as `checkpoint.next_action`. An ended road gives its recorded next action here, including a Goal completion when it offers one. When a running road has no owner step, the CLI fills `READ_ITS_STATUS_AND_WAIT_AGAIN` and prints the command that continues the road."
+    "meaning": "The step its checkpoint owes (for the evidence review, `DISPATCH_ANALYSTS`, `READ_EACH_BUNDLE_HERE` or `DISPATCH_CRO`), the same as `checkpoint.next_action`. An ended road gives a Goal's completion where it offers one. When a running road has no owner step, the CLI fills `READ_ITS_STATUS_AND_WAIT_AGAIN` and prints the command that continues the road."
    },
    {
     "name": "detail",

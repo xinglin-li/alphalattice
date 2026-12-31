@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Final, NamedTuple
 
 from alphalattice.interface.local_application import cli_invocation, command_forms
-from alphalattice.interface.local_application.answer_heads import ASKS, at
+from alphalattice.interface.local_application.answer_heads import ASKS, at, leaves_open
 from alphalattice.interface.local_application.cli_contract import (
     CONTROL_OPERATIONS,
     choices,
@@ -763,15 +763,17 @@ def _offered(offer: Any, door: Door) -> dict[str, Any] | None:
 
 
 def fitted(answer: Mapping[str, Any], leads: tuple[str, ...], room: int) -> dict[str, Any]:
-    """The answer with as many of its calls as `room` holds, those its command goes on by first,
-    and at least one; the others are counted."""
+    """The answer with as many of its calls as `room` holds, and at least one; the others are
+    counted. A step it names as its own and the person's reply are held first, then those its
+    command goes on by, or, where what may follow is a choice (`leaves_open`), each by its name."""
     ways = answer.get("next_requests")
     if not isinstance(ways, Mapping):
         return {**answer}
-    first = (*_GOES_ON, "relay_yes", "relay_no")
-    order = {name: place for place, name in enumerate((*first, *leads))}
+    choice = leaves_open(answer, answer)
+    first = (*_GOES_ON, "relay_yes", "relay_no", *(() if choice else leads))
+    order = {name: place for place, name in enumerate(first)}
     kept: dict[str, Any] = {}
-    for name in sorted(ways, key=lambda one: order.get(one, len(order))):
+    for name in sorted(ways, key=lambda one: (order.get(one, len(order)), one if choice else "")):
         if not kept or len(json.dumps({**kept, name: ways[name]})) <= room:
             kept[name] = ways[name]
     left = len(ways) - len(kept)

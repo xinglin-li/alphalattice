@@ -54,7 +54,6 @@ def serving_answer(contact: HostContact) -> dict[str, Any] | None:
     message = "host.serving"
     answer: dict[str, Any] = {
         "status": "ALREADY_SERVING",
-        "next_action": "USE_THE_SERVING_HOST",
         "workspace": record["workspace"],
         "host": profile,
         "message_id": message,

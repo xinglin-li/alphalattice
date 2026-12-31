@@ -1,74 +1,5 @@
 {
   "corrections": {
-    "answer:EXPERIENCE_RECORD.cost_usd": {
-      "from": {
-        "required": true,
-        "schema": {
-          "type": "number"
-        }
-      },
-      "to": {
-        "required": true,
-        "schema": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
-      "release": "0.3.3"
-    },
-    "answer:EXPERIENCE_RECORD.input_tokens": {
-      "from": {
-        "required": true,
-        "schema": {
-          "type": "integer"
-        }
-      },
-      "to": {
-        "required": true,
-        "schema": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
-      "release": "0.3.3"
-    },
-    "answer:EXPERIENCE_RECORD.output_tokens": {
-      "from": {
-        "required": true,
-        "schema": {
-          "type": "integer"
-        }
-      },
-      "to": {
-        "required": true,
-        "schema": {
-          "anyOf": [
-            {
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
-      "release": "0.3.3"
-    },
     "answer:COMMITTEE_OPEN.pm_route": {
       "from": {
         "required": false,
@@ -139,6 +70,305 @@
       },
       "reason": "never true on the wire: the Host sends null before the stances are revealed and before a verdict",
       "release": "0.2.13"
+    },
+    "answer:DATA_CHANGE_CONFIRM.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:DATA_ISSUE_CONFIRM.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:DATA_UPDATE_PLAN.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:EXPERIENCE_RECORD.cost_usd": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "number"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
+      "release": "0.3.3"
+    },
+    "answer:EXPERIENCE_RECORD.input_tokens": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
+      "release": "0.3.3"
+    },
+    "answer:EXPERIENCE_RECORD.output_tokens": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
+      "release": "0.3.3"
+    },
+    "answer:EXPERIMENT_PLAN.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:EXPERIMENT_PREVIEW_READBACK.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:FINALIZATION.next_lawful_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:HOST_STOP.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:NETWORK_ACCESS.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:NETWORK_ACCESS_SET.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
+    },
+    "answer:PORTFOLIO_UPDATE_PLAN.next_action": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.",
+      "release": "0.3.4"
     }
   },
   "digest_transitions": {

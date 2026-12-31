@@ -28,11 +28,11 @@ Activation admits the first update in the same act, for the first use's date whi
 follow it at once, then review its published positions on their own publication through Evidence and
 the CRO.
 
-The first-use date follows `CONVENE_THE_COMMITTEE` and completes after its floor closes. Later dates
-follow the published review's offer.
+The first use's goal completes only after its date's committee closes. A later date's published
+review offers `committee`, and its `detail` says where the person has it meet each day.
 
-With Daily off and no floor, a later date offers `COMPLETE_THE_GOAL` for an open Session goal or
-`GIVE_THE_PM_VIEW` without one. An open floor continues to its report.
+With Daily off and no floor, a later date owes `COMPLETE_THE_GOAL` where the Session's goal is open,
+and ends with your PM view where none is. An open floor continues to its report.
 
 ## Plan the positions of a date the person names
 
@@ -86,16 +86,17 @@ A first use still open (its review or committee owed) goes on through its own `f
 **Run an installed research strategy forward**: `alphalattice strategy-book controls` → activation,
 which admits its update → `alphalattice research-update show` → `alphalattice strategy-book review
 --update <task> --package <package> --dir
-"<workspace>/output/<session>/review"` → its review road to the published review (`review-the-positions-of-a-date`) → follow its offered next action, never the daily setting: `CONVENE_THE_COMMITTEE`
-(on the first use's date, and on a later date with the person's daily committee setting on)
-convenes the committee and its report; `REPORT_THE_COMMITTEE` once its floor has closed;
+"<workspace>/output/<session>/review"` → its review road to the published review (`review-the-positions-of-a-date`), whose offers and `detail`
+say what the date still has, never the daily setting. `committee` convenes the committee and its
+report, and `detail` says why the date has one: the first use's date, or the person's daily
+committee setting. `committee_report` stands once its floor has closed.
 `COMPLETE_THE_FIRST_USE_GOAL` closes the first use's goal, whose outcome and criterion answers are
 yours from the recorded evidence, never the person's; `COMPLETE_THE_GOAL` closes a later date's
 open Session goal when the daily setting is off.
 
 Follow the offered completion (`next_requests.complete`), or its goal read where none is offered,
-and include your PM view from the Host's materials in the final message. With no open goal,
-`GIVE_THE_PM_VIEW` delivers that view directly. Then send the date's `report` (`committee_report`
+and include your PM view from the Host's materials in the final message. With no open goal
+and no committee, that view ends the date. Then send the date's `report` (`committee_report`
 after a committee) and give the person the page its answer names in `report_page`, by its full
 path, never the saved JSON: open it once in the app's own browser where it shows a local file.
 After the person declines the Daily committee, give the PM view without offering to convene it.

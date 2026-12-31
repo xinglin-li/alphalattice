@@ -1159,8 +1159,8 @@ class TestOnOneHost:
         assert "question_missing" not in sent and sentences(goal)[-1] == QUESTION
         for count, read in enumerate((first, second), 1):
             assert f": {count}." in read["detail"] and QUESTION in read["detail"]
-            assert "in this workspace" in read["detail"], "a list that cannot tell opens no other"
-            assert read["next_action"] == "JUDGE_THE_NEXT_VERSION_OR_CLOSE"
+            assert "the person's to ask" in read["detail"], "a list that cannot tell opens no other"
+            assert not read.get("next_action"), "another version, or the end, is the agent's choice"
             assert f"goal show {goal} --save-declaration" in read["next_commands"]["close"]
             assert (read["go_on"]["tries"], read["go_on"]["left"]) == (12, 12 - count)
             [answer] = read["scorecard"]["direction"]["changes"]

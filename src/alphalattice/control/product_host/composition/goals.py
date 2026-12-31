@@ -295,10 +295,7 @@ def assignment_records(entries: Sequence[Mapping[str, Any]], goal: Goal) -> list
         elif goal.state != "OPEN":
             row["receipt"] = {"goal_id": str(goal.goal_id), "goal_hash": goal.goal_hash}
         else:
-            row.update(
-                reason="No accepted answer is recorded.",
-                next_action="Ask the assigned specialist to submit the prepared answer.",
-            )
+            row["reason"] = "No accepted answer is recorded."
     return list(prepared.values())
 
 
@@ -2708,7 +2705,7 @@ class GoalApplication:
                     read = partial(self._resolve, caller=caller, scope=scope)
                     offer_completion(goal, body, self._proving(body["record"]["tasks"]), read)
                 else:
-                    body.update(detail=hold["detail"], next_action=hold["next_action"])
+                    body.update(detail=hold["detail"], next_action="CONTINUE_FIRST_USE")
                     body["next_requests"].update(hold.get("next_requests", {}))
             body["verification_counts"] = scope.counts()
             return body

@@ -182,19 +182,15 @@ ListingUnitState = Literal[
 ]
 
 
-def research_next(manifest: ResearchWorkspaceManifest) -> tuple[str, dict[str, dict[str, str]]]:
-    """A prepared workspace's next research step, as its first use takes it.
+def strategy_requests(manifest: ResearchWorkspaceManifest) -> dict[str, dict[str, str]]:
+    """What a prepared workspace offers of its research strategy, beside a study on its input.
 
     With no research strategy installed, `strategy controls` names the strategy's required
-    Alpha and Risk studies, the shortest way to a book that runs forward; once one is
-    installed, its book's controls. A study on the prepared input stays offered beside it
-    for exploration.
+    Alpha and Risk studies; once one is installed, its book's controls.
     """
     if manifest.strategy_installation == "NON_DEFAULT_RESEARCH":
-        return "CONTROLS", {"strategy_book": {"operation": "CONTROLS"}}
-    return "RESEARCH_STRATEGY_CONTROLS", {
-        "strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}
-    }
+        return {"strategy_book": {"operation": "CONTROLS"}}
+    return {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
 
 
 class ListingActivityRow(BaseModel):  # type: ignore[misc]
@@ -794,14 +790,11 @@ class WorkspacePreparationApplication:
             if local_data
             else "INITIALIZATION_REQUIRED",
             "source_mode": source_view["source_mode"],
-            "next_action": "WORKSPACE_PREPARE_READBACK"
-            if successor is not None
-            else "DATA_ISSUES"
+            # A stopped preparation's way on; any other read orders nothing.
+            "next_action": "DATA_ISSUES"
             if truth_review_pending
             else "WORKSPACE_PREPARE_PLAN"
-            if replan or (not latest and not inputs)
-            else research_next(manifest)[0]
-            if inputs
+            if replan
             else None,
             "next_requests": {
                 "successor": {
@@ -825,7 +818,12 @@ class WorkspacePreparationApplication:
                     and not truth_review_pending
                     else {}
                 ),
-                **(research_next(manifest)[1] if inputs else {}),
+                **(
+                    {"plan": {"operation": "WORKSPACE_PREPARE_PLAN"}}
+                    if (replan and not truth_review_pending) or (not latest and not inputs)
+                    else {}
+                ),
+                **(strategy_requests(manifest) if inputs else {}),
                 **{
                     "research_controls:" + item["binding_hash"]: {
                         "operation": "EXPERIMENT_CONTROLS",
@@ -1208,7 +1206,7 @@ class WorkspacePreparationApplication:
             return {
                 **self.readback(),
                 "status": "ALREADY_PREPARED",
-                "next_action": research_next(manifest)[0],
+                "next_action": None,
             }
         producer = self.session.task_control_registry.pending_task_for_kind(DATA_UPDATE_TASK_KIND)
         if producer is not None and venue is None:
@@ -1221,7 +1219,7 @@ class WorkspacePreparationApplication:
                 "confirmation_available": False,
                 "plan_hash": None,
                 **_preparation_source_view(local_data, self._first_use_list()),
-                "next_action": "STATUS",
+                "next_action": None,
                 "next_requests": {"producer": {"operation": "STATUS", "task_id": task_id}},
             }
         tasks = self.tasks()

@@ -895,7 +895,7 @@ def inspect_existing_data_workspace(root: Path) -> dict[str, object]:
     return {
         "status": "QUALIFIED_LOCAL_INPUTS" if qualified else "NOT_QUALIFIED",
         "inputs": state.model_dump(mode="json"),
-        "next_action": "BIND_EXISTING_DATA_WORKSPACE" if qualified else "OPEN_SOURCE_READINESS",
+        **({} if qualified else {"next_action": "OPEN_SOURCE_READINESS"}),
         "claim": "INPUT_QUALIFICATION_ONLY_NOT_BINDING_OR_FORWARD_ADMISSION",
         "numerical_call_count": 0,
     }
@@ -1716,7 +1716,7 @@ class WorkspaceDataUpdateApplication:
                 reference_session=target,
                 failed_at=state.source_check_failed_at,
             ),
-            "next_action": "DATA_CHANGE_CONFIRM" if confirm else "DATA_UPDATE_RUN",
+            "next_action": "DATA_CHANGE_CONFIRM" if confirm else None,
             "next_requests": {
                 "confirm" if confirm else "run": {
                     "operation": "DATA_CHANGE_CONFIRM" if confirm else "DATA_UPDATE_RUN",
@@ -1909,11 +1909,7 @@ class WorkspaceDataUpdateApplication:
             "latest_task_id": str(latest.task_id) if latest else None,
             "plan_hash": plan.content_hash if plan else None,
             "retry_after_at": retry_after.isoformat() if retry_after is not None else None,
-            "next_action": "DATA_UPDATE_PLAN"
-            if state is not None
-            and state.get("readiness_status")
-            in {"MANIFEST_UPDATE_PENDING", "ONBOARDING_IN_PROGRESS"}
-            else None,
+            "next_action": None,
         }
         if sector_reference is not None and failure is None:
             result["sector_reference"] = sector_reference

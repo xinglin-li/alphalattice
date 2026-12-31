@@ -18,11 +18,13 @@ from .envelopes import (
     refusal_fields,
     request_bytes,
 )
+from .next_steps import NEXT_STEPS
 from .port import Door, DoorPort, DoorRefusal, FamilyRoute
 
 __all__ = [
     "CLI_OPERATION",
     "DECISIONS_DATABASE",
+    "NEXT_STEPS",
     "OPERATIONS_PATH",
     "SCHEMA_VERSION",
     "AnsweredQuestion",

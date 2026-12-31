@@ -98,6 +98,7 @@ from alphalattice.interface.local_application.cli_contract import (
     operation_schema,
     outcome_of,
     printed_json,
+    printed_size,
     reads_stdin,
     refusal_words,
     schema_families,
@@ -1918,8 +1919,8 @@ def _model(args: argparse.Namespace, started: float) -> int:
         body = {
             "status": "DECLARATION_WRITTEN",
             "declaration_file": str(written.resolve()),
-            "next": f'model scaffold --file "{written}"',
         }
+        again = [*command_prefix(), "model", "scaffold", "--file", str(written)]
         print(
             answer_json(
                 envelope(
@@ -1927,6 +1928,7 @@ def _model(args: argparse.Namespace, started: float) -> int:
                     outcome="OK",
                     body=body,
                     elapsed_seconds=time.perf_counter() - started,
+                    next_commands={"scaffold": join(again, shell())},
                     **_saved(args, body),
                 ),
             )
@@ -1951,7 +1953,9 @@ def _model(args: argparse.Namespace, started: float) -> int:
             code += _declaration_fields(Path(str(args.declaration)))
         return _model_refused(args, operation, started, code)
     failed = next((row["code"] for row in answer.get("findings", ()) if row["code"]), None)
-    return _checked(args, operation, started, answer, failed)
+    check = [*command_prefix(), "model", "check", str(answer["model_id"])]
+    offers = {"next_commands": {"check": join(check, shell())}} if scaffold else None
+    return _checked(args, operation, started, answer, failed, offers=offers)
 
 
 def _checked(
@@ -1961,9 +1965,11 @@ def _checked(
     answer: dict[str, Any],
     failed: str | None,
     detail: str | None = None,
+    *,
+    offers: Mapping[str, Any] | None = None,
 ) -> int:
-    """Print a check's answer: OK, or refused by its first failing check's code, in the words
-    given or else the code's own."""
+    """Print a check's answer: OK, with the commands that may follow, or refused by its first
+    failing check's code, in the words given or else the code's own."""
     found = client_refusal(failed) if failed else None
     outcome: Outcome = found.outcome if found else "OK"
     extra: dict[str, Any] = {"next_action": found.next_action} if found else {}
@@ -1977,6 +1983,7 @@ def _checked(
                 failure_code=failed,
                 detail=(detail or found.detail) if found else None,
                 **extra,
+                **(offers or {}),
                 **_saved(args, answer),
             ),
         )
@@ -2024,7 +2031,8 @@ def _plugin(
         return _model_refused(args, operation, started, code)
     failed = answer.get("failed") or {}
     if not failed:
-        return _checked(args, operation, started, answer, None)
+        offers = _may_follow(args, noun, name, str(answer["status"]))
+        return _checked(args, operation, started, answer, None, offers=offers)
     if answer.get("next_action") == "SERVE_A_RESEARCH_WORKSPACE":
         serve = join(terminal_serve_command(Path(args.workspace)), shell())
         failed["change"] += (
@@ -2034,6 +2042,35 @@ def _plugin(
         )
     words = f"{failed['what']}; {failed['change']}"
     return _checked(args, operation, started, answer, failed["code"], words)
+
+
+def _may_follow(args: argparse.Namespace, noun: str, name: str, status: str) -> dict[str, Any]:
+    """The commands that may follow a file or plugin of one's own, by what was done with it, each
+    with what it gives."""
+    from alphalattice.interface.local_application.what_follows import (  # lazy: a file was written
+        laid_out,
+    )
+
+    prefix = entry(args.workspace)
+    verbs = {
+        ("strategy", "WRITTEN"): ("check",),
+        ("model", "WRITTEN"): ("check",),
+        # A source is verified against its recording, so its one step is to record it.
+        ("plugin", "WRITTEN"): ("record" if getattr(args, "kind", "") == "data" else "verify",),
+        ("plugin", "LIBRARY_INSTALLED"): ("record",),
+        ("plugin", "RECORDED"): ("verify",),
+    }.get((noun, status), ())
+    offers: dict[str, Any] = {}
+    if verbs:
+        offers["next_commands"] = {v: join([*prefix, noun, v, name], shell()) for v in verbs}
+    if noun != "plugin" and status == "PASSED":
+        given = ("strategy_idea", "strategy_label", "strategy_chance")
+        request: dict[str, object] = {"operation": "STRATEGY_JUDGE", "strategy_file": [name]}
+        request |= {field: f"<{field}>" for field in given}
+        request |= {"file_kind": "model"} if noun == "model" else {}
+        line = request_command(request, prefix=prefix)
+        offers["next_templates"] = {"judge": {"command": line, "choose": [*given]}}
+    return laid_out(offers, room=None, measure=printed_size, language=ANSWER_LANGUAGE.get())
 
 
 def _checks_its_own_model(args: argparse.Namespace) -> bool:

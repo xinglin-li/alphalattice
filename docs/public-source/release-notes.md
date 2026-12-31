@@ -49,6 +49,10 @@ Latest released version: [0.3.3.1](#0331). Earlier measurements describe their o
 
 ## 0.3.4 (unreleased)
 
+### Corrected
+
+- `answer:DATA_CHANGE_CONFIRM.next_action`, `answer:DATA_ISSUE_CONFIRM.next_action`, `answer:DATA_UPDATE_PLAN.next_action`, `answer:EXPERIMENT_PLAN.next_action`, `answer:EXPERIMENT_PREVIEW_READBACK.next_action`, `answer:HOST_STOP.next_action`, `answer:NETWORK_ACCESS.next_action`, `answer:NETWORK_ACCESS_SET.next_action`, `answer:PORTFOLIO_UPDATE_PLAN.next_action`, `answer:FINALIZATION.next_lawful_action`. An answer that succeeded names a step only where something begun waits for one, so this field is null in the others.
+
 <details>
 <summary>Commands removed in 0.3.4</summary>
 

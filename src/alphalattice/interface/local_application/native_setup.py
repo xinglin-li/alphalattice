@@ -572,7 +572,7 @@ def user_layer(project: Path, workspace: Path | None = None, host: Any = None) -
     over = [k for tier, b in USER_LAYER_BOUNDS.items() for k in b if counts[tier][k] > b[k]]
     due = _due(layer, short, host)
     items = ", ".join([*over, *(item["path"] for item in due)])
-    review = {"next_action": "REVIEW_THE_USER_LAYER", "items": items} if items else {}
+    review = {"items": items} if items else {}
     facts = {"counts": counts, "bounds": USER_LAYER_BOUNDS, "over": over, "due": due}
     return {"exists": user.is_dir(), **facts, **review}
 

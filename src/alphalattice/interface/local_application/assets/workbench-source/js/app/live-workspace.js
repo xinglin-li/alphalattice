@@ -981,7 +981,7 @@ const LiveWorkspace = (() => {
       const preparation=states.get('welcome')?.body, refused=prepareRefused(), none=!refused && preparation && !preparation.task_id;
       return html`${objectHead(t(dockWord('data')),'','','',none ? [{ic:'cube',action:'workspace-preview',value:'prepare',word:t('Prepare workspace')}] : [])}${LiveTasks.currentGroup?.() || ''}${refused ? cannotPrepare() : none ? unprepared() : preparation ? firstUse() : skeleton('rows')}${LivePrices.sources()}${issuesSection()}`;
     }
-    const settled=!v || SETTLED.has(v.lifecycle), between=b?.next_action==='DATA_UPDATE_PLAN';
+    const settled=!v || SETTLED.has(v.lifecycle), between=['MANIFEST_UPDATE_PENDING','ONBOARDING_IN_PROGRESS'].includes(b?.inputs?.readiness_status);
     const head=html`${objectHead(t(dockWord('data')))}${LiveTasks.currentGroup?.() || ''}`;
     const notices=html`${S.error||(state.error && !state.stale)?notRead(t('Workspace action needs attention'),S.error||state.error):''}${noticeFor('data')?noteLine(t('Last operation'),t(noticeFor('data'))):''}${state.loading && !b ? skeleton('head') : ''}`;
     if(!b) return html`${head}${dataRooms(html`${notices}${LivePrices.report(dataAround({}))}`)}`;

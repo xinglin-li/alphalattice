@@ -268,7 +268,6 @@ class ResearchInputCaptureApplication:
                 "task_id": None,
                 "input_id": input_id,
                 "binding_hash": prior,
-                "next_action": "SELECT_INPUT_VERSION",
                 "summary": self._write_summary(reused=True),
             }
         # The answer names this plan, never the owner's last one, which another plan can replace.

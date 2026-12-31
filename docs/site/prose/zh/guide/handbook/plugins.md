@@ -631,6 +631,12 @@ AlphaLattice 在你已经在用的智能体应用中运行。每个应用对应�
 
 <!-- agent-app-status -->
 
+#### 各应用的首个请求 {#the-first-request-in-each-app}
+
+应用可能已向智能体提供项目指南，但尚未提供工具定义。下列结果来自首个可回答问题的请求。观察 Cursor 和 VS Code 的首个请求需要登录，因此这两款应用尚未测量。
+
+<!-- agent-first-request -->
+
 以下是各应用需要知道的事。
 
 在 Claude Code 和 Codex 中，AlphaLattice 的工具随插件接入。在其他应用中，由设置程序写入项目里该应用的配置，例如 Cursor 的 `.cursor/mcp.json` 和 VS Code 的 `.mcp.json`。DeepSeek Harness 没有项目级的配置，智能体在其中通过 AlphaLattice 的命令完成工作。

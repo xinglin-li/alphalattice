@@ -250,7 +250,7 @@ def test_competing_previews_expiry_and_restart_keep_every_plan_addressable(
     unknown = fixture_digest("unknown plan")
     missing = _preview(host, unknown)
     assert missing["status"] == "MISSING" and "document" not in missing
-    assert missing["next_action"] == "EXPERIMENT_PLAN"
+    assert missing["next_action"] is None and missing["detail"]
     code, refused = _cli(host, "study", "run", "--plan", unknown)
     assert code == 2 and refused["data"]["failure_code"] == "research_experiment.preview_required"
 

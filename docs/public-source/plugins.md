@@ -796,6 +796,12 @@ the general research session. The date records the verification shown in that ro
 
 <!-- agent-app-status -->
 
+#### The first request in each app
+
+A project guide can reach an agent even when the app has not offered the tool definitions. The table shows what was observed on the first request that could answer a question. Cursor and VS Code need a sign-in for this check, so their first requests are unmeasured.
+
+<!-- agent-first-request -->
+
 Claude Code and Codex have AlphaLattice's tools from the plugin. In the other apps setup lists them in the
 app's settings in your project, such as `.cursor/mcp.json` for Cursor and `.mcp.json` for VS Code. DeepSeek
 Harness keeps no such settings in a project: your agent works by AlphaLattice's commands there.

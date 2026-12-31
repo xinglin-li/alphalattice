@@ -135,7 +135,7 @@ def test_two_open_works_are_named_the_last_worked_first_and_none_is_bound(
     assert [one["asked"] for one in alone["works"]] == ["Find calm names."]
     assert [one["id"] for one in offered["works"]] == [small[-8:], calm[-8:]]
     assert [one["app"] for one in offered["works"]] == [None, "Claude Code"]
-    assert offered["works"][1]["next_step"].endswith("read why, then go on")
+    assert offered["works"][1]["next_step"].endswith("its record says why")
     assert offered["next_requests"][f"take:{calm[-8:]}"] == {
         "operation": "GOAL_TAKE",
         "record_id": calm[-8:],

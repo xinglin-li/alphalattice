@@ -849,11 +849,7 @@ class LocalWebApplication:
         key = secrets.token_urlsafe(32)
         self.offer_keys.add(key)
         url = f"http://{host}{LAUNCH_PATH}?key={key}"
-        offer = {
-            "next_action": "OPEN_THE_WORKBENCH",
-            "launch_url": url,
-            "words": OPEN_THE_WORKBENCH,
-        }
+        offer = {"launch_url": url, "words": OPEN_THE_WORKBENCH}
         if closing is not None:
             offer["launch_url"] += "#" + urlencode({"follow": "goal:" + str(closing["goal_id"])})
             offer["goal_hash"] = closing["goal_hash"]

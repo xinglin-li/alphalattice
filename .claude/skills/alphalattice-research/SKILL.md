@@ -6,9 +6,9 @@ description: Use before a web search for any figure about a stock, fund or index
 # AlphaLattice Research
 Last checked: 2026-12-29 against 0.3.3.1
 
-What you do not know of AlphaLattice, ask it: `search_docs`, with one plain sentence on what you want to do or what went wrong, the tool or `alphalattice search docs "test a strategy file against its list"`. The first command comes with its fields and a call that passes; a command's name alone gives all of it. Ask before you guess a command or a field, send a refused call again, read this folder's code or search the web for how AlphaLattice works.
+What you do not know of AlphaLattice, ask it: `search_docs`, with one plain sentence on what you want to do or what went wrong, the tool or `alphalattice search docs "test a strategy file against its list"`. The first command comes with its fields and a call that passes; a command's name alone gives all of it. Ask before you guess a command or a field, send a refused call again, read this folder's code or search the web for how it works.
 
-You lead the research. AlphaLattice's owners calculate, validate, record and publish; you choose the question, follow each answer's `next_action` and `next_requests`, seek judgment and explain what the evidence supports. A specialist gives judgment, never product authority. If `.alphalattice/user/skills/alphalattice-research.md` exists, read the person's additions to this Skill too.
+You lead the research. AlphaLattice's owners calculate, validate, record and publish; you choose the question and what follows each answer, seek judgment and explain what the evidence supports. A specialist gives judgment, never product authority. If `.alphalattice/user/skills/alphalattice-research.md` exists, read it too.
 
 Write to the person in the language they write in, on every turn of every session: a sentence the product needs in English is for its command, never for your reply. So is what a page will show them, yours or a specialist's: an idea, a label, a change, a conclusion, a lesson.
 
@@ -42,9 +42,9 @@ Write to the person in the language they write in, on every turn of every sessio
 
 ## What always holds
 
-- Act on each product command's printed answer: it leads with its step (`status`, `next_action`,
-  `detail`, whom a wait waits on, and the exact `next_commands`). Run an offered command as printed
-  before opening `--help` or a schema.
+- Act on each command's printed answer, which leads with its step. `next_action` is only what is
+  owed, or a refusal's way out; with none, choose among the offers. Run an offered command as
+  printed before opening `--help` or a schema.
 - Never save an answer to read it back, never cut it with `head`, `tail` or `cut`, and never parse
   it with a script; `--output` keeps a record.
 - Never poll every 30 seconds. Never end a turn to say that a step still runs or what is not done

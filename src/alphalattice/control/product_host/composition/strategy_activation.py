@@ -370,24 +370,24 @@ def admit_decision_checkpoint(
 
 
 RUN_FORWARD_WORDS: Final = {
-    False: "A book that runs forward to next positions comes from the research strategy: its "
-    "controls name the required Alpha and Risk studies over their whole support, which need no "
-    "Factor study; then prepare and install it, run its whole-support book and review that "
-    "book. A Lab book is research only and is never activated.",
-    True: "A book that runs forward to next positions comes from the research strategy: its "
-    "controls name the required Alpha and Risk studies over their whole support, which need no "
-    "Factor study; then prepare and install it and run its whole-support book, the first use's "
-    "numerical check. Activation then makes the first use's date's update, and those positions "
-    "are reviewed. A Lab book is research only and is never activated.",
+    False: "A book that runs forward to next positions is the reviewed whole-support book of a "
+    "research strategy that is prepared and installed. The strategy's controls name the Alpha "
+    "and Risk studies it needs over their whole support; it needs no Factor study. A Lab book is "
+    "research only and is never activated.",
+    True: "A book that runs forward to next positions is the whole-support book of a research "
+    "strategy that is prepared and installed; it is the first use's numerical check. The "
+    "strategy's controls name the Alpha and Risk studies it needs over their whole support; it "
+    "needs no Factor study. Its activation makes the update of the first use's date, whose "
+    "positions are reviewed. A Lab book is research only and is never activated.",
 }
-"""The first use's shortest way, ahead of the inputs' Lab flows, by whether a first
-use is open: its book is then the numerical check, and its date's positions are reviewed."""
+"""What a book that runs forward stands on, by whether a first use is open: its book is the
+numerical check, and its date's positions are reviewed."""
 INSTALLED_BOOK_WORDS: Final = {
-    False: "The installed strategy runs its whole-support historical book from its controls; "
-    "review that book, then read its exact activation offer.",
+    False: "The installed strategy runs its whole-support historical book from its controls. "
+    "Once that book is reviewed, they hold its exact activation offer.",
     True: "The installed strategy runs its whole-support historical book from its controls, "
-    "the first use's numerical check; then read its activation offer, which makes the first "
-    "use's date's update in the same act.",
+    "the first use's numerical check. Once that book stands, they hold its activation offer, "
+    "which makes the update of the first use's date in the same act.",
 }
 
 EXAMPLE_WORDS: Final = {

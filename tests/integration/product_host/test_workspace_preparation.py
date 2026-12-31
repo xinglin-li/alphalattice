@@ -1540,10 +1540,9 @@ def test_admitted_recorded_sources_offer_only_the_confirm_under_the_offline_swit
             assert state["detail"] == (
                 "ALPHALATTICE_NETWORK_DISABLED=1 keeps this process offline. "
                 "Network-dependent steps refuse; steps with already admitted recorded or "
-                "captured sources may proceed. Follow the plan's next action; workspace "
-                "settings cannot lift the switch."
+                "captured sources may proceed. Workspace settings cannot lift the switch."
             )
-            assert state["next_action"] == "FOLLOW_THE_PLAN_NEXT_ACTION", state
+            assert state["next_action"] is None, state
             assert state["next_requests"] == {}, state
         plan = _json(live, "/api/workspace/preparation/plan", method="POST", payload={})
         offered = offered_requests(plan)["confirm"]
@@ -2523,7 +2522,9 @@ def test_cancelled_preparation_reuses_captured_scope_without_new_discovery(
                 "WORKSPACE_PREPARE_PLAN" if decisions_ready else "DATA_ISSUES"
             )
             assert view["next_requests"] == (
-                {} if decisions_ready else {"issues": {"operation": "DATA_ISSUES"}}
+                {"plan": {"operation": "WORKSPACE_PREPARE_PLAN"}}
+                if decisions_ready
+                else {"issues": {"operation": "DATA_ISSUES"}}
             )
             assert registry.task(task.task_id).record_hash == stopped.record_hash
             assert first.tasks() == (stopped,)

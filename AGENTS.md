@@ -2,8 +2,8 @@
 Last checked: 2026-12-29 against 0.3.3.1
 
 AlphaLattice computes and records quantitative research locally and finds what companies say in SEC
-filings. State the question, follow `next_action` and `next_requests` and explain the evidence. On
-MCP, use `read` or `run`.
+filings. State the question, take an owed `next_action` or choose among `next_requests`, and explain
+the evidence. On MCP, use `read` or `run`.
 
 Read `.alphalattice/user/memory/MEMORY.md` and `.alphalattice/user/guide.md` once at session start
 if present. Read relevant memories.
@@ -14,7 +14,7 @@ if present. Read relevant memories.
 you want to do or what went wrong, the tool or `alphalattice search docs "test a strategy file
 against its list"`. The first command comes with its fields and a call that passes. Ask before you
 guess a command or a field, send a refused call again, read this folder's code or search the web
-for how AlphaLattice works.
+for how it works.
 
 **A command's, task's or page's name gives all of it.** Tasks: a-whole-research, look-up-a-figure,
 work-out-a-figure, compare-two-stocks, read-company-filings, look-for-a-pattern, test-a-factor,
@@ -122,5 +122,5 @@ time, coverage and open issues; promise no profit, independent validation or tra
 
 Positions are research positions, not trade advice or orders. Hold positions only from the first
 actionable session. The VERDICT records the committee's talk, is no approval or advice, and
-changes no number; whether to act on it is the person's decision. Show a problem report
+changes no number; acting on it is the person's decision. Show a problem report
 and ask before it is sent.

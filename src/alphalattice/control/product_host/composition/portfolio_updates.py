@@ -835,6 +835,7 @@ class PortfolioUpdateApplication:
     def _plan_body(self, plan: PortfolioUpdatePlan, *, cached: bool) -> dict[str, object]:
         return {
             "status": "PLANNED",
+            "next_action": None,
             "update_plan_hash": plan.plan_hash,
             "strategy_package_id": plan.strategy_package_id,
             "observed_through": str(plan.observed_through),
@@ -845,7 +846,6 @@ class PortfolioUpdateApplication:
                 "No fit or prediction."
             ),
             "limitation": "POST_OBSERVED_QA_NOT_TIMELY_ADVICE",
-            "next_action": "PORTFOLIO_UPDATE_RUN",
             "next_requests": {
                 "run": {"operation": "PORTFOLIO_UPDATE_RUN", "update_plan_hash": plan.plan_hash}
             },

@@ -47,9 +47,10 @@ This is part of the [comparison](../ask/compare.md) of JPMorgan and Bank of Amer
 | `data` | The answer, or a shorter form of it for display |
 | `failure_code` | The code of a refusal |
 | `detail` | The reason in a sentence |
-| `next_action` | The name of the next step |
-| `next_requests`, `next_commands` | Next steps that can be run as they stand |
-| `next_templates` | Next steps to fill in first |
+| `next_action` | What work already begun still waits for or needs, or the way out of a refusal. An answer without it leaves the choice to you |
+| `next_requests`, `next_commands` | What may follow and can be run as it stands, in order of name, not of importance |
+| `next_templates` | What may follow once its blanks are filled in |
+| `next_gives` | What each of those commands gives you |
 | `task_id` | The Task that goes on |
 | `omitted_sections` | What the shorter form leaves out, and how to read it |
 | `timing` | The seconds it took |

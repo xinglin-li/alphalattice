@@ -1026,7 +1026,7 @@ def _briefs(walk: RoadWalk) -> dict[str, Any] | None:
     published (`_early_date`): one pool of Analysts, the date's marked as the date's."""
     if not _first_use(walk):
         final = _carried_briefs(walk) or _prepared(walk, _root(walk))
-        nothing = final.get("next_action") == "READ_EVIDENCE"
+        nothing = final.get("status") == "EVIDENCE_PREPARED"
         return _review_by_what_stands(walk, _root(walk)) if nothing else final
     ready: ReviewPreparation = walk.state["ready"]
     issuers = _issuer_listings(ready.preview).values()
@@ -1128,7 +1128,7 @@ def _date_read(
     finally:
         CARRIED_LISTINGS.reset(token)
     marked = {"date_again": True} if again else {}
-    if final.get("next_action") == "READ_EVIDENCE":
+    if ask and final.get("status") == "EVIDENCE_PREPARED":  # briefed early, it has no CRO yet
         final = _review_by_what_stands(walk, root)
     return {**final, **marked}
 
@@ -1155,8 +1155,7 @@ def _review_by_what_stands(walk: RoadWalk, root: Path) -> dict[str, Any]:
             return {**evidence, **subject, "status": "REVIEW_PUBLISHED", "publication": publication}
         prepared = walk.state["ready"].prepared
         if prepared.get("disposition") == "NOTHING_FILED":
-            words = {"next_action": "READ_EVIDENCE", "detail": prepared.get("detail")}
-            return {**subject, "status": "EVIDENCE_PREPARED", **words}
+            return {**subject, "status": "EVIDENCE_PREPARED", "detail": prepared.get("detail")}
         read = review_read(
             walk.chain,
             walk.inputs["strategy_package_id"],

@@ -1977,7 +1977,7 @@ class WorkspaceDataIssueApplication:
                         "receipt_hash": receipt.receipt_hash,
                         "case_token": case_token,
                         "effect": prior["effect"],
-                        "next_action": "DATA_ISSUES",
+                        "next_action": "DATA_ISSUES" if failed else None,
                         "next_requests": {"issues": {"operation": "DATA_ISSUES"}},
                         "claim_limit": "HISTORICAL_EFFECT_NOT_CURRENT_CLEARANCE",
                     }

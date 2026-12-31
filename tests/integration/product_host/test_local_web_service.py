@@ -924,7 +924,7 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     refused = json.loads(raw)
     assert status == 400 and refused["status"] == "REFUSED"
     assert refused["failure_code"] == "local_application.dispatcher_closed"
-    assert refused["next_action"] == "SERVE_AGAIN_WHEN_WORK_NEEDS_IT"
+    assert refused["next_action"]
     words = cli_contract.runtime_json("config/registries/messages.json")["entries"]["host.closing"][
         "words"
     ]

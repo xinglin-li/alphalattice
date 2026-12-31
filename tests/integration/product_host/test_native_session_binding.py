@@ -1083,7 +1083,7 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
     if not declared:
         assert "workbench" not in asked
     offered = opened["workbench"]
-    assert offered["next_action"] == "OPEN_THE_WORKBENCH" and "workbench" not in again
+    assert "next_action" not in offered and "workbench" not in again
     assert offered["launch_url"].startswith(live.url.rstrip("/") + "/launch?key=")
     assert [_launch_status(offered["launch_url"]) for _ in "ab"] == [303, 403]
     done = dict(again["next_requests"]["submit"])
@@ -1107,7 +1107,7 @@ def test_a_session_that_opens_a_goal_here_is_bound_without_a_separate_step(
     assert "workbench" not in seen
     followed = client.request({"operation": "GOAL_TAKE", "goal_id": opened["goal_id"]})
     assert followed["status"] == "GOAL_TAKEN", followed
-    assert followed["workbench"]["next_action"] == "OPEN_THE_WORKBENCH"
+    assert followed["workbench"]["words"]
     _session(monkeypatch, host, "fixture-other")
     monkeypatch.chdir(project)
     path = tmp_path / "goal.json"

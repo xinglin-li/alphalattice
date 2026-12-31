@@ -53,7 +53,7 @@ agents/open-the-workspace#start-the-host-and-keep-it	Host start reported; what m
 agents/open-the-workspace#start-the-host-and-keep-it	Readiness timed out but the process may still be starting; what do I do before retrying?
 agents/open-the-workspace#start-the-host-and-keep-it,host stop	How do I shut the host down, and what about residency?
 agents/open-the-workspace#start-the-host-and-keep-it	Asked to start a host, but one may already serve this workspace; what do I do?
-agents/open-the-workspace#open-the-workbench-for-the-person,workbench open,workbench link	Ready lines ended with OPEN_THE_WORKBENCH; where do I open the launch link?
+agents/open-the-workspace#open-the-workbench-for-the-person,workbench open,workbench link	Ready lines ended with the Workbench's launch link; where do I open it?
 agents/open-the-workspace#the-session-its-goal-and-what-to-do-first,agents/the-first-use#bind-the-session,session bind	When does a new session bind itself to the workspace?
 agents/open-the-workspace#the-session-its-goal-and-what-to-do-first	My session's first research request came in; does it open a goal on its own?
 agents/open-the-workspace#the-session-its-goal-and-what-to-do-first	A committee member sent a bundle and a review answer; does that open a goal?

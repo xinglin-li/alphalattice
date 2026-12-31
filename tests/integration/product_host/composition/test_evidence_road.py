@@ -3515,10 +3515,7 @@ def test_review_continue_reads_another_packages_activation_offer_after_the_road_
     risk = {"issue_handle": "ISSUE-001", "affected_entities": ["XYZ"], "exposure_band": "HIGH"}
     pm = {"disposition": "ACCEPT_WITH_LIMITS", "review_state": "PARTIAL", "reasons": ["Why."]}
     door.evidence |= pm | {"book": book, "issue_cards": [risk | {"observed_source_text": ["T"]}]}
-    door.evidence |= {
-        "next_action": "CONVENE_THE_COMMITTEE",
-        "next_requests": {"committee": convene},
-    }
+    door.evidence |= {"next_requests": {"committee": convene}}
     (tmp_path / "cro").mkdir()
     (tmp_path / "cro" / "answer.json").write_text("{}", encoding="utf-8")
     args = SimpleNamespace(bundle_root=tmp_path / "cro", cro_root=None, max_wait=None)
@@ -3545,7 +3542,7 @@ def test_review_continue_reads_another_packages_activation_offer_after_the_road_
         "risks": [risk | {"cro_inference": None}],
     }, answer
     assert answer["next_requests"] == {"committee": convene, "activate": activate}, answer
-    assert answer["next_action"] == "CONVENE_THE_COMMITTEE", answer
+    assert "next_action" not in answer, answer
     assert answer["receipts"] == [{"bundle_directory": "cro"}], answer
 
 

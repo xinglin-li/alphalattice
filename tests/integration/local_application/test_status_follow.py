@@ -76,7 +76,10 @@ from alphalattice.interface.local_application.questions import (
     AnalystReadLimit,
     analyst_subagent_minutes,
 )
-from alphalattice.interface.local_application.review_evidence import REVIEW_DETAIL
+from alphalattice.interface.local_application.review_evidence import (
+    NOTHING_TO_ANSWER,
+    REVIEW_DETAIL,
+)
 from alphalattice.interface.local_application.thin_cli import HostContact
 from alphalattice.interface.local_application.tool_lines import Door, turned
 from alphalattice.kernel.config import AGENT_HOSTS, AgentHost, AppBehavior, agent_hosts
@@ -1935,8 +1938,8 @@ def test_a_book_review_runs_the_book_prepares_evidence_and_writes_each_analyst_b
         assert not any(d["operation"] == "AGENT_BUNDLE_PREPARE" for d in host.sent)
         return
     if preparation == "no-bundles":
-        assert (answer["status"], answer["next_action"]) == ("EVIDENCE_PREPARED", "READ_EVIDENCE")
-        assert answer["analyst_bundles"] == []
+        assert answer["status"] == "EVIDENCE_PREPARED" and "next_action" not in answer
+        assert answer["analyst_bundles"] == [] and answer["detail"] == NOTHING_TO_ANSWER
         assert "ask_now" not in answer
         assert not any(doc["operation"] == "ANALYST_READS" for doc in host.sent)
         return
@@ -2169,8 +2172,7 @@ class _ReviewHost:
             case "EVIDENCE_CRO" if self.dated and self.published:  # the owner's dated offer
                 floor = {"operation": "COMMITTEE_OPEN", "update_task_id": "u"}
                 offers = {"export": {"operation": "EVIDENCE_CRO_EXPORT"}, "committee": floor}
-                state = {"state": "REVIEW_PUBLISHED", "next_action": "CONVENE_THE_COMMITTEE"}
-                return {**state, "next_requests": offers}
+                return {"state": "REVIEW_PUBLISHED", "next_requests": offers}
             case "EVIDENCE_CRO":
                 return {
                     "state": "ALTERNATIVE_EVIDENCE_READY_FOR_REVIEW",
@@ -2493,7 +2495,7 @@ def test_a_dated_review_goes_on_to_the_committee_its_evidence_offers(tmp_path: P
     answer = client_module._continue_steps(host, args)  # type: ignore[arg-type]
 
     assert answer["status"] == "REVIEW_PUBLISHED", answer
-    assert answer["next_action"] == "CONVENE_THE_COMMITTEE"
+    assert "next_action" not in answer
     assert answer["next_requests"]["committee"] == {
         "operation": "COMMITTEE_OPEN",
         "update_task_id": "u",
@@ -2529,7 +2531,7 @@ def test_review_continue_publishes_the_cros_review_and_reads_the_activation_offe
         host, _continue_args(root, package="pkg")
     )
 
-    assert answer["status"] == "REVIEW_PUBLISHED" and answer["next_action"] == "OFFER_ACTIVATION"
+    assert answer["status"] == "REVIEW_PUBLISHED" and "next_action" not in answer
     assert answer["evidence"]["state"] == "ALTERNATIVE_EVIDENCE_READY_FOR_REVIEW"
     assert answer["activation"]["review_holdings"] == {"positions": []}
     assert answer["next_requests"] == {"activate": {"operation": "STRATEGY_ACTIVATE"}}
@@ -3502,7 +3504,7 @@ def test_a_first_use_whose_book_is_too_short_names_the_package_that_goes_on(
         assert "No other installed package" in answer["detail"], answer
         assert "first-use" not in answer.get("next_command", ""), answer
         return
-    assert answer["next_action"] == "RUN_THE_BOOK" and onward in answer["detail"], answer
+    assert "next_action" not in answer and onward in answer["detail"], answer
     words = shlex.split(answer["next_command"])
     sent = command_parser().parse_args(words[words.index("first-use") :])
     assert sent.strategy_package_id == onward, words
@@ -3512,24 +3514,27 @@ _PAST_ITS_BOOK = {"flow": "RUN_FORWARD", "strategy_package_id": "pkg", "status":
 _AT_ITS_BOOK = {**_PAST_ITS_BOOK, "status": "BOOK_NOT_ACTIVATED"}
 _NO_BOOK = {"flow": "RUN_FORWARD", "status": "NO_BOOK_YET"}
 _JUDGED = ("status", "JUDGEMENT")
+_TO_BUILD = ("next_command", "strategy build")
+_TO_RUN = ("next_command", "first-use")
+_AT_THE_BOOKS = ("next_commands", "--package pkg")
 _ROAD_CASES: dict[str, tuple[Any, ...]] = {
     # (installed intents, prepared before the goal or its bound goal, standing reading answer,
     # where the call ends, the opening's question)
     "goes-on-in-its-own-folder": ([], False, None, _JUDGED, _CODES),
-    "after-preparation": ([], True, None, ("next_action", "BUILD_THE_STRATEGY"), []),
-    "after-preparation-in-a-bound-goal": ([], "g", None, ("next_action", "BUILD_THE_STRATEGY"), []),
+    "after-preparation": ([], True, None, _TO_BUILD, []),
+    "after-preparation-in-a-bound-goal": ([], "g", None, _TO_BUILD, []),
     "several-intents": (
         [{**_NO_BOOK, "strategy_package_id": p} for p in ("pkg", "pkg-2")],
         False,
         None,
-        ("next_action", "RUN_THE_BOOK"),
+        _TO_RUN,
         _CODES,
     ),
     "past-its-book": (
         [_PAST_ITS_BOOK],
         False,
         None,
-        ("next_action", "READ_THE_STRATEGY_BOOK_CONTROLS"),
+        _AT_THE_BOOKS,
         None,
     ),
     "at-its-book": ([_AT_ITS_BOOK], False, None, _JUDGED, None),
@@ -3537,14 +3542,14 @@ _ROAD_CASES: dict[str, tuple[Any, ...]] = {
         [_AT_ITS_BOOK],
         True,
         None,
-        ("next_action", "READ_THE_STRATEGY_BOOK_CONTROLS"),
+        _AT_THE_BOOKS,
         [],
     ),
     "past-its-book-after-an-unbooked-one": (  # the intent it takes decides, not the first listed
         [{**_NO_BOOK, "strategy_package_id": "pkg-2"}, _PAST_ITS_BOOK],
         False,
         None,
-        ("next_action", "READ_THE_STRATEGY_BOOK_CONTROLS"),
+        _AT_THE_BOOKS,
         None,
     ),
     "legacy-subagents-count-only": (
@@ -3581,9 +3586,9 @@ def _take_the_road(
         set_analyst_reads(host.workspace, mode=reads[0], bundles=reads[1], relayed_by=None)
     answer = _first_use(host)
 
-    assert answer.get(ends[0]) == ends[1], (case, answer)
-    if ends[1] == "READ_THE_STRATEGY_BOOK_CONTROLS":  # the book of the intent it would take
-        assert answer["next_command"].endswith("--package pkg"), (case, answer["next_command"])
+    assert ends[1] in str(answer.get(ends[0])), (case, answer)
+    if ends == _AT_THE_BOOKS:  # the book of the intent it would take
+        assert answer["next_commands"]["books"].endswith("--package pkg"), (case, answer)
     sent = {d["operation"] for d in host.sent}
     assert ("STRATEGY_ACTIVATE_RUN" in sent) is (ends == _JUDGED), (case, sent)
     if case == "several-intents":  # sent as printed, it takes the road on the package it names
@@ -3711,21 +3716,20 @@ def test_a_first_use_answer_lays_out_the_whole_first_use_and_what_it_did_not_rec
         *("prepare", "strategy", "book", "activate", "review", "cro", "publish"),
         *("committee", "report"),
     ]
-    assert answer["next_action"] == "BUILD_THE_STRATEGY"
-    assert answer["next_command"] == road[1]["command"]
+    assert "next_action" not in answer and answer["next_command"] == road[1]["command"]
     launch = answer.get("next_command_launch", "")
     assert "--max-wait" in launch and "--notify codex-queue" in launch
     # regression (a fresh-folder first use): read again later, the road names the step the
     # workspace reached, an installed package's book run or the book it already holds.
     host = _FirstUseHost(tmp_path / "workspace", prepared=True)
-    for forward, action, words in (
-        ({"status": "NO_BOOK_YET"}, "RUN_THE_BOOK", "strategy-book run"),
-        ({"activation": {"status": "INACTIVE"}}, "READ_THE_STRATEGY_BOOK_CONTROLS", "controls"),
+    for forward, words in (
+        ({"status": "NO_BOOK_YET"}, "strategy-book run"),
+        ({"activation": {"status": "INACTIVE"}}, "controls"),
     ):
         host.forward = {"strategy_package_id": "PKG", **forward}
         later = _first_use(host)
-        assert later["next_action"] == action, later
-        assert words in later["next_command"] and "PKG" in later["next_command"]
+        onward = later.get("next_command") or later["next_commands"]["books"]
+        assert words in onward and "PKG" in onward, later
     watch, asked = answer["first_use"]["before_first_use"]
     assert "workbench link" in watch and "http://" not in watch
     assert "default budget" in asked and "retrieval model" in asked
@@ -4618,7 +4622,7 @@ def test_a_strategy_build_takes_each_offered_step_as_its_owner_admits_it_and_ins
     # it lists; the other is named with its controls and book run, for after it, so no check runs.
     run = {"operation": "RUN", "spec": {"strategy_package_id": "BAL"}}
     controls = {"operation": "CONTROLS", "strategy_package_id": "BAL"}
-    assert answer["next_action"] == "RUN_THE_BOOK"
+    assert "next_action" not in answer
     assert answer["next_requests"] == {"books:BAL": controls, "book:BAL": run}
     assert answer["other_packages"] == [
         {
@@ -4759,7 +4763,7 @@ def _check_strategy_flow_deadline(tmp_path, monkeypatch, case):
         monkeypatch.setattr(host, "request", installing)
         args = SimpleNamespace(max_wait=0.75, notify=None, output=None)
         answer = client_module._build_steps(host, args)
-        assert answer["status"] == "STRATEGY_INSTALLED" and answer["next_action"] == "RUN_THE_BOOK"
+        assert answer["status"] == "STRATEGY_INSTALLED" and "next_action" not in answer
         assert answer["outcomes_unread"] == ["t-alpha-G2", "t-alpha-G6", "t-risk"]
         assert answer["next_requests"]["outcome:t-risk"] == {
             "operation": "STATUS",

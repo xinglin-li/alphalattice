@@ -95,11 +95,9 @@ def test_each_file_to_start_from_passes_its_check(
         "days_cut": 0,
     }
     assert ("fit" in answer) == (start == "slow-ridge")
-    # An agent that follows each answer to the letter goes on from the file to its scorecard.
-    assert written["next_action"] == "WRITE_POSITIONS_THEN_STRATEGY_CHECK"
-    assert answer["next_action"] == "JUDGE_IT_ON_ITS_PAST"
-    assert "`strategy check mine`" in written["next"]
-    assert "`strategy judge mine`" in answer["next"]
+    # Neither orders the next command: each says what is so, and its caller offers what may follow.
+    assert not {"next_action", "next"} & {*written, *answer}
+    assert written["detail"] and answer["detail"]
     source = (tmp_path / written["file"]).read_bytes()
     assert kept(tmp_path / STRATEGY.checked, answer["hash"], STRATEGY).source == source
     with pytest.raises(ValueError, match=r"strategy_new\.exists:mine"):

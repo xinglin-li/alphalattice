@@ -156,7 +156,7 @@ def _launched_lines(tmp_path, monkeypatch, capsys, environ, language):
 
     def shown(*text, **options):
         builtins.print(*text, **options)
-        if text and "OPEN_THE_WORKBENCH" in str(text[0]):
+        if text and "`workbench link`" in str(text[0]):
             stepped.set()
 
     session = SimpleNamespace(
@@ -205,7 +205,7 @@ def test_a_no_browser_launch_offers_the_workbench_step_only_to_an_agent(
     environ, step, tmp_path, monkeypatch, capsys, native_host_services
 ):
     """A person who runs `serve` reads the link and the stop line; an agent session reads its
-    next action, OPEN_THE_WORKBENCH, after them, in the language its launcher was given."""
+    offer, OPEN_THE_WORKBENCH, after them, in the language its launcher was given."""
     from alphalattice.control.product_host.serving import workbench_step
 
     assert workbench_step(environ) == step
@@ -1094,7 +1094,7 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
     assert out.splitlines()[1].startswith("Portfolio Research workspace: " + address)
     second = json.loads(_end_turn_after(launch, root, temp))  # plainly ALREADY_SERVING
     assert second["status"] == "ALREADY_SERVING" and second["workspace"] in started
-    assert second["next_action"] == "USE_THE_SERVING_HOST" and "address" not in second
+    assert "next_action" not in second and "address" not in second
     assert second["next_commands"][0].endswith("workbench link")
     assert list(temp.glob("alphalattice-host-*.log")) == logs
     tree = psutil.Process(int(out.split("(process ", 1)[1].split(")", 1)[0]))
@@ -1322,11 +1322,8 @@ def _assert_held_root_reply(tmp_path, monkeypatch, capsys, end):
     assert [c.endswith("workbench link") for c in answer.get("next_commands", [])] == (
         [True] if same_workspace else []
     )
-    assert answer["next_action"] == (
-        "USE_THE_SERVING_HOST"
-        if same_workspace
-        else "USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT"
-    )
+    way_out = None if same_workspace else "USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT"
+    assert answer.get("next_action") == way_out
     assert closed == ([True] if same_workspace else [])
     if not same_workspace:
         assert answer["failure_code"] == refused["failure_code"]

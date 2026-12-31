@@ -245,14 +245,19 @@ DAILY_OFF: Final = "committee.daily.off"
 """The person's daily no, worded from the message catalog."""
 DAILY_VIEW: Final = {
     False: "The committee is optional.",
-    True: "Daily committee is off and this date has no floor. Give the PM's view. The person "
-    "can ask to convene the committee for this date.",
+    True: "Daily committee is off and this date has no floor, so its review ends with the PM's "
+    "view. The person can ask to convene the committee for this date.",
 }
 """Added to the PM's view, by whether the person declined the daily committee."""
 
-DAILY_REPORT: Final = (
-    "Send `report` first: it saves the date's report as a page, which you give the person."
-)
+CONVENES: Final = {
+    "FLOOR": "The committee's floor on these positions is open.",
+    "DAILY": "The person has the committee meet on each daily update's published review.",
+    "FIRST_USE": "A first use's goal is complete only after its date's committee.",
+}
+"""Why a date's committee is owed, beside its request: a fact only the product knows."""
+
+DAILY_REPORT: Final = "`report` saves the date's report as a page, for the person."
 """Added to the PM's view of a date with no committee: its report is a page all the same."""
 
 LEAD_PUBLISHED: Final = (

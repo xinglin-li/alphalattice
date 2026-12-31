@@ -1692,7 +1692,7 @@
       "seconds": 30
     },
     "composition.serve_offers_the_workbench_step_only_to_an_agent": {
-      "description": "A serve run by a person prints the Workbench link and stop line, while an agent session also reads OPEN_THE_WORKBENCH after them.",
+      "description": "A serve run by a person prints the Workbench link and stop line, while an agent session also reads after them how that link is opened.",
       "lower_layer": "The step's owner is the Host's launcher, a composition module a unit test may not import.",
       "owner": "alphalattice.control.product_host.composition",
       "layer": "integration",
@@ -4217,6 +4217,12 @@
       "owner": "alphalattice.capabilities.domain_contracts",
       "layer": "contract",
       "seconds": 3
+    },
+    "door.a_succeeded_answer_gives_no_order": {
+      "description": "The next action of an answer that succeeded is a wait, the person's yes, a turn or an owed step from one closed list, or is absent.",
+      "owner": "alphalattice.kernel.door",
+      "layer": "contract",
+      "seconds": 8
     },
     "door.named_operations_preserve_bytes_and_person_authority": {
       "description": "The Door routes registered names without changing request or answer bytes, loads a family on first use, refuses invalid registrations and requests by name, and persists decisions that require a person.",
@@ -7486,6 +7492,12 @@
     },
     "local_application.two_versions_are_told_apart_word_by_word": {
       "description": "If what went and what came were not told apart by the word, or a change were counted wrong, a person could not see what a new version of an instruction asks for.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.what_follows_is_by_name": {
+      "description": "What may follow an answer that succeeded stands by name, and each command it offers is told once in the words of its own card.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1

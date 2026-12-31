@@ -47,9 +47,10 @@ description: 每条命令返回同一种 JSON：结果、状态、数据、拒�
 | `data` | 回答的内容，或适合显示的精简版本 |
 | `failure_code` | 被拒绝时的代码 |
 | `detail` | 用一句话说明原因 |
-| `next_action` | 下一步的名称 |
-| `next_requests`、`next_commands` | 可以直接执行的下一步 |
-| `next_templates` | 需要先填写内容的下一步 |
+| `next_action` | 已经开始的工作还在等什么、还缺哪一步，或者被拒绝后的解决办法。没有这一项时，接下来做什么由你决定 |
+| `next_requests`、`next_commands` | 可以接着做、并且能直接执行的操作，按名称排列，不分主次 |
+| `next_templates` | 可以接着做、但需要先填写内容的操作 |
+| `next_gives` | 以上每条命令的用途 |
 | `task_id` | 仍在进行的任务 |
 | `omitted_sections` | 精简显示时省略的部分，以及怎样读取 |
 | `timing` | 所用秒数 |

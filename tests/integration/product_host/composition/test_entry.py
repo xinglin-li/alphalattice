@@ -386,8 +386,9 @@ def test_a_strategy_is_written_checked_and_told_what_to_change(
     assert (
         new["data"]["factors"]["vol_63"].startswith("Volatility (3 months): ")
         and "63 daily total returns" in new["data"]["factors"]["vol_63"]
-        and "strategy check mine" in new["data"]["next"]
     )
+    assert new["next_commands"]["check"].endswith("strategy check mine")
+    assert list(checked["next_templates"]) == ["judge"]
     assert "provider_adjusted_log_return" in new["data"]["factors"]["mom_252_21"]
     assert (failed, told["failure_code"]) == (2, "task_control.strategy_failed")
     line = (

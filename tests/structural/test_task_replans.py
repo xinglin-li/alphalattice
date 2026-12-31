@@ -477,11 +477,11 @@ def test_a_stopped_update_is_reached_again_past_the_update_that_settles_its_inpu
 def test_every_offer_of_a_books_controls_names_an_installed_package() -> None:
     """Controls without a package are refused once two are installed, as a first use installs."""
     from alphalattice.control.product_host.composition.plain_refusals import named_books
-    from alphalattice.control.product_host.data_preparation.application import research_next
+    from alphalattice.control.product_host.data_preparation.application import strategy_requests
 
     manifest = SimpleNamespace(strategy_installation="NON_DEFAULT_RESEARCH")
     study = {"research_controls:b": {"operation": "EXPERIMENT_CONTROLS"}}
-    prepared = {"next_requests": {**research_next(manifest)[1], **study}}
+    prepared = {"next_requests": {**strategy_requests(manifest), **study}}
 
     def book(package):
         return {"operation": "CONTROLS", "strategy_package_id": package}

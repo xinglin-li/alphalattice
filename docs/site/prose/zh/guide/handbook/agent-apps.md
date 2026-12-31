@@ -24,11 +24,9 @@ DeepSeek Harness 默认通过项目指南和终端命令使用 AlphaLattice。�
 
 <a id="first-request-after-setup"></a>
 
-## 首次提问时，智能体会收到哪些内容？ {#what-does-the-agent-get-on-the-first-question}
+## 工具会自动出现吗？ {#do-the-tools-appear-by-themselves}
 
-应用可能已向智能体提供项目指南，但尚未提供工具定义。下列结果来自首个可回答问题的请求。观察 Cursor 和 VS Code 的首个请求需要登录，因此这两款应用尚未测量。
-
-<!-- agent-first-request -->
+在 OpenCode 和 Codex 中，第一次提问时即可使用 AlphaLattice 的工具。Claude Code 会在智能体需要时载入工具。Cursor 和 VS Code 会询问是否允许使用项目工具，允许一次即可。在任何应用中，智能体也可以通过项目指南和终端命令完成工作。[各应用的检查记录](plugins.md#the-first-request-in-each-app)。
 
 <a id="what-stays-the-persons"></a>
 
@@ -46,4 +44,4 @@ DeepSeek Harness 默认通过项目指南和终端命令使用 AlphaLattice。�
 
 ## 智能体应用可以读取哪些研究资料？ {#what-can-the-app-see-of-my-research}
 
-智能体可以读取您要求它使用的资料。有关智能体可接收哪些内容，以及 AlphaLattice 可向本机之外发送哪些内容，请参阅[隐私](privacy.md)。
+智能体可以读取你要求它使用的资料。有关智能体可接收哪些内容，以及 AlphaLattice 可向本机之外发送哪些内容，请参阅[隐私](privacy.md)。

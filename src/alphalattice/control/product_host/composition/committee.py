@@ -61,6 +61,7 @@ from alphalattice.control.product_host.composition.committee_words import (
     COMPLETE_FIRST_USE,
     COMPLETE_HERE,
     COMPLETE_HOW,
+    CONVENES,
     DAILY_OFF,
     DAILY_REPORT,
     DAILY_VIEW,
@@ -435,7 +436,6 @@ def offer(host: Any, review: dict[str, Any], book: Any, caller: str) -> dict[str
         review["committee_unreadable"] = public_failure(error, "committee.refused")
         return review
     if floor is not None and floor.stage(now) == "CLOSED":
-        review["next_action"] = "REPORT_THE_COMMITTEE"
         review["next_requests"]["committee_report"] = delivery(floor)
     else:
         # A floor on this publication convenes it; else the person's setting, read once; else the
@@ -447,8 +447,10 @@ def offer(host: Any, review: dict[str, Any], book: Any, caller: str) -> dict[str
             or bool(setting)
             or _first_use_update(host.goals, str(task)) is not None
         )
-        review["next_action"] = "CONVENE_THE_COMMITTEE" if convenes else "GIVE_THE_PM_VIEW"
         declined = not convenes and setting is False
+        if convenes:
+            standing = "FLOOR" if floor is not None else "DAILY" if setting else "FIRST_USE"
+            review["detail"] = f"{review.get('detail', '')} {CONVENES[standing]}".strip()
         if not declined:
             review["next_requests"]["committee"] = {
                 "operation": "COMMITTEE_OPEN",
@@ -706,7 +708,7 @@ def lead_way(
     except Exception:  # another book or an unreadable store: the typed refusal stands
         return answered
     review = published(host, standing, selector, caller)
-    if "next_action" not in review:  # no published review to go on from
+    if "state" not in review:  # no published review to go on from
         return answered
     # The committee is named only where the review offers it; the person's daily no gives the
     # PM's view in the review's own words, even with no request to attach.
@@ -716,7 +718,9 @@ def lead_way(
     return {
         **answered,
         **words,
-        "next_action": review["next_action"],
+        # The bundle is refused all the same: its way out is what the published review offers.
+        "next_action": review.get("next_action")
+        or ("SEND_THE_OFFERED_REQUEST" if review["next_requests"] else "GIVE_THE_PM_VIEW"),
         "next_requests": review["next_requests"],
     }
 
@@ -736,6 +740,11 @@ def update_offer(host: Any, body: dict[str, Any], caller: str) -> dict[str, Any]
     return {
         **body,
         **{key: review[key] for key in ("next_action", "committee_unreadable") if key in review},
+        **(
+            {"detail": f"{body.get('detail') or ''} {review['detail']}".strip()}
+            if "committee" in review["next_requests"] and "next_action" not in review
+            else {}
+        ),
     }
 
 

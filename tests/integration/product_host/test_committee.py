@@ -3589,18 +3589,16 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     assert (closed["members"]["PM"], closed["members"]["ALPHA"]) == ("IN", "NOT_ADDRESSED")
     ended, earlier = offered(selector), offered({**selector, "update_publication_hash": "e" * 64})
     assert ended["next_requests"] == {"committee_report": closed["delivery"]}
-    assert [opened["next_action"], ended["next_action"], earlier["next_action"]] == [
-        "CONVENE_THE_COMMITTEE",
-        "REPORT_THE_COMMITTEE",
-        "COMPLETE_THE_GOAL",  # no floor on this publication, a daily date, the setting unanswered
-    ]
+    # No floor on the earlier publication, a daily date, the setting unanswered: its goal ends.
+    assert not {"next_action"} & {*opened, *ended} and earlier["next_action"] == "COMPLETE_THE_GOAL"
+    assert committee.CONVENES["FLOOR"] in opened["detail"]
     # requirement (COMMITTEE-DAILY-SETTING): unanswered, the PM's view with the committee offered;
     # the person's no, the PM's view with none offered; the person's yes, or the first use's own
     # date, convenes it.
     assert earlier["next_requests"]["committee"] == opened["next_requests"]["committee"]
     other = {**selector, "update_publication_hash": "e" * 64}
     committee.set_daily(tmp_path, enabled=True, relayed_by="claude-code:s-1")
-    assert offered(other)["next_action"] == "CONVENE_THE_COMMITTEE"
+    assert committee.CONVENES["DAILY"] in offered(other)["detail"]
     committee.set_daily(tmp_path, enabled=False, relayed_by="claude-code:s-1")
     viewed = offered(other)
     assert viewed["next_action"] == "COMPLETE_THE_GOAL"
@@ -3621,7 +3619,7 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     assert "MET, NOT_MET or NOT_ASSESSED" in viewed["detail"]
     has_open_goal = False
     without_goal = offered(other)
-    assert without_goal["next_action"] == "GIVE_THE_PM_VIEW"
+    assert "next_action" not in without_goal
     # regression (12-23): a date with no committee ended with no report offered, so the person got
     # its positions as JSON.
     report = {"operation": "EXPERIMENT_DELIVERY_EXPORT", "review_publication_hash": "r" * 64}
@@ -3645,7 +3643,7 @@ def test_a_silent_member_reads_not_addressed_when_the_time_boxes_end(
     )
     first[0] = SimpleNamespace(goal_id=UUID(int=7))
     store.attribute(UUID(int=7), {"operation": "RESEARCH_UPDATE_RUN", "task_id": TASK})
-    assert offered(other)["next_action"] == "CONVENE_THE_COMMITTEE"
+    assert committee.CONVENES["FIRST_USE"] in offered(other)["detail"]
 
     def unreadable(*_: Any) -> None:
         raise ValueError("goal.attribution_invalid")
@@ -3716,7 +3714,7 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
     assert (offered["failure_code"], offered["message"], offered["next_action"]) == (
         "agent_bundle.preparation_stale",
         committee.LEAD_PUBLISHED,
-        "CONVENE_THE_COMMITTEE",
+        "SEND_THE_OFFERED_REQUEST",
     )
     assert offered["next_requests"]["committee"]["update_task_id"] == TASK
     # The person's daily no: the PM's view goes on in the review's words, the committee unnamed,
@@ -3725,7 +3723,7 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
     viewed = way("agent_bundle.preparation_stale")
     assert (viewed["failure_code"], viewed["next_action"], viewed["next_requests"]) == (
         "agent_bundle.preparation_stale",
-        "GIVE_THE_PM_VIEW",
+        "SEND_THE_OFFERED_REQUEST",
         {"report": report},
     )
     assert committee.DAILY_VIEW[True] in viewed["message"]

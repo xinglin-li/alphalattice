@@ -456,10 +456,13 @@ def test_every_command_example_writes_and_reads_under_out_or_the_workspace(mater
     assert stray == []
 
 
+_REVIEWED = ("research-lead", "cro-handoff")
+"""The Skill's references that say, as the page does, what a published review leaves to do."""
+
+
 def test_both_agent_guides_read_the_dates_before_activation_and_review_the_positions_after():
     """The pages of a run forward and of a review bind activation and position review to their
-    dates and publication, and what follows a published review to its offered next action, in the
-    same words wherever said."""
+    dates and publication, and leave what follows a published review to what its answer offers."""
     forward = _agents_page("run-a-strategy-forward")
     text = forward + _agents_page("review-the-positions-of-a-date")
     dates = text.index("`strategy_dates.first_actionable_session`")
@@ -468,15 +471,17 @@ def test_both_agent_guides_read_the_dates_before_activation_and_review_the_posit
     assert "causal replay" in text
     assert re.search(r"strategy-book review[^`]*--update\b", text)
     skill = ROOT / ".agents/skills/alphalattice-research"  # the Claude copy is byte-exact
-    rule = re.search(
-        r"follow its offered next action, never the daily setting: .+?"
-        r" without offering to convene it\.",
-        forward,
-    )
-    assert rule and all(
-        rule[0] in (skill / "references" / name).read_text(encoding="utf-8")
-        for name in ("research-lead.md", "cro-handoff.md")
-    )
+    closes = "`COMPLETE_THE_FIRST_USE_GOAL` closes the first use's goal"
+    said = [
+        " ".join(text.split())
+        for text in (
+            forward,
+            *((skill / "references" / f"{name}.md").read_text("utf-8") for name in _REVIEWED),
+        )
+    ]
+    for text in said:
+        assert "never the daily setting" in text or "never from the daily setting" in text
+        assert closes in text and "without offering to convene it." in text
     for folder in (".agents", ".claude"):
         guide = ROOT / folder / "skills/alphalattice-research/references/research-lead.md"
         row = next(
@@ -488,10 +493,9 @@ def test_both_agent_guides_read_the_dates_before_activation_and_review_the_posit
         assert all(
             token in reads
             for token in (
-                "`COMPLETE_THE_GOAL`",
-                "`GIVE_THE_PM_VIEW`",
+                "without a committee",
                 "`coverage`",
-                "`REPORT_THE_COMMITTEE`",
+                "After a committee",
                 "`summary.review_coverage`",
             )
         )

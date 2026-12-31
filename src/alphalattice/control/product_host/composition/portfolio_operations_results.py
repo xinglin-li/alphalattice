@@ -554,11 +554,7 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
         assert self.service is not None
         status = self.service.finalization_status(candidate_hash)
         frozen = self.service.frozen_candidate(candidate_hash)
-        next_action = {
-            "NOT_FROZEN": "FREEZE_A_VISIBLE_DEVELOPMENT_RESULT",
-            "AWAITING_PROTECTED_AUTHORITY": "WAIT_FOR_PROTECTED_AUTHORITY",
-            "RELEASED": "READ_RELEASED_RESULT",
-        }[status.disposition]
+        waits = status.disposition == "AWAITING_PROTECTED_AUTHORITY"
         return {
             "candidate": None if frozen is None else _frozen_body(frozen),
             "disposition": status.disposition,
@@ -569,7 +565,7 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
             "released_result_hash": status.released_result_hash,
             "released_report_hash": status.released_report_hash,
             "closure": status.closure,
-            "next_lawful_action": next_action,
+            "next_lawful_action": "WAIT_FOR_PROTECTED_AUTHORITY" if waits else None,
             "stage_11_action_available": False,
         }
 

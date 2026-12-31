@@ -138,7 +138,7 @@ STOPPING: dict[str, object] = {
     "status": "HOST_STOPPING",
     "detail": filled("host.stop.detail", {}, locale="en"),
     "finishing_task_ids": [],
-    "next_action": "SERVE_AGAIN_WHEN_WORK_NEEDS_IT",
+    "next_action": None,
 }
 """The answer to `host stop`, given before the Host begins to stop."""
 
@@ -662,9 +662,9 @@ def stop_command(workspace: Path) -> str:
 
 
 def workbench_step(environ: Mapping[str, str]) -> str | None:
-    """The step a `--no-browser` launch prints after its ready lines: OPEN_THE_WORKBENCH's words
+    """The offer a `--no-browser` launch prints after its ready lines: OPEN_THE_WORKBENCH's words
     when an agent session runs it (`agent_session`), none for a person, whose terminal shows the
-    link and the stop line; an agent on a Host already serving reads the same step in its
+    link and the stop line; an agent on a Host already serving reads the same offer in its
     Session's first answer (`workbench`)."""
     return str(worded("host.open_the_workbench")) if agent_session(environ) is not None else None
 
@@ -866,10 +866,9 @@ def _root_held(workspace: Path, detail: str, seconds: float) -> HostStartOutcome
                 next_action="USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT",
             )
             if contact.status == "SERVING":
-                answer.pop("failure_code")
+                del answer["failure_code"], answer["next_action"]
                 answer.update(
                     status="ALREADY_SERVING",
-                    next_action="USE_THE_SERVING_HOST",
                     detail="A Host already serves this workspace.",
                     next_commands=[link_command(serving)],
                 )

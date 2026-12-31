@@ -94,8 +94,7 @@ Two tiers, each against its own bounds:
 - `guide.md` and each card or skill addition: a short method, rewritten rather than appended,
   never a growing list of prohibitions.
 - The doctor's `user_layer` item counts each tier (`over` names each bound exceeded) and lists
-  what is `due` for review with its reason, the review as its `next_action`; a sealing goal
-  answer lists the same first. An absent layer is fine.
+  what is `due` for review with its reason; a sealing goal answer lists the same first. An absent layer is fine.
 
 ## Review
 

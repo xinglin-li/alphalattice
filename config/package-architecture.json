@@ -1033,6 +1033,7 @@
     "alphalattice.interface.local_application.experiment_report": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.failure_codes": "Translate workspace admission failures only after the full CLI selects the trial command.",
     "alphalattice.interface.local_application.goals": "Load research goal orchestration when the first-use command runs.",
+    "alphalattice.interface.local_application.what_follows": "Read what each command gives only where an answer offers one.",
     "alphalattice.interface.local_application.labels": "Load the installed label catalog when an answer needs to render an installed name.",
     "alphalattice.interface.local_application.lead_steps": "Read how a first use's next step goes through the server only for that first use's own answers.",
     "alphalattice.interface.local_application.mcp_stdio": "Load the MCP SDK and Host client after the protocol descriptor is isolated from startup diagnostics.",

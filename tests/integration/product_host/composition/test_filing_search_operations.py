@@ -671,13 +671,12 @@ def test_a_question_of_no_one_company_is_refused_by_name(
 
 @pytest.mark.proves("product_host.one_call_quotes_what_a_companys_filings_say")
 def test_a_company_that_does_not_say_it_is_told_so(workspace: Path, small_sec: SmallSec) -> None:
-    """No sentence is made up: words no filing holds ask for other words, and a year whose annual
-    report does not hold them is named beside the ones that do. An SEC that does not answer is
-    told as that."""
+    """No sentence is made up: words no filing holds, a year whose annual report lacks them and an
+    SEC that does not answer are each told as that, with why another word may be held."""
     host = _host(workspace, None)
     nothing = _asked(host, companies=("RKLB",), filing_phrases=("paid members",))
     assert nothing["status"] == "NO_SENTENCE_FOUND" and nothing["filings"] == []
-    assert nothing["next_action"] == "WORD_IT_ANOTHER_WAY"
+    assert "next_action" not in nothing and "another word" in nothing["claim_limit"]
     small_sec.fail_at = {len(small_sec.asked) + again for again in (1, 2, 3)}
     assert _backlog(host)["failure_code"] == "evidence_search.sec_did_not_answer"
     ends = date(2025, 12, 31)

@@ -99,7 +99,7 @@ def test_a_step_that_follows_a_later_step_is_refused_at_registration() -> None:
         ),
         pytest.param({"next_action": "DISPATCH_ANALYSTS"}, ("JUDGEMENT", None), id="dispatch"),
         pytest.param({"next_action": "READ_EACH_BUNDLE_HERE"}, ("JUDGEMENT", None), id="read"),
-        pytest.param({"next_action": "READ_EVIDENCE"}, ("ENDED", None), id="nothing-to-read"),
+        pytest.param({"status": "EVIDENCE_PREPARED"}, ("ENDED", None), id="nothing-to-read"),
         pytest.param(
             {"status": "REFUSED", "failure_code": "task_control.queue_full"},
             ("REFUSED", "task_control.queue_full"),

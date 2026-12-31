@@ -50,7 +50,8 @@ def test_each_commands_answer_prints_its_step_and_names_the_rest(
     words: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An answer of megabytes prints under the bound, encoded once however often its print is
-    fitted, and `--section` reads each part it names."""
+    fitted, and `--section` reads each part it names. A step it owes, the wait for what it began
+    among them, stands first and alone; else the offers that fit are the first by name."""
     weighed, size = list[int](), answer_heads.size
     monkeypatch.setattr(answer_heads, "size", lambda v: weighed.append(n := size(v)) or n)
     head = answer_heads.HEADS[words]
@@ -65,18 +66,26 @@ def test_each_commands_answer_prints_its_step_and_names_the_rest(
         _answer(body, detail="d" * 300, next_commands=commands),
         answer_heads.weigh(body, head),
     )
-    shown = answer_heads.draw(answer, head, sizes=sizes)
+    owed = {**answer, "next_action": "WAIT_FOR_TASK"}
+    shown, waits = (answer_heads.draw(one, head, sizes=sizes) for one in (answer, owed))
     assert shown == answer_heads.draw({**answer, "output_file": "b.json"}, head, sizes=sizes) | {
         "output_file": "a.json"
     }
 
     assert len(head.facts) <= 8 and list(shown)[:2] == ["status", "detail"]
     assert sum(n > 1_000_000 for n in weighed) == 1
-    assert size(shown) <= answer_heads.PRINT_BYTES and _head_size(shown) <= answer_heads.HEAD_BYTES
-    assert shown["next_commands"] == {(lead := (*head.leads, "other")[0]): commands[lead]}
-    assert not _parts(body, shown) and "record" in shown["omitted_sections"]
-    for path in shown["omitted_sections"]:
-        assert client.answer_part(body, path)["value"] == answer_heads.at(body, path)
+    assert waits["next_commands"] == {(lead := (*head.leads, "other")[0]): commands[lead]}
+    fit = [*shown["next_commands"]]
+    held = [*head.leads, "other"] if "wait" in commands else sorted(commands)
+    assert fit == held[: len(fit)] != []
+    for one in (shown, waits):
+        assert size(one) <= answer_heads.PRINT_BYTES
+        assert _head_size(one) <= answer_heads.HEAD_BYTES
+        assert not _parts(body, one) and "record" in one["omitted_sections"]
+        for path in one["omitted_sections"]:
+            whole = path == answer_heads.WHOLE
+            part = body if whole else answer_heads.at(body, path)
+            assert client.answer_part(body, path)["value"] == part
 
 
 @pytest.mark.proves("local_application.a_tight_first_use_answer_keeps_its_next_command")
@@ -188,7 +197,8 @@ def test_a_road_at_a_blocked_task_prints_the_step_it_owes_first(stopped: str, fi
 
 @pytest.mark.proves("local_application.an_answers_head_names_all_it_leaves")
 def test_the_templates_of_one_choice_stand_as_one() -> None:
-    """The first of a verdict's outcomes alone would read as the answer's own choice."""
+    """The first of a verdict's outcomes alone would read as the answer's own choice; those whose
+    commands differ stand beside each other."""
     head = answer_heads.HEADS[("committee", "wait")]
     outcomes = ("DECLINE", "PROCEED", "PROCEED_WITH_NOTES")
     ways: dict[str, Any] = {f"verdict:{said}": {"command": f"send {said}"} for said in outcomes}
@@ -201,9 +211,8 @@ def test_the_templates_of_one_choice_stand_as_one() -> None:
     assert shown["next_templates"] == {f"verdict:<{words}>": one}
     assert shown["omitted_sections"] == []
     apart = {**ways, "verdict:DECLINE": {"command": "send no"}}
-    first = answer_heads.draw(_answer(body, next_templates=apart), head)
-    assert list(first["next_templates"]) == ["verdict:DECLINE"]
-    assert "next_requests.verdict:PROCEED" in first["omitted_sections"]
+    each = answer_heads.draw(_answer(body, next_templates=apart), head)
+    assert each["next_templates"] == apart and each["omitted_sections"] == []
 
 
 @pytest.mark.proves("local_application.an_answers_head_names_all_it_leaves")

@@ -131,10 +131,9 @@ REVIEW_DETAIL = {
     "than run at once, say your progress line in the message that starts the next Analyst, and "
     "close that turn with nothing more; when all are in, tell the person one line. Never end a "
     "turn only to say the review still runs. " + CONTINUE_THE_REVIEW,
-    "READ_EVIDENCE": "Evidence is prepared with no Analyst bundle to answer; read its review "
-    "state.",
 }
 """The review answer's instruction for each next action, so the two never disagree."""
+NOTHING_TO_ANSWER: Final = "The Evidence is prepared and holds no Analyst bundle to answer."
 
 
 def analyst_dispatch_invocation(vendor: str | None) -> str | None:
@@ -182,31 +181,30 @@ def analyst_bundle_requests(evidence: dict[str, Any]) -> dict[str, dict[str, Any
 def analyst_bundle_actions(
     chain: Any, bundles: list[dict[str, Any]], collection: Path
 ) -> dict[str, Any]:
-    """Carry the person's reading choice into an initial or continued review."""
-    reads: dict[str, Any] = {}
-    if bundles:
-        kept = chain.send(
-            "analyst_reads",
-            {
-                "operation": "ANALYST_READS",
-                "bundle_directory": str(collection),
-                "analyst_reads_bundles": len(bundles),
-                "analyst_reads_bytes": sum(
-                    file["bytes"] for bundle in bundles for file in bundle["files"]
-                ),
-            },
-        )
-        if outcome_of(kept) != "OK":
-            return cast(dict[str, Any], chain.stop("analyst_reads", kept))
-        named = ("analyst_reads", "standing_choice", "ask_now", "person_questions")
-        reads = {k: kept[k] for k in named if k in kept}
+    """Carry the person's reading choice into an initial or continued review of these bundles, of
+    which there is at least one."""
+    kept = chain.send(
+        "analyst_reads",
+        {
+            "operation": "ANALYST_READS",
+            "bundle_directory": str(collection),
+            "analyst_reads_bundles": len(bundles),
+            "analyst_reads_bytes": sum(
+                file["bytes"] for bundle in bundles for file in bundle["files"]
+            ),
+        },
+    )
+    if outcome_of(kept) != "OK":
+        return cast(dict[str, Any], chain.stop("analyst_reads", kept))
+    named = ("analyst_reads", "standing_choice", "ask_now", "person_questions")
+    reads: dict[str, Any] = {k: kept[k] for k in named if k in kept}
     # The person's answer decides who reads; while it is asked, no Analyst starts.
     if "ask_now" in reads:
         action = "ASK_THE_PERSON_ONCE"
     elif reads.get("analyst_reads") == "IN_SESSION":
         action = "READ_EACH_BUNDLE_HERE"
     else:
-        action = "DISPATCH_ANALYSTS" if bundles else "READ_EVIDENCE"
+        action = "DISPATCH_ANALYSTS"
     answer = {**reads, "next_action": action, "detail": REVIEW_DETAIL[action]}
     if (
         action == "DISPATCH_ANALYSTS"
@@ -255,10 +253,12 @@ ASSEMBLED: Final = frozenset({"BOOK_REVIEW_READY", "EVIDENCE_PREPARED"})
 
 def review_prepared(chain: Any, *, root: Path, **assembly: Any) -> dict[str, Any]:
     """Return the prepared units and any sealed failures in the agent answer, with the
-    person's reading choice for its bundles."""
+    person's reading choice for its bundles; with no bundle to answer, there is none to ask."""
     assembled = review_assembled(chain, root=root, **assembly)
     if assembled.get("status") not in ASSEMBLED:
         return assembled
+    if not assembled["analyst_bundles"]:
+        return {**assembled, "detail": NOTHING_TO_ANSWER}
     actions = analyst_bundle_actions(chain, assembled["analyst_bundles"], root)
     if "next_action" not in actions:
         return actions

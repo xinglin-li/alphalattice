@@ -2402,6 +2402,19 @@ def _print_room() -> int:
     return allowance.whole - allowance.spent - reserved
 
 
+def _laid_out(answer: dict[str, Any], bound: int | None) -> dict[str, Any]:
+    """What this command prints, an answer that succeeded with what may follow by name and what
+    each gives (`what_follows`), within ``bound``; any other as it stands."""
+    if answer.get("outcome") not in {"OK", "PENDING"} or not any(map(answer.get, _NEXT_KEYS)):
+        return answer
+    from alphalattice.interface.local_application.what_follows import (  # lazy: an offer is made
+        laid_out,
+    )
+
+    room = None if bound is None else bound - _size(answer)
+    return laid_out(answer, room=room, measure=_size, language=ANSWER_LANGUAGE.get())
+
+
 def _within_print(answer: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
     """The answer with its next command only where the answer's own bound and the whole print
     hold it; `--view full` keeps it whole. A first use's own line too long for that is its
@@ -4680,15 +4693,14 @@ def _review_published(
         }
         | _pm_view(evidence),
         "steps": chain.steps,
-        "next_action": "REPORT_THE_REVIEW",
     }
     if package:
         result = _activation_offer(chain, package, result)
-    if "next_action" in evidence:  # a dated review's committee as its floor stands, in its words
-        result["next_requests"] = {**evidence["next_requests"], **result.get("next_requests", {})}
-        result["next_action"] = evidence["next_action"]
-        if evidence.get("detail"):
-            result["detail"] = evidence["detail"]
+    if evidence.get("state") == "REVIEW_PUBLISHED":  # its read says what the date still has
+        offered = evidence.get("next_requests") or {}
+        result["next_requests"] = {**offered, **result.get("next_requests", {})}
+        # the open goal's own last step, and the words of either
+        result.update({k: evidence[k] for k in ("next_action", "detail") if evidence.get(k)})
     return result
 
 
@@ -4717,7 +4729,7 @@ def _activation_offer(chain: _Chain, package: str, result: dict[str, Any]) -> di
     requests = {name: value for name, value in offered.items() if isinstance(value, dict)}
     answer = {**result, "activation": activation, "next_requests": requests}
     if "activate" in offered:
-        answer["next_action"] = "OFFER_ACTIVATION"
+        answer["detail"] = worded("strategy_activation.only_their_yes")
     return answer
 
 
@@ -5431,24 +5443,15 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                 return continue_at_cap(answer)
         if file_runs:
             words = [*prefix, "research-update", "show", "--package", str(package)]
-            answer.update(next_action="READ_ITS_LATEST_UPDATE", next_command=join(words, shell()))
+            answer["next_commands"] = {"latest_update": join(words, shell())}
         elif booked:
             words = [*prefix, "strategy-book", "controls", "--package", str(package)]
-            controls = join(words, shell())
-            answer.update(next_action="READ_THE_STRATEGY_BOOK_CONTROLS", next_command=controls)
+            answer["next_commands"] = {"books": join(words, shell())}
             _past_a_short_book(answer, package, forward.get("activation"), forwards, prefix, args)
         elif package and note is None:  # the road, on the package whose book comes next
             taken = argparse.Namespace(**{**vars(args), "strategy_package_id": package})
-            answer.update(next_action="RUN_THE_BOOK", next_command=_rerun(prefix, taken))
+            answer["next_command"] = _rerun(prefix, taken)
         else:
-            started = road[1]["step"] == "start"
-            answer["next_action"] = (
-                "RUN_THE_BOOK"
-                if package
-                else "START_THE_EXAMPLE"
-                if started
-                else "BUILD_THE_STRATEGY"
-            )
             answer["next_command"] = road[2 if package else 1]["command"].replace(
                 "<package>", str(package)
             )
@@ -5483,7 +5486,7 @@ def _past_a_short_book(
     said = str(worded("local_client.first_use_next_package")).format(package=onward)
     answer["detail"] = f"{short} {said}"
     taken = argparse.Namespace(**{**vars(args), "strategy_package_id": onward})
-    answer.update(next_action="RUN_THE_BOOK", next_command=_rerun(prefix, taken))
+    answer["next_command"] = _rerun(prefix, taken)
 
 
 def _prepared(
@@ -5976,7 +5979,6 @@ def _built(chain: _Chain, studies: list[dict[str, Any]]) -> dict[str, Any]:
         },
         "studies": studies,
         "steps": chain.steps,
-        "next_action": "RUN_THE_BOOK",
         "next_requests": {
             **{name: v for name, v in offered.items() if name.partition(":")[2] not in others},
             f"book:{first}": {"operation": "RUN", "spec": {"strategy_package_id": first}},
@@ -6813,7 +6815,7 @@ def run(
                 saved_output[0] = path
                 answer.update(output_fields(path))
                 shown = _headed(answer, head, args, messages, sizes, short=short)
-            print(printed_json(shown, default=_json_value))
+            print(printed_json(_laid_out(shown, answer_budget()), default=_json_value))
             return EXIT_CODES[answer["outcome"]]
         shown = display_answer((short if compact else _same)(answer), default=_json_value)
         if (
@@ -6832,7 +6834,8 @@ def run(
             saved_output[0] = path
             answer.update(output_fields(path))
             shown = display_answer(answer, default=_json_value)
-        print(printed_json(_within_print(shown, args), default=_json_value))
+        shown = _laid_out(_within_print(shown, args), budget if compact else None)
+        print(printed_json(shown, default=_json_value))
         return EXIT_CODES[answer["outcome"]]
 
     sent_work = _SentWork()

@@ -421,13 +421,16 @@ def test_a_document_its_owner_began_names_what_is_left_to_write() -> None:
 
 @pytest.mark.proves("local_application.a_next_step_is_the_call_that_takes_it")
 def test_a_long_answer_keeps_the_calls_it_goes_on_by_first() -> None:
-    """As many as the room holds and one at least, the rest counted."""
-    ways = {f"way_{n}": {"operation": "X" * 50} for n in range(9)}
-    told = tool_lines.fitted(
-        {"next_requests": {**ways, "next": {"operation": "Y"}}}, ("way_7",), 200
-    )
+    """As many as the room holds and one at least, the rest counted. Where no step is owed the
+    calls are a choice, held by name and not by which its command goes on by."""
+    ways = {f"way_{n}": {"operation": "X" * 50} for n in reversed(range(9))}
+    offered = {"next_requests": {**ways, "next": {"operation": "Y"}}}
+    owed = {"next_action": "WAIT_FOR_TASK"}
+    told = tool_lines.fitted({**owed, **offered}, ("way_7",), 200)
     assert list(told["next_requests"])[:2] == ["next", "way_7"]
     assert told["next_left"] == {"count": 10 - len(told["next_requests"])}
     assert len(tool_lines.fitted({"next_requests": ways}, (), 1)["next_requests"]) == 1
-    all_fit = tool_lines.fitted({"next_requests": ways}, ("way_7",), 9_000)
+    all_fit = tool_lines.fitted({**owed, "next_requests": ways}, ("way_7",), 9_000)
     assert next(iter(all_fit["next_requests"])) == "way_7" and "next_left" not in all_fit
+    choice = tool_lines.fitted(offered, ("way_7",), 200)
+    assert list(choice["next_requests"])[:2] == ["next", "way_0"] and choice["next_left"]

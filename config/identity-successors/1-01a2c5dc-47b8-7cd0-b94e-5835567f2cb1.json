@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:0ce466ee03fc08264c6bbcd599fe88053720a4b7579ea3187b2bbbeaca0a4179",
+   "successor": "blake3:91f0cb47dd05fbf8d1abed633c8a1c2a697e5649277a0cc6e4db88f2290b4ed2",
+   "change": "An answer that succeeded gives no order: it names a next step only where one is owed",
+   "reason": "The replay reads every family equal; the next day's answer alone no longer orders a step"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:3b21a115dd3f9f1640fb40ebf05659020df57bb06e30cb11eabfe37f59a4f82a",
+   "successor": "blake3:8c124d9cd40de5775b440e29ec9f364e9a636cfd05a8cff8df01392d2e08f34e",
+   "change": "An answer that succeeded gives no order: it names a next step only where one is owed",
+   "reason": "The replay reads every family equal; the next day's answer alone no longer orders a step"
+  },
+  {
+   "role": "product_host.research_input_capture",
+   "predecessor": "blake3:dd7d06ab74840d0c170f3b162551ac1e85e545aa497af9ab6273c4e9ead55998",
+   "successor": "blake3:ed112cd3859a4c67ed235c4d875ceff3f7e93ba8decc46ab0b1dfe29c0103d34",
+   "change": "An answer that succeeded gives no order: it names a next step only where one is owed",
+   "reason": "The replay reads every family equal; the next day's answer alone no longer orders a step"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:0d78871c4b808b5df3beb6f54000ff7209d08cddae35760b196e3aaf4ab5c4a6",
+   "successor": "blake3:452521fa7448b1eaf258b121fe11400c7e10e376aa401474e1560d248cf1dd0c",
+   "change": "An answer that succeeded gives no order: it names a next step only where one is owed",
+   "reason": "The replay reads every family equal; the next day's answer alone no longer orders a step"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:a1886e452cff9cdf4bb6d49f10a82d9a8b77effa442946dbfef5a1df572e97a3",
+   "successor": "blake3:da8b902f1baf128dd1fd8dfeab0a7f08e422c51e575228d6a647258c2dd92378",
+   "change": "An answer that succeeded gives no order: it names a next step only where one is owed",
+   "reason": "The replay reads every family equal; the next day's answer alone no longer orders a step"
+  }
+ ]
+}

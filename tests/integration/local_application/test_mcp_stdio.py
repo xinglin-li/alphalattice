@@ -1093,7 +1093,7 @@ def test_a_yes_sent_wrong_is_offered_again_whole_and_then_admitted(
     ((again,),) = [one["on_yes"] for one in short["person_questions"]]
     yes = again["mcp_tool"]["arguments"]["fields"]
     yes["person_confirmation"]["words"] = "Yes."
-    assert run("network set", **yes)["next_action"] == "RETRY_THE_REFUSED_STEP"
+    assert run("network set", **yes)["data"]["network_allowed"]
 
 
 def _checkout_serving_reply(tmp_path, monkeypatch):

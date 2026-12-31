@@ -454,7 +454,7 @@ def answer_of(final: Mapping[str, Any]) -> tuple[AnswerKind, str | None]:
         return "PERSON_DECISION", None
     if action in {"DISPATCH_ANALYSTS", "READ_EACH_BUNDLE_HERE", "DISPATCH_CRO"}:
         return "JUDGEMENT", None
-    if action == "READ_EVIDENCE":
+    if status == "EVIDENCE_PREPARED":
         return "ENDED", None
     return "REFUSED", str(code) if code else "road.step_stopped"
 

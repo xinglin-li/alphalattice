@@ -1273,7 +1273,6 @@ def still_asked(store: GoalStore, workspace: Path, trial: str, goal: Goal | None
     show = ["--view", "summary", "goal", "show", goal_id, "--save-declaration", end]
     submit = ["goal", "submit", goal_id, "--revision", goal.goal_hash, "--file", end]
     return {
-        "next_action": "JUDGE_THE_NEXT_VERSION_OR_CLOSE",
         "detail": str(worded("strategy_judge.next_version")).format(count=shown, asked=told),
         "next_commands": {
             "close": command_line([*entry(workspace), *show], shell()),

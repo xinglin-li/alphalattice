@@ -772,8 +772,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         return {**body, "runs_forward": rows, "next_requests": requests}
 
     def _intents(self) -> Iterator[dict[str, object]]:
-        """The workspace's intents in their order: its open first use, each strategy's way
-        forward, then the inputs' flows, read only when a reader goes past those before."""
+        """The workspace's intents: its open first use, each strategy's way forward and the
+        inputs' flows, each read only when a reader goes past those before."""
         if first := self.goals.first_use_intent():
             yield first
         yield from self._forward_intents()
@@ -854,9 +854,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 }
             ]
         if not self.installed():
-            # No strategy installed: the way begins at the research strategy's controls, which
-            # name each missing component's first step: the first intent, the
-            # shortest way to positions, ahead of the inputs' Lab flows.
+            # No strategy installed: the research strategy's controls name what each missing
+            # component needs.
             return [
                 {
                     "flow": "RUN_FORWARD",
@@ -877,7 +876,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 and "next_requests" not in offer
                 and "held" not in offer
             ):
-                # Installed with no book yet: its whole-support book comes next.
+                # Installed with no book yet.
                 intents.append(
                     {
                         "flow": "RUN_FORWARD",

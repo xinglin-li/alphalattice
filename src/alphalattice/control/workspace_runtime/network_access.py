@@ -135,8 +135,7 @@ class NetworkAccess:
                 if for_refusal
                 else f"{NETWORK_SWITCH}=1 keeps this process offline. "
                 "Network-dependent steps refuse; steps with already admitted recorded "
-                "or captured sources may proceed. Follow the plan's next action; workspace "
-                "settings cannot lift the switch."
+                "or captured sources may proceed. Workspace settings cannot lift the switch."
             ),
             "WORKSPACE_CONTROL": (
                 "The person turned this workspace's network off, and only they turn it on. SEC "
@@ -167,19 +166,20 @@ class NetworkAccess:
                 else "The first-use goal delegates the network decision to its agent "
                 "for the goal's hours."
             ),
+            # A refused step is told its way out; a plain read says whom or what it waits for.
             "next_action": (
-                "STOP_AND_TELL_PERSON_NETWORK_IS_HELD_OFFLINE"
-                if self.decided_by == "OPERATOR_OFFLINE_SWITCH" and for_refusal
-                else "FOLLOW_THE_PLAN_NEXT_ACTION"
-                if self.decided_by == "OPERATOR_OFFLINE_SWITCH"
-                else "WAIT_FOR_THE_OFFLINE_RUN_TO_FINISH"
+                "WAIT_FOR_THE_OFFLINE_RUN_TO_FINISH"
                 if self.decided_by == "RUN_HELD_OFFLINE"
+                else "STOP_AND_TELL_PERSON_NETWORK_IS_HELD_OFFLINE"
+                if self.decided_by == "OPERATOR_OFFLINE_SWITCH" and for_refusal
                 else "RETRY_THE_REFUSED_STEP"
-                if self.allowed
+                if self.allowed and for_refusal
                 else "SET_NETWORK_UNDER_THE_TRIALS_DELEGATION"
-                if delegated and a_trials(delegation)
+                if delegated and for_refusal and a_trials(delegation)
                 else "SET_NETWORK_UNDER_FIRST_USE_DELEGATION"
-                if delegated
+                if delegated and for_refusal
+                else None
+                if self.allowed or delegated or self.decided_by == "OPERATOR_OFFLINE_SWITCH"
                 else "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"
             ),
             # Past the person's own stop nothing offers to open it: they say so themselves.

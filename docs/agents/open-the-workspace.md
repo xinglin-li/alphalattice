@@ -42,8 +42,8 @@ When the work is done, `host stop` ends the service; `search_docs` with that nam
 
 ## Open the Workbench for the person
 
-When the ready lines end with OPEN_THE_WORKBENCH, or a Session's first answer carries `workbench`,
-open its launch link visibly once in the coding app's built-in browser (Claude Code desktop:
+When the ready lines end with the Workbench's launch link, or a Session's first answer carries
+`workbench`, open that link visibly once in the coding app's built-in browser (Claude Code desktop:
 `preview_start`; Codex: its own), never a system browser, and tell the person in one line;
 `workbench link` gives another; keep `--no-browser` on each serve.
 

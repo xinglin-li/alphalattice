@@ -31,8 +31,8 @@ runs each step and answers at the next checkpoint:
   send it as it stands, once, then run the first command again. An install whose issuers all filed
   nothing offers the next eight. Owed corrections are in `checkpoint.corrections`: send them back,
   then the run request.
-- `ENDED`: the published review. Follow `checkpoint.next_action`. Outcome `REFUSED_AT_START`
-  published nothing: send `replan`.
+- `ENDED`: the published review, with what its date still has: its committee, its report or the
+  goal's completion. Outcome `REFUSED_AT_START` published nothing: send `replan`.
 
 ## Go on with a review
 

@@ -7009,18 +7009,18 @@
   "agents/run-a-strategy-forward#from-the-activation-to-the-dates-answer": {
    "en": [
     "The strategy is active and its review is published, which steps are left before I answer?",
-    "CONVENE_THE_COMMITTEE, REPORT_THE_COMMITTEE and COMPLETE_THE_GOAL, which comes when",
+    "the committee, its report and COMPLETE_THE_GOAL, which comes when",
     "which page do I give the person at the end, and how do I open it",
     "the person declined a daily committee, what do I give instead",
-    "GIVE_THE_PM_VIEW",
+    "the review is published and no committee is offered, what ends the date",
     "the date's report page for the person"
    ],
    "zh": [
     "策略已启动，复核也发布了，答复之前还差哪几步？",
-    "CONVENE_THE_COMMITTEE 和 COMPLETE_THE_GOAL 分别什么时候做？",
+    "委员会、委员会报告和 COMPLETE_THE_GOAL 分别什么时候做？",
     "最后把哪个页面交给用户，怎样打开？",
     "用户不要每日委员会，改为给什么",
-    "GIVE_THE_PM_VIEW 是什么意思",
+    "复核已发布但没有提供委员会，当天怎样收尾",
     "把当日报告页面交给用户"
    ]
   },
@@ -7189,7 +7189,7 @@
     "# Requests and capability routes",
     "Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`",
     "",
-    "When the person's request is not already an answer's offered next step, ask `alphalattice search docs \"<sentence>\"`: it names the nearest commands, a refusal's way out or what is known. This index lists every route it searches. Start from the relevant controls or read, then follow its `next_action`, `next_commands` and `next_templates`; do not manufacture a field or edit product source to obtain a missing capability. The [operating contract](operating.md) holds command syntax, saved answers and waits; the [research contract](research-contract.md) holds evidence and claims.",
+    "When the person's request is not already an answer's offered next step, ask `alphalattice search docs \"<sentence>\"`: it names the nearest commands, a refusal's way out or what is known. This index lists every route it searches. Start from the relevant controls or read, then choose among its `next_commands` and `next_templates`, each told in `next_gives`; do not manufacture a field or edit product source to obtain a missing capability. The [operating contract](operating.md) holds command syntax, saved answers and waits; the [research contract](research-contract.md) holds evidence and claims.",
     "",
     "The routes below identify every command family. Their `--help` forms inspect the accepted request; use help only for a form or field the answer leaves unclear, not as a script to run before each step. Reads and plans do not authorize a run, confirmation or activation. Reads, local exports and requested Task cancellation are the agent's actions; a separate prerequisite decision keeps its own authority. Ask only for a currently required person-owned decision; discover ids and take and disclose defaults yourself.",
     "",

@@ -218,7 +218,6 @@ def _served(
             if selected_book is not None
             else {}
         ),
-        "next_action": "READ_THE_PACKAGE_CONTROLS",
         "next_requests": {
             f"books:{v.package.strategy_id}": {
                 "operation": "CONTROLS",

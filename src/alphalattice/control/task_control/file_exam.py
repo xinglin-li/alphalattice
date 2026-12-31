@@ -140,8 +140,7 @@ def write_new(
         kind.noun: name,
         "file": kind.shown(name),
         "factors": dict(factors),
-        "next_action": f"WRITE_{kind.asks}_THEN_{kind.noun}_CHECK".upper(),
-        "next": f"write {kind.asks}(day) in {kind.shown(name)}, then `{kind.noun} check {name}`",
+        "detail": f"The platform calls {kind.asks}(day) in {kind.shown(name)}, once for each day.",
     }
 
 
@@ -177,11 +176,8 @@ def check_file[F: AuthoredFile](
         "universe": file.universe,
         "hash": file.hash,
         **found,
-        "next_action": "JUDGE_IT_ON_ITS_PAST",
-        "next": f"`{kind.noun} judge {name}` runs these exact bytes over their past and answers "
-        "with a scorecard; made-up days say nothing of what it earns. "
-        f"`{kind.noun} judge --help` names what to write down first. An edit makes another "
-        f"{kind.noun}, which is checked again",
+        "detail": "It ran on made-up days, which say nothing of what it earns. The check stands "
+        f"for these exact bytes: an edit makes another {kind.noun}.",
     }
 
 

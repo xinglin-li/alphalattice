@@ -129,6 +129,7 @@ from .thin_cli import (
     serve_held,
     workspace_connection_key,
 )
+from .what_follows import laid_out
 
 
 def _schema(
@@ -1334,6 +1335,12 @@ def _tool_result(
             answer = summary
     answer = _goes_on_from_what_it_shows(answer, reply)
     answer = {key: value for key, value in answer.items() if value is not None}
+    if code is None and answer.get("next_requests") and outcome_of(answer) in {"OK", "PENDING"}:
+        answer = laid_out(
+            answer,
+            room=(answer_heads.PRINT_BYTES if head else _SUMMARY_BYTES) - len(_text(answer)),
+            measure=lambda value: len(_text(value)),
+        )
     if name in _GIVES and not _GIVES[name].is_valid(answer):
         # The app raises where an answer breaks its tool's schema, and the answer is lost to it.
         _LOGGER.error("mcp_answer_breaks_its_schema: %s", name)
@@ -1506,7 +1513,6 @@ def served_answer(workspace: Path, status: int, printed: str) -> dict[str, Any]:
             "status": "STARTED",
             "workspace": str(workspace),
             "lines": lines,
-            "next_action": "OPEN_THE_WORKBENCH",
             "detail": str(worded("host.open_the_workbench")),
         }
     return {

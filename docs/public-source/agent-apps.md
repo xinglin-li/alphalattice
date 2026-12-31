@@ -24,11 +24,9 @@ DeepSeek Harness uses the project guide and terminal commands by default. If you
 
 <a id="first-request-after-setup"></a>
 
-## What does the agent get on the first question?
+## Do the tools appear by themselves?
 
-A project guide can reach an agent even when the app has not offered the tool definitions. The table shows what was observed on the first request that could answer a question. Cursor and VS Code need a sign-in for this check, so their first requests are unmeasured.
-
-<!-- agent-first-request -->
+In OpenCode and Codex the AlphaLattice tools are there from the first question. Claude Code loads them when the agent needs them. In Cursor and VS Code, allow the project's tools once when the app asks. In every app the agent can also work through the project guide and terminal commands. [What each app sent in our checks](plugins.md#the-first-request-in-each-app).
 
 <a id="what-stays-the-persons"></a>
 

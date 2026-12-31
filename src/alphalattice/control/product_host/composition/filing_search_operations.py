@@ -146,7 +146,6 @@ def _search(
                 "status": "FILING_SEARCH_GOES_ON",
                 "search_id": str(search.search_id),
                 "phrases": _phrases(search),
-                "next_action": "ASK_THE_SAME_QUESTION_AGAIN",
                 "next_requests": {"again": again},
             }
     return _found(search)
@@ -218,7 +217,6 @@ def _said_by(call: WorkspaceOperationCall[PortfolioResearchOperations]) -> dict[
         "claim_limit": "Each line is the filing's own. The SEC's search finds words and not "
         "meanings, and a company may use a short form or another word; a number is what its own "
         "sentence or table says it is, for the period and in the unit given there.",
-        "next_action": "TELL_THE_PERSON" if any(given.values()) else "WORD_IT_ANOTHER_WAY",
         "network_use": used,
     }
 
@@ -386,9 +384,6 @@ def _found(search: sec.FilingSearch) -> dict[str, Any]:
         "now and the earlier ones the product knows; one of a small company may be missing, so a "
         "first time says nothing of one in nothing_filed_before. A model that reads a past span "
         "may know what followed.",
-        "next_action": "OPEN_THE_FILINGS_THEN_NAME_THE_SENTENCES"
-        if shown
-        else "WORD_IT_ANOTHER_WAY",
         **(
             {
                 "next_requests": {
@@ -491,7 +486,6 @@ def _quote(
         "opened_of": {"opened": len(search.opened), "at_most": MAXIMUM_OPENED},
         **(
             {
-                "next_action": "NAME_THE_SENTENCE_EACH_COMPANY_STANDS_ON",
                 "next_requests": {
                     "name": {
                         "operation": "EVIDENCE_QUOTE",
@@ -501,7 +495,7 @@ def _quote(
                 },
             }
             if shown
-            else {"next_action": "TELL_THE_PERSON"}
+            else {}
         ),
     }
 

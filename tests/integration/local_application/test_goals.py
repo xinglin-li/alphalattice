@@ -198,7 +198,6 @@ def test_an_achieved_first_use_without_a_declared_slot_still_delivers(goal_app, 
         }
         offered = {"operation": "COMMITTEE_OPEN", "update_task_id": task}
         terminal.update(
-            next_action="CONVENE_THE_COMMITTEE",
             next_requests={"committee": offered},
             publication={"subject": selector, "review_publication_hash": fixture_digest("d")},
         )
@@ -792,7 +791,8 @@ def test_team_events_and_product_facts_are_filed_under_the_goal_their_session_ho
     fields = ("bundle_reference", "agent_role", "task_id", "state")
     assert [assignment[k] for k in fields] == [fixture_digest("a"), "ALPHA", None, "OPEN"]
     assert assignment["prepared_at"] == NOW.isoformat()
-    assert assignment["reason"] and assignment["next_action"]
+    assert assignment["reason"] == "No accepted answer is recorded."
+    assert "next_action" not in assignment, "whether to ask for it again is the lead's"
     _bundle(app, goal, "AGENT_ANSWER_SUBMIT", "CORRECT", fixture_digest("a"))
     assert len(app.record(app.store.head(UUID(int=1)))["open_assignments"]) == 1
     _bundle(app, goal, "AGENT_ANSWER_SUBMIT", "ACCEPTED", fixture_digest("a"))
@@ -2899,7 +2899,7 @@ def test_one_bound_offer_selects_the_inline_refs_and_reuses_recovery_reads(goal_
     app.roads = lambda: SimpleNamespace(update_road=lambda *_, **_kw: active)
     show = Request(operation="GOAL_SHOW", goal_id=goal_id)
     before = app.operate(show, caller)
-    assert before.get("next_action") == "RUN_THE_ROAD"
+    assert before.get("next_action") == "CONTINUE_FIRST_USE"
     assert declaration_problem("GOAL_SHOW", before) is None
     assert not {"submit", "complete"} & before["next_requests"].keys()
     assert before["next_requests"]["review"] == {"operation": "ROAD_RUN", "road_id": road_id}
