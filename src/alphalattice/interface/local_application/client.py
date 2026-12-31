@@ -22,7 +22,8 @@ from functools import partial
 from itertools import count
 from pathlib import Path
 from threading import Lock, Timer
-from typing import TYPE_CHECKING, Any, BinaryIO, Final, Literal, Self, TextIO, cast
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, BinaryIO, Final, Literal, NamedTuple, Self, TextIO, cast
 from urllib.parse import urlencode, urlsplit
 from uuid import UUID, uuid4
 
@@ -971,11 +972,66 @@ def _own_index(actual: bytes, text: str) -> bool:
     return False
 
 
+def _index_words(index: bytes) -> bytes:
+    """A README without what its place put in it: the person's card, and where the program stood."""
+    bare = _BUNDLE_CARD_LINE.sub(b"", index, count=1).decode("utf-8", "surrogateescape")
+    return _ROUTE_PROGRAM.sub("`alphalattice", bare).encode("utf-8", "surrogateescape")
+
+
+def _file_mark(name: str, content: bytes) -> str:
+    """What a folder's marker keeps of a file written into it."""
+    return blake3_digest(_index_words(content) if name == "README.md" else content)
+
+
+def _folder_marker(place: _Place, files: Mapping[str, str], read_through: object) -> str:
+    """The marker of a bundle's folder, written last: its workspace, the release and the binding
+    it was written for, and what each file said, so that a release which words them otherwise
+    knows them for its own."""
+    marks = {name: _file_mark(name, text.encode("utf-8")) for name, text in files.items()}
+    held = {"workspace": str(place.workspace), "release": place.release, "binding": place.binding}
+    return json.dumps(held | {"files": marks, "read_through": read_through}) + "\n"
+
+
 def _in_the_way(path: Path) -> LocalResearchClientError:
     """The refusal of a bundle's folder for what stands in it, named."""
     refusal = LocalResearchClientError("local_client.bundle_directory_exists")
     refusal.document_location = {"file": str(path), "expected": "this review's own file"}
     return refusal
+
+
+class _Place(NamedTuple):
+    """Whose folder a bundle's is: its workspace, and what tells this step's folder of another
+    release from another bundle's."""
+
+    workspace: Path
+    release: str
+    binding: str | None
+    """The digest of what the Host bound the folder to; None where it holds no record of it."""
+
+
+class _Standing(NamedTuple):
+    """What of a bundle already stands in its folder."""
+
+    kept: frozenset[str] = frozenset()
+    previous: tuple[bytes, Any] | None = None
+    """An index in an earlier spelling the Host names, with its read limit."""
+    readme: bytes | None = None
+    own: Mapping[str, bytes] = MappingProxyType({})
+    """Every file as its marker knows it, where an earlier release worded one otherwise."""
+    read_through: Any = None
+    """How far `own`'s index is read."""
+
+
+def _marked(path: Path | None, value: str | None) -> dict[str, Any]:
+    """What a folder's marker keeps, where it names the workspace this step writes for."""
+    if path is None or value is None or not path.is_file():
+        return {}
+    with suppress(ValueError):  # no JSON, or bytes that are no text
+        held = json.loads(path.read_bytes())
+        whole = isinstance(held, dict) and isinstance(held.get("files", {}), dict)
+        if whole and held.get("workspace") == json.loads(value)["workspace"]:
+            return dict(held)
+    raise _in_the_way(path)
 
 
 def _bundle_output(
@@ -984,15 +1040,16 @@ def _bundle_output(
     *,
     retries: bool = False,
     previous: Sequence[Mapping[str, Any]] = (),
-) -> tuple[set[str], tuple[bytes, Any] | None, bytes | None]:
+) -> _Standing:
     """Reuse matching output; refuse other files by name. Only a CRO bundle's own folder, continued
     (`retries`, _cro_bundle), passes the real `retry-N` folders a retried review keeps inside it.
     An index in an earlier spelling the Host names (`previous`) is kept, with its read limit; one
     of this bundle that names the program elsewhere, or that a stopped write left short, is told
-    as it stands, last, for its writer to put right."""
+    as it stands, for its writer to put right. A file that says what the folder's own marker keeps
+    of it is this step's, whatever this release would write there."""
     try:
         if not directory.exists():
-            return set(), None, None
+            return _Standing()
         if not directory.is_dir():
             raise _in_the_way(directory)
         kept = {path.name: path for path in directory.iterdir() if not _STAGED.fullmatch(path.name)}
@@ -1001,21 +1058,39 @@ def _bundle_output(
         unmarked = BUNDLE_WORKSPACE in expected and BUNDLE_WORKSPACE not in kept
         if kept and unmarked and None in expected.values():
             raise _in_the_way(next(iter(kept.values())))
+        from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: I/O
+            verified_bytes,
+        )
+
+        marker = _marked(kept.get(BUNDLE_WORKSPACE), expected.get(BUNDLE_WORKSPACE))
+        # Only another release words the same binding otherwise: this one's other text is other
+        # evidence, and is judged byte for byte.
+        ours = json.loads(expected.get(BUNDLE_WORKSPACE) or "{}")
+        same = marker.get("binding") is not None and marker["binding"] == ours.get("binding")
+        reworded_by = same and marker.get("release") != ours.get("release")
+        marks: Mapping[str, str] = marker.get("files", {}) if reworded_by else {}
         previous_index = standing = None
+        own, reworded = dict[str, bytes](), False
         for name, path in kept.items():
             if path.is_symlink() or path.is_junction():
                 raise _in_the_way(path)
             if retries and RETRY_FOLDER.fullmatch(name) and path.is_dir():
                 continue  # a later attempt's bundle, kept inside this one by a retried CRO review
+            if marker and name == BUNDLE_WORKSPACE:
+                continue
             value = expected.get(name)
             mutable = name in {"answer.json", "message.yaml"} and "README.md" in expected
+            if name in marks and path.is_file():
+                actual, _ = verified_bytes(path)
+                if _file_mark(name, actual) != marks[name]:
+                    raise _in_the_way(path)
+                own[name] = actual
+                standing = actual if name == "README.md" else standing
+                reworded |= value is None or marks[name] != _file_mark(name, value.encode("utf-8"))
+                continue
             if value is None:
                 valid = path.is_file() if mutable else path.is_dir()
             elif path.is_file():
-                from alphalattice.control.workspace_runtime.verified_facts import (  # lazy: I/O
-                    verified_bytes,
-                )
-
                 actual, digest = verified_bytes(path)
                 valid = actual == value.encode("utf-8")
                 standing = actual if name == "README.md" else standing
@@ -1032,7 +1107,15 @@ def _bundle_output(
                 valid = False
             if not (name in expected or mutable) or not valid:
                 raise _in_the_way(path)
-        return set(kept), previous_index, standing
+        if reworded and (gone := next((name for name in marks if name not in own), None)):
+            raise _in_the_way(directory / gone)  # this release writes no file of that wording
+        return _Standing(
+            frozenset(kept),
+            previous_index,
+            standing,
+            {name: own[name] for name in marks} if reworded else {},
+            marker.get("read_through"),
+        )
     except OSError as error:
         raise LocalResearchClientError("local_client.bundle_write_refused") from error
 
@@ -1071,24 +1154,30 @@ def _bundle_binding(
         return None
 
 
-def _bundle_output_workspace(
-    directory: Path, workspace: Path | None, reference: object
-) -> Path | None:
-    """Keep the locator of a reopened folder when the Host prepared its own sealed binding."""
+def _bundle_place(directory: Path, workspace: Path | None, reference: object) -> _Place | None:
+    """The place of a bundle's folder; a reopened one keeps its locator when the Host prepared
+    its own sealed binding."""
+    if workspace is None:
+        return None
 
-    if workspace is None or not isinstance(reference, str):
-        return workspace
+    from alphalattice.capabilities.domain_contracts.environment import (  # lazy: bundles only
+        package_versions,
+    )
+
+    ((_, release),) = package_versions(("alphalattice",))
+    bound = (
+        _bundle_binding(workspace, directory, reference=reference)
+        if isinstance(reference, str)
+        else None
+    )
+    if bound is None:
+        return _Place(workspace.resolve(), release, None)
 
     from alphalattice.protocols.actor_execution.bundles import bundle_origin  # lazy: relocation
 
-    bound = _bundle_binding(workspace, directory, reference=reference)
-    if bound is None:
-        return workspace
     origin = bundle_origin(directory, workspace, bound.bundle_directory)
-    previous = bundle_workspace_location(directory)
-    if origin is not None and previous is not None and previous == origin:
-        return previous
-    return origin or workspace
+    held = bound.model_dump_json(include={"role", "submission"}).encode("utf-8")
+    return _Place((origin or workspace).resolve(), release, blake3_digest(held))
 
 
 def _bundle_personal_card(body: Mapping[str, Any]) -> Path | None:
@@ -1147,7 +1236,7 @@ def _write_bundle(
     output = {str(item.get("name", "")): item.get("text") for item in files}
     if any(not n or Path(n).name != n or not isinstance(t, str) for n, t in output.items()):
         raise LocalResearchClientError("local_client.bundle_response_invalid")
-    original = _bundle_output_workspace(directory, workspace, body.get("bundle_reference"))
+    place = _bundle_place(directory, workspace, body.get("bundle_reference"))
     previous = body.get("previous_indexes") or () if workspace is not None else ()
     limit = body.get("read_through")
     if "README.md" in output:
@@ -1157,15 +1246,25 @@ def _write_bundle(
             {"digest": digest, "read_through": limit},
         )
     expected: dict[str, str] = dict(output)
-    if original is not None:
-        expected[BUNDLE_WORKSPACE] = json.dumps({"workspace": str(original.resolve())}) + "\n"
+    if place is not None:
+        expected[BUNDLE_WORKSPACE] = _folder_marker(place, output, limit)
     try:
-        kept, previous_index, standing = _bundle_output(
-            directory, expected, retries=retries, previous=previous
-        )
+        stands = _bundle_output(directory, expected, retries=retries, previous=previous)
+        kept, standing = stands.kept, stands.readme
         if "README.md" in output:
-            index, limit = previous_index or (output["README.md"].encode(), limit)
+            index, limit = stands.previous or (output["README.md"].encode(), limit)
+            if stands.own:  # as an earlier release worded it, with the program where it is now
+                now = _ROUTE_PROGRAM.search(output["README.md"])
+                output = {name: text.decode("utf-8") for name, text in stands.own.items()}
+                words = output["README.md"]
+                if now is not None:
+                    words = _ROUTE_PROGRAM.sub(lambda _: now[0], words)
+                index, limit = words.encode(), stands.read_through
+                expected = {}
             text = _BUNDLE_CARD_LINE.sub(b"", index, count=1).decode()
+            if place is not None:  # its index as it stands, whichever spelling that is
+                said = {**output, "README.md": text}
+                expected[BUNDLE_WORKSPACE] = _folder_marker(place, said, limit)
             if (card := _bundle_personal_card(body)) is not None:
                 text = (
                     f"Read `{card.as_posix()}` once for the person's method. 请读一次本人的方法。\n"

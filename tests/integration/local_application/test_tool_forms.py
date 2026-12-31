@@ -173,7 +173,9 @@ def _answers_before_a_workspace_opens(host: str, tmp_path: Path) -> None:
         assert wrong["fields"][0] == "notes" and "set_right" not in wrong
         example = wrong["card"]["example"]["run"]["fields"]
         assert wrong["card"]["needs"].keys() == {"review_note", "review_subject", "review_verdict"}
-        validate_request_document({**example, "operation": "EXPERIENCE_RECORD"})
+        judged = {**example, "review_verdict": "success"}  # the place, filled as it says
+        assert "success" in example["review_verdict"]
+        validate_request_document({**judged, "operation": "EXPERIENCE_RECORD"})
     assert ask("read", "find my imaginary command", {})["next_requests"]["search_docs"]
     for command, fields in (
         ("schema show", {"command": "experience record"}),

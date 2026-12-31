@@ -1119,6 +1119,19 @@ def test_a_printed_line_fills_its_room_and_never_passes_it(
     assert line(left)[1] <= search_docs.ANSWER_BYTES
 
 
+@pytest.mark.proves("local_application.a_sentence_finds_its_command")
+@pytest.mark.parametrize("asked", ["first-use prepare", "first-use prepare --\u80a1\u7968"])
+def test_the_longest_card_is_printed_within_the_room_of_a_bare_name(
+    no_model: None, capsys: pytest.CaptureFixture[str], asked: str
+) -> None:
+    """The line counts its envelope, and gives up what cautions before any field."""
+    assert _line(asked) == 0
+    printed = capsys.readouterr().out
+    assert search_docs.ANSWER_BYTES < len(printed.encode()) <= search_docs.NAMED_BYTES
+    card = json.loads(printed)["data"]["found"][0]["commands"][0]
+    assert card["needs"] and card["takes"] and card["example"]
+
+
 class _Reached(BaseException):
     """The line's request was whole: its Host would have it now."""
 

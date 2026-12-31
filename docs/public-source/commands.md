@@ -341,8 +341,9 @@ Records the person's answer to a question an agent asked or to a pending plugin 
 **Example**
 
 ```sh
-alphalattice decision answer --decision=01a2bfb2-020 --answer=approve \
-  '--person-said=<their words>' '--asked=<the question as put>'
+alphalattice decision answer --decision=01a2bfb2-020 \
+  '--answer=<approve or decline or another choice it offers, as they said>' \
+  '--person-said=<their words>' '--asked=<the question as that decision puts it>'
 ```
 
 ### decision list
@@ -409,7 +410,7 @@ Open the first use from the person's sentence and named date and, under its dele
 **Example**
 
 ```sh
-alphalattice first-use prepare '--sentence=What should I hold on December 30?' --date=2026-12-30
+alphalattice first-use prepare '--sentence=<their request, in their own words>' --date=2026-12-30
 ```
 
 ### goal abandon
@@ -433,7 +434,7 @@ Closes an open goal as abandoned, recording why.
 **Example**
 
 ```sh
-alphalattice goal abandon '--reason=The person chose another question.' 01a2bfb2-020
+alphalattice goal abandon '--reason=<their own reason>' 01a2bfb2-020
 ```
 
 ### goal attach
@@ -543,7 +544,7 @@ Records a decision, conclusion or open hypothesis in the goal's record.
 **Example**
 
 ```sh
-alphalattice goal note '--reason=A first reading.' --file=goal-statement.json 01a2bfb2-020
+alphalattice goal note '--reason=<why this is noted>' --file=goal-statement.json 01a2bfb2-020
 ```
 
 `goal-statement.json`:
@@ -552,9 +553,9 @@ alphalattice goal note '--reason=A first reading.' --file=goal-statement.json 01
 {
   "statement_id": "same-sessions",
   "kind": "HYPOTHESIS",
-  "attribution": "Research lead",
-  "text": "The two results cover the same sessions.",
-  "disposition": "OPEN"
+  "attribution": "<who made it>",
+  "text": "<the statement, as it was made>",
+  "disposition": "<OPEN or SUPPORTS or DOES_NOT_SUPPORT or INSUFFICIENT or REJECTED>"
 }
 ```
 
@@ -703,12 +704,12 @@ alphalattice goal submit --file=goal-submission.json 01a2bfb2-020
 
 ```json
 {
-  "outcome": "NOT_ACHIEVED",
-  "summary": "Ten years of this list are too short to tell the gap from chance.",
+  "outcome": "<ACHIEVED or PARTLY_ACHIEVED or NOT_ACHIEVED>",
+  "summary": "<what the goal came to>",
   "criteria": [
     {
       "criterion_id": "answered",
-      "answer": "NOT_MET"
+      "answer": "<MET or NOT_MET or NOT_ASSESSED>"
     }
   ]
 }
@@ -968,7 +969,7 @@ Open or resume a five-minute trial in its own workspace.
 **Example**
 
 ```sh
-alphalattice tryout run '--sentence=Show me a five-minute trial.'
+alphalattice tryout run '--sentence=<their request, in their own words>'
 ```
 
 ### workbench link
@@ -2443,7 +2444,7 @@ Stops the strategy that runs, or the one named; its history stays readable; a pe
 
 ```sh
 alphalattice strategy deactivate '--person-said=<their words>' \
-  '--asked=Shall I stop the strategy that runs?' strongest-twenty-f7f044115561
+  '--asked=<the one-line question as you asked it>' strongest-twenty-f7f044115561
 ```
 
 ### strategy deploy
@@ -2791,8 +2792,8 @@ Relays the person's answer on who reads a review's Analyst bundles; it stands fo
 **Example**
 
 ```sh
-alphalattice analyst-reads set --mode=SUBAGENTS --bundles=8 '--person-said=<their words>' \
-  '--asked=<the question as put>' --question-code=review.analyst_reads --question-id=01a2bfb2-020
+alphalattice analyst-reads set '--mode=<SUBAGENTS or IN_SESSION, as they said>' --bundles=8 \
+  '--person-said=<their words>' --question-code=review.analyst_reads --question-id=01a2bfb2-020
 ```
 
 ### analyst-reads show
@@ -2860,8 +2861,10 @@ alphalattice bundle submit --dir=output/review/cro --file=agent-answer.json
 
 ```json
 {
-  "findings": [],
-  "notes": "The material held no supported finding."
+  "findings": [
+    "<each finding the material holds>"
+  ],
+  "notes": "<what the material did or did not hold>"
 }
 ```
 
@@ -2973,8 +2976,8 @@ alphalattice committee submit --update=01a2bfb2-020 --role=RISK \
 
 ```json
 {
-  "kind": "PASS",
-  "text": "I have nothing to add."
+  "kind": "<PASS or STANCE or another kind the turn takes>",
+  "text": "<what this seat has to say>"
 }
 ```
 
@@ -3400,7 +3403,7 @@ Set --enabled with --packages to schedule updates, or --capital-usd with --packa
 
 ```sh
 alphalattice automation set --enabled=false '--packages=["strongest-twenty-f7f044115561"]' \
-  '--person-said=<their words>' '--asked=Shall I turn the daily update off?'
+  '--person-said=<their words>' '--asked=<the one-line question as you asked it>'
 ```
 
 ### automation show
@@ -3681,19 +3684,19 @@ Records a review's note on an ended trial or Task, or on a goal, with its verdic
 **Example**
 
 ```sh
-alphalattice experience record --reviews=goal:01a2bfb2-020 --verdict=inconclusive \
-  --file=review-note.json
+alphalattice experience record --reviews=goal:01a2bfb2-020 \
+  '--verdict=<success or failure or inconclusive>' --file=review-note.json
 ```
 
 `review-note.json`:
 
 ```json
 {
-  "hypothesis": "Last month's largest losers rebound in the next month.",
-  "method": "Sorted the Nasdaq-100 into ten groups each day and read the next 21 sessions.",
-  "conclusion": "The gap between the groups was within chance.",
+  "hypothesis": "<what was asked of the data>",
+  "method": "<what was really done>",
+  "conclusion": "<what the work showed>",
   "lessons": [
-    "Over ten years this list is too short to tell a gap of two points a year."
+    "<what the next work should know>"
   ]
 }
 ```
@@ -3846,7 +3849,7 @@ Records a data issue's option; for a company the book holds, on a person's yes o
 **Example**
 
 ```sh
-alphalattice issue confirm --evidence-hash=blake3:0f93d1c8ab42 --option=keep-reported \
+alphalattice issue confirm --evidence-hash=blake3:0f93d1c8ab42 '--option=<option_it_offers>' \
   --option-hash=blake3:4109b7592132 blake3:6be1a2045c7f
 ```
 
@@ -3922,7 +3925,7 @@ Takes back a person's decision to set a company aside for its price.
 
 ```sh
 alphalattice issue reopen '--person-said=<their words>' \
-  '--asked=Shall RKLB count again from the next update?' RKLB
+  '--asked=<the one-line question as you asked it>' RKLB
 ```
 
 ### issue revoke
@@ -3944,7 +3947,7 @@ Revokes a data-issue grant by its hash.
 
 ```sh
 alphalattice issue revoke --grant=blake3:9c02e7d1b6a4 '--person-said=<their words>' \
-  '--asked=Shall I take back the permission to decide this data issue?'
+  '--asked=<the one-line question as you asked it>'
 ```
 
 ### portfolio-update plan
@@ -4062,8 +4065,8 @@ Records the person's word on a finished research, factor test or backtest, that 
 **Example**
 
 ```sh
-alphalattice record judge --word=adopted '--person-said=<their words>' \
-  '--asked=Do you adopt this strategy test?' 01a2bfb2-020
+alphalattice record judge '--word=<adopted or redo or dropped, as they said>' \
+  '--person-said=<their words>' '--asked=<the one-line question as you asked it>' 01a2bfb2-020
 ```
 
 ### record list
@@ -4453,7 +4456,7 @@ Applies a storage plan: deletes the Panel chunks, missing workspace or source's 
 
 ```sh
 alphalattice storage confirm --plan=blake3:4109b7592132 '--person-said=<their words>' \
-  '--asked=Shall I delete what this plan names?'
+  '--asked=<the ask_now of that plan, word for word>'
 ```
 
 ### storage pin
@@ -4589,7 +4592,7 @@ Turns reading the bound agent Sessions' usage on or off for this workspace.
 
 ```sh
 alphalattice usage-reading set --enabled=true '--person-said=<their words>' \
-  '--asked=May AlphaLattice read how much this app'"'"'s own session used?'
+  '--asked=<the one-line question as you asked it>'
 ```
 
 ### usage-reading show

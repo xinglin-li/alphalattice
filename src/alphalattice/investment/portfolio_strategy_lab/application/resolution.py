@@ -42,6 +42,7 @@ from alphalattice.foundation.causal_outcomes.execution.contracts import (
 from alphalattice.foundation.causal_outcomes.execution.readers import (
     CausalExecutionOutcomeDevelopmentReader,
 )
+from alphalattice.foundation.data_layer.history import research_input_source
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
 )
@@ -758,12 +759,17 @@ class SharedPortfolioInputResolver:
             )
         )
         risk_sessions = CausalRiskReturnReader(artifact_root).available_sessions(risk_surface)
+        sector_source = (
+            workspace
+            if binding is None
+            else research_input_source(binding.input_binding_hash, workspace)
+        )
         classification = (
             _sector_map(
                 artifact_root, manifest_revision=risk_surface.epoch.universe_manifest_revision
             )
             if binding is None
-            else named_map(workspace, binding.sector_map_hash, root=artifact_root)
+            else named_map(sector_source, binding.sector_map_hash, root=artifact_root)
         )
         if classification.manifest_revision != risk_surface.epoch.universe_manifest_revision:
             raise PortfolioResearchCompositionError(
@@ -809,7 +815,7 @@ class SharedPortfolioInputResolver:
                 risk_surface=risk_surface,
                 risk_sessions=tuple(risk_sessions),
                 classification=classification,
-                sectors=_sector_history(workspace, classification, listings),
+                sectors=_sector_history(sector_source, classification, listings),
                 tradability=None,
                 listings=listings,
                 common_sessions=common_sessions,
@@ -844,7 +850,7 @@ class SharedPortfolioInputResolver:
             risk_surface=risk_surface,
             risk_sessions=tuple(risk_sessions),
             classification=classification,
-            sectors=_sector_history(workspace, classification, listings),
+            sectors=_sector_history(sector_source, classification, listings),
             tradability=tradability,
             listings=listings,
             common_sessions=common_sessions,

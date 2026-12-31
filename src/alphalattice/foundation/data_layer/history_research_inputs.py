@@ -7,6 +7,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from alphalattice.control.workspace_runtime.paths import resolve_confined
 from alphalattice.foundation.data_layer.history_carried_results import carry_panel_parts
 from alphalattice.foundation.data_layer.history_runtime import (
     _held_log,
@@ -23,7 +24,7 @@ from alphalattice.foundation.data_layer.log import read_committed_log
 from alphalattice.foundation.data_layer.root import (
     data_root,
 )
-from alphalattice.kernel.identity import Sealed
+from alphalattice.kernel.identity import Sealed, blake3_filename
 
 
 def research_input_root(binding_hash: str, workspace: Path) -> Path:
@@ -37,6 +38,12 @@ def research_input_root(binding_hash: str, workspace: Path) -> Path:
     with log_reader() as (root, read):
         holder = _workspace_id(read, workspace) or "-"
         return inputs.view(root, read, binding_hash, holder, door=workspace / inputs.DOOR)
+
+
+def research_input_source(binding_hash: str, workspace: Path) -> Path:
+    """Open the source workspace of the exact kept research input."""
+    root = research_input_root(binding_hash, workspace)
+    return resolve_confined(root, f"{blake3_filename(binding_hash)}/source")
 
 
 def research_input_workspace(holder: Path) -> Path | None:

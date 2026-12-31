@@ -15,6 +15,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+from collections.abc import Mapping
 from contextlib import chdir, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -1686,6 +1687,71 @@ class _ScriptedHost:
                     "next_requests": {"submit": {"operation": "AGENT_ANSWER_SUBMIT"}},
                 }
         raise AssertionError(document)
+
+
+_BEFORE = {
+    "README.md": "Read brief.md. Send with `alphalattice bundle submit --dir here`.\n",
+    "brief.md": "The filing says 4.\n",
+}
+"""A bundle as an earlier release worded it."""
+
+
+@pytest.mark.proves("local_application.a_later_release_reads_a_briefs_folder_on")
+@pytest.mark.parametrize(
+    "case", ["reworded", "changed-by-hand", "same-release", "another-binding", "damaged-marker"]
+)
+def test_a_folder_written_by_an_earlier_release_is_known_for_its_own(
+    tmp_path: Path, case: str
+) -> None:
+    """Another release's words for the same binding are read on; anything else is refused."""
+    folder = tmp_path / "analyst-book"
+    store = AlternativeEvidenceArtifactStore(tmp_path / "runtime" / "artifacts")
+    reference = bundle_slot(str(folder.resolve()))
+    record = AgentBundleRecord(
+        role="ANALYST",
+        bundle_directory=bundle_directory_key(str(folder.resolve())),
+        submission={"operation": "EVIDENCE_ANALYSIS_SUBMIT", "analysis_id": "one"},
+        files=tuple(_BEFORE),
+        record_hash=reference,
+    )
+    store.publish(BUNDLE_CATEGORY, reference, record)
+
+    def write(program: str, files: Mapping[str, str]) -> dict[str, Any]:
+        named = {n: s.replace("`alphalattice ", f"`{program} ") for n, s in files.items()}
+        body = {
+            "status": "AGENT_BUNDLE_READY",
+            "agent_role": "ANALYST",
+            "bundle_reference": reference,
+            "read_through": 1,
+            "files": [{"name": name, "text": text} for name, text in named.items()],
+        }
+        return client_module._write_bundle(folder, body, tmp_path, prefix=(program,))
+
+    write("/old/alphalattice", _BEFORE)
+    marker = folder / "workspace.json"
+    held = json.loads(marker.read_text(encoding="utf-8"))
+    changed = {"release": "0.0.1"} if case != "same-release" else {}
+    changed |= {"binding": f"blake3:{'0' * 64}"} if case == "another-binding" else {}
+    changed |= {"files": "none"} if case == "damaged-marker" else {}
+    marker.write_text(json.dumps(held | changed) + "\n", encoding="utf-8")
+    if case == "changed-by-hand":
+        (folder / "brief.md").write_bytes(b"The filing says 5.\n")
+    stood = {path.name: path.read_bytes() for path in folder.iterdir()}
+    now = {
+        "README.md": "One page. Send with `alphalattice bundle submit --dir here`.\n",
+        "figures.md": "4\n",
+    }
+    if case != "reworded":
+        with pytest.raises(client_module.LocalResearchClientError, match="bundle_directory_exists"):
+            write("/new/alphalattice", now)
+        assert {path.name: path.read_bytes() for path in folder.iterdir()} == stood
+        return
+    written = write("/new/alphalattice", now)
+    assert [row["name"] for row in written["files"]] == list(_BEFORE)
+    readme = _BEFORE["README.md"].replace("`alphalattice ", "`/new/alphalattice ")
+    assert {path.name: path.read_bytes() for path in folder.iterdir()} == stood | {
+        "README.md": readme.encode()
+    }
 
 
 PUBLICATION = {"update_publication_hash": "p" * 64, "position_basis": "CONDITIONAL_ESTIMATE"}

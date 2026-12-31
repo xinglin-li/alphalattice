@@ -47,9 +47,6 @@
     "Set up AlphaLattice in this folder as \"For AI ag #db2b1722": 1,
     "curl.exe -fL --retry 5 --retry-all-errors -O htt #aca9fd2b": 1,
     "uvx --offline --isolated --managed-python --pyth #01d45a95": 1
-   },
-   "wall": {
-    "Your agent writes each version as one Python fil #6b8d0d6e": 1
    }
   },
   "README.zh-CN.md": {
@@ -333,29 +330,6 @@
    "code": {
     "uv --no-config --no-python-downloads pip sync -- #1fb8441e": 1,
     "uv run python docs/public-source/verification/zi #9e36a521": 1
-   },
-   "wall": {
-    "[复现脚本和固定版本的 Zipline 依赖] 使用独立环境。在 Windows 上创建 CPy #b08076c6": 1
-   }
-  },
-  "docs/public-source/privacy.md": {
-   "inside": {
-    "checkpoint": 2,
-    "snapshot": 2
-   },
-   "name": {
-    "left_open": 1,
-    "network_use": 1,
-    "session_launches": 1,
-    "session_meta": 1,
-    "span_only": 1
-   },
-   "wall": {
-    "Exported span attributes are checked for credent #86d73511": 1,
-    "The Codex binding authorizer still reads only th #367fa3cb": 1,
-    "The Host keeps its history locally. To also send #6e14ff73": 1,
-    "The workspace Host accepts native agent OTLP on  #965466f8": 1,
-    "When a goal is submitted or abandoned, the Host  #fc79272f": 1
    }
   },
   "docs/public-source/telemetry.md": {
@@ -602,19 +576,6 @@
    "wall": {
     "`--vary` 接受文件顶部的一行，以及要在其中尝试的值。每种组合都写成 `strategie #50909164": 1,
     "它没有比较的内容，会注明：对于由备份带到本机的结论，它列出结论词本身，因为检验时尝试过多少文件在 #b9f26691": 1
-   }
-  },
-  "docs/site/prose/zh/guide/handbook/privacy.md": {
-   "inside": {
-    "快照": 2,
-    "检查点": 2
-   },
-   "name": {
-    "left_open": 1,
-    "network_use": 1,
-    "session_launches": 1,
-    "session_meta": 1,
-    "span_only": 1
    }
   },
   "docs/site/prose/zh/guide/handbook/telemetry.md": {

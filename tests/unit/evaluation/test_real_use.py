@@ -225,6 +225,28 @@ def test_the_persons_folders_image_names_each_added_removed_and_changed_file(tmp
     }
 
 
+def test_a_write_while_no_day_ran_is_named_with_its_hour_and_is_not_the_runs(tmp_path):
+    """requirement: of the files changed in the person's folders, one last written outside every
+    step the run made is another process's; one written while a step ran, or while the driver of a
+    step was lost, a removed one, and all of a run that kept no spans stay the run's."""
+    at = 4_000_000_000.0  # past any time these files are made at
+    for name, hour in (("in-a-day", 50), ("between", 5_000), ("driver-lost", 9_500)):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+        os.utime(tmp_path / name, (at + hour, at + hour))
+    changes = {
+        "added": [str(tmp_path / "between"), str(tmp_path / "in-a-day")],
+        "changed": [str(tmp_path / "driver-lost"), str(tmp_path / "gone-since")],
+        "removed": [str(tmp_path / "gone")],
+    }
+    spans = [[at, at + 100], [at + 9_000, None], [at + 10_000, at + 10_100]]
+
+    named = real.written_between(changes, spans)
+
+    hour = datetime.fromtimestamp(at + 5_000).astimezone().isoformat(timespec="minutes")
+    assert named == {str(tmp_path / "between"): hour}
+    assert real.written_between(changes, []) == {}
+
+
 FOLDER, FILE = ["directory"], [3, 1]
 
 

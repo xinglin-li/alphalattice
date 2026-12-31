@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -26,12 +27,15 @@ from alphalattice.interface.local_application.questions import (
     question_asked_by,
     question_codes_for,
 )
+from alphalattice.interface.local_application.request_offers import STAND_IN
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/command_cards.py"
 
 SAID: dict[str, dict[str, Any]] = runtime_json(REQUESTS_RESOURCE)["commands"]
 SHORT_ID, SHORT_HASH = r"\b[0-9a-f]{8}-[0-9a-f]{3}\b", r"\bblake3:[0-9a-f]{12}\b"
 """An id and a hash as an answer prints them, read back whole before anything is sent."""
+CHOICES = r'"<(\w+)(?: or [^<>]+)?>"'
+"""A place that lists what may be chosen or is one word, which is filled with the first word."""
 WHOLE_ID, WHOLE_HASH = str(UUID(int=1, version=4)), f"blake3:{'4' * 64}"
 SHOWN = {name: row["example"] for name, row in SAID.items() if "example" in row}
 CARDS = {
@@ -74,7 +78,7 @@ def test_each_command_has_a_short_card_and_a_whole_one() -> None:
 def test_an_example_is_a_call_its_command_takes(part: int, tmp_path: Path) -> None:
     """Each gives what its command needs and nothing else and is read by the command's own parser
     and its request's own schema, with nothing run; one that is not is named. A yes in it is a
-    place for the person's own words."""
+    place for the person's own words, and a choice of theirs one that lists what they may choose."""
     broken = {name: why for name in [*SHOWN][part::4] if (why := _refused(name, tmp_path))}
     assert broken == {}
 
@@ -113,7 +117,7 @@ def _unread(name: str, given: dict[str, Any], scratch: Path) -> str:
     }
     if read_line(tool_lines.line_of(name, written, scratch)) is None:
         return "the line does not parse"
-    whole = re.sub(SHORT_ID, WHOLE_ID, json.dumps(given))
+    whole = re.sub(SHORT_ID, WHOLE_ID, re.sub(CHOICES, r'"\1"', json.dumps(given)))
     asked = json.loads(re.sub(SHORT_HASH, WHOLE_HASH, whole))
     asked.pop("person_confirmation", None)
     operations = TABLE["commands"].get(name, ())
@@ -151,6 +155,51 @@ def test_an_example_never_answers_a_question_the_host_has_not_asked(part: int) -
             by = [one for one, does in TABLE["commands"].items() if asks & {*does}]
             assert ("this call" in told) is bool(asks & {*operations}), name
             assert "this call" in told or all(f"`{one}`" in told for one in by), name
+
+
+def _at(value: Any, path: Sequence[str]) -> list[Any]:
+    """What stands at a path of an example, in each member of a list it goes through."""
+    if isinstance(value, list):
+        return [found for one in value for found in _at(one, path)]
+    if not path:
+        return [value]
+    return _at(value[path[0]], path[1:]) if isinstance(value, dict) and path[0] in value else []
+
+
+@pytest.mark.proves("local_application.a_command_has_one_card")
+def test_an_example_has_a_place_where_somebody_speaks() -> None:
+    """What somebody did, saw, said or decided is a place to fill, in each declared example and in
+    each one made for a command that has none."""
+    made = {name: told["card"].get("example", {}) for name, told in MADE.items()}
+    calls = {
+        name: call for name, one in made.items() for call in one.values() if isinstance(call, dict)
+    }
+    fields = {name: row.get("fields", {}) for name, row in (*SHOWN.items(), *calls.items())}
+    assert SHOWN["bundle submit"]["fields"]["agent_answer"]["findings"], "none is a finding too"
+    said = {
+        (name, path): [one for one in _at(given, path.split(".")) if not STAND_IN.fullmatch(one)]
+        for name, given in fields.items()
+        for path in command_cards.PLACES
+    }
+    assert {at: words for at, words in said.items() if words} == {}
+
+
+@pytest.mark.proves("local_application.a_command_has_one_card")
+def test_every_field_that_is_the_persons_own_is_known_as_a_place() -> None:
+    """A field described as their words or their choice, so a new one is not forgotten."""
+    theirs = re.compile(
+        r"^The person's (?:own )?(?:words?|sentence|choice)|as they typed|researcher's words"
+    )
+    named = {key for key, about in TABLE["descriptions"].items() if theirs.search(str(about))}
+    assert named and named <= {path.partition(".")[0] for path in command_cards.PLACES}
+
+
+@pytest.mark.proves("local_application.a_command_has_one_card")
+def test_a_place_says_where_its_words_come_from() -> None:
+    asked = SHOWN["storage confirm"]["fields"]["person_confirmation"]["question"]
+    judged, reason = (SHOWN[one]["fields"] for one in ("record judge", "goal abandon"))
+    assert "ask_now" in asked and "their" in reason["change_reason"]
+    assert all(one in judged["record_word"] for one in ("adopted", "redo", "dropped", "they said"))
 
 
 @pytest.mark.proves("local_application.a_command_has_one_card")

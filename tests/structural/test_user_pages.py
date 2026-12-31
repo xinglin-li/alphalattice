@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
+import tomllib
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -24,6 +27,38 @@ def test_no_page_a_user_reads_is_worse_than_its_ceiling() -> None:
     assert user_pages.lowered(held["ceiling"], rows) == held["ceiling"], (
         "a page is better than its ceiling: python -m devtools.architecture.user_pages --write"
     )
+
+
+@pytest.mark.proves("architecture.a_users_page_discloses_outbound_hosts")
+def test_both_languages_disclose_the_product_and_install_hosts() -> None:
+    """A new declared outbound host requires a disclosure in each language."""
+    from alphalattice.foundation.market_data_ops.sources.h10_rates import H10_PAGE
+    from alphalattice.kernel.egress.http import HttpSource
+
+    sources = [source for source in vars(HttpSource).values() if isinstance(source, HttpSource)]
+    product_hosts = {host for source in sources for host in (*source.hosts, *source.domains)}
+    product_hosts.add(urlsplit(H10_PAGE).netloc)
+    installers = "\n".join(
+        (ROOT / "scripts/install" / name).read_text(encoding="utf-8")
+        for name in ("install.sh", "install.ps1")
+    )
+    # uv uses the package index when the scripts invoke it without an index URL.
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    package_indexes = {
+        urlsplit(package["source"]["registry"]).netloc
+        for package in lock["package"]
+        if "registry" in package["source"]
+    }
+    hosts = product_hosts | set(re.findall(r"https://([a-z0-9.-]+)", installers)) | package_indexes
+    family = re.compile(r"\b(?:[a-z0-9-]+\.)+[a-z]{2,63}\b")
+
+    for folder in ("docs/public-source", "docs/site/prose/zh/guide/handbook"):
+        shown = {
+            host
+            for name in ("privacy.md", "third-party-and-data.md")
+            for host in family.findall((ROOT / folder / name).read_text(encoding="utf-8"))
+        }
+        assert not (missing := hosts - shown), f"{folder}: disclose {sorted(missing)}"
 
 
 @pytest.mark.proves("architecture.a_command_changes_with_its_page")

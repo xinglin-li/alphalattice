@@ -74,6 +74,7 @@ from alphalattice.foundation.data_layer.history_research_inputs import (
     research_input_kept,
     research_input_manifest_held,
     research_input_root,
+    research_input_source,
     research_input_workspace,
 )
 from alphalattice.foundation.data_layer.history_runtime import (
@@ -346,6 +347,7 @@ __all__ = [
     "research_input_kept",
     "research_input_manifest_held",
     "research_input_root",
+    "research_input_source",
     "research_input_workspace",
     "search_references",
     "selection",

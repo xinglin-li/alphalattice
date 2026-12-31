@@ -808,7 +808,6 @@ def test_every_documented_command_line_parses(
             "sentence": "Prepare the research workspace",
             "their own words": "Prepare the research workspace",
             "their words": "Prepare the research workspace",
-            "the question as put": "May it go on?",
             "your own words": "Prepare the research workspace",
             "date": "2026-10-12",
             "verdict": "success",
@@ -830,6 +829,11 @@ def test_every_documented_command_line_parses(
             "n": "1",
         }
     )
+    # What stands in a declared example where somebody speaks: a choice is filled by its first word.
+    declared = Path("src/alphalattice/interface/local_application/requests.json")
+    for place in re.findall(r'"<([^<>"]+)>"', declared.read_text(encoding="utf-8")):
+        chosen, _, others = place.partition(" or ")
+        values.setdefault(place, chosen if others else "Documentation example")
     variables = {
         "ws": "documentation-workspace",
         "baselineTask": dummy_id,

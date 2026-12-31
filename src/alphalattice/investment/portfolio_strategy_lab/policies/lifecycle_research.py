@@ -576,6 +576,7 @@ class LifecycleResearchScoreSource:
                 artifact_root=self.store.root.parent,
                 risk_return_surface_hash=self.manifest.risk_return_surface_hash,
                 sector_map_hash=self.manifest.sector_map_hash,
+                input_binding_hash=self.manifest.input_binding_hash,
             ),
         )
 

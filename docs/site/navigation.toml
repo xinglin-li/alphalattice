@@ -487,6 +487,12 @@ group = "methods"
 kind = "prose"
 
 [[pages]]
+path = "reference/telemetry-configuration.md"
+group = "agents"
+kind = "prose"
+legacy = {en = "verification/telemetry-configuration.md"}
+
+[[pages]]
 path = "reference/answers.md"
 group = "commands"
 kind = "prose"

@@ -119,10 +119,25 @@ def test_a_guidance_write_keeps_an_edit_after_admission(tmp_path, monkeypatch, w
     assert sorted(tmp_path.iterdir()) == [card]
 
 
+def _declared(overlay, **more):
+    """An app whose project has a file of its own for our MCP server."""
+    return HostProfile.model_validate(
+        {
+            "host_id": "an-app",
+            "title": "An App",
+            "session_variable": "AN_APP_SESSION",
+            "configuration": ".an-app/settings.json",
+            "follow": "Wait.",
+            "first_request": {"guidance": "project", "tools": "explicit", "overlay": overlay},
+            **more,
+        }
+    )
+
+
 @pytest.mark.proves("local_application.setup_publishes_each_app_card_whole")
 def test_deepseek_mcp_overlay_keeps_the_persons_profile(tmp_path, monkeypatch):
     """Only setup's dedicated project patch receives the installed MCP command."""
-    profile = setup.native_profile("deepseek-harness")
+    profile = _declared(".dsh/alphalattice-mcp.patch.yml", patch="cordis")
     monkeypatch.setattr(setup, "ROOT", tmp_path)
     monkeypatch.setattr(setup.project_layout, "own_launch", lambda: ("our-launcher", "serve"))
     personal = tmp_path / ".dsh/cordis.patch.yml"
@@ -152,20 +167,7 @@ def test_deepseek_mcp_overlay_keeps_the_persons_profile(tmp_path, monkeypatch):
 @pytest.mark.proves("local_application.setup_publishes_each_app_card_whole")
 def test_another_apps_overlay_is_left_to_its_own_setup(tmp_path, monkeypatch):
     """An app's explicit overlay declaration does not select DeepSeek Harness setup."""
-    profile = HostProfile.model_validate(
-        {
-            "host_id": "another-app",
-            "title": "Another App",
-            "session_variable": "ANOTHER_APP_SESSION",
-            "configuration": ".another/settings.json",
-            "follow": "Wait.",
-            "first_request": {
-                "guidance": "project",
-                "tools": "explicit",
-                "overlay": ".another/mcp.json",
-            },
-        }
-    )
+    profile = _declared(".another/mcp.json")
     monkeypatch.setattr(setup, "ROOT", tmp_path)
     own = tmp_path / ".another/mcp.json"
     own.parent.mkdir()

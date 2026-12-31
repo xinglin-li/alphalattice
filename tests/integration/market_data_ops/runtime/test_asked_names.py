@@ -291,32 +291,44 @@ def test_a_second_ask_for_a_name_waits_for_the_first(
 
 
 @pytest.mark.proves("market_data_ops.an_asked_name_is_sent_for_once")
+@pytest.mark.parametrize("taken", [("RKLB", "VTI"), ("VTI", "RKLB")], ids=["after", "before"])
 def test_a_stopped_fetch_keeps_what_it_finished(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, taken: tuple[str, str]
 ) -> None:
-    """The name whose audit is cut off leaves nothing; the one before it stands, and the next ask
-    sends for the other alone. A source that turns one away is not asked for the rest."""
+    """The name whose audit is cut off leaves nothing; the one written before it stands, and the
+    next ask sends for the others alone, whichever download was taken first. A source that turns
+    one away is not asked for the rest."""
     monkeypatch.setattr(asked_names, "AT_ONCE", 1)
-    source = Source()
+    source, begun = Source(), Event()
+    download = source.fetch_hydration
+
+    def second_waits(**how) -> HydrationEvidence:
+        if how["provider_symbol"] == taken[1]:  # it ends once the first is being written
+            assert begun.wait(60)
+        return download(**how)
+
+    kept = [*taken[: taken.index("VTI")]]
     with _opened(tmp_path) as asked:
         audit = MarketDataRepository.complete_action_audit
 
         def cut(store: MarketDataRepository, manifest: UniverseManifest, *seen, **how):
+            begun.set()
             if manifest.listings[0].symbol == "VTI":
                 raise KeyboardInterrupt
             return audit(store, manifest, *seen, **how)
 
         with monkeypatch.context() as stopped:
             stopped.setattr(MarketDataRepository, "complete_action_audit", cut)
+            stopped.setattr(source, "fetch_hydration", second_waits)
             with pytest.raises(KeyboardInterrupt):
-                asked.fetch(("RKLB", "VTI"), source, through=FRIDAY, observed_at=NOW)
-        assert [*asked.held(("RKLB", "VTI"))] == ["RKLB"]
-        assert (_served("RKLB") > 0, _served("VTI")) == (True, 0)
+                asked.fetch(taken, source, through=FRIDAY, observed_at=NOW)
+        assert [*asked.held(("RKLB", "VTI"))] == kept
+        assert (_served("RKLB") > 0, _served("VTI")) == (bool(kept), 0)
 
         source.asked.clear()
         source.busy.add("VTI")
         told = asked.fetch(("RKLB", "VTI", "QQQ"), source, through=FRIDAY, observed_at=NOW)
-        assert [symbol for symbol, _ in source.asked] == ["VTI"]
+        assert [symbol for symbol, _ in source.asked] == ["RKLB", "VTI"][len(kept) :]
         assert told["QQQ"].failure_code == "data.rate_limited" and told["QQQ"].again
         source.busy.clear()
         source.down = True  # a source that is not reached says nothing of the symbol

@@ -80,6 +80,49 @@ _THEIR_CHOICE: Final = frozenset({"decision_answer", "record_word"})
 _HOW_IT_PRINTS: Final = COMMON_FIELDS - {"goal", "workspace"} | {"wait", "max_wait"}
 """The options that change what an answer shows and nothing of the call."""
 _AS_ASKED: Final = {"question": "<the one-line question as you asked it>"}
+PLACES: Final[Mapping[str, str]] = {
+    "person_confirmation.words": THEIR_WORDS,
+    "person_confirmation.question": _AS_ASKED["question"],
+    "person_sentence": THEIR_WORDS,
+    "direction_said": THEIR_WORDS,
+    "record_said": THEIR_WORDS,
+    "objective": THEIR_WORDS,
+    "record_word": "<adopted or redo or dropped, as they said>",
+    "decision_answer": "<approve or decline or another choice it offers, as they said>",
+    "delivery_question": "<the question, as the researcher put it>",
+    "change_reason": "<the reason, in one line>",
+    "review_verdict": "<success or failure or inconclusive>",
+    "review_note.conclusion": "<what the work showed>",
+    "review_note.lessons": "<what the next work should know>",
+    "goal_submission.outcome": "<ACHIEVED or PARTLY_ACHIEVED or NOT_ACHIEVED>",
+    "goal_submission.summary": "<what the goal came to>",
+    "goal_submission.criteria.answer": "<MET or NOT_MET or NOT_ASSESSED>",
+    "goal_statement.text": "<the statement, as it was made>",
+    "goal_statement.attribution": "<who made it>",
+    "agent_answer.notes": "<what the material did or did not hold>",
+    "committee_message.text": "<what this seat has to say>",
+    "analyst_reads_mode": "<SUBAGENTS or IN_SESSION, as they said>",
+    "data_issue_option_id": "<option_it_offers>",
+    "remedy": "<CANCEL or RECOVER or REPLAN, as the incident offers>",
+    "lesson_found": "<same or apart or holds or fails>",
+    "lesson_why": "<why, in one sentence>",
+    "review_note.hypothesis": "<what was asked of the data>",
+    "review_note.method": "<what was really done>",
+    "goal_statement.disposition": (
+        "<OPEN or SUPPORTS or DOES_NOT_SUPPORT or INSUFFICIENT or REJECTED>"
+    ),
+    "agent_answer.findings": "<each finding the material holds>",
+    "committee_message.kind": "<PASS or STANCE or another kind the turn takes>",
+    "event.event_kind": "<WHAT_HAPPENED>",
+    "event.summary": "<what was done, in one sentence>",
+    "experiment_curation.choices.role": "<CORE or CONDITIONAL>",
+    "experiment_curation.choices.rationale": "<why this factor goes on>",
+    "experiment_curation.limitations_acknowledged": "<a limitation that is accepted>",
+    "feature_document.reason": "<why the definition changes>",
+}
+"""Each field that says what somebody did, saw, said or decided, by its path, and what an example
+has in its place: an example shows the form, and never says it for them. What a call is asked to do
+or to look at stands as it is."""
 _SAID_BY_THEM: Final = frozenset({"person_sentence", "direction_said", "record_said", "objective"})
 """The fields that hold the person's own words, which no refusal repeats."""
 _ECHOED: Final = 160
@@ -241,8 +284,8 @@ def with_a_call(
     name: str, *, whole: bool = False, language: Language = "en"
 ) -> dict[str, Any] | None:
     """A command's card with a call that passes: the one declared for it, else one made from what
-    its request declares, where one can be. A yes in it is a place for the person's own words, or
-    is left to the question that the Host asks (`_their_yes`)."""
+    its request declares, where one can be. What somebody says in it is a place (`PLACES`), and a
+    yes is that or is left to the question that the Host asks (`_their_yes`)."""
     card = command_card(name, whole=whole, language=language)
     if card is None or "example" in card:
         return card
@@ -250,11 +293,27 @@ def with_a_call(
     made = made_example(name, own, _request_of(name))
     row = tool_lines.local_row(name)
     if made or not (card.get("one_of") or (row is not None and row.needs)):
+        made = _placed(made)
         yes = card.get("needs", {}).get("person_confirmation", {})
         if yes and "question_id" not in yes:
             made["person_confirmation"] = {"words": THEIR_WORDS, **_AS_ASKED}
         card["example"] = _example(name, made, line=False)
     return card
+
+
+def _placed(fields: Mapping[str, Any]) -> dict[str, Any]:
+    """The fields of an example with a place wherever `PLACES` names one."""
+    placed: dict[str, Any] = json.loads(json.dumps(fields))
+    for path, place in PLACES.items():
+        *above, last = path.split(".")
+        held: list[Any] = [placed]
+        for part in above:
+            inside = [one[part] for one in held if part in one]
+            held = [one for told in inside for one in (told if isinstance(told, list) else [told])]
+        for one in held:
+            if last in one:
+                one[last] = [place] if isinstance(one[last], list) else place
+    return placed
 
 
 def refused_form(name: str, given: Mapping[str, Any] | None = None) -> dict[str, Any]:

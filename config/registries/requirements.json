@@ -793,6 +793,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "architecture.a_users_page_discloses_outbound_hosts": {
+      "description": "The privacy or data terms pages in both languages name the declared outbound and installer hosts.",
+      "owner": "devtools.architecture",
+      "layer": "contract",
+      "seconds": 1
+    },
     "architecture.a_users_page_never_grows_worse": {
       "description": "A page a user reads could take on names of the code, words of our inside, walls of text or lines no phone shows, or lose its other language, and nothing would say so.",
       "owner": "devtools.architecture",
@@ -6064,6 +6070,13 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "The outcome joins the command line, the lost request and the Host probe; no unit owns all three."
+    },
+    "local_application.a_later_release_reads_a_briefs_folder_on": {
+      "description": "If a newer release that words a brief otherwise refused the folder an earlier one wrote, a review begun before the update could not go on; if it took any folder, changed evidence would pass for its own.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The folder is written and read again on disk against the Host's own record of what it was bound to."
     },
     "local_application.a_lead_refusal_names_its_exact_recovery": {
       "description": "A summary of stdin input names its line with an unused --output, and a review folder already holding output names review continue on that folder.",

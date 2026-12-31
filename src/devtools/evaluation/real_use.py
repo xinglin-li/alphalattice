@@ -29,6 +29,7 @@ import yaml
 from devtools.evaluation.host_resource import host_tree_members
 from devtools.evaluation.real_use_report import task_lines as task_lines
 from devtools.evaluation.real_use_report import write_files
+from devtools.evaluation.receipts import write as write_receipt
 from devtools.evaluation.request_replay import RAW_BODIES, CaptureError, configure_capture
 
 ROOTS = (
@@ -384,6 +385,45 @@ def image_changes(before: Mapping[str, Any], after: Mapping[str, Any]) -> dict[s
         "removed": sorted(before.keys() - after.keys()),
         "changed": sorted(k for k in before.keys() & after.keys() if before[k] != after[k]),
     }
+
+
+def written_between(
+    changes: Mapping[str, list[str]],
+    spans: Sequence[tuple[float, float | None]],
+    *,
+    slack: float = 2.0,
+) -> dict[str, str]:
+    """The added and changed files whose last write falls outside every step of the run, each with
+    its hour: another process wrote them while no day ran. A removed file, one that is gone or a
+    run that kept no spans tells no hour, and stays the run's. A step whose driver was lost ran
+    until the next one began."""
+    found: dict[str, str] = {}
+    begins = [*(began for began, _ in spans), float("inf")]
+    ran = [(began, ended or after) for (began, ended), after in zip(spans, begins[1:], strict=True)]
+    written = (*changes["added"], *changes["changed"]) if spans else ()
+    for name in filter(os.path.lexists, written):
+        stat = os.lstat(name)
+        at = max(stat.st_mtime, stat.st_ctime)
+        if not any(began - slack <= at <= ended + slack for began, ended in ran):
+            found[name] = datetime.fromtimestamp(at).astimezone().isoformat(timespec="minutes")
+    return found
+
+
+def settle_image(
+    out: Path,
+    roots: Iterable[Path],
+    digest: Callable[[bytes], str],
+    spans: Sequence[tuple[float, float | None]],
+) -> dict[str, list[str]]:
+    """What the run changed in the person's folders since the image ``out`` holds from before it,
+    and beside it what was written between its steps (written_between), each in its own file."""
+    before = json.loads((out / "person-image-before.json").read_bytes())
+    changes = image_changes(before, image(roots, digest))
+    between = written_between(changes, spans)
+    own = {kind: [name for name in names if name not in between] for kind, names in changes.items()}
+    write_receipt(out / "person-image-between-days.json", between)
+    write_receipt(out / "person-image-changes.json", own)
+    return own
 
 
 def _within(root: Path, digest: Callable[[bytes], str] | None) -> dict[str, list[Any]]:

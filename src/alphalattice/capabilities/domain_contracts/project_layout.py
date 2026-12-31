@@ -91,6 +91,9 @@ entry trampoline sit within three."""
 
 BUNDLE_WORKSPACE: Final = "workspace.json"
 _BUNDLE_LOCATOR_BYTES: Final = 128 * 1024
+_BUNDLE_LOCATOR_KEYS: Final = frozenset(
+    {"workspace", "release", "binding", "files", "read_through"}
+)
 
 
 def bundle_workspace_location(directory: Path) -> Path | None:
@@ -115,7 +118,7 @@ def bundle_workspace_location(directory: Path) -> Path | None:
     record = json.loads(raw)
     value = (
         record.get("workspace")
-        if isinstance(record, dict) and set(record) == {"workspace"}
+        if isinstance(record, dict) and record.keys() <= _BUNDLE_LOCATOR_KEYS
         else None
     )
     if not isinstance(value, str) or not Path(value).is_absolute() or "\x00" in value:

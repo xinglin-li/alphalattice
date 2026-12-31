@@ -211,8 +211,9 @@ alphalattice data take "SELECT symbol, day, close FROM price WHERE symbol = 'EXA
 **示例**
 
 ```sh
-alphalattice decision answer --decision=01a2bfb2-020 --answer=approve \
-  '--person-said=<their words>' '--asked=<the question as put>'
+alphalattice decision answer --decision=01a2bfb2-020 \
+  '--answer=<approve or decline or another choice it offers, as they said>' \
+  '--person-said=<their words>' '--asked=<the question as that decision puts it>'
 ```
 
 ### decision list
@@ -259,7 +260,7 @@ alphalattice decision wait --decision=01a2bfb2-020
 **示例**
 
 ```sh
-alphalattice first-use prepare '--sentence=What should I hold on December 30?' --date=2026-12-30
+alphalattice first-use prepare '--sentence=<their request, in their own words>' --date=2026-12-30
 ```
 
 ### goal abandon
@@ -276,7 +277,7 @@ alphalattice first-use prepare '--sentence=What should I hold on December 30?' -
 **示例**
 
 ```sh
-alphalattice goal abandon '--reason=The person chose another question.' 01a2bfb2-020
+alphalattice goal abandon '--reason=<their own reason>' 01a2bfb2-020
 ```
 
 ### goal attach
@@ -341,7 +342,7 @@ alphalattice goal list --page-size=10
 **示例**
 
 ```sh
-alphalattice goal note '--reason=A first reading.' --file=goal-statement.json 01a2bfb2-020
+alphalattice goal note '--reason=<why this is noted>' --file=goal-statement.json 01a2bfb2-020
 ```
 
 `goal-statement.json`:
@@ -350,9 +351,9 @@ alphalattice goal note '--reason=A first reading.' --file=goal-statement.json 01
 {
   "statement_id": "same-sessions",
   "kind": "HYPOTHESIS",
-  "attribution": "Research lead",
-  "text": "The two results cover the same sessions.",
-  "disposition": "OPEN"
+  "attribution": "<who made it>",
+  "text": "<the statement, as it was made>",
+  "disposition": "<OPEN or SUPPORTS or DOES_NOT_SUPPORT or INSUFFICIENT or REJECTED>"
 }
 ```
 
@@ -450,12 +451,12 @@ alphalattice goal submit --file=goal-submission.json 01a2bfb2-020
 
 ```json
 {
-  "outcome": "NOT_ACHIEVED",
-  "summary": "Ten years of this list are too short to tell the gap from chance.",
+  "outcome": "<ACHIEVED or PARTLY_ACHIEVED or NOT_ACHIEVED>",
+  "summary": "<what the goal came to>",
   "criteria": [
     {
       "criterion_id": "answered",
-      "answer": "NOT_MET"
+      "answer": "<MET or NOT_MET or NOT_ASSESSED>"
     }
   ]
 }
@@ -628,7 +629,7 @@ alphalattice task show 01a2bfb2-020
 **示例**
 
 ```sh
-alphalattice tryout run '--sentence=Show me a five-minute trial.'
+alphalattice tryout run '--sentence=<their request, in their own words>'
 ```
 
 ### workbench link
@@ -1559,7 +1560,7 @@ alphalattice strategy days --first-day=2020-01-02 --last-day=2025-06-30
 
 ```sh
 alphalattice strategy deactivate '--person-said=<their words>' \
-  '--asked=Shall I stop the strategy that runs?' strongest-twenty-f7f044115561
+  '--asked=<the one-line question as you asked it>' strongest-twenty-f7f044115561
 ```
 
 ### strategy deploy
@@ -1775,8 +1776,8 @@ alphalattice strategy-book review --package=strongest-twenty-f7f044115561 --dir=
 **示例**
 
 ```sh
-alphalattice analyst-reads set --mode=SUBAGENTS --bundles=8 '--person-said=<their words>' \
-  '--asked=<the question as put>' --question-code=review.analyst_reads --question-id=01a2bfb2-020
+alphalattice analyst-reads set '--mode=<SUBAGENTS or IN_SESSION, as they said>' --bundles=8 \
+  '--person-said=<their words>' --question-code=review.analyst_reads --question-id=01a2bfb2-020
 ```
 
 ### analyst-reads show
@@ -1823,8 +1824,10 @@ alphalattice bundle submit --dir=output/review/cro --file=agent-answer.json
 
 ```json
 {
-  "findings": [],
-  "notes": "The material held no supported finding."
+  "findings": [
+    "<each finding the material holds>"
+  ],
+  "notes": "<what the material did or did not hold>"
 }
 ```
 
@@ -1900,8 +1903,8 @@ alphalattice committee submit --update=01a2bfb2-020 --role=RISK \
 
 ```json
 {
-  "kind": "PASS",
-  "text": "I have nothing to add."
+  "kind": "<PASS or STANCE or another kind the turn takes>",
+  "text": "<what this seat has to say>"
 }
 ```
 
@@ -2155,7 +2158,7 @@ alphalattice review continue --dir=output/review
 
 ```sh
 alphalattice automation set --enabled=false '--packages=["strongest-twenty-f7f044115561"]' \
-  '--person-said=<their words>' '--asked=Shall I turn the daily update off?'
+  '--person-said=<their words>' '--asked=<the one-line question as you asked it>'
 ```
 
 ### automation show
@@ -2316,19 +2319,19 @@ alphalattice experience recall '--query=does last month'"'"'s loss turn around t
 **示例**
 
 ```sh
-alphalattice experience record --reviews=goal:01a2bfb2-020 --verdict=inconclusive \
-  --file=review-note.json
+alphalattice experience record --reviews=goal:01a2bfb2-020 \
+  '--verdict=<success or failure or inconclusive>' --file=review-note.json
 ```
 
 `review-note.json`:
 
 ```json
 {
-  "hypothesis": "Last month's largest losers rebound in the next month.",
-  "method": "Sorted the Nasdaq-100 into ten groups each day and read the next 21 sessions.",
-  "conclusion": "The gap between the groups was within chance.",
+  "hypothesis": "<what was asked of the data>",
+  "method": "<what was really done>",
+  "conclusion": "<what the work showed>",
   "lessons": [
-    "Over ten years this list is too short to tell a gap of two points a year."
+    "<what the next work should know>"
   ]
 }
 ```
@@ -2416,7 +2419,7 @@ alphalattice experience sql \
 **示例**
 
 ```sh
-alphalattice issue confirm --evidence-hash=blake3:0f93d1c8ab42 --option=keep-reported \
+alphalattice issue confirm --evidence-hash=blake3:0f93d1c8ab42 '--option=<option_it_offers>' \
   --option-hash=blake3:4109b7592132 blake3:6be1a2045c7f
 ```
 
@@ -2462,7 +2465,7 @@ alphalattice issue list --limit=10
 
 ```sh
 alphalattice issue reopen '--person-said=<their words>' \
-  '--asked=Shall RKLB count again from the next update?' RKLB
+  '--asked=<the one-line question as you asked it>' RKLB
 ```
 
 ### issue revoke
@@ -2476,7 +2479,7 @@ alphalattice issue reopen '--person-said=<their words>' \
 
 ```sh
 alphalattice issue revoke --grant=blake3:9c02e7d1b6a4 '--person-said=<their words>' \
-  '--asked=Shall I take back the permission to decide this data issue?'
+  '--asked=<the one-line question as you asked it>'
 ```
 
 ### portfolio-update plan
@@ -2536,8 +2539,8 @@ alphalattice issue revoke --grant=blake3:9c02e7d1b6a4 '--person-said=<their word
 **示例**
 
 ```sh
-alphalattice record judge --word=adopted '--person-said=<their words>' \
-  '--asked=Do you adopt this strategy test?' 01a2bfb2-020
+alphalattice record judge '--word=<adopted or redo or dropped, as they said>' \
+  '--person-said=<their words>' '--asked=<the one-line question as you asked it>' 01a2bfb2-020
 ```
 
 ### record list
@@ -2777,7 +2780,7 @@ alphalattice source forget fed-rates
 
 ```sh
 alphalattice storage confirm --plan=blake3:4109b7592132 '--person-said=<their words>' \
-  '--asked=Shall I delete what this plan names?'
+  '--asked=<the ask_now of that plan, word for word>'
 ```
 
 ### storage pin
@@ -2852,7 +2855,7 @@ alphalattice upgrade acknowledge blake3:4109b7592132
 
 ```sh
 alphalattice usage-reading set --enabled=true '--person-said=<their words>' \
-  '--asked=May AlphaLattice read how much this app'"'"'s own session used?'
+  '--asked=<the one-line question as you asked it>'
 ```
 
 ### usage-reading show

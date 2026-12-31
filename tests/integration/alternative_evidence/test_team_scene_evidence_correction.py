@@ -573,9 +573,9 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
     def files_of(bundle: dict[str, Any]) -> dict[str, str]:
         directory = Path(bundle["bundle_directory"])
         files = {path.name: path.read_text(encoding="utf-8") for path in directory.iterdir()}
-        assert json.loads(files.pop("workspace.json")) == {
-            "workspace": str(service.session.workspace.resolve())
-        }
+        marker = json.loads(files.pop("workspace.json"))
+        assert marker["workspace"] == str(service.session.workspace.resolve())
+        assert marker["files"].keys() == files.keys() - {"answer.json"}  # the specialist's own
         return files
 
     language = written_in("Review the book.")

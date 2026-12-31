@@ -253,9 +253,9 @@ def test_the_cro_cli_bundle_names_every_unreviewed_holding(
         assert bundle["status"] == "AGENT_BUNDLE_READY", bundle
         assert [entry["name"] for entry in bundle["files"]] == ["README.md"]
         assert {path.name for path in directory.iterdir()} == {"README.md", "workspace.json"}
-        assert json.loads((directory / "workspace.json").read_text("utf-8")) == {
-            "workspace": str(workspace.resolve())
-        }
+        marker = json.loads((directory / "workspace.json").read_text("utf-8"))
+        assert marker["workspace"] == str(workspace.resolve())
+        assert marker["files"].keys() == {"README.md"}
         readme = (directory / "README.md").read_text(encoding="utf-8")
         all_text = " ".join(readme.split())
         assert {entity for entity in unreviewed if entity in all_text} == unreviewed

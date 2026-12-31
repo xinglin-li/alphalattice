@@ -108,11 +108,10 @@
    ],
    "example": {
     "fields": {
-     "analyst_reads_mode": "SUBAGENTS",
+     "analyst_reads_mode": "<SUBAGENTS or IN_SESSION, as they said>",
      "analyst_reads_bundles": 8,
      "person_confirmation": {
       "words": "<their words>",
-      "question": "<the question as put>",
       "question_code": "review.analyst_reads",
       "question_id": "01a2bfb2-020"
      }
@@ -500,7 +499,7 @@
      ],
      "person_confirmation": {
       "words": "<their words>",
-      "question": "Shall I turn the daily update off?"
+      "question": "<the one-line question as you asked it>"
      }
     }
    },
@@ -670,8 +669,10 @@
     "fields": {
      "bundle_directory": "output/review/cro",
      "agent_answer": {
-      "findings": [],
-      "notes": "The material held no supported finding."
+      "findings": [
+       "<each finding the material holds>"
+      ],
+      "notes": "<what the material did or did not hold>"
      }
     }
    },
@@ -855,8 +856,8 @@
      "committee_role": "RISK",
      "committee_key": "0123456789abcdef0123456789abcdef",
      "committee_message": {
-      "kind": "PASS",
-      "text": "I have nothing to add."
+      "kind": "<PASS or STANCE or another kind the turn takes>",
+      "text": "<what this seat has to say>"
      }
     }
    }
@@ -1235,10 +1236,10 @@
    "example": {
     "fields": {
      "decision_id": "01a2bfb2-020",
-     "decision_answer": "approve",
+     "decision_answer": "<approve or decline or another choice it offers, as they said>",
      "person_confirmation": {
       "words": "<their words>",
-      "question": "<the question as put>"
+      "question": "<the question as that decision puts it>"
      }
     }
    },
@@ -1812,13 +1813,13 @@
    "example": {
     "fields": {
      "review_subject": "goal:01a2bfb2-020",
-     "review_verdict": "inconclusive",
+     "review_verdict": "<success or failure or inconclusive>",
      "review_note": {
-      "hypothesis": "Last month's largest losers rebound in the next month.",
-      "method": "Sorted the Nasdaq-100 into ten groups each day and read the next 21 sessions.",
-      "conclusion": "The gap between the groups was within chance.",
+      "hypothesis": "<what was asked of the data>",
+      "method": "<what was really done>",
+      "conclusion": "<what the work showed>",
       "lessons": [
-       "Over ten years this list is too short to tell a gap of two points a year."
+       "<what the next work should know>"
       ]
      }
     }
@@ -2027,7 +2028,7 @@
    ],
    "example": {
     "fields": {
-     "objective": "What should I hold on December 30?",
+     "objective": "<their request, in their own words>",
      "target_date": "2026-12-30"
     }
    },
@@ -2155,7 +2156,7 @@
    "example": {
     "fields": {
      "goal_id": "01a2bfb2-020",
-     "change_reason": "The person chose another question."
+     "change_reason": "<their own reason>"
     }
    },
    "instead": {
@@ -2275,13 +2276,13 @@
    "example": {
     "fields": {
      "goal_id": "01a2bfb2-020",
-     "change_reason": "A first reading.",
+     "change_reason": "<why this is noted>",
      "goal_statement": {
       "statement_id": "same-sessions",
       "kind": "HYPOTHESIS",
-      "attribution": "Research lead",
-      "text": "The two results cover the same sessions.",
-      "disposition": "OPEN"
+      "attribution": "<who made it>",
+      "text": "<the statement, as it was made>",
+      "disposition": "<OPEN or SUPPORTS or DOES_NOT_SUPPORT or INSUFFICIENT or REJECTED>"
      }
     }
    }
@@ -2427,12 +2428,12 @@
     "fields": {
      "goal_id": "01a2bfb2-020",
      "goal_submission": {
-      "outcome": "NOT_ACHIEVED",
-      "summary": "Ten years of this list are too short to tell the gap from chance.",
+      "outcome": "<ACHIEVED or PARTLY_ACHIEVED or NOT_ACHIEVED>",
+      "summary": "<what the goal came to>",
       "criteria": [
        {
         "criterion_id": "answered",
-        "answer": "NOT_MET"
+        "answer": "<MET or NOT_MET or NOT_ASSESSED>"
        }
       ]
      }
@@ -2618,7 +2619,7 @@
     "fields": {
      "data_issue_case_token": "blake3:6be1a2045c7f",
      "data_issue_evidence_hash": "blake3:0f93d1c8ab42",
-     "data_issue_option_id": "keep-reported",
+     "data_issue_option_id": "<option_it_offers>",
      "data_issue_option_hash": "blake3:4109b7592132"
     }
    },
@@ -2700,7 +2701,7 @@
      "data_issue_symbol": "RKLB",
      "person_confirmation": {
       "words": "<their words>",
-      "question": "Shall RKLB count again from the next update?"
+      "question": "<the one-line question as you asked it>"
      }
     }
    }
@@ -2721,7 +2722,7 @@
      "data_issue_grant_hash": "blake3:9c02e7d1b6a4",
      "person_confirmation": {
       "words": "<their words>",
-      "question": "Shall I take back the permission to decide this data issue?"
+      "question": "<the one-line question as you asked it>"
      }
     }
    }
@@ -3292,10 +3293,10 @@
    "example": {
     "fields": {
      "record_id": "01a2bfb2-020",
-     "record_word": "adopted",
+     "record_word": "<adopted or redo or dropped, as they said>",
      "person_confirmation": {
       "words": "<their words>",
-      "question": "Do you adopt this strategy test?"
+      "question": "<the one-line question as you asked it>"
      }
     }
    }
@@ -4026,7 +4027,7 @@
      "storage_plan_hash": "blake3:4109b7592132",
      "person_confirmation": {
       "words": "<their words>",
-      "question": "Shall I delete what this plan names?"
+      "question": "<the ask_now of that plan, word for word>"
      }
     }
    }
@@ -4255,7 +4256,7 @@
      "strategy_package_id": "strongest-twenty-f7f044115561",
      "person_confirmation": {
       "words": "<their words>",
-      "question": "Shall I stop the strategy that runs?"
+      "question": "<the one-line question as you asked it>"
      }
     }
    }
@@ -5060,7 +5061,7 @@
    ],
    "example": {
     "fields": {
-     "objective": "Show me a five-minute trial."
+     "objective": "<their request, in their own words>"
     }
    },
    "instead": {
@@ -5116,7 +5117,7 @@
      "usage_reading_enabled": true,
      "person_confirmation": {
       "words": "<their words>",
-      "question": "May AlphaLattice read how much this app's own session used?"
+      "question": "<the one-line question as you asked it>"
      }
     }
    }
@@ -5515,48 +5516,61 @@
    ],
    "guide/handbook/privacy#is-my-data-sent-anywhere": [
     "Is my data sent anywhere?",
-    "What leaves my computer?",
     "Does it upload my research?",
     "Does anything get uploaded or sent to a server?",
+    "When does nothing go out?",
+    "Is it private?",
+    "Does the company behind it see my usage?"
+   ],
+   "guide/handbook/privacy#what-leaves-my-computer-and-when": [
+    "What leaves my computer?",
     "Who receives my data?",
-    "When does nothing go out?"
-   ],
-   "guide/handbook/privacy#workspace-network-and-consent": [
-    "Who decides whether it goes online?",
-    "What have I agreed to when it asks about daily updates?"
-   ],
-   "guide/handbook/privacy#a-question-that-names-its-companies": [
     "Does it go online without asking?",
     "Why did it not ask before it fetched prices?",
     "What does it look up when I ask about a company?",
     "How many companies can I name in one question?",
-    "Where do the prices come from when Yahoo fails?",
-    "It refused and says I turned the network off, what now?"
+    "Where do the prices come from when Yahoo fails?"
    ],
-   "guide/handbook/privacy#what-it-still-asks": [
-    "What does it ask me before doing?",
-    "When does it need my permission to go online?"
-   ],
-   "guide/handbook/privacy#turn-the-network-off": [
-    "How do I turn its network off?",
-    "Can I use it with the internet turned off?",
-    "How do I stop it going online?"
-   ],
-   "guide/handbook/privacy#what-changed-in-0331": [
-    "Why does it no longer ask for network access?",
-    "It used to ask before going online, what changed?"
-   ],
-   "guide/handbook/privacy": [
+   "guide/handbook/privacy#what-stays-here-and-for-how-long": [
     "What does it record about me?",
     "Does it keep my prompts?",
     "What usage or telemetry does it collect?",
-    "Is it private?",
-    "Does it log what I ask or search?",
-    "Does the company behind it see my usage?"
+    "Does it log what I ask or search?"
    ],
-   "guide/handbook/privacy#privacy-controls": [
-    "How do I turn off usage tracking?",
+   "guide/handbook/privacy#how-do-i-turn-it-off": [
+    "How do I turn its network off?",
+    "Can I use it with the internet turned off?",
+    "How do I stop it going online?",
+    "It refused and says I turned the network off, what now?",
+    "How do I turn off usage tracking?"
+   ],
+   "reference/telemetry-configuration#workspace-network-and-consent": [
+    "Who decides whether it goes online?"
+   ],
+   "reference/telemetry-configuration#what-it-still-asks": [
+    "What have I agreed to when it asks about daily updates?",
+    "What does it ask me before doing?",
+    "When does it need my permission to go online?"
+   ],
+   "reference/telemetry-configuration#what-changed-in-0331": [
+    "Why does it no longer ask for network access?",
+    "It used to ask before going online, what changed?"
+   ],
+   "reference/telemetry-configuration#privacy-controls": [
     "How do I delete what was recorded?"
+   ],
+   "guide/handbook/privacy#what-does-my-agent-app-see": [
+    "What can my agent app's model see?"
+   ],
+   "reference/telemetry-configuration#optional-trace-export": [
+    "How do I export traces to MLflow?",
+    "What environment variables control telemetry export?"
+   ],
+   "reference/telemetry-configuration#native-export-and-readings": [
+    "How do I connect Claude Code or Codex usage to my workspace?"
+   ],
+   "reference/telemetry-configuration#separate-launch-counter": [
+    "What counts as a CLI launch?"
    ],
    "guide/handbook/third-party-and-data": [
     "Where do the data come from?",
@@ -5891,48 +5905,61 @@
    ],
    "guide/handbook/privacy#is-my-data-sent-anywhere": [
     "我的数据会被传出去吗？",
-    "哪些东西会离开我的电脑？",
     "它会上传我的研究吗？",
     "数据会不会传到外面、上传到服务器？",
+    "什么时候什么都不会发出去？",
+    "隐私安全吗？",
+    "你们收集使用数据吗？"
+   ],
+   "guide/handbook/privacy#what-leaves-my-computer-and-when": [
+    "哪些东西会离开我的电脑？",
     "谁会收到我的数据？",
-    "什么时候什么都不会发出去？"
-   ],
-   "guide/handbook/privacy#workspace-network-and-consent": [
-    "能不能联网由谁决定？",
-    "同意每日更新等于同意了什么？"
-   ],
-   "guide/handbook/privacy#a-question-that-names-its-companies": [
     "它会不会偷偷联网？",
     "为什么没问我就去取行情了？",
     "我问一家公司时它会去查什么？",
     "一次最多能问几家公司？",
-    "Yahoo 取不到行情时，数据从哪里来？",
-    "回答说我关闭了联网，所以没有去查，怎么办？"
+    "Yahoo 取不到行情时，数据从哪里来？"
    ],
-   "guide/handbook/privacy#what-it-still-asks": [
-    "哪些事它会先问我？",
-    "什么情况下联网要我同意？"
-   ],
-   "guide/handbook/privacy#turn-the-network-off": [
-    "怎么关掉它的网络？",
-    "能不能断网、离线使用？",
-    "怎么让它不再联网？"
-   ],
-   "guide/handbook/privacy#what-changed-in-0331": [
-    "为什么现在不再问我能不能联网了？",
-    "以前联网会先问，现在改了什么？"
-   ],
-   "guide/handbook/privacy": [
+   "guide/handbook/privacy#what-stays-here-and-for-how-long": [
     "它会记录我的什么信息？",
     "会保存我说的话吗？",
     "它收集哪些用量数据？",
-    "隐私安全吗？",
-    "会不会记录我问了什么、用了什么功能？",
-    "你们收集使用数据吗？"
+    "会不会记录我问了什么、用了什么功能？"
    ],
-   "guide/handbook/privacy#privacy-controls": [
-    "怎么关掉用量统计？",
+   "guide/handbook/privacy#how-do-i-turn-it-off": [
+    "怎么关掉它的网络？",
+    "能不能断网、离线使用？",
+    "怎么让它不再联网？",
+    "回答说我关闭了联网，所以没有去查，怎么办？",
+    "怎么关掉用量统计？"
+   ],
+   "reference/telemetry-configuration#workspace-network-and-consent": [
+    "能不能联网由谁决定？"
+   ],
+   "reference/telemetry-configuration#what-it-still-asks": [
+    "同意每日更新等于同意了什么？",
+    "哪些事它会先问我？",
+    "什么情况下联网要我同意？"
+   ],
+   "reference/telemetry-configuration#what-changed-in-0331": [
+    "为什么现在不再问我能不能联网了？",
+    "以前联网会先问，现在改了什么？"
+   ],
+   "reference/telemetry-configuration#privacy-controls": [
     "怎么删掉已经记录的内容？"
+   ],
+   "guide/handbook/privacy#what-does-my-agent-app-see": [
+    "智能体应用的模型能看到什么？"
+   ],
+   "reference/telemetry-configuration#optional-trace-export": [
+    "如何导出追踪到 MLflow？",
+    "哪些环境变量可以设置遥测导出？"
+   ],
+   "reference/telemetry-configuration#native-export-and-readings": [
+    "如何将 Claude Code 或 Codex 的用量接入工作区？"
+   ],
+   "reference/telemetry-configuration#separate-launch-counter": [
+    "命令行启动计数会记录什么？"
    ],
    "guide/handbook/third-party-and-data": [
     "数据是从哪里来的？",

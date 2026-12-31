@@ -1667,10 +1667,15 @@ def test_resumed_quality_audit_holds_no_writable_connection(
 def test_history_download_streams_with_a_bounded_provider_width(
     tmp_path, session_dates, form, monkeypatch
 ):
-    """Use a fake provider through the real onboarding and durable deferral boundary."""
+    """Use a fake provider through the real onboarding and durable deferral boundary. Each wait
+    ends by an event of the case; its bound only ends a hung one."""
     symbols = tuple(f"S{index:02d}" for index in range({"slow": 26, "checkpoint": 4}.get(form, 8)))
-    beyond_old_chunk = threading.Event()
-    slow_released_by_peer = []
+    hung = 60.0
+    first_may_end = threading.Event()
+    first_ended = threading.Event()
+    beside_the_first = []
+    held_at_once = []
+    refills = []
     applying = threading.Event()
     refilled = threading.Event()
     refill_observed = []
@@ -1697,7 +1702,7 @@ def test_history_download_streams_with_a_bounded_provider_width(
         ):
             return stopping.is_set()
         arrive()
-        return stopping.wait(timeout=4.0)
+        return stopping.wait(timeout=hung)
 
     elapsed = 0.0
     late_seconds = 420.0
@@ -1710,7 +1715,7 @@ def test_history_download_streams_with_a_bounded_provider_width(
     def observe_apply(stage, _seconds, _metrics):
         if stage == "raw_persistence" and not applying.is_set():
             applying.set()
-            refill_observed.append(refilled.wait(timeout=4.0))
+            refill_observed.append(refilled.wait(timeout=hung))
 
     class Fixture(HydrationFixtureProvider):
         def fetch_hydration(self, **kwargs):
@@ -1721,17 +1726,19 @@ def test_history_download_streams_with_a_bounded_provider_width(
                 arrive()
                 if len(called) == 1:
                     with arrivals:
-                        arrivals.wait_for(lambda: arrived >= 6, timeout=4.0)
+                        arrivals.wait_for(lambda: arrived >= 6, timeout=hung)
                     stopping.set()
             if form in {"during-apply", "checkpoint", "audit-limit"} and symbol not in symbols[:2]:
-                assert applying.wait(timeout=4.0)
+                assert applying.wait(timeout=hung)
                 if symbol == symbols[3 if form == "checkpoint" else 4]:
                     refilled.set()
             if form == "slow":
                 if symbol == symbols[0]:
-                    slow_released_by_peer.append(beyond_old_chunk.wait(timeout=4.0))
+                    assert first_may_end.wait(timeout=hung)
+                    first_ended.set()
                 elif symbol == symbols[-1]:
-                    beyond_old_chunk.set()
+                    beside_the_first.append(not first_ended.is_set())
+                    first_may_end.set()
             if limited:
                 with self._lock:
                     elapsed = late_seconds
@@ -1753,9 +1760,40 @@ def test_history_download_streams_with_a_bounded_provider_width(
                     )
                 if len(audit_symbols) == 2:
                     applying.set()
-                    refill_observed.append(refilled.wait(timeout=4.0))
+                    refills[-1].result(
+                        timeout=hung
+                    )  # ended, the refill starts no download any more
+                    refill_observed.append(refilled.is_set())
             return super().fetch_adjusted_close_history(**kwargs)
 
+    port = onboarding_module.execution_port
+
+    def watched(name, *, workers):
+        """The loop's own pool: it keeps each refill, and a wait for the first download alone ends
+        that download, since none starts beside it any more."""
+        pool = port().held_threads(name, workers=workers)
+        submit, wait_next = pool.submit, pool.wait_next
+
+        def submitted(call, *args):
+            future = submit(call, *args)
+            if call.__name__ == "refill_until_applied":
+                refills.append(future)
+            return future
+
+        def waited(futures):
+            if isinstance(futures, dict):
+                held_at_once.append([item.symbol for item in futures.values()])
+                if held_at_once[-1] == [symbols[0]]:
+                    first_may_end.set()
+            return wait_next(futures)
+
+        monkeypatch.setattr(pool, "submit", submitted)
+        monkeypatch.setattr(pool, "wait_next", waited)
+        return pool
+
+    monkeypatch.setattr(
+        onboarding_module, "execution_port", lambda: SimpleNamespace(held_threads=watched)
+    )
     provider = Fixture(session_dates, provider_wide_failures=0)
     store = market_on_log(tmp_path / "workspace")
     onboarding = CurrentUniverseOnboarding(
@@ -1820,7 +1858,8 @@ def test_history_download_streams_with_a_bounded_provider_width(
         expected = len(symbols) - (form == "listing-failed")
         assert outcome.feature_ready == expected
         if form == "slow":
-            assert slow_released_by_peer == [True]
+            assert held_at_once[0] == list(symbols[:6])  # the width, no more and no less
+            assert beside_the_first == [True]  # the last one started while the first still ran
         elif form == "during-apply":
             assert refill_observed == [True]
         else:

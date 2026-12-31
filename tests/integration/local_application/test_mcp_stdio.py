@@ -97,6 +97,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
 from alphalattice.interface.local_application.questions import person_question
+from alphalattice.interface.local_application.search_docs import NAMED_BYTES
 from alphalattice.interface.local_application.web import LocalWebResponse
 from alphalattice.kernel.config import DATA_ROOT_ENV, data_root
 from alphalattice.kernel.execution import EVENTS, execution_port
@@ -255,6 +256,9 @@ async def _read_workspace(wire, live):
     assert [hints["run"][one] for one in ("readOnlyHint", "destructiveHint")] == [False, False]
     told = await wire.tool("search_docs", sentence="How much could I lose with these positions?")
     assert "portfolio" in [one.get("family") for one in told["found"]]
+    longest = {"sentence": "first-use prepare"}  # the card with the most to say, by its bare name
+    named = (await wire.call("tools/call", name="search_docs", arguments=longest))["result"]
+    assert len(named["content"][0]["text"].encode()) <= NAMED_BYTES
     malformed = await wire.call("tools/call", name="task_show", arguments={})
     assert malformed["error"]["code"] == -32602
     cursor = await wire.call("tools/call", name="activity_list", arguments={"after": "a" * 257})
