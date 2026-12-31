@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from .paths import path_spelling, resolved_path
 from .port import FilesPort
 
 __all__ = [
@@ -24,12 +25,14 @@ __all__ = [
     "FilesPort",
     "ReplaceBlocked",
     "fsync_directory",
+    "path_spelling",
     "pause",
     "publish_new",
     "read_replaced",
     "rename_folder",
     "replace_durably",
     "replace_with_retry",
+    "resolved_path",
     "retry_held",
 ]
 

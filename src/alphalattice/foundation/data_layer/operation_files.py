@@ -19,7 +19,7 @@ operation finds its files gone and fetches those companies again.
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
 from functools import partial, reduce
@@ -328,7 +328,9 @@ class OperationFiles:
             self._step(laid, ends, why, at_us)
             self.clear()
 
-    def settle(self, *, at_us: int) -> frozenset[str]:
+    def settle(
+        self, *, at_us: int, requeue: Callable[[frozenset[str]], None] | None = None
+    ) -> frozenset[str]:
         """End each place whose file is gone or damaged, before an operation goes on after a stop.
 
         Returns:
@@ -336,8 +338,12 @@ class OperationFiles:
         """
         folder = self._folder()
         broken = [one for one in self.waiting() if not _whole(folder, one)]
+        companies = frozenset(company for one in broken for company in one.companies)
+        if requeue is not None and companies:
+            # If interrupted here, the open places still name the units to requeue.
+            requeue(companies)
         self.end([one.place for one in broken], "not_whole", at_us=at_us)
-        return frozenset(company for one in broken for company in one.companies)
+        return companies
 
     def clear(self) -> None:
         """Remove the files of this operation that no open place names."""

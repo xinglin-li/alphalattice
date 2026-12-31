@@ -228,6 +228,10 @@ def test_verified_universe_proposal_requires_human_and_binds_book_head(qualified
         owner.portfolio_obligations = lambda: heads
         plan = _json(service, "/api/data-update/plan", method="POST", payload={})
         assert plan["status"] == "CONFIRMATION_REQUIRED"
+        assert plan["next_requests"]["confirm"] == {
+            "operation": "DATA_CHANGE_CONFIRM",
+            "update_plan_hash": plan["plan_hash"],
+        }
         assert plan["change"]["additions"] == ["NEW"]
         assert plan["change"]["removals"] == [SYMBOLS[0]]
         assert plan["change"]["renamed"] == [[SYMBOLS[0], "NEW"]]
@@ -242,7 +246,7 @@ def test_verified_universe_proposal_requires_human_and_binds_book_head(qualified
                 )
             )
         )
-        assert "human_confirmation_required" in str(refused)
+        assert refused == {"refused": "workspace_data_update.human_confirmation_required"}
         assert len(service.session.task_control_registry.tasks()) == before
         heads["a" * 64] = ("c" * 64, ())
         with pytest.raises(ValueError, match="proposal_stale"):

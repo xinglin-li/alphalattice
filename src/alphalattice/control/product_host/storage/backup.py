@@ -148,7 +148,9 @@ from alphalattice.kernel.files import (
     DURABLE_REPLACE_DELAYS,
     ReplaceBlocked,
     fsync_directory,
+    path_spelling,
     rename_folder,
+    resolved_path,
 )
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
@@ -2051,7 +2053,7 @@ class WorkspaceBackups:
                     relative
                 )
                 and live.is_file()
-                and live.resolve() == live
+                and resolved_path(live) == path_spelling(live)
             )
         except OSError:
             share = False

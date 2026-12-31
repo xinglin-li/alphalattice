@@ -854,6 +854,7 @@ class CurrentUniverseOnboarding:
         self.store.set_current_universe_onboarding_lifecycle(
             self.onboarding_id, lifecycle="RUNNING", observed_at=now
         )
+        self.store.settle_onboarding_files(self.onboarding_id, observed_at=now)
         candidates = tuple(
             item
             for item in self.store.current_universe_onboarding_listings(self.onboarding_id)

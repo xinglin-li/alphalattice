@@ -165,7 +165,13 @@ from alphalattice.kernel.config import (
     longest_wait,
     one_agent,
 )
-from alphalattice.kernel.files import publish_new, read_held, replace_with_retry
+from alphalattice.kernel.files import (
+    path_spelling,
+    publish_new,
+    read_held,
+    replace_with_retry,
+    resolved_path,
+)
 from alphalattice.kernel.identity import (
     BLAKE3_TAG,
     blake3_digest,
@@ -1149,7 +1155,7 @@ def _bundle_binding(
         if reference is not None:
             return read_slot(reference)
         origin = origin if origin is not None else bundle_workspace_location(directory)
-        if origin is not None and origin.resolve() != workspace.resolve():
+        if origin is not None and resolved_path(origin) != resolved_path(workspace):
             return relocated_agent_bundle(directory, workspace, read_slot, origin=origin)
         return read_slot(bundle_slot(str(directory.resolve())))
     except FileNotFoundError:
@@ -3294,8 +3300,28 @@ def _next_commands(
         return None
     prefix = entry(workspace, options)
     found: dict[str, Any] = {}
+    change = body.get("change")
+    membership_confirmation = (
+        body.get("status") == "CONFIRMATION_REQUIRED"
+        and isinstance(change, dict)
+        and change.get("action") == "UNIVERSE"
+    )
     for name, request in offered.items() if isinstance(offered, dict) else ():
-        if not isinstance(request, dict) or bool(choices(request)) != left:
+        if not isinstance(request, dict):
+            continue
+        fields = choices(request)
+        if (
+            membership_confirmation
+            and request.get("operation") == "DATA_CHANGE_CONFIRM"
+            and "person_confirmation" not in request
+        ):
+            # The Host offers a complete request for its human caller. Only the
+            # CLI's relay template leaves spaces for the question and the reply.
+            fields = ["person_confirmation.question", "person_confirmation.words"]
+            request = request | {
+                "person_confirmation": {"question": "<question as asked>", "words": None}
+            }
+        if bool(fields) != left:
             continue
         line = command(request, prefix=prefix)
         if line is not None:
@@ -3305,7 +3331,7 @@ def _next_commands(
                 and request.get("operation") == "STATUS"
             ):
                 line += " --wait"
-            found[name] = {"command": line, "choose": choices(request)} if left else line
+            found[name] = {"command": line, "choose": fields} if left else line
     if isinstance(waiting, dict):
         for name, template in waiting.items():
             if (
@@ -6924,7 +6950,8 @@ def run(
             if document.get("operation") == "AGENT_ANSWER_SUBMIT":
                 folder = document.get("bundle_directory")
                 if isinstance(folder, str) and (
-                    routed_bundle is None or Path(folder).resolve() != routed_bundle.resolve()
+                    routed_bundle is None
+                    or resolved_path(Path(folder)) != resolved_path(routed_bundle)
                 ):
                     _authorize_bundle_answer(client, Path(folder), _deadline(args.request_timeout))
             if before_send is not None:
@@ -6987,7 +7014,7 @@ def run(
                     if not isinstance(held, str) or not Path(held).is_absolute():
                         raise LocalResearchClientError("local_client.bundle_response_invalid")
                     directory = Path(held).resolve()
-                    if not directory.is_relative_to(client.workspace.resolve()):
+                    if not path_spelling(directory).is_relative_to(resolved_path(client.workspace)):
                         raise LocalResearchClientError("local_client.bundle_response_invalid")
                 body = _write_bundle(directory, body, client.workspace, prefix=_entry_of(client))
         body = _capped(body)

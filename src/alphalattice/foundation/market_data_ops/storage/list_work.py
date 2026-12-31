@@ -213,10 +213,11 @@ def tried_again(
     maximum_attempts: int,
     never: Collection[str],
     grants: Mapping[str, tuple[str, int]],
+    at_us: int,
 ) -> list[tuple[str, str | None, int | None]]:
     """The companies that failed and may be tried once more, each with the wait that grants it the
-    attempt, or None where it has one left. A wait grants once, whether its attempt was spent or
-    not; a failure of `never`, or one of no name beside them, is not tried again."""
+    attempt, or None when a later observation uses its remaining ordinary attempt. A wait grants
+    once. A failure of `never`, or one of no name beside them, is not tried again."""
     again: list[tuple[str, str | None, int | None]] = []
     for one in companies:
         if one.state != "FAILED" or (
@@ -224,7 +225,8 @@ def tried_again(
         ):
             continue
         if one.attempts < maximum_attempts:
-            again.append((one.listing_id, None, None))
+            if one.updated_us < at_us:
+                again.append((one.listing_id, None, None))
         elif (grant := grants.get(one.listing_id)) not in {
             None,
             (one.grant_receipt_hash, one.grant_wait_us),
@@ -507,6 +509,7 @@ class ListWork(Dated):
                 maximum_attempts=maximum_attempts,
                 never=never,
                 grants=grants,
+                at_us=at_us,
             )
             if again:
                 say("list_work.tried_again", {"companies": len(again)}, {"companies": again})

@@ -68,6 +68,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.advancement_task
 )
 from alphalattice.kernel.config import agent_app
 from alphalattice.kernel.execution import EVENTS, EventDeadline
+from alphalattice.kernel.files import resolved_path
 from alphalattice.protocols.actor_execution.answers import answer_digest
 from alphalattice.protocols.actor_execution.bundles import answer_read
 
@@ -381,8 +382,8 @@ def _inside(path: Path, root: Path) -> Path | None:
     """`path` relative to `root` when it lies strictly inside it, each read through its links (a
     workspace held through a junction, a folder a link places elsewhere) and compared as the
     platform compares; None for `root` itself and for anything outside it."""
-    real, base = Path(os.path.realpath(path)), Path(os.path.realpath(root))
-    if Path(os.path.normcase(base)) not in Path(os.path.normcase(real)).parents:
+    real, base = resolved_path(path), resolved_path(root)
+    if base not in real.parents:
         return None
     return Path(*real.parts[len(base.parts) :])
 

@@ -25,6 +25,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
 )
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.named_files import NamedFiles, named_files
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import (
     blake3_digest,
     blake3_filename,
@@ -562,10 +563,10 @@ def local_qa_preparation_retention_inventory(
     rooted: list[LocalQAOutcomePreparationFile] = []
     candidates: list[LocalQAOutcomePreparationFile] = []
     for path in sorted(files):
-        if not path.resolve().is_relative_to(scope.resolve()):
+        if not resolved_path(path).is_relative_to(resolved_path(scope)):
             raise ValueError("causal_outcomes.qa_preparation_reference_invalid")
         item = LocalQAOutcomePreparationFile(
-            relative_path=path.relative_to(artifact_root.resolve()).as_posix(),
+            relative_path=path_spelling(path).relative_to(resolved_path(artifact_root)).as_posix(),
             byte_count=path.stat().st_size,
             file_hash=verified_file_digest(path),
         )

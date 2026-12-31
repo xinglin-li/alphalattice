@@ -58,6 +58,7 @@ from alphalattice.interface.local_application.questions import (
     ANALYST_SESSION_BYTES as ANALYST_SESSION_BYTES,
 )
 from alphalattice.kernel.config import one_agent
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import BLAKE3_TAG, is_blake3
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
@@ -777,7 +778,9 @@ class EvidenceReviewBundles:
         held = self.agent_bundle(directory)
         origin = bundle_workspace_location(Path(directory))
         if (
-            origin is not None and origin.resolve() != self.app.workspace.resolve() and held is None
+            origin is not None
+            and resolved_path(origin) != resolved_path(self.app.workspace)
+            and held is None
         ) or (
             held is not None
             and held.bundle_directory != bundle_directory_key(directory)
@@ -900,7 +903,7 @@ class EvidenceReviewBundles:
             return self._binding[1]
         path = Path(directory)
         origin = bundle_workspace_location(path)
-        if origin is not None and origin.resolve() != self.app.workspace.resolve():
+        if origin is not None and resolved_path(origin) != resolved_path(self.app.workspace):
             return relocated_agent_bundle(path, self.app.workspace, self._slot, origin=origin)
         slot = bundle_slot(directory)
         if self.app.artifacts.exists(BUNDLE_CATEGORY, slot):
@@ -940,7 +943,7 @@ class EvidenceReviewBundles:
     ) -> str:
         """Place a road's old bundle only where the new workspace holds its sealed record."""
         path, workspace = Path(directory), self.app.workspace.resolve()
-        if not path.is_absolute() or path.resolve().is_relative_to(workspace):
+        if not path.is_absolute() or resolved_path(path).is_relative_to(path_spelling(workspace)):
             return directory
         try:
             record = self._slot(bundle_slot(directory) if reference is None else reference)

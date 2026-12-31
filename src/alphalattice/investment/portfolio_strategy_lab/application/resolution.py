@@ -89,6 +89,7 @@ from alphalattice.investment.risk_research.surfaces.returns import (
     RiskReturnArtifactStore,
     RiskReturnSurfaceError,
 )
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import blake3_from_filename, is_blake3
 
 type FloatArray = npt.NDArray[np.float64]
@@ -747,7 +748,7 @@ class SharedPortfolioInputResolver:
         artifact_root = (
             self._artifact_root(workspace) if binding is None else binding.artifact_root.resolve()
         )
-        if not artifact_root.is_relative_to(workspace.resolve()):
+        if not path_spelling(artifact_root).is_relative_to(resolved_path(workspace)):
             raise PortfolioResearchCompositionError(
                 "portfolio_application.shared_artifact_root_escape"
             )

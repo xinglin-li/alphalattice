@@ -450,8 +450,14 @@
   "next_action": "BUILD_LOCAL_WEB_ASSETS_AND_SERVE_AGAIN"
  },
  "workspace_preparation.human_confirmation_required": {
-  "detail": "Preparation needs the person's confirmation or a valid delegation. Read preparation controls and data issues, then ask the person for that confirmation or grant.",
+  "message_id": "workspace_preparation.human_confirmation_required",
+  "detail": "workspace_preparation.human_confirmation_required",
   "next_action": "READ_PREPARATION_CONTROLS_AND_ASK_FOR_CONFIRMATION_OR_A_GRANT"
+ },
+ "research_input.human_confirmation_required": {
+  "message_id": "research_input.human_confirmation_required",
+  "detail": "research_input.human_confirmation_required",
+  "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_YES"
  },
  "local_client.problem_report_ready": {
   "detail": "Review this redacted report. Ask the person before sending it to the developers; without their yes, keep it local.",
@@ -2055,8 +2061,7 @@
  "workspace_data_update.human_confirmation_required": {
   "message_id": "workspace_data_update.human_confirmation_required",
   "detail": "workspace_data_update.human_confirmation_required",
-  "next_action": "ASK_A_PERSON_TO_CONFIRM_THE_UPDATE_PLAN",
-  "next_requests": {"plan": {"operation": "DATA_UPDATE_PLAN"}}
+  "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_YES"
  },
  "workspace_data_update.plan_required": {
   "detail": "A data update's plan stays runnable for 60 minutes after its answer, across a Host restart, and a change plan until its person confirms it; this one is past that or was never planned in this workspace, so nothing ran. Plan the update again (`alphalattice data-update plan`), then run the plan hash the new answer names.",
@@ -2723,6 +2728,11 @@
  "CODEX_WAKE_DELIVERY_UNCERTAIN": {
   "detail": "The Host stopped while queuing the Codex wake, so it may or may not have been queued; it is not sent again. Read the same Task; its work is unchanged.",
   "next_action": "READ_THE_SAME_TASK"
+ },
+ "market_data_ops.universe_manifest_publish_pending": {
+  "message_id": "market_data_ops.universe_manifest_publish_pending.detail",
+  "detail": "AlphaLattice is storing the company list this request needs. You can send the same request again in a moment.",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
  },
  "data.maintenance_stale_payload": {
   "detail": "A listing's source ends before the update's session, or its close there could not be proved, so its new rows were not admitted; the Task's failure cause names the listing and its last bar. A departing member's missing last sessions are disclosed and do not stop the update. For a listing that stays, wait for the source to reach the session, then resume the same update.",

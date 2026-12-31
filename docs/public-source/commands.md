@@ -3827,7 +3827,7 @@ Lists everything done in the workspace, the last moved first and a page at a tim
 
 - Use it — Find saved research entries before opening a specific record.
 - Other cases — `task list` for what is running now.
-- Next — Read stopped and quiet open work with `record list --state stopped`. Use `record show <id>` for the reason and the tries on each row. The list counts queued tasks and pending decisions with the ways to list them.
+- Next — Read stopped and quiet open work with `record list --state stopped`. Use `record show <id>` for the reason and tries on each row. The summary gives counts for queued tasks, pending decisions, tries without a verdict, and records without a reason. It gives commands for the first three and uses null for an incomplete task or decision count.
 
 **Example**
 
@@ -3839,9 +3839,14 @@ alphalattice record list --state stopped
 
 ```json
 {
-  "entries.0.title": "Compare two sample shares",
   "status": "RECORD",
-  "total": 1
+  "stopped_summary.pending_decisions": 1,
+  "stopped_summary.queued_tasks": 0,
+  "stopped_summary.read_with.pending_decisions": "decision list",
+  "stopped_summary.read_with.queued_tasks": "task list",
+  "stopped_summary.reasons_unrecorded": 0,
+  "stopped_summary.tries_without_verdict": 0,
+  "total": 0
 }
 ```
 

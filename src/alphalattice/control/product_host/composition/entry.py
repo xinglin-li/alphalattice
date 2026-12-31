@@ -35,6 +35,7 @@ from alphalattice.kernel.config import (
     override,
 )
 from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.files import path_spelling, resolved_path
 
 if TYPE_CHECKING:
     from alphalattice.protocols.plugin_contract.agent_host import HostProfile
@@ -369,7 +370,9 @@ def _workspace_near(here: Path) -> bool:
     whose own two names lead elsewhere by a link."""
     own, named = here / Path(SERVE_WORKSPACE).name, [here, *here.parents]
     try:
-        if any(path.resolve() != path for path in (own, here / SERVE_DATA_ROOT)):
+        if any(
+            resolved_path(path) != path_spelling(path) for path in (own, here / SERVE_DATA_ROOT)
+        ):
             return True
         for shelf in filter(Path.is_dir, (here, here / "workspaces")):
             with os.scandir(shelf) as entries:

@@ -6606,6 +6606,10 @@
     "port:files": {
       "conformance_suite": [],
       "consumers": [
+        "actor_execution",
+        "alpha_research",
+        "alternative_evidence",
+        "causal_outcomes",
         "data_layer",
         "domain_contracts",
         "egress",
@@ -6613,8 +6617,14 @@
         "feature_engine",
         "identity",
         "kernel_resources",
+        "knowledge",
         "local_application",
+        "market_data_ops",
+        "model_validation",
+        "portfolio_inputs",
+        "portfolio_strategy_lab",
         "product_host",
+        "sector_research",
         "task_control",
         "workspace_runtime"
       ],

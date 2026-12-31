@@ -153,7 +153,11 @@ PARTIAL_READERS = {
     COMPOSITION + "research_history.py": ("ResearchHistory", "listing"),
     # The memory refusal names the Tasks still executing, read only when it refuses.
     COMPOSITION + "resource_estimates.py": ("ResourceGate", "run_refusal"),
-    COMPOSITION + "research_experiments.py": ("ResearchExperimentApplication", "listing"),
+    # Readable completed studies can add a notice about a possible holdout read.
+    COMPOSITION + "research_experiments.py": (
+        "ResearchExperimentApplication",
+        "listing holdout_query_cutoff",
+    ),
     COMPOSITION + "portfolio_operations_dispatch.py": (
         "PortfolioOperationsDispatch",
         "_execute_host",
@@ -169,6 +173,14 @@ PARTIAL_READERS = {
     COMPOSITION + "task_supervision.py": ("TaskSupervisor", "attention"),
     COMPOSITION + "upgrade_overview.py": ("", "upgrade_overview"),
     PREPARATION + "remediation.py": ("WorkspaceDataIssueApplication", "readback"),
+}
+
+
+# The public Task listing names unreadable records. The stopped summary withholds
+# the queued count when the listing is incomplete.
+PUBLIC_TASK_LISTINGS = {
+    (COMPOSITION + "task_operations.py", "execute", "operations"),
+    (COMPOSITION + "record_operations.py", "_stopped_summary", "host"),
 }
 
 
@@ -189,12 +201,8 @@ def _expected_readers():
         "bind_existing_data_workspace",
         "read_existing_tasks",
     ] = 1
-    # One public operation dispatch, not a canonical-record reader.
-    expected[
-        COMPOSITION + "task_operations.py",
-        "execute",
-        "public-TASKS",
-    ] = 1
+    for path, scope, _ in PUBLIC_TASK_LISTINGS:
+        expected[path, scope, "public-TASKS"] += 1
     return expected
 
 
@@ -227,11 +235,9 @@ def _record_reader_calls(sources, *, canonical=False):
             scope = ".".join(reversed(scope))
             action = node.func.attr
             if (
-                path == COMPOSITION + "task_operations.py"
-                and scope == "execute"
-                and action == "tasks"
+                action == "tasks"
                 and isinstance(node.func.value, ast.Name)
-                and node.func.value.id == "operations"
+                and (path, scope, node.func.value.id) in PUBLIC_TASK_LISTINGS
             ):
                 action = "public-TASKS"
             found[path, scope, action] += 1
@@ -263,6 +269,14 @@ def test_the_census_discovers_a_new_reader_and_a_strict_reader_changed_to_partia
     discovered = _record_reader_calls({"new_reader.py": fresh})
     assert discovered == Counter({("new_reader.py", "new_reader", "tasks"): 1})
     assert discovered - _expected_readers()
+
+    path = COMPOSITION + "record_operations.py"
+    projection = "def _stopped_summary(host):\n    return host.tasks()\n"
+    assert _record_reader_calls({path: projection}) == Counter(
+        {(path, "_stopped_summary", "public-TASKS"): 1}
+    )
+    canonical = projection.replace("host.tasks()", "registry.tasks()")
+    assert _record_reader_calls({path: canonical}) - _expected_readers()
 
 
 def test_canonical_task_parsers_cannot_bypass_stored_identity_validation():

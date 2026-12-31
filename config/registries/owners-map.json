@@ -23,6 +23,13 @@
       "folds_in": [],
       "note": "Consumers: PortfolioLedgerStore and the separate AdvancementLedgerStore, Portfolio update/advancement source sealing and readback, calibration preparation, the as-of grader and book-value replay. Private advancement roots stay private. Full LocalQAMarketSnapshot content and legacy records remain authoritative; parts change only storage."
     },
+    "filesystem path comparison": {
+      "description": "One filesystem path spelling for comparing names after resolving links.",
+      "covers": "Resolved drive and UNC paths used for containment and filesystem identity comparisons",
+      "owner": "alphalattice.kernel.files",
+      "defined_by": ["alphalattice.kernel.files.paths"],
+      "folds_in": []
+    },
     "workspace": {
       "description": "A workspace is the local root for durable research files and system records, providing the confined directory layout their owners use.",
       "covers": "paths, lock, persistence, databases, artifacts, checkpoints, writer lease, mutation gate",

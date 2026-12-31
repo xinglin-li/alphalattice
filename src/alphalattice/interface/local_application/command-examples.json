@@ -76,9 +76,14 @@
   "status": "BOOK_RISK"
  },
  "record list": {
-  "entries.0.title": "Compare two sample shares",
   "status": "RECORD",
-  "total": 1
+  "stopped_summary.pending_decisions": 1,
+  "stopped_summary.queued_tasks": 0,
+  "stopped_summary.read_with.pending_decisions": "decision list",
+  "stopped_summary.read_with.queued_tasks": "task list",
+  "stopped_summary.reasons_unrecorded": 0,
+  "stopped_summary.tries_without_verdict": 0,
+  "total": 0
  },
  "record show": {
   "state": "running",

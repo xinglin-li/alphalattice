@@ -29,6 +29,7 @@ from alphalattice.interface.local_application.goals import NEW_RESEARCH_SCOPE, i
 from alphalattice.interface.local_application.plain_agents import session_reads_only
 from alphalattice.interface.local_application.request_offers import split
 from alphalattice.interface.local_application.thin_cli import WORKSPACE_OPTION
+from alphalattice.kernel.files import resolved_path
 
 FIRST_USE: Final = "first-use prepare"
 CONTROLS: Final = "strategy-book controls"
@@ -158,7 +159,7 @@ def _as_tool(command: str, workspace: Path | None) -> dict[str, Any] | None:
             return None
     offer = _offer(step, given, seconds)
     named = before.get(WORKSPACE_OPTION)
-    if named and (workspace is None or Path(named).resolve() != workspace.resolve()):
+    if named and (workspace is None or resolved_path(Path(named)) != resolved_path(workspace)):
         offer["mcp_tool"]["arguments"]["workspace"] = named
     return offer
 

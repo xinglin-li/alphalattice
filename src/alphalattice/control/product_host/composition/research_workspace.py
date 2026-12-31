@@ -49,6 +49,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
     ScoreSourceMode,
 )
 from alphalattice.kernel.config import data_root
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import BLAKE3_PATTERN, is_blake3
 
 if TYPE_CHECKING:
@@ -794,7 +795,7 @@ def select_tryout_workspace(project: Path, requested: Path | None) -> Path:
     )
 
     parent = project / "workspaces"
-    if parent.resolve() != parent:
+    if resolved_path(parent) != path_spelling(parent):
         raise ResearchWorkspaceError("tryout.first_use_workspace")
     candidates = {
         int(suffix): path
@@ -811,7 +812,7 @@ def select_tryout_workspace(project: Path, requested: Path | None) -> Path:
     vacant: set[int] = set()
     for number in sorted(candidates, reverse=True):
         workspace = candidates[number]
-        if workspace.resolve() != workspace or not workspace.is_dir():
+        if resolved_path(workspace) != path_spelling(workspace) or not workspace.is_dir():
             continue
         manifest_path = workspace / RESEARCH_WORKSPACE_MANIFEST_NAME
         if not manifest_path.exists():

@@ -52,6 +52,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 from alphalattice.kernel.config import TERMINAL_SETUP_APP, data_root, mcp_client_app
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import ThreadWork, execution_port
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.storage import host_lease_held
 
 from . import answer_heads, call_span, cli_invocation, tool_forms, tool_lines
@@ -1471,7 +1472,7 @@ def serve_target(
     target = _serve_location(arguments, project, leaves)
     if reuse is not None and isinstance(target, tuple) and (answer := reuse(*target)) is not None:
         return answer
-    if installation.resolve().is_relative_to(project):
+    if resolved_path(installation).is_relative_to(path_spelling(project)):
         workspace = target[0] if isinstance(target, tuple) else project
         terminal = terminal_serve_command(workspace, port=arguments.get("port", 0))
         terminal += [

@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:f88103a0dc31834b74640830760252da6cc81fc3beb23bd1cc4c3265aab8514b",
+   "successor": "blake3:6f6ac46d68ce085d928534b0b9015ca118c41d940eadf48d6e8f2233845075df",
+   "change": "One owner in place of two, and records of an earlier spelling are read",
+   "reason": "A company that qualifies in the evening is asked for again after its wait, and a day planned while a list is being stored is told so"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:c9caa34b982c3d85614a4fcae6de1f8c429f5dd894fe8d2d8aadeec4dfb7faba",
+   "successor": "blake3:df6c6548fd06eba12bbdea90d2c03a043f595377234d06734fcd522f92fb9afc",
+   "change": "One owner in place of two, and records of an earlier spelling are read",
+   "reason": "A company that qualifies in the evening is asked for again after its wait, and a day planned while a list is being stored is told so"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:ea3c55d9677095e29dc8e4846460580525bab078d8f5104d91872f538fdfc653",
+   "successor": "blake3:660f89359692351f4e34ce6cc55c634572462eea8bc80457356fb026ed02f073",
+   "change": "One owner in place of two, and records of an earlier spelling are read",
+   "reason": "A company that qualifies in the evening is asked for again after its wait, and a day planned while a list is being stored is told so"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:1ba6c71a3a8017b11ac11f39ae927d1f03c7d5d9bd5285683f4bfe9d8b0d8104",
+   "successor": "blake3:87605319eef590e86f252db48aec4cb005cdfe2ce7deb0c2be0ff55fa952da84",
+   "change": "One owner in place of two, and records of an earlier spelling are read",
+   "reason": "A company that qualifies in the evening is asked for again after its wait, and a day planned while a list is being stored is told so"
+  }
+ ]
+}

@@ -66,6 +66,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
+from alphalattice.kernel.files import resolved_path
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
     PortfolioEvidenceReviewError,
@@ -104,7 +105,7 @@ def submit_agent_answer(
         assert request.bundle_directory is not None
         directory = Path(request.bundle_directory)
         origin = bundle_workspace_location(directory)
-        if origin is not None and origin.resolve() != self.review.workspace.resolve():
+        if origin is not None and resolved_path(origin) != resolved_path(self.review.workspace):
             bundle = self.roads.prepared_bundle(request.bundle_directory)
         if bundle is None:
             bundle = EvidenceReviewBundles(self.review).agent_bundle(request.bundle_directory)

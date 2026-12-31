@@ -35,6 +35,7 @@ from alphalattice.capabilities.domain_contracts.persistence import replace_with_
 from alphalattice.capabilities.domain_contracts.source_identity import (
     switched_source_identity,
 )
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     blake3_filename,
@@ -860,14 +861,16 @@ def sector_results_upgrade_family() -> Family:
                 path / "source" / "artifacts" for path in sorted(inputs.iterdir()) if path.is_dir()
             )
         for root in roots:
-            if not root.resolve().is_relative_to(workspace):
+            if not resolved_path(root).is_relative_to(path_spelling(workspace)):
                 raise SectorResearchError("sector_research.upgrade_path_invalid")
             yield SectorDevelopmentArtifactStore(root)
 
     def read_legacy(
         store: SectorDevelopmentArtifactStore, category: str, digest: str, identity: str
     ) -> dict[str, object]:
-        if not store._path(category, digest).resolve().is_relative_to(store.root.resolve()):
+        if not resolved_path(store._path(category, digest)).is_relative_to(
+            resolved_path(store.root)
+        ):
             raise SectorResearchError("sector_research.upgrade_path_invalid")
         return store._load_legacy(category, digest, identity)
 

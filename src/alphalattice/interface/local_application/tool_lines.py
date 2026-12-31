@@ -46,6 +46,7 @@ from alphalattice.interface.local_application.goals import whole_answers
 from alphalattice.interface.local_application.portfolio_research_fields import judge_file_name
 from alphalattice.interface.local_application.request_offers import STAND_IN, split
 from alphalattice.interface.local_application.thin_cli import WORKSPACE_OPTION
+from alphalattice.kernel.files import path_spelling, resolved_path
 
 SERVER: Final = "alphalattice"
 CALL_INVALID: Final = "local_client.call_invalid"
@@ -446,7 +447,7 @@ class Door(NamedTuple):
         would go elsewhere, or where it `waits` on and no binding keeps it there."""
         at = self.acting if said is None else Path(said)
         falls = self.default if self.bound or not waits else None
-        if at is None or (falls and at.resolve() == falls.resolve()):
+        if at is None or (falls and resolved_path(at) == resolved_path(falls)):
             return {}
         return {"workspace": str(at)}
 
@@ -611,7 +612,7 @@ def documents_read(
         if one is None or not one.document or not isinstance(value, str) or "\n" in value:
             continue
         if (file := _file_named(value, roots)) is not None:
-            if not any(file.is_relative_to(each.resolve()) for each in roots):
+            if not any(path_spelling(file).is_relative_to(resolved_path(each)) for each in roots):
                 return found, value
             from .client import _text  # lazy: a file-valued field, as a line reads it
 

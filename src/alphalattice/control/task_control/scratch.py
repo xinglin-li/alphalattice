@@ -14,6 +14,8 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 from uuid import UUID
 
+from alphalattice.kernel.files import path_spelling, resolved_path
+
 _CURRENT: ContextVar[Path | None] = ContextVar("task_scratch", default=None)
 _OWNER = "owner.json"
 _SCOPE_LOCK = Lock()
@@ -82,7 +84,11 @@ def _root(workspace: Path) -> Path:
 
 
 def _require_real(path: Path) -> None:
-    if path.is_symlink() or path.is_junction() or path.resolve(strict=True) != path:
+    if (
+        path.is_symlink()
+        or path.is_junction()
+        or resolved_path(path, strict=True) != path_spelling(path)
+    ):
         raise ValueError(f"task_scratch.path_redirected: {path}")
 
 

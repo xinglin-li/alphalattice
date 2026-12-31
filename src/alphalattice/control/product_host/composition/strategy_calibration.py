@@ -90,6 +90,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_package
 from alphalattice.investment.portfolio_strategy_lab.publication.artifacts import (
     PortfolioResearchArtifactStore,
 )
+from alphalattice.kernel.files import resolved_path
 from alphalattice.kernel.identity import blake3_from_filename
 
 PLAN_FIELDS = ("calibration_inputs",)
@@ -286,7 +287,7 @@ class StrategyCalibrationApplication:
         return value
 
     def _require_local_store(self) -> None:
-        if not self.store.root.resolve().is_relative_to(self.session.workspace.resolve()):
+        if not resolved_path(self.store.root).is_relative_to(resolved_path(self.session.workspace)):
             raise ValueError("portfolio_calibration.artifact_root_outside_workspace")
 
     def _source(

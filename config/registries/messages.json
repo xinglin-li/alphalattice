@@ -7382,13 +7382,15 @@
       }
     },
     "workspace_data_update.not_configured": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No list of companies is prepared here, so there is no daily update to plan; a question about companies by name needs none. A first use prepares a list and sets the update up: read `preparation show` and follow its next request, or, where no preparation has started, `preparation plan`, which acquires nothing.", "zh-CN": "这里没有准备过公司名单，因此没有每日更新可规划；按名称询问公司不需要名单。首次使用会准备一份名单并设好每日更新：请读取 `preparation show` 并按其中的下一步请求操作；若尚未开始准备，请用 `preparation plan`，它只做规划，不获取数据。"}},
+    "workspace_preparation.human_confirmation_required": {"owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [], "words": {"en": "Preparation needs the person's confirmation or a valid delegation. Read preparation controls and data issues. If you need their confirmation, ask in one line and send their clear yes with --asked and --person-said.", "zh-CN": "准备工作需要本人确认或有效授权。请查看准备设置和数据问题。如需本人确认，请用一句话询问，明确同意后用 --asked 传入问题，用 --person-said 传入本人的原话。"}},
+    "research_input.human_confirmation_required": {"owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [], "words": {"en": "The person confirms this input capture. Ask them in one line and, on a clear yes, send the same confirmation with --asked and --person-said.", "zh-CN": "这份输入收集需要本人确认。请用一句话询问。收到明确同意后，确认同一份计划，用 --asked 传入问题，用 --person-said 传入本人的原话。"}},
     "workspace_data_update.human_confirmation_required": {
       "owner": "alphalattice.control.data_platform",
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "This update plan needs a person's confirmation. Read the update plan for its confirmation request, then have a person confirm that exact plan before running it.",
-        "zh-CN": "这份数据更新计划需要由本人确认。请先查看计划中的确认请求，待本人确认这份计划后再运行。"
+        "en": "This update plan needs the person's confirmation. Ask them in one line. On a clear yes, confirm this plan with --asked set to the question you asked and --person-said set to their exact words.",
+        "zh-CN": "这份数据更新计划需要本人确认。请用一句话询问本人。收到明确同意后，确认同一份计划，并用 --asked 传入你提出的问题，用 --person-said 传入本人的原话。"
       }
     },
     "workspace_data_update.installed_binding_mismatch": {
@@ -7974,6 +7976,15 @@
       "words": {
         "en": "This study's input is not here: this workspace was restored from a backup, and a backup holds no study input. The study's results stand and read as before. A new study binds a new input, once the workspace has been prepared.",
         "zh-CN": "这项研究的输入数据不在此处：此工作区由备份恢复而来，而备份不包含研究的输入数据。这项研究的结果仍然有效，可照常查看。准备好工作区后，新的研究会绑定新的输入数据。"
+      }
+    },
+    "market_data_ops.universe_manifest_publish_pending.detail": {
+      "owner": "alphalattice.foundation.market_data_ops",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "AlphaLattice is storing the company list this request needs. You can send the same request again in a moment.",
+        "zh-CN": "AlphaLattice 正在存储此请求所需的公司名单。您可以稍后重新发送同一个请求。"
       }
     },
     "market_data_ops.backup_prices_newer.detail": {

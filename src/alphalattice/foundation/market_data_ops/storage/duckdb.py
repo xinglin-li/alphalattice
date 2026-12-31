@@ -1859,14 +1859,27 @@ class MarketDataRepository(WorkspaceRepository):
         if self._keeps_its_universe():
             yield None
             return
-        with world_reads.reading(self.path, with_market_tables=False, dated=True) as connection:
-            if connection is None:
-                yield None
-                return
-            workspace_id = world_reads.workspace(self.path)
-            if workspace_id is None:
-                raise ValueError("market_data_ops.universe_workspace_unmeasured")
-            yield connection, workspace_id
+        try:
+            with world_reads.reading(self.path, with_market_tables=False, dated=True) as connection:
+                if connection is None:
+                    yield None
+                    return
+                workspace_id = world_reads.workspace(self.path)
+                if workspace_id is None:
+                    raise ValueError("market_data_ops.universe_workspace_unmeasured")
+                yield connection, workspace_id
+        except world_tables.ManifestNotRegistered as error:
+            column = "revision_sha256" if error.by_revision else "manifest_id"
+            pending = market_snapshots.pending_table(self.path, "universe_manifest")
+            with self.database.read_transaction(bind_relations=False) as staged:
+                if table_columns(staged, "universe_manifest") and storage.first(
+                    staged.execute(
+                        f"SELECT 1 FROM {pending} WHERE {column} = ? LIMIT 1",
+                        [error.name],
+                    )
+                ):
+                    raise ValueError("market_data_ops.universe_manifest_publish_pending") from error
+            raise
 
     @property
     def readiness(self) -> WorkspaceReadinessRepository:
@@ -4087,6 +4100,22 @@ class MarketDataRepository(WorkspaceRepository):
     def _fetched(self, onboarding_id: str) -> OperationFiles:
         """What a list being taken in has fetched, in its folder."""
         return OperationFiles(known(world_reads.decisions(self.path).workspace_id), onboarding_id)
+
+    def settle_onboarding_files(self, onboarding_id: str, *, observed_at: datetime) -> None:
+        """Put unfinished listings with broken staging files back in the fetch queue."""
+
+        def requeue(companies: frozenset[str]) -> None:
+            units = tuple(
+                (item.listing_id, "PENDING", None, None)
+                for item in self.current_universe_onboarding_listings(onboarding_id)
+                if item.listing_id in companies and item.state in {"RAW_READY", "QUALITY_ELIGIBLE"}
+            )
+            if units:
+                self.update_current_universe_onboarding_listing(
+                    onboarding_id=onboarding_id, units=units, observed_at=observed_at
+                )
+
+        self._fetched(onboarding_id).settle(at_us=_us(observed_at), requeue=requeue)
 
     def stage_onboarding_batch(
         self,

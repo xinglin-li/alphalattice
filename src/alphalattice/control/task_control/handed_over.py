@@ -23,6 +23,7 @@ from typing import Any, Final
 
 from alphalattice.foundation.data_layer.table_rows import READS
 from alphalattice.foundation.data_layer.world_tables import SURFACE
+from alphalattice.kernel.files import path_spelling, resolved_path
 
 WORDS: Final = "WORDS"
 CODE: Final = "CODE"
@@ -82,7 +83,11 @@ def what_to_bring(name: str | None, workspace: Path) -> dict[str, Any] | None:
     if path.suffix.lower() in READS and not path.is_file():
         raise ValueError("table.file_missing")
     own = (workspace / "strategies").resolve()
-    if not path.is_absolute() or not path.is_file() or path.resolve().is_relative_to(own):
+    if (
+        not path.is_absolute()
+        or not path.is_file()
+        or resolved_path(path).is_relative_to(path_spelling(own))
+    ):
         return None
     if path.suffix.lower() not in READS:
         return _answer((CODE,))

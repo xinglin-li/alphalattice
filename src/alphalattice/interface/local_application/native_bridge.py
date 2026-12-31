@@ -67,6 +67,7 @@ from alphalattice.kernel.config import (
     PROJECT_DECLARATION_SCHEMA as PROJECT_DECLARATION_SCHEMA,
 )
 from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.files import resolved_path
 from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
@@ -351,7 +352,7 @@ class NativeResearchBinding:
             if any(
                 parent.is_symlink() or (os.name == "nt" and parent.is_junction())
                 for parent in parents
-            ) or not path.resolve().is_relative_to(project.resolve()):
+            ) or not resolved_path(path).is_relative_to(resolved_path(project)):
                 raise NativeBridgeError("native_bridge.binding_path_invalid")
             if not stat.S_ISREG(path.stat().st_mode):
                 raise NativeBridgeError("native_bridge.binding_path_invalid")
@@ -1394,7 +1395,7 @@ def readiness(
     failure: str | None = None
     try:
         declared = session_project(project, host)
-        if declared.resolve() != project.resolve():
+        if resolved_path(declared) != resolved_path(project):
             raise ValueError("native_bridge.project_mismatch")
     except (OSError, ValueError) as error:
         missing.append("project_declaration")
@@ -1589,7 +1590,7 @@ def _codex_trust_level(layers: list[CodexLayer], root: Path) -> tuple[str | None
         projects = layer.get(rules.projects_key)
         for key, entry in projects.items() if isinstance(projects, dict) else ():
             matches = key == str(root) or (
-                os.name == "nt" and os.path.normcase(os.path.realpath(key)) == folded
+                os.name == "nt" and os.path.normcase(resolved_path(key)) == folded
             )
             if matches and isinstance(entry, dict) and isinstance(entry.get(rules.trust_key), str):
                 return str(entry[rules.trust_key]), path

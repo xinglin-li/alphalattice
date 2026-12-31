@@ -34,6 +34,7 @@ from collections.abc import Callable, Mapping
 from datetime import date
 from importlib.machinery import ModuleSpec
 from io import BufferedReader
+from pathlib import Path
 from types import FrameType, TracebackType
 from typing import Any
 
@@ -165,7 +166,7 @@ class Strategy:
 
     def __init__(self, params: Mapping[str, Any]) -> None:
         """Confine this process, load the runtime and then the file's own bytes."""
-        scratch = os.path.realpath(params["scratch"])
+        scratch = os.fspath(Path(params["scratch"]).resolve())
         confine(scratch, params["lease"])
         zoneinfo.reset_tzpath(to=())  # the pinned tzdata, never the system's own files
         sources = Sources({f"{_MODULE}.py": base64.b64decode(params["source"])})

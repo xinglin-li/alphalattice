@@ -23,6 +23,7 @@ from alphalattice.foundation.data_layer.named_files import (
     staged,
 )
 from alphalattice.foundation.data_layer.upgrade import PROGRESS, Family, workspace_files
+from alphalattice.kernel.files import path_spelling, resolved_path
 
 CLOSURE: Final = Path("artifacts", "feature-panel", "closure")
 """A workspace's own closure root, under its folder."""
@@ -74,7 +75,7 @@ def _root(workspace: Path) -> Path | None:
             raise ValueError(f"workspace closure root is an alias: {where}")
         if not where.is_dir():
             return None
-    if not where.resolve().is_relative_to(workspace.resolve()):
+    if not resolved_path(where).is_relative_to(resolved_path(workspace)):
         raise ValueError(f"workspace closure root is an alias: {where}")
     return where
 
@@ -89,7 +90,11 @@ def _members(workspace: Path) -> Iterator[tuple[Path, Path]]:
     for path in workspace_files(root):
         if staged(path.name):
             continue
-        if path.is_symlink() or path.is_junction() or not path.resolve().is_relative_to(inside):
+        if (
+            path.is_symlink()
+            or path.is_junction()
+            or not resolved_path(path).is_relative_to(path_spelling(inside))
+        ):
             raise ValueError(f"workspace closure file is an alias: {path}")
         yield root, path
 

@@ -84,6 +84,7 @@ from alphalattice.foundation.market_data_ops.storage.universe_workspace import (
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.files import resolved_path
 from alphalattice.markets import MARKETS
 
 from . import corrections, issuers, market_snapshots, own_record_rows, price_basis
@@ -465,11 +466,9 @@ def _log_connection(root: Path | None = None) -> Iterator[sqlite3.Connection | N
     held = host[0] if host is not None else history.holding()
     if held is not None:
         with held.reading() as con:
-            if (
-                root is None
-                or Path(con.execute("PRAGMA database_list").fetchone()[2]).resolve()
-                == (root / "machine" / "log.sqlite").resolve()
-            ):
+            if root is None or resolved_path(
+                Path(con.execute("PRAGMA database_list").fetchone()[2])
+            ) == resolved_path(root / "machine" / "log.sqlite"):
                 yield con
                 return
     root = root or history.data_root()
@@ -780,6 +779,20 @@ def admit_universe_manifest(manifest: Any, workspace_id: str) -> str:
     return set_id
 
 
+class ManifestNotRegistered(ValueError):
+    """A named manifest has no world definition at this read."""
+
+    def __init__(self, name: str, *, by_revision: bool = False) -> None:
+        """Keep the exact list reference for the workspace publication check."""
+        self.name = name
+        self.by_revision = by_revision
+        super().__init__(
+            "workspace manifest revision is missing or ambiguous"
+            if by_revision
+            else "workspace manifest does not exist or is ambiguous"
+        )
+
+
 @_on_a_surface
 def load_universe_manifest(
     manifest_id: str, cutoff_us: int, *, workspace_id: str, connection: Any = None
@@ -792,6 +805,8 @@ def load_universe_manifest(
         " AND json_extract(v.spec, '$.manifest_id') = ?",
         (workspace_id + "/", manifest_id),
     )
+    if not found:
+        raise ManifestNotRegistered(manifest_id)
     if len(found) != 1:
         raise ValueError("workspace manifest does not exist or is ambiguous")
     manifest, universe = _frozen_manifest(found[0][0])
@@ -963,6 +978,8 @@ def load_universe_manifest_revision(
         " AND json_extract(v.spec, '$.revision_sha256') = ?",
         (workspace_id + "/", manifest_revision),
     )
+    if not rows:
+        raise ManifestNotRegistered(manifest_revision, by_revision=True)
     if len(rows) != 1:
         raise ValueError("workspace manifest revision is missing or ambiguous")
     return load_universe_manifest(

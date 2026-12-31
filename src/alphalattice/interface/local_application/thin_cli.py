@@ -73,6 +73,7 @@ from alphalattice.kernel.door import (
 from alphalattice.kernel.door import (
     request_bytes,
 )
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import (
     RACY_SECONDS,
     FileDigestTrust,
@@ -543,7 +544,7 @@ def host_endpoint_paths(root: Path, workspace: Path) -> tuple[Path, Path, Path]:
 def _endpoint_path(root: Path, key: str) -> Path:
     folder = root.resolve() / "machine" / ENDPOINT_FOLDER
     path = folder / f"{key}.json"
-    if path.is_symlink() or not path.resolve().is_relative_to(folder):
+    if path.is_symlink() or not resolved_path(path).is_relative_to(path_spelling(folder)):
         raise ValueError("local_client.connection_path_escapes_workspace")
     return path
 
@@ -735,7 +736,9 @@ def read_host_endpoint(path: Path, *, workspace: Path | None = None) -> dict[str
         )
     except KeyError:
         raise ValueError("local_client.connection_unreadable") from None
-    if workspace is not None and Path(record["workspace"]).resolve() != workspace.resolve():
+    if workspace is not None and resolved_path(Path(record["workspace"])) != resolved_path(
+        workspace
+    ):
         raise ValueError("local_client.connection_unreadable")
     return dict(record)
 

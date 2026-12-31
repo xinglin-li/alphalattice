@@ -41,6 +41,7 @@ from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.project_instructions import Work, look_behind
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import blake3_filename, canonical_hash
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
@@ -165,7 +166,7 @@ def execute(
                 bundle_directory = str(target)
             if request.bundle_directory is None:
                 resolved = Path(bundle_directory).resolve()
-                if not resolved.is_relative_to(workspace.resolve()):
+                if not path_spelling(resolved).is_relative_to(resolved_path(workspace)):
                     return refused("agent_bundle.directory_not_normalized")
                 bundle_directory = str(resolved)
             # A role's view of the date's positions, its floor or review route.

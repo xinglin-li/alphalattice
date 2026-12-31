@@ -15,8 +15,10 @@ from alphalattice.foundation.data_layer.history_runtime import (
     catalog_session,
     define,
     store,
+    workspace_folder_key,
 )
 from alphalattice.foundation.data_layer.log import LogSetEvent, uuid7
+from alphalattice.kernel.files import resolved_path
 
 _VALIDATION_TYPE: Final = "protected_validation_receipt"
 
@@ -85,7 +87,8 @@ def write_validation_receipts(
                 "the Host's validation store is unavailable", code="data_layer.history_unavailable"
             )
         if upgrade_owner is not None and (
-            log is not upgrade_owner[0] or Path(root).resolve() != upgrade_owner[1].resolve()
+            log is not upgrade_owner[0]
+            or resolved_path(Path(root)) != resolved_path(upgrade_owner[1])
         ):
             raise DataError("upgrade owns another data root", code="upgrade.refused")
         if not log.read(
@@ -276,7 +279,7 @@ def validation_workspace(folder: Path) -> str:
         )
     rows = log.read(
         "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
-        (str(folder.resolve()),),
+        (workspace_folder_key(folder),),
     )
     if len(rows) != 1:
         raise DataError(

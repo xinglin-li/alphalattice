@@ -50,6 +50,7 @@ from alphalattice.foundation.data_layer.log import (
     read_committed_log,
     uuid7,
 )
+from alphalattice.kernel.files import resolved_path
 
 _EPOCH: Final = datetime.fromtimestamp(0, UTC)
 FORMAT: Final = "alphalattice.record.v1"
@@ -471,7 +472,7 @@ def _log(root: Path) -> Iterator[sqlite3.Connection | None]:
     """The log of `root` as it is on the disk, the open Host's batch written out first: what is
     recorded meanwhile waits for no reader, and one statement sees one moment."""
     log = holding()
-    if log is not None and log._root.resolve() == root.resolve():
+    if log is not None and resolved_path(log._root) == resolved_path(root):
         log.flush()
     if (root / "machine" / "log.sqlite").is_file():
         with read_committed_log(root) as con:

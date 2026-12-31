@@ -1236,6 +1236,14 @@ def test_a_plan_whose_day_keeps_changing_is_refused_by_name(tmp_path, monkeypatc
     same = {k: getattr(asked, k) for k in ("operation", "strategy_package_id", "observed_through")}
     assert refused["next_requests"] == {"plan": same}
 
+    publish_pending = "market_data_ops.universe_manifest_publish_pending"
+    preparing_list = Mock(side_effect=ValueError(publish_pending))
+    waiting = research_update_automation.dated_plan(preparing_list, asked, day.app.clock())
+    assert (waiting["status"], waiting["failure_code"]) == ("REFUSED", publish_pending)
+    assert "storing the company list" in waiting["detail"] and "in a moment" in waiting["detail"]
+    assert waiting["next_requests"] == {"plan": same}
+    preparing_list.assert_called_once_with("chosen-package", date(2026, 10, 1))
+
 
 @pytest.mark.proves("product_host.a_day_its_worker_left_unfinished_goes_on")
 @pytest.mark.parametrize("opened", [False, True], ids=["read-as-stopped", "just-opened"])

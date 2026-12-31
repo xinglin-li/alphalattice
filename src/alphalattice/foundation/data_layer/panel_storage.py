@@ -73,6 +73,7 @@ from alphalattice.foundation.data_layer.panel_catalog import (
 from alphalattice.foundation.data_layer.panels import panel_files
 from alphalattice.foundation.data_layer.root import MappedBody, mapped_body
 from alphalattice.kernel import storage
+from alphalattice.kernel.files import resolved_path
 from alphalattice.kernel.identity import (
     Stamp,
     blake3_from_filename,
@@ -1009,7 +1010,7 @@ class PanelPathEscape(ValueError):
 
 def _legacy_panel_path(resolver: ArtifactResolver, content_hash: str) -> Path:
     path = resolver._feature_panel_chunk_path(content_hash)
-    if not path.resolve().is_relative_to(resolver.root.parent.resolve()):
+    if not resolved_path(path).is_relative_to(resolved_path(resolver.root.parent)):
         raise PanelPathEscape(f"Panel part {content_hash} escapes its workspace")
     return path
 

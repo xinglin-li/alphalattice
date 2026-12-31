@@ -22,7 +22,13 @@ from uuid import uuid4
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer.asking import WAIT_SECONDS
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.files import DURABLE_REPLACE_DELAYS, publish_new, retry_held
+from alphalattice.kernel.files import (
+    DURABLE_REPLACE_DELAYS,
+    path_spelling,
+    publish_new,
+    resolved_path,
+    retry_held,
+)
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -73,7 +79,7 @@ def staged(folder: Path, *, parquet: bool) -> Iterator[Table]:
     name = f"table-{utc_now():%Y%m%dT%H%M%S%f}.{'parquet' if parquet else 'csv'}"
     table = Table(folder / f".{name}.partial", folder / name)
     try:
-        if folder.resolve() != folder:
+        if resolved_path(folder) != path_spelling(folder):
             raise DataError(
                 "the workspace's output/taken is a link, or stands in one, so nothing was written;"
                 " make it a plain folder",

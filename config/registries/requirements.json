@@ -908,6 +908,13 @@
       "layer": "contract",
       "seconds": 1
     },
+    "architecture.folder_comparisons_use_the_kernel": {
+      "description": "A folder comparison uses one filesystem path spelling when Windows retains the extended prefix after resolving a path.",
+      "owner": "devtools.architecture",
+      "layer": "integration",
+      "lower_layer": "The source scan checks the real product callers. Its specimens exercise raw containment, equality and resolution.",
+      "seconds": 6
+    },
     "architecture.host_composition_contains_only_existing_files": {
       "description": "The Host composition directory matches its recorded file list so new functions belong in their own packages.",
       "owner": "devtools.architecture",
@@ -8175,6 +8182,13 @@
       "layer": "integration",
       "seconds": 3,
       "lower_layer": "It calls the actual workspace repository, whose import reaches the integration-only DuckDB backend."
+    },
+    "market_data_ops.manifest_reads_wait_for_publication": {
+      "description": "A reader sees a published company list whole, and an exact list still being stored asks the caller to send the same request again.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The reader must traverse a committed workspace list and the actual catalog publication boundary."
     },
     "market_data_ops.manifest_retirement_batches_exact_receipts": {
       "description": "Retirement keeps a local header containing a legacy value and moves matching headers with a fixed statement count.",

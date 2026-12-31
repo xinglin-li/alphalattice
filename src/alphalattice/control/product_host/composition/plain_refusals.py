@@ -639,6 +639,8 @@ def explain(
                 "names its units and their states."
             ),
         }
+    if base == "market_data_ops.universe_manifest_publish_pending":
+        return refusal_words(code)
     if base == "goal.goal_id_required":
         invocation = join(["goal", "show", "<id>"], shell())
         return {"detail": str(worded("goal.goal_id_required.detail")).format(command=invocation)}

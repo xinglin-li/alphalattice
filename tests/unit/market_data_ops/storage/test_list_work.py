@@ -24,6 +24,9 @@ def failed(
     ("company", "wait", "again"),
     [
         pytest.param(failed(1), None, (None, None), id="an-attempt-left"),
+        pytest.param(
+            failed(1)._replace(updated_us=7), None, None, id="same-observation-keeps-the-attempt"
+        ),
         pytest.param(failed(1), WAIT, (None, None), id="an-attempt-left-spares-the-wait"),
         pytest.param(failed(2), None, None, id="no-attempt-left"),
         pytest.param(failed(2), WAIT, WAIT, id="a-wait-that-passed"),
@@ -36,12 +39,12 @@ def test_a_failed_company_has_its_attempts_and_one_more_for_each_wait(
     company: Company, wait: tuple[str, int] | None, again: tuple[object, object] | None
 ) -> None:
     grants = {} if wait is None else {"l1": wait}
-    found = tried_again([company], maximum_attempts=2, never=(), grants=grants)
+    found = tried_again([company], maximum_attempts=2, never=(), grants=grants, at_us=7)
     assert found == ([] if again is None else [("l1", *again)])
 
 
 @pytest.mark.parametrize("code", ("data.never", None))
 def test_a_failure_that_no_try_mends_is_never_tried_again(code: str | None) -> None:
-    rules = {"maximum_attempts": 2, "grants": {"l1": WAIT}}
+    rules = {"maximum_attempts": 2, "grants": {"l1": WAIT}, "at_us": 7}
     assert tried_again([failed(0, code)], never=("data.never",), **rules) == []
     assert tried_again([failed(0)], never=("data.never",), **rules) == [("l1", None, None)]

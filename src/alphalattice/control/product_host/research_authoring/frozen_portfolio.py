@@ -93,6 +93,7 @@ from alphalattice.investment.risk_research.surfaces.returns import (
     CausalRiskReturnReader,
     RiskReturnArtifactStore,
 )
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     blake3_filename,
@@ -167,7 +168,7 @@ def risk_return_surface(
         if live_returns is None
         else (live_returns[0] / relative,)
     )
-    if len(matches) != 1 or not matches[0].resolve().is_relative_to(workspace.resolve()):
+    if len(matches) != 1 or not resolved_path(matches[0]).is_relative_to(resolved_path(workspace)):
         raise ValueError("frozen_portfolio.return_surface_unresolved")
     source_root = matches[0].parents[3]
     surface = RiskReturnArtifactStore(source_root).load_manifest(return_hash)
@@ -250,7 +251,7 @@ def prepare_frozen_portfolio_authority(
     study of a promoted study's own component prepares the one book drafted from it.
     """
     workspace = workspace.resolve()
-    if not output_root.resolve().is_relative_to(workspace):
+    if not resolved_path(output_root).is_relative_to(path_spelling(workspace)):
         raise ValueError("frozen_portfolio.output_outside_workspace")
     bundle = read_factor_bundle(workspace, request.input_binding_hash)
     source, artifacts = factor_input_paths(workspace, request.input_binding_hash)

@@ -59,6 +59,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.finalization imp
     ProtectedPackageInspector,
 )
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.files import resolved_path
 from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_from_filename
 
 
@@ -243,7 +244,7 @@ def validation_upgrade_family(workspace_id: Callable[[Path], str | None]) -> Fam
                 paths = []
             values = []
             for path in paths:
-                if not path.resolve().is_relative_to(workspace.resolve()):
+                if not resolved_path(path).is_relative_to(resolved_path(workspace)):
                     raise ProtectedValidationGateError("protected_validation.upgrade_path_invalid")
                 key = blake3_from_filename(path.stem)
                 if key is None:

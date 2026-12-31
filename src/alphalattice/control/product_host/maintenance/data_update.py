@@ -183,6 +183,7 @@ from alphalattice.foundation.research_foundation.contracts import (
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.kernel import storage
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import integrity_blake3_canonical
 from alphalattice.markets import MARKETS, Market, market_file
 from alphalattice.markets import market as market_named
@@ -277,7 +278,7 @@ def _confined_workspace(root: Path) -> Path:
         "runtime",
     ):
         try:
-            (root / name).resolve().relative_to(root)
+            resolved_path(root / name).relative_to(path_spelling(root))
         except ValueError as error:
             raise ValueError("workspace_data_update.path_escapes_workspace") from error
     if not (root / "market-data.duckdb").is_file():

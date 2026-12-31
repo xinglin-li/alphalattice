@@ -1637,7 +1637,10 @@ def dated_plan(
         code = str(error)
         if code == "research_update.target_before_publication":
             return {**refused(code), "next_requests": latest}
-        if code == "research_update.day_changing":
+        if code in {
+            "research_update.day_changing",
+            "market_data_ops.universe_manifest_publish_pending",
+        }:
             fields = {k: getattr(request, k) for k in ("observed_through", "positions_date")}
             same = {**offer, **{k: v for k, v in fields.items() if v is not None}}
             return {**refused(code), "next_requests": {"plan": same}}

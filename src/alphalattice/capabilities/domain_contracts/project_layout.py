@@ -43,7 +43,7 @@ from alphalattice.capabilities.domain_contracts.runtime_resources import (
 )
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.files import replace_with_retry
+from alphalattice.kernel.files import path_spelling, replace_with_retry, resolved_path
 from alphalattice.kernel.identity import verified_install_file
 
 
@@ -451,6 +451,7 @@ def _refuse_redirected_appdata() -> None:
 
 def workspace_in_project(workspace: Path, project: Path) -> bool:
     """Whether the resolved workspace is strictly inside the resolved agent project."""
+    workspace, project = path_spelling(workspace), path_spelling(project)
     return workspace != project and workspace.is_relative_to(project)
 
 
@@ -460,12 +461,12 @@ def project_data_root(workspace: Path, project: Path) -> Path | None:
     project itself nor inside that root) and the root is reached through no link; else None,
     and the ordinary default applies."""
     project = project.resolve()
-    target = workspace.resolve()
+    target = resolved_path(workspace)
     local = project / "alphalattice-data"
     if (
         workspace_in_project(target, project)
-        and not target.is_relative_to(local)
-        and local.resolve() == local
+        and not target.is_relative_to(path_spelling(local))
+        and resolved_path(local) == path_spelling(local)
     ):
         return local
     return None
@@ -487,7 +488,9 @@ def _record_path(project: Path, *paths: Path) -> Path:
     """
     path = project / RESEARCH_WORKSPACE_RECORD
     linked = (p for p in (path.parent, path, *paths) if p.is_symlink() or p.is_junction())
-    if next(linked, None) is not None or not path.resolve().is_relative_to(project):
+    if next(linked, None) is not None or not resolved_path(path).is_relative_to(
+        path_spelling(project)
+    ):
         raise ValueError(RECORD_UNREADABLE)
     return path
 
@@ -507,7 +510,7 @@ def record_research_workspace(project: Path, workspace: Path) -> None:
     except ValueError:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    named = workspace.relative_to(project).as_posix()
+    named = path_spelling(workspace).relative_to(path_spelling(project)).as_posix()
     staged.write_text(json.dumps({"schema": _RECORD_SCHEMA, "workspace": named}), "utf-8")
     replace_with_retry(staged, path)  # whole or absent; each reader checks its completion
     keep_release_files(project)

@@ -10,7 +10,7 @@ from uuid import UUID
 import pytest
 
 from alphalattice.interface.local_application import mcp_stdio, tool_lines
-from alphalattice.interface.local_application.cli_contract import command
+from alphalattice.interface.local_application.cli_contract import command, refusal_words
 from alphalattice.interface.local_application.tool_lines import Door, as_call, turned
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/tool_lines.py"
@@ -264,6 +264,17 @@ def test_a_reviews_question_is_relayed_by_one_call() -> None:
         "person_confirmation.words": "the person, in their own words",
     }
     assert _sent(alone)[1]["person_confirmation"] == {"question": "Who reads?"}
+    codes = (
+        "workspace_data_update.human_confirmation_required",
+        "workspace_preparation.human_confirmation_required",
+        "research_input.human_confirmation_required",
+        "feature_extension.human_confirmation_required",
+        "feature_input.human_confirmation_required",
+    )
+    for code in codes:
+        detail = refusal_words(code)["detail"]
+        assert "--asked" in detail and "--person-said" in detail, code
+    assert not refusal_words(codes[0]).get("next_requests")
 
 
 @pytest.mark.proves("local_application.a_next_step_is_the_call_that_takes_it")

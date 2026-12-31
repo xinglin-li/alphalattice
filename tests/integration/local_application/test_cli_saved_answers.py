@@ -90,6 +90,27 @@ def test_a_request_a_listed_item_offers_is_followed(tmp_path: Path, fake_host, c
     assert templates["portfolio-draft"]["command"].endswith(
         " " + join(["--candidate", "<candidate_id>"], shell())
     )
+
+    plan = "blake3:" + "1" * 64
+    confirm = {"operation": "DATA_CHANGE_CONFIRM", "update_plan_hash": plan}
+    membership = {
+        "status": "CONFIRMATION_REQUIRED",
+        "change": {"action": "UNIVERSE"},
+        "next_requests": {"confirm": confirm},
+    }
+    assert request_problem(confirm) is None
+    assert client._next_commands(membership, tmp_path) is None
+    confirmations = client._next_commands(membership, tmp_path, left=True)
+    assert confirmations is not None
+    relay = confirmations["confirm"]
+    assert relay["choose"] == ["person_confirmation.question", "person_confirmation.words"]
+    for flag, value in (
+        ("--plan", plan),
+        ("--asked", "<question as asked>"),
+        ("--person-said", "<person_confirmation: their words>"),
+    ):
+        assert join([flag, value], shell()) in relay["command"]
+
     saved.write_text(json.dumps(answer), encoding="utf-8")
     ask = argparse.Namespace(from_response=saved, action="portfolio-draft", file=None)
     with pytest.raises(client.LocalResearchClientError, match="needs_choice:candidate_id"):

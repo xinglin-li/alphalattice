@@ -126,6 +126,7 @@ from alphalattice.foundation.market_data_ops.storage import market_snapshots, wo
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel import clock, storage
 from alphalattice.kernel.execution import execution_port
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
     FileDigestTrust,
@@ -194,7 +195,7 @@ def confined(root: Path, relative: str) -> Path:
         AuthoringError: Path is absolute or resolves outside the workspace.
     """
     path = (root / relative).resolve()
-    if Path(relative).is_absolute() or not path.is_relative_to(root.resolve()):
+    if Path(relative).is_absolute() or not path_spelling(path).is_relative_to(resolved_path(root)):
         raise AuthoringError("research_experiment.path_escapes_workspace")
     return path
 
@@ -736,7 +737,7 @@ def factor_input_baseline(binding_hash: str) -> str:
 def _released_name(inputs: Path, path: Path) -> str:
     """The name a 0.2.7 cleanup's receipt gives a released input file: its workspace path under
     `research-inputs/`, whichever store the binding is read from now."""
-    return "research-inputs/" + path.relative_to(inputs.resolve()).as_posix()
+    return "research-inputs/" + path_spelling(path).relative_to(resolved_path(inputs)).as_posix()
 
 
 def _inputs_root(workspace: Path, binding_hash: str) -> inputs.InputPath:
@@ -784,7 +785,9 @@ def _copy_input(workspace: Path, source: Path, target: Path) -> Sealed | None:
     A private copy carries its writer's seal. A link shares its source and is proved on read."""
 
     target.parent.mkdir(parents=True, exist_ok=True)
-    if source.suffix == ".parquet" and source.resolve().is_relative_to(workspace.resolve()):
+    if source.suffix == ".parquet" and resolved_path(source).is_relative_to(
+        resolved_path(workspace)
+    ):
         try:
             os.link(source, target)
             return None
@@ -1141,7 +1144,7 @@ def _bind_factor_inputs(
     documents |= _documents(source, store.files, OUTCOMES_PLACE, names)
     logical_files = _logical_files(source, panel_snapshot_hash) if include_alpha_handoff else {}
     documents |= logical_files
-    sources = {p.resolve().relative_to(source).as_posix(): p for p in paths}
+    sources = {resolved_path(p).relative_to(path_spelling(source)).as_posix(): p for p in paths}
     universe = str(panel["safe_summary"]["lineage"]["manifest_revision"])
     parent = confined(workspace, "research-inputs")
     parent.mkdir(parents=True, exist_ok=True)

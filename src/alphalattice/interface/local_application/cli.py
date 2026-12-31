@@ -159,6 +159,7 @@ from alphalattice.interface.local_application.thin_cli import (
     workspace_absent,
 )
 from alphalattice.kernel.config import TERMINAL_REVIEW_APP, agent_app
+from alphalattice.kernel.files import resolved_path
 
 if TYPE_CHECKING:
     from alphalattice.interface.local_application import client
@@ -2747,9 +2748,13 @@ def _workspace(
         raise error
     intended = bundle_workspace(directory)
     selected = named if named is not None else bound
-    if intended is not None and selected is not None and intended.resolve() != selected.resolve():
+    if (
+        intended is not None
+        and selected is not None
+        and resolved_path(intended) != resolved_path(selected)
+    ):
         assert directory is not None
-        reopened_place = selected.resolve() in directory.resolve().parents
+        reopened_place = resolved_path(selected) in resolved_path(directory).parents
         if (defer_bundle_check and reopened_place) or (
             review_bundle and _owns_reopened_bundle(directory, selected, intended)
         ):

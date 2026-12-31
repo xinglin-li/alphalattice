@@ -62,6 +62,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
 from alphalattice.kernel.execution import execution_port
+from alphalattice.kernel.files import resolved_path
 
 
 class PortfolioOperationsSessions(_PortfolioOperationsCore):
@@ -203,7 +204,9 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
         for project in projects:
             with suppress(NativeBridgeError, OSError):
                 binding = NativeResearchBinding.read(project, session=session)
-                if binding is not None and binding.workspace.resolve() == workspace.resolve():
+                if binding is not None and resolved_path(binding.workspace) == resolved_path(
+                    workspace
+                ):
                     return project, binding
         return None
 
@@ -213,7 +216,7 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
         with suppress(NativeBridgeError):
             projects.add(session_project(workspace.resolve(), session[0]))
         return any(
-            binding.workspace.resolve() == workspace.resolve() and binding.serves(session)
+            resolved_path(binding.workspace) == resolved_path(workspace) and binding.serves(session)
             for project in projects
             for binding in NativeResearchBinding.bindings(project)
         )

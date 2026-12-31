@@ -34,6 +34,7 @@ from alphalattice.interface.local_application.thin_cli import (
     connect_current_host,
 )
 from alphalattice.kernel.config import agent_app
+from alphalattice.kernel.files import path_spelling, resolved_path
 
 LATE_HOST_PROBE_SECONDS: Final = 3.0
 """Bound one listener check after an answer misses its deadline."""
@@ -117,7 +118,7 @@ def workspace_absence_recovery(absence: WorkspaceAbsence, detail: str) -> tuple[
         ), choice
     root = project / "workspaces"
     with suppress(OSError, RuntimeError):
-        if root.resolve() == root:
+        if resolved_path(root) == path_spelling(root):
             folders = sorted(
                 str(folder)
                 for folder in root.iterdir()
@@ -188,7 +189,11 @@ def standing_workspaces(project: Path) -> list[Path]:
     own record, whose file goes by a manifest's name."""
     root = project.resolve()
     beside = root / "workspaces"
-    folders = [root, *_folders(root), *(_folders(beside) if beside.resolve() == beside else ())]
+    folders = [
+        root,
+        *_folders(root),
+        *(_folders(beside) if resolved_path(beside) == path_spelling(beside) else ()),
+    ]
     return [
         one
         for one in folders
@@ -202,7 +207,7 @@ def holds_its_manifest(folder: Path) -> bool:
     """Whether no link leads to the folder or to its manifest, which says where its data is; one
     that is not made yet is reached by none."""
     manifest = folder / RESEARCH_WORKSPACE_MANIFEST_NAME
-    return manifest.resolve() == manifest
+    return resolved_path(manifest) == path_spelling(manifest)
 
 
 def _folders(folder: Path) -> list[Path]:

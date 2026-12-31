@@ -36,6 +36,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
     PortfolioExecutionProgram,
     PortfolioResearchResult,
 )
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_filename, blake3_from_filename
 
 if TYPE_CHECKING:
@@ -1698,7 +1699,7 @@ def portfolio_results_upgrade_family(holder: Callable[[Path], str | None]) -> Fa
                         or path.parents[2].name != "portfolio-strategy-lab"
                     ):
                         continue
-                    if not path.resolve().is_relative_to(workspace):
+                    if not resolved_path(path).is_relative_to(path_spelling(workspace)):
                         raise ValueError("portfolio_application.upgrade_path_invalid")
                     namespace = path.parent.parent.name
                     if namespace not in {PUBLIC_NAMESPACE, PENDING_FINALIZATION_NAMESPACE}:

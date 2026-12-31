@@ -2553,7 +2553,7 @@ alphalattice record judge '--word=<adopted or redo or dropped, as they said>' \
 
 - 适用情形 — 在打开具体记录前，先检索已保存的研究条目。
 - 其他情形 — 查看正在运行的工作，用 `task list`。
-- 后续步骤 — 用 `record list --state stopped` 查看已停止或长期未更新的研究。用 `record show <id>` 查看每项研究的原因和尝试记录。列表还会统计排队任务和待定事项，并给出查看命令。
+- 后续步骤 — 用 `record list --state stopped` 查看已停止或长期未更新的研究。用 `record show <id>` 查看每项研究的原因和尝试记录。汇总统计排队任务、待定事项、没有结论的尝试和未记录原因的条目，并给出前三项的查看命令。任务或事项列表不完整时，相应的计数为 null。
 
 **示例**
 
@@ -2565,9 +2565,14 @@ alphalattice record list --state stopped
 
 ```json
 {
-  "entries.0.title": "Compare two sample shares",
   "status": "RECORD",
-  "total": 1
+  "stopped_summary.pending_decisions": 1,
+  "stopped_summary.queued_tasks": 0,
+  "stopped_summary.read_with.pending_decisions": "decision list",
+  "stopped_summary.read_with.queued_tasks": "task list",
+  "stopped_summary.reasons_unrecorded": 0,
+  "stopped_summary.tries_without_verdict": 0,
+  "total": 0
 }
 ```
 

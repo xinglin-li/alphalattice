@@ -111,6 +111,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
     render_decision_update,
     workbook_execution_words,
 )
+from alphalattice.kernel.files import resolved_path
 from alphalattice.markets import Market
 from alphalattice.markets import market as venue_of
 
@@ -474,7 +475,9 @@ class PortfolioUpdateApplication:
         if (
             value.strategy != package_id
             or value.runs_bytes != binding.strategy_package_hash
-            or not self.store.root.resolve().is_relative_to(self.session.workspace.resolve())
+            or not resolved_path(self.store.root).is_relative_to(
+                resolved_path(self.session.workspace)
+            )
         ):
             raise ValueError("portfolio_update.checkpoint_binding_mismatch")
         if current:

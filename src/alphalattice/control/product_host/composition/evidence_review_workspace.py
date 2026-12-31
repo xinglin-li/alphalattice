@@ -56,6 +56,7 @@ from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
 from alphalattice.evidence.alternative_evidence.sources.recorded import (
     RecordedEvidenceDocument,
 )
+from alphalattice.kernel.files import path_spelling
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import (
     AdmittedListingTickerAuthority,
@@ -567,7 +568,7 @@ def _confined(root: Path, relative_path: str) -> Path:
     relative = _relative(relative_path, "evidence_review.artifact_path_invalid")
     path = (root / Path(*relative.parts)).resolve()
     try:
-        path.relative_to(root)
+        path_spelling(path).relative_to(path_spelling(root))
     except ValueError as error:
         raise ResearchWorkspaceError("evidence_review.artifact_escapes_workspace") from error
     if not path.exists():

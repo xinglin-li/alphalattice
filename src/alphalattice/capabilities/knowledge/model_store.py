@@ -70,6 +70,7 @@ from alphalattice.capabilities.knowledge.hybrid_contracts import (
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.config import data_root, pinned_root
 from alphalattice.kernel.egress import EgressPort, EgressTransportError, HttpEgress, HttpSource
+from alphalattice.kernel.files import resolved_path
 from alphalattice.kernel.identity import (
     FileDigestTrust,
     Stamp,
@@ -659,7 +660,7 @@ def install_pack(
                 admitted[name] = stamp, seal
                 continue
             fetched = fetch(pack, name, staging)
-            if fetched.resolve() != destination.resolve():
+            if resolved_path(fetched) != resolved_path(destination):
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(fetched, destination)
             with destination.open("rb") as handle:

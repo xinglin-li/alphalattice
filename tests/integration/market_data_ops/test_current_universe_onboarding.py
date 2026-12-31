@@ -1474,9 +1474,17 @@ def test_audit_fallback_and_resumed_units_hold_nothing_across_the_provider(
 
 
 @pytest.mark.proves("market_data_ops.a_taking_in_left_half_done_by_an_older_release_begins_anew")
-@pytest.mark.parametrize("kept", (True, False), ids=("with its rows", "without them"))
+@pytest.mark.parametrize(
+    ("kept", "damage"),
+    (
+        pytest.param(True, None, id="with its rows"),
+        pytest.param(False, None, id="without them"),
+        pytest.param(True, "missing", id="with a missing payload"),
+        pytest.param(True, "corrupt", id="with a corrupt payload"),
+    ),
+)
 def test_a_taking_in_an_older_release_left_half_done_goes_on_under_its_own_name(
-    tmp_path, session_dates, kept: bool
+    tmp_path, session_dates, kept: bool, damage: str | None
 ) -> None:
     """That release had one company fetched and not audited, and one still to fetch. Asked for
     again, the same list is taken in with the prices the source gave then, and only what has none
@@ -1562,11 +1570,16 @@ def test_a_taking_in_an_older_release_left_half_done_goes_on_under_its_own_name(
         assert settled == [family.tables]
         taken_over = runner.store.current_universe_onboarding_run(runner.onboarding_id)
         assert taken_over.lifecycle == "BLOCKED"
+        if damage == "missing":
+            written[0].unlink()
+        elif damage == "corrupt":
+            written[0].write_bytes(b"incomplete file")
         done = runner.run(observed_at=OBSERVED_AT + timedelta(minutes=5))
         assert (done.status, done.feature_ready) == (CurrentUniverseOnboardingStatus.COMPLETED, 2)
-        assert provider.hydration_calls == {"MSFT": 1} | ({} if kept else {"AAPL": 1})
+        fetched_again = not kept or damage is not None
+        assert provider.hydration_calls == {"MSFT": 1} | ({"AAPL": 1} if fetched_again else {})
         bars = runner.store.raw_bar_tables({fetched: None}, through=AS_OF)[fetched]
-        assert set(bars["close"].to_pylist()) == {101.0 if kept else 100.0}
+        assert set(bars["close"].to_pylist()) == {100.0 if fetched_again else 101.0}
         assert runner.store._fetched(runner.onboarding_id).waiting() == []
 
 

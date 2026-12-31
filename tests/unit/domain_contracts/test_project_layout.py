@@ -484,10 +484,12 @@ def test_an_unbound_workspace_requires_a_choice_for_redirected_windows_appdata(
     tmp_path, monkeypatch, platform, local, profile, given, recorded, expected, offered
 ):
     """Resolve an unbound default before startup while respecting a deliberate root."""
-    from alphalattice.kernel.config import Change, override, port
+    from alphalattice.kernel.config import Change, data_paths, override, port
 
-    monkeypatch.setattr(layout, "os", SimpleNamespace(name=platform))
-    monkeypatch.setattr(port, "os", SimpleNamespace(name=platform))
+    platform_os = SimpleNamespace(name=platform)
+    monkeypatch.setattr(layout, "os", platform_os)
+    monkeypatch.setattr(port, "os", platform_os)
+    monkeypatch.setattr(data_paths, "os", platform_os)
     monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path / "home"))
     (tmp_path / "kept").mkdir()
     roots = {

@@ -1906,6 +1906,7 @@ def _legacy_roster_summary(workspace: str, observed: str, rows: int, started: in
     )
 
 
+@pytest.mark.proves("market_data_ops.manifest_reads_wait_for_publication")
 @pytest.mark.proves("market_data_ops.world_serves_the_workspace_market_reads")
 def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
     workspace: tuple[MarketDataRepository, UniverseManifest, Path],
@@ -1950,6 +1951,28 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
     with store.database.connect(read_only=False) as connection:
         market_snapshots.install(connection)
     world.publish_pending(store.path, "w1")  # the Host's open publishes what was written before it
+
+    staged = replace(manifest, manifest_id="next-list", revision_sha256=canonical_hash("next-list"))
+
+    def read_between_commit_and_publish() -> None:
+        assert store.load_universe_manifest(manifest.manifest_id) == manifest
+        with pytest.raises(
+            ValueError, match=r"^market_data_ops\.universe_manifest_publish_pending$"
+        ):
+            store.load_universe_manifest(staged.manifest_id)
+        with pytest.raises(
+            ValueError, match=r"^market_data_ops\.universe_manifest_publish_pending$"
+        ):
+            store.load_universe_manifest_revision(staged.revision_sha256)
+        with pytest.raises(world.ManifestNotRegistered, match="workspace manifest does not exist"):
+            store.load_universe_manifest("an-unknown-list")
+
+    with ThreadPoolExecutor(max_workers=1) as readers, store.writing():
+        store.bootstrap(staged)
+        readers.submit(read_between_commit_and_publish).result()
+
+    assert store.load_universe_manifest(staged.manifest_id) == staged
+    assert store.load_universe_manifest_revision(staged.revision_sha256) == staged
     with store._connect(read_only=True) as connection:
         pending = market_snapshots.pending_table(database, "provider_symbol_mapping")
         assert connection.execute(f"SELECT 1 FROM {pending} LIMIT 1").fetchone() is None

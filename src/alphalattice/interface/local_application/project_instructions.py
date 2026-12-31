@@ -50,6 +50,7 @@ from alphalattice.interface.local_application.native_usage import native_profile
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.config import AGENT_HOSTS
 from alphalattice.kernel.execution import execution_port
+from alphalattice.kernel.files import path_spelling, resolved_path
 
 if TYPE_CHECKING:
     import sqlite3
@@ -447,7 +448,7 @@ def _stands(root: Path, path: Path, opened: os.stat_result) -> bool:
     return (
         S_ISREG(here.st_mode)
         and os.path.samestat(here, opened)
-        and path.parent.resolve(strict=True).is_relative_to(root)
+        and resolved_path(path.parent, strict=True).is_relative_to(path_spelling(root))
     )
 
 

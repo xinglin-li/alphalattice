@@ -13,6 +13,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import blake3_filename
 
 from ..sources.contracts import (
@@ -147,7 +148,9 @@ class EvidenceStorageInventory:
         Returns:
             True when the knowledge root is under the workspace.
         """
-        return self.binding.knowledge_root.resolve().is_relative_to(self.workspace)
+        return resolved_path(self.binding.knowledge_root).is_relative_to(
+            path_spelling(self.workspace)
+        )
 
     def _workspace_relative(self, path: Path) -> str:
         resolved = path.resolve()

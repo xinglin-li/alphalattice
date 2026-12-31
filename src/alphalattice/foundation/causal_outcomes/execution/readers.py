@@ -31,6 +31,7 @@ from alphalattice.foundation.market_data_ops.sources.manifest import UniverseMan
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.listing_terms import listing_terms_history
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
 from alphalattice.markets import Market
 
@@ -1621,7 +1622,7 @@ def committed_outcome_chunks(
             (path / "source/artifacts", True) for path in sorted(inputs.iterdir()) if path.is_dir()
         )
     for artifact_root, bound in roots:
-        if not artifact_root.resolve().is_relative_to(workspace):
+        if not resolved_path(artifact_root).is_relative_to(path_spelling(workspace)):
             raise ValueError("causal_outcomes.upgrade_path_invalid")
         store = _ExecutionOutcomeArtifactStore(artifact_root)
         published = {
@@ -1669,7 +1670,7 @@ def committed_outcome_chunks(
                 chunks.append(release.extension_chunk)
         for chunk in chunks:
             path = store._parquet_path(chunk.split, chunk.content_hash)
-            if not path.resolve().is_relative_to(workspace):
+            if not resolved_path(path).is_relative_to(path_spelling(workspace)):
                 raise ValueError("causal_outcomes.upgrade_path_invalid")
             yield store, chunk, path
 

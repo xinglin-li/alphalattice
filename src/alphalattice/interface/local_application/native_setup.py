@@ -118,6 +118,7 @@ from alphalattice.kernel.config import (
     agent_app,
 )
 from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.resources import bundled_openmp, logical_cpu_count, open_file_limit
 
 if TYPE_CHECKING:
@@ -338,7 +339,7 @@ def _installed_path_facts() -> dict[str, Any]:
             else None
         )
         matches = (expected is None or distribution.version == expected) and (
-            source is None or source.resolve() == RESOURCE_ROOT.resolve()
+            source is None or resolved_path(source) == resolved_path(RESOURCE_ROOT)
         )
         paired = command is not None and Path(command).parent == Path(sys.executable).parent
         return {
@@ -937,7 +938,9 @@ def problem_report(
     binding = None
     try:
         found = session_binding(project, workspace, session)
-        if found is not None and Path(found[1].workspace).resolve() == workspace.resolve():
+        if found is not None and resolved_path(Path(found[1].workspace)) == resolved_path(
+            workspace
+        ):
             project, binding = found
     except (NativeBridgeError, OSError):
         pass  # A broken binding must not prevent reporting it; doctor states its readiness.
@@ -1081,7 +1084,7 @@ def admitted_session_project(workspace: Path, requested: Path, host: str) -> Pat
         NativeBridgeError: The project differs, aliases a path, declares nothing or has
             unsafe declarations.
     """
-    if requested.is_symlink() or requested.absolute() != requested.resolve():
+    if requested.is_symlink() or path_spelling(requested.absolute()) != resolved_path(requested):
         raise NativeBridgeError("native_bridge.project_path_invalid")
     try:
         project = session_project(workspace.resolve(), host)
@@ -1091,7 +1094,7 @@ def admitted_session_project(workspace: Path, requested: Path, host: str) -> Pat
         if not declares_product(requested.resolve(), host):
             raise
         project = requested.resolve()
-    if requested.resolve() != project.resolve():
+    if resolved_path(requested) != resolved_path(project):
         raise NativeBridgeError("native_bridge.project_mismatch")
     declaration = project / native_configuration(host)
     if any(path.is_symlink() for path in (project, declaration.parent, declaration)):
@@ -1228,7 +1231,7 @@ def _guidance_document(
     """Plan one guidance write after checking its project path and existing owner bytes. A file
     setup makes has no `original`: whatever stands in its place is the person's."""
     path = ROOT / relative
-    if path.is_symlink() or not path.resolve().is_relative_to(ROOT):
+    if path.is_symlink() or not resolved_path(path).is_relative_to(path_spelling(ROOT)):
         raise NativeBridgeError("native_bridge.configuration_path_invalid")
     shipped = original is not None and ROOT == RESOURCE_ROOT
     previous = original if shipped else path.read_bytes() if path.exists() else None
@@ -1284,7 +1287,7 @@ def _own_server(profile: HostProfile) -> dict[Path, tuple[bytes, bytes | None]]:
     if profile.server is None:
         return {}
     path = ROOT / profile.configuration
-    if path.is_symlink() or not path.resolve().is_relative_to(ROOT.resolve()):
+    if path.is_symlink() or not resolved_path(path).is_relative_to(resolved_path(ROOT)):
         raise NativeBridgeError("native_bridge.configuration_path_invalid")
     previous = path.read_bytes() if path.exists() else None
     try:
@@ -1695,7 +1698,7 @@ def _generated_server(
     name: str, text: str, launch: list[str], *, app: str
 ) -> tuple[Path, bytes, bytes | None]:
     path = ROOT / name
-    if path.is_symlink() or not path.resolve().is_relative_to(ROOT.resolve()):
+    if path.is_symlink() or not resolved_path(path).is_relative_to(resolved_path(ROOT)):
         raise NativeBridgeError("native_bridge.configuration_path_invalid")
     is_yaml = path.suffix in {".yaml", ".yml"}
     read: Callable[[str], Any]
@@ -1995,7 +1998,7 @@ def bind_session(
     if (
         workspace.is_symlink()
         or (os.name == "nt" and workspace.is_junction())
-        or workspace.absolute() != workspace.resolve()
+        or path_spelling(workspace.absolute()) != resolved_path(workspace)
     ):
         raise NativeBridgeError("native_bridge.binding_path_invalid")
     if not workspace.is_dir():
@@ -2260,7 +2263,7 @@ def _merge_local_claude_settings(
     if (
         directory.is_symlink()
         or directory.is_junction()
-        or directory.resolve() != directory
+        or resolved_path(directory) != path_spelling(directory)
         or path.is_symlink()
         or path.is_junction()
     ):
@@ -2314,7 +2317,7 @@ def grant_workspace_directories(project: Path, selected: Path | None = None) -> 
         {
             str(path.resolve())
             for path in (*chosen, *(binding.workspace for binding in bindings))
-            if not path.resolve().is_relative_to(root)
+            if not resolved_path(path).is_relative_to(path_spelling(root))
         }
     )
     added: list[str] = []
@@ -2461,7 +2464,7 @@ def _create_or_match(
     )
     if any(
         parent.is_symlink() or (os.name == "nt" and parent.is_junction()) for parent in parents
-    ) or not path.resolve().is_relative_to(root.resolve()):
+    ) or not resolved_path(path).is_relative_to(resolved_path(root)):
         raise NativeBridgeError("native_bridge.configuration_path_invalid")
     data = (json.dumps(document, indent=2) + "\n").encode()
     # A Claude Code project configured from the installed command holds no `.codex` yet.

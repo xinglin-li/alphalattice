@@ -30,6 +30,7 @@ from alphalattice.foundation.data_layer.history_alpha_arrays import (
 )
 from alphalattice.foundation.market_data_ops.storage.rebase import PRICES
 from alphalattice.foundation.market_data_ops.storage.rebase import apply as apply_rebase
+from alphalattice.kernel.files import resolved_path
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
 
 from .contracts import (
@@ -419,7 +420,7 @@ class _WorkspaceObservationHistoryStore:
     def _path(self, category: str, value: str, extension: str) -> Path:
         self._require_hash(value)
         target = self.root / category / f"{blake3_filename(value)}.{extension}"
-        if not target.resolve().is_relative_to(self.root.resolve()):
+        if not resolved_path(target).is_relative_to(resolved_path(self.root)):
             raise self.error(_INVALID)
         return target
 
@@ -899,18 +900,20 @@ class _WorkspaceObservationHistoryStore:
             if not directory.exists():
                 continue
             if (
-                not directory.resolve().is_relative_to(self.root.resolve())
+                not resolved_path(directory).is_relative_to(resolved_path(self.root))
                 or not directory.is_dir()
             ):
                 raise self.error(_INVALID)
             for path in sorted(directory.rglob("*") if category == _PARTS else directory.iterdir()):
                 if path.is_dir() and category == _PARTS and path.parent == directory:
-                    if blake3_from_filename(path.name) is None or not path.resolve().is_relative_to(
-                        self.root.resolve()
-                    ):
+                    if blake3_from_filename(path.name) is None or not resolved_path(
+                        path
+                    ).is_relative_to(resolved_path(self.root)):
                         raise self.error(_INVALID)
                     continue
-                if not path.is_file() or not path.resolve().is_relative_to(self.root.resolve()):
+                if not path.is_file() or not resolved_path(path).is_relative_to(
+                    resolved_path(self.root)
+                ):
                     raise self.error(_INVALID)
                 if category == _PARTS and path.parent.parent != directory:
                     raise self.error(_INVALID)

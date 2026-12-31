@@ -38,6 +38,7 @@ from alphalattice.interface.local_application.native_usage import (
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import AGENT_HOSTS
 from alphalattice.kernel.door import DECISIONS_DATABASE, Decision, Decisions
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import integrity_blake3_canonical, is_blake3
 from alphalattice.protocols.plugin_contract import (
     ActionInvocation,
@@ -1029,7 +1030,11 @@ def _installed_action(entry: metadata.EntryPoint, pinned: str) -> _Registration:
     files = {path.as_posix() for path in distribution.files or ()}
     manifest = f"{package}/plugin.json"
     folder = distribution.locate_file(package)
-    if manifest not in files or not isinstance(folder, Path) or folder.resolve() != folder:
+    if (
+        manifest not in files
+        or not isinstance(folder, Path)
+        or resolved_path(folder) != path_spelling(folder)
+    ):
         raise PluginRefused("plugin_registry.manifest_invalid", entry.name)
     registration = _registration(
         entry.name,
@@ -1171,7 +1176,7 @@ def confined_file(root: Path, relative: Path) -> Path:
             link; `root` is itself resolved.
     """
     path = root / relative
-    if path.resolve() != path or not path.is_relative_to(root):
+    if resolved_path(path) != path_spelling(path) or not path.is_relative_to(root):
         raise ValueError(relative)
     return path
 

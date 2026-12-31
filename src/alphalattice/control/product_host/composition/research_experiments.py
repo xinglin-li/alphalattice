@@ -209,6 +209,7 @@ from alphalattice.investment.risk_research.experiments.identity import (
     risk_numerical_source_closure_hash,
 )
 from alphalattice.kernel.execution import EVENTS
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import blake3_from_filename, is_blake3
 from alphalattice.protocols.actor_execution.contracts import (
     ActorKind,
@@ -1491,7 +1492,7 @@ class ResearchExperimentApplication:
                 self._stored_evidence(plan).artifact_uris[0]
             )
             return (
-                output.resolve().relative_to(workspace).as_posix(),
+                resolved_path(output).relative_to(path_spelling(workspace)).as_posix(),
                 receipt.receipt_hash,
                 receipt.batch_result_hash,
             )

@@ -67,6 +67,7 @@ from alphalattice.investment.alpha_research.experiments.development_execution im
     AlphaExperimentExecutor,
 )
 from alphalattice.investment.alpha_research.experiments.policies import load_alpha_split_policy
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import blake3_filename, is_blake3
 from alphalattice.protocols.actor_execution.contracts import ActorKind
 from alphalattice.protocols.research_authoring.contracts import (
@@ -215,7 +216,7 @@ def _alpha_staging(workspace: Path, program_hash: str) -> Path:
     if not is_blake3(program_hash):
         raise AuthoringError("research_authoring.program_identity_invalid")
     staging = workspace / ".alpha-child" / blake3_filename(program_hash)
-    if staging.resolve() != staging:
+    if resolved_path(staging) != path_spelling(staging):
         raise AuthoringError("alpha_research.child_staging_linked")
     staging.mkdir(parents=True, exist_ok=True)
     return staging
@@ -278,7 +279,7 @@ class _AlphaChildCheckpoint:
         output = StagedAlphaDevelopment(staging)
         for index, (content, layout, digest) in enumerate(self.parts):
             source = staging / f"alpha-part-{index}"
-            if source.resolve() != source:
+            if resolved_path(source) != path_spelling(source):
                 raise AuthoringError("alpha_research.child_staging_linked")
             if (content, layout) in parts or not all(
                 is_blake3(value) for value in (content, digest)
@@ -293,14 +294,14 @@ class _AlphaChildCheckpoint:
                 not target.is_relative_to(store)
                 or target in output.documents
                 or target.suffix != ".json"
-                or source.resolve() != source
+                or resolved_path(source) != path_spelling(source)
             ):
                 raise AuthoringError("alpha_research.child_staging_invalid")
             output.documents[target] = source
         for index, (digest, seal, checksum) in enumerate(self.chunks):
             source = staging / f"alpha-breakdown-{index}"
             if (
-                source.resolve() != source
+                resolved_path(source) != path_spelling(source)
                 or digest in output.chunks
                 or not all(is_blake3(value) for value in (digest, seal, checksum))
             ):

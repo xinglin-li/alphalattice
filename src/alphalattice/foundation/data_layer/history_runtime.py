@@ -95,6 +95,7 @@ from alphalattice.kernel.config import Change, process_override
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.egress import direct_session
 from alphalattice.kernel.execution import Timers, execution_port, interruptible
+from alphalattice.kernel.files import resolved_path
 from alphalattice.kernel.identity import FileDigestTrust, seal_bytes
 
 if TYPE_CHECKING:
@@ -305,7 +306,7 @@ def host_duckdb(root: Path) -> Any | None:
     """The loaded DuckDB instance held by this root's open Host history."""
     with _lock:
         active = _open.get("root")
-        if active is not None and active.resolve() == root.resolve():
+        if active is not None and resolved_path(active) == resolved_path(root):
             return _open.get("duckdb")
         return None
 
@@ -500,12 +501,7 @@ def catalog_projection(
 
 def workspace_folder_key(workspace: Path) -> str:
     """Use the ordinary workspace spelling for log identity, including Windows extended paths."""
-    folder = str(workspace.resolve())
-    if folder.startswith("\\\\?\\UNC\\"):
-        return "\\\\" + folder[8:]
-    if folder.startswith("\\\\?\\"):
-        return folder[4:]
-    return folder
+    return str(resolved_path(workspace))
 
 
 def workspace_on_log(
@@ -921,7 +917,7 @@ def _result_writer(upgrade_owner: tuple[Any, Path] | None) -> tuple[Any, Path, A
         if log is None or root is None or port is None:
             raise DataError("Host data root is unavailable", code="data_layer.history_unavailable")
         if upgrade_owner is not None and (
-            log is not upgrade_owner[0] or root.resolve() != upgrade_owner[1].resolve()
+            log is not upgrade_owner[0] or resolved_path(root) != resolved_path(upgrade_owner[1])
         ):
             raise DataError("upgrade owns a different data root", code="upgrade.refused")
     return log, root, port
@@ -1166,7 +1162,7 @@ def _carry(
 ) -> int:
     known = read(
         "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
-        (str(workspace.resolve()),),
+        (workspace_folder_key(workspace),),
     )
     if not known:
         return 0
@@ -1288,7 +1284,9 @@ def log_reader(root: Path | None = None) -> Iterator[tuple[Path, Callable[..., A
     """The data root and a query on its log: the log this process holds, else a read-only
     attachment for this read. With `root`, that of a data root another Host may serve."""
     log: HostLog | None = _open.get("log")
-    if log is not None and (root is None or root.resolve() == Path(_open["root"]).resolve()):
+    if log is not None and (
+        root is None or resolved_path(root) == resolved_path(Path(_open["root"]))
+    ):
         yield Path(_open["root"]), log.read
         return
     where = root or data_root()

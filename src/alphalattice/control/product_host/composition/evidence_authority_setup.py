@@ -142,6 +142,7 @@ from alphalattice.interface.local_application.retrieval_environment import (
     load,
 )
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename, is_blake3
 from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import (
     AdmittedListingTicker,
@@ -220,8 +221,8 @@ class SourceFileUnavailable(OptionRefused):
         super().__init__(f"evidence_review.source_file_unavailable:{option}", option)
         named = Path(error.filename).resolve() if isinstance(error.filename, str) else None
         self.file = (
-            named.relative_to(root.resolve()).as_posix()
-            if named is not None and named.is_relative_to(root.resolve())
+            path_spelling(named).relative_to(resolved_path(root)).as_posix()
+            if named is not None and path_spelling(named).is_relative_to(resolved_path(root))
             else None
         )
 
@@ -232,7 +233,7 @@ def _read(path: Path, model: Any):  # type: ignore[no-untyped-def]
 
 def _read_source(root: Path, category: str, identity: str, model: type, field: str):  # type: ignore[no-untyped-def]
     path = (root / category / f"{blake3_filename(identity)}.json").resolve()
-    if not path.is_relative_to(root.resolve()):
+    if not path_spelling(path).is_relative_to(resolved_path(root)):
         raise ValueError("evidence_review.source_path_escapes_root")
     if model is AcquiredEvidenceDocumentSet:
         # Either durable form of a source set: the retained inline sets and
@@ -345,7 +346,7 @@ def _source_documents(
 def _publish(
     path: Path, value: object, identity: str, *, workspace: Path
 ) -> EvidenceReviewArtifactBinding:
-    if not path.resolve().is_relative_to(workspace.resolve()):
+    if not resolved_path(path).is_relative_to(resolved_path(workspace)):
         raise ValueError("evidence_review.package_path_escapes_workspace")
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = value.model_dump_json(indent=2).encode("utf-8") + b"\n"  # type: ignore[attr-defined]
