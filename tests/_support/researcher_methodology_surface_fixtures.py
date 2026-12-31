@@ -59,6 +59,7 @@ from tests.researcher_methodology_surface.session_workspace import (
     retire_children,
     session_workspace,
 )
+from tests.workspace_maintenance.registries import carry_list_updates
 
 CASE_ROOT = PLAYPEN_ROOT / "tests" / "researcher_methodology_surface"
 
@@ -204,6 +205,7 @@ def session_factor_input_seed(factory: pytest.TempPathFactory, variant: str | No
         publish_research_workspace_manifest(root, manifest)
         from alphalattice.foundation.data_layer import history
         from alphalattice.foundation.market_data_ops.storage import world
+        from tests._support.sector_tables import taken_too
 
         history.open_history("factor-seed", "factor seed", root)
         try:
@@ -211,6 +213,7 @@ def session_factor_input_seed(factory: pytest.TempPathFactory, variant: str | No
             assert opened is not None
             # The input lives in a separate source, outside the Host's workspace-open admission.
             world.admit_universe(data.workspace / "market-data.duckdb", opened[1])
+            taken_too(data.workspace / "market-data.duckdb", manifest.workspace_id)
             outcome, _ref = publish_causal_outcomes(data, at=datetime(2026, 8, 2, tzinfo=UTC))
             first = bind_factor_inputs(
                 workspace=root,
@@ -228,6 +231,7 @@ def session_factor_input_seed(factory: pytest.TempPathFactory, variant: str | No
             )
             assert (root / "research-workspace.json").read_bytes() == before
             assert read_research_workspace_manifest(root).strategy_artifacts == (artifact,)
+            carry_list_updates(data.workspace, root)  # the list the input's source stands on
             kept = factor_input_paths(root, first.binding_hash)[0].parent
             assert not tuple(kept.rglob("sealed-holdout"))
         finally:

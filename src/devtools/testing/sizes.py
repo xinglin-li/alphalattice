@@ -256,13 +256,13 @@ def validate_post_merge_scopes(policy: dict[str, Any], read: Callable[[str], str
 
 def floor_files(policy: dict[str, Any]) -> list[str]:
     """The product files the Large rows name a floor in."""
-    return sorted({row["floor"]["file"] for row in policy["large"] if "floor" in row})
+    return sorted({row["floor"]["file"] for row in policy.get("large", ()) if "floor" in row})
 
 
 def validate_floors(policy: dict[str, Any], read: Callable[[str], str]) -> None:
     """Each Large row's `floor` stands: the product's own line that keeps its test at that scale,
     once in the file it names. A floor that moved or fell sends its test back to be made small."""
-    for row in policy["large"]:
+    for row in policy.get("large", ()):
         if "floor" not in row:
             continue
         floor, pattern = row["floor"], row["pattern"]
@@ -501,7 +501,7 @@ def budgets(policy: dict[str, Any]) -> dict[str, float]:
         found |= {f"admission_limits.{size}.{key}": value for key, value in row.items()}
     if policy.get("growth") is not None:
         found["growth.floor_lines"] = policy["growth"]["floor_lines"]
-    for row in policy["large"]:
+    for row in policy.get("large", ()):
         found["large:" + row["pattern"]] = row.get("timeout_seconds", limits["large"])
     return found
 
@@ -607,7 +607,7 @@ def _limits(policy: dict[str, Any]) -> None:
     if len({r["pattern"] for r in policy["large"]}) != len(policy["large"]):
         raise ValueError("test_size.large_duplicate")
     _budget_admissions(policy)
-    for row in policy["large"]:
+    for row in policy.get("large", ()):
         reason = row.get("reason")
         if (
             not isinstance(reason, str)
@@ -766,7 +766,7 @@ def large_owner_conflicts(policy: dict[str, Any], collected: dict[str, list[str]
     classify checks only the nodes a run collects, so a row is refused where it is written."""
     refused: list[str] = []
     seen: set[str] = set()  # a node matched by several rows is classified once
-    for row in policy["large"]:
+    for row in policy.get("large", ()):
         pattern = row["pattern"]
         nodes = [node for node in collected if fnmatchcase(node, pattern)]
         if not nodes:

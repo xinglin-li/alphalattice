@@ -55,7 +55,9 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     RawDailyBar,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
+from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from tests._support import sector_tables
 from tests._support.identity_fixtures import fixture_digest
 from tests.researcher_methodology_surface.real_workspace import (
     HISTORY_START,
@@ -873,6 +875,7 @@ def test_outcomes_and_risk_keep_the_historical_members_of_a_ragged_panel(
     )
     provider = SeededWalkProvider(SYMBOLS, sessions)
     market = market_on_log(source.workspace)
+    sector_tables.bring(market.path, str(world_reads.workspace(market.path)))
     updated = CurrentUniverseMaintenance(
         store=market,
         manifest=source.manifest,

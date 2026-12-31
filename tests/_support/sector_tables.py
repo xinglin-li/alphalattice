@@ -35,7 +35,7 @@ from alphalattice.foundation.market_data_ops.storage import (
     world,
     world_reads,
 )
-from tests.pytest_environment import replace_for_good
+from tests.pytest_environment import documents_on_log, replace_for_good
 
 DDL = """
 CREATE TABLE IF NOT EXISTS sector_classification_current (
@@ -199,6 +199,20 @@ def write_back(database: Path, whose: str | None = None) -> None:
         then.take(database, manifest, attrs, named)
 
 
+def taken_too(source: Path, workspace_id: str) -> None:
+    """The sectors the lists of `source` took, told of another workspace too, whose research input
+    is to be bound from that source. The product binds an input from its own workspace alone."""
+    of = "workspace_id = ? AND type = ? ORDER BY seq"
+    told = world_reads._log_rows(
+        "SELECT e.subject_id, e.occurred_us, e.attrs, x.text FROM event e"
+        f" JOIN event_text x USING (seq) WHERE {of}",
+        (world_reads.workspace(source), sector_readings.TAKEN),
+    )
+    names = ("subject", "occurred_us", "attrs", "text")
+    given = [{"type": sector_readings.TAKEN, **dict(zip(names, one, strict=True))} for one in told]
+    sector_readings.bring(workspace_id, given)
+
+
 def _journal_again(database: Path) -> None:
     """The workspace's own records that a publish took, back in its journal as if none had."""
     with closing(open_workspace_database(database, read_only=False)) as store:
@@ -212,8 +226,9 @@ def _journal_again(database: Path) -> None:
 
 
 def bring_at_open() -> None:
-    """From now on a session of this process that opens a copy brings its sectors over before it
-    serves, right after its prices, in place of the upgrade the person would be asked for."""
+    """From now on a session of this process that opens a copy brings its sectors and its Panels'
+    documents over before it serves, right after its prices, in place of the upgrade the person
+    would be asked for."""
     from alphalattice.control.product_host.composition import application_session as opened
     from alphalattice.control.product_host.upgrades import store_move
 
@@ -224,12 +239,14 @@ def bring_at_open() -> None:
     def publish_pending(database: Path, workspace_id: str) -> Any:
         found = world.publish_pending(database, workspace_id)
         bring(database, workspace_id)
+        if history.recording():
+            documents_on_log(database.parent, workspace_id)
         return found
 
     def owed_beside(root: Path, log: Any, workspace: Path) -> Any:
         found = owed(root, log, workspace)
         plan = found.plan if isinstance(found, store_move.StoreMove) else None
-        ours = {"company-sectors", "list-sectors"}
+        ours = {"company-sectors", "list-sectors", "proof-documents"}
         return None if plan is not None and ours.issuperset(plan.families) else found
 
     replace_for_good(opened, "world", SimpleNamespace(publish_pending=publish_pending))

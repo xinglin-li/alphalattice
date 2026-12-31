@@ -83,11 +83,10 @@ CHOSEN = (
 
 CLOSES = (
     ("name: port\n        physicalType: VARCHAR", "name: listing_id\n        physicalType: UUID"),
-    ("value: 3600", "value: 0"),
     ("marketClose, value: false", "marketClose, value: true"),
     ("SELECT port, day", "SELECT listing_id, day"),
 )
-"""A height a listing stands by, public at the close of its own market's day."""
+"""A height a listing stands by, public an hour after the close of its own market's day."""
 
 
 def changed(text: str, *moves: tuple[str, str]) -> str:

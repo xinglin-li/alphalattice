@@ -37,7 +37,8 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRep
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
 )
-from tests._support import development_universe
+from tests._support import development_universe, sector_tables
+from tests._support.history_fixtures import workspace_recorded
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import (
@@ -1519,34 +1520,36 @@ def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
     # activation owners, so removing a name leaves the five-member floor intact.
     from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 
-    stager = SectorRefreshStager(
-        manifest=previous,
-        provider=provider,
-        artifact_root=workspace / "staging" / "sector-reference",
-        staging_id=canonical_hash("owed-exit-tail-sector"),
-        activation_coordinator=SectorRevisionMapActivationCoordinator(
-            store=features,
-            mutation_gate=mutation_gate,
-            ledger=FeatureClosureLedger(
-                PanelClosureArtifactStore(ArtifactResolver(workspace / "artifacts"))
+    with workspace_recorded(binding.workspace_id, workspace):  # as its Host holds it
+        sector_tables.bring(market.path, binding.workspace_id)
+        stager = SectorRefreshStager(
+            manifest=previous,
+            provider=provider,
+            artifact_root=workspace / "staging" / "sector-reference",
+            staging_id=canonical_hash("owed-exit-tail-sector"),
+            activation_coordinator=SectorRevisionMapActivationCoordinator(
+                store=features,
+                mutation_gate=mutation_gate,
+                ledger=FeatureClosureLedger(
+                    PanelClosureArtifactStore(ArtifactResolver(workspace / "artifacts"))
+                ),
             ),
-        ),
-    )
-    assert stager.acquire(observed_at=NOW).status == "completed"
-    assert (
-        stager.commit(store=features, mutation_gate=mutation_gate, observed_at=NOW).status
-        == "completed"
-    )
-    sector = features.current_sector_state(previous)
-    assert sector is not None and sector.sector_distribution == {"Sector-0": len(SYMBOLS)}
-    WorkspaceReadinessGate(
-        market_data=market,
-        feature_state=features,
-        panel_state=panels,
-        profile_path=ROOT / "config/market-profiles/us-current-index-research.yaml",
-        provider=provider,
-        source_loader=lambda **_: candidate,
-    ).refresh_sources_if_due(observed_at=NOW)
+        )
+        assert stager.acquire(observed_at=NOW).status == "completed"
+        assert (
+            stager.commit(store=features, mutation_gate=mutation_gate, observed_at=NOW).status
+            == "completed"
+        )
+        sector = features.current_sector_state(previous)
+        assert sector is not None and sector.sector_distribution == {"Sector-0": len(SYMBOLS)}
+        WorkspaceReadinessGate(
+            market_data=market,
+            feature_state=features,
+            panel_state=panels,
+            profile_path=ROOT / "config/market-profiles/us-current-index-research.yaml",
+            provider=provider,
+            source_loader=lambda **_: candidate,
+        ).refresh_sources_if_due(observed_at=NOW)
     seconds = count(1)
     with LocalPortfolioWebSession(
         workspace=workspace,

@@ -13,6 +13,7 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
+    named_workspace_id,
 )
 from alphalattice.control.product_host.maintenance.data_update import bind_existing_data_workspace
 from alphalattice.evidence.alternative_evidence.runtime.execution import CpuBudgetStore
@@ -33,6 +34,8 @@ from alphalattice.foundation.research_foundation.contracts import (
     PreResearchDeskSafeProjection,
     ResearchFoundationBinding,
 )
+from tests._support import sector_tables
+from tests._support.history_fixtures import workspace_recorded
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import (
@@ -252,7 +255,12 @@ def run_update_to_status(
 
 
 def _run_data_update(workspace: Path) -> None:
-    manifest = bind_existing_data_workspace(workspace)
+    if (named := named_workspace_id(workspace)) is None:
+        manifest = bind_existing_data_workspace(workspace)
+    else:
+        with workspace_recorded(named, workspace):  # as its Host holds what it keeps
+            sector_tables.bring(workspace / "market-data.duckdb", named)
+            manifest = bind_existing_data_workspace(workspace)
     admit_market_fixture(workspace, manifest.workspace_id)
     closure_on_log(workspace)  # the closure written outside a Host, as its first start moves it
     service = LocalPortfolioWebSession(

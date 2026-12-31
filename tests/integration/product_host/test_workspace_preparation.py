@@ -48,6 +48,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.kernel import files as kernel_files
 from alphalattice.kernel.execution import Events
+from tests._support.history_fixtures import workspace_recorded
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import InstalledAgent
@@ -1038,7 +1039,10 @@ def test_listing_activity_is_bound_bounded_and_optional(
         return kept
 
     monkeypatch.setattr(TaskTelemetry, "replace_json", staticmethod(keep_rates))
-    with WorkspaceApplicationSession.acquire(tmp_path) as session:
+    with (
+        workspace_recorded("units", tmp_path),
+        WorkspaceApplicationSession.acquire(tmp_path) as session,
+    ):
         app = WorkspacePreparationApplication(
             session,
             clock=lambda: observed[0],
@@ -1868,13 +1872,17 @@ def _first_use_takes_the_trials_prices(
 
 
 @pytest.mark.proves("product_host.a_preparation_reusing_local_data_shows_no_preliminary_view")
+@pytest.mark.private_data
 def test_a_preparation_reusing_qualified_local_data_has_no_preliminary_view(tmp_path: Path):
     """A preparation over the workspace's qualified local data loads no listings, so its preview
     answers that none exists, naming the source mode, never a universe it did not freeze."""
     root = build_real_risk_workspace(tmp_path).workspace
     publish_research_workspace_manifest(root, ResearchWorkspaceManifest.research_only("reused"))
     bind_existing_data_workspace(root)
-    with WorkspaceApplicationSession.acquire(root) as session:
+    with (
+        workspace_recorded("reused", root),
+        WorkspaceApplicationSession.acquire(root) as session,
+    ):
         app = WorkspacePreparationApplication(session, clock=lambda: OBSERVED_AT)
         task = app.confirm(app.plan()["plan_hash"], caller="HUMAN")
         verify = app.verify_stage
@@ -2288,7 +2296,10 @@ def test_cancel_requested_during_hydration_is_honoured_at_the_chunk_boundary(tmp
                 updates.pop()
 
     monkeypatch.setattr(MarketDataRepository, "writing", counted)
-    with WorkspaceApplicationSession.acquire(tmp_path) as session:
+    with (
+        workspace_recorded("cancel", tmp_path),
+        WorkspaceApplicationSession.acquire(tmp_path) as session,
+    ):
         app = WorkspacePreparationApplication(
             session,
             clock=lambda: OBSERVED_AT,

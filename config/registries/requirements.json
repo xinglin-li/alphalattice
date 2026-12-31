@@ -10262,6 +10262,13 @@
       "seconds": 5,
       "lower_layer": "It needs the Host's road ledger on a real log and the update's sealed readback together, which no unit holds."
     },
+    "product_host.an_update_under_way_owns_its_plan": {
+      "description": "If a day's plan were checked against a book the day's own running update had just moved, a person asking for it would be told that something changed their update.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The answer is made of the Task's registry, its sealed plan and the running book together, which no function below the plan reads."
+    },
     "product_host.analyst_reads_stand_for_the_workspace": {
       "description": "An Analyst-read answer to a question that said it stands covers a later review within its limits; past a limit it asks once, an older answer covers only its own review.",
       "owner": "alphalattice.control.product_host",

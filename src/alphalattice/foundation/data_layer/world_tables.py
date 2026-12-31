@@ -626,21 +626,25 @@ def views(
 
 def market_views() -> Iterator[str]:
     """After `views` and the market's own: of each declared table `<table>_known`, every version
-    with the first session that knew it, and its registered view."""
+    with the first session that knew it, and its registered view. That session is of the row's own
+    market where the table counts from its listing's close; else, and where the listing's market is
+    not known, of the market a listing naming none is of."""
     for table in WORLD.values():
         if table.declared is None:
             continue
         view = table.declared.view
         day, closes = f"r.{table.declared.known}", ""
-        own = f"CAST({day} AS TIMESTAMPTZ)"
+        own, of = f"CAST({day} AS TIMESTAMPTZ)", "''"
         if table.declared.market_close:
             own, closes = "a.close_utc", first_close("r", day)
+            of = "coalesce(CAST(l.market_id AS VARCHAR), '')"
         own += f" + to_seconds({table.declared.lag_seconds})"
         yield (
             f"CREATE OR REPLACE VIEW {table.name}_known AS SELECT r.*,"
             f" c.session_date AS {KNOWN_DAY}, r.known_asof > {own} AS corrected"
             f" FROM (SELECT * FROM {table.name}_versions WHERE NOT retracted) r{closes}"
-            " ASOF LEFT JOIN market_close c ON c.closed_at >= r.known_asof"
+            f" ASOF LEFT JOIN market_close c ON coalesce(CAST(c.market_id AS VARCHAR), '') = {of}"
+            " AND c.closed_at >= r.known_asof"
         )
         if view is not None:  # its columns by name, in the register's order, as its marks are read
             plain = f"SELECT * FROM {table.name}_known WHERE visible_to IS NULL"

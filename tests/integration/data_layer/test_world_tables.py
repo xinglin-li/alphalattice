@@ -379,36 +379,40 @@ def test_a_row_is_judged_from_the_first_close_that_knew_it_as_it_reads(
 
 
 @pytest.mark.proves("data_layer.a_table_is_made_from_its_file_alone")
-@pytest.mark.parametrize("tides", [CLOSES], indirect=True, ids=["its market's close"])
-def test_a_row_begins_at_the_close_of_its_listings_own_market(root: Path, tides: Any) -> None:
-    """Two markets close at two hours, and one keeps a holiday: a row of that day counts from its
-    next session there. A value changed since is known from its admission, and so is a row whose
-    listing the world does not name, which has no close to count from."""
-    markets, listings = ([str(uuid.UUID(int=n)) for n in ids] for ids in ((1, 2), (11, 12)))
-    hours, days = (21, 8), ((2, 3), (3,))
+@pytest.mark.parametrize(
+    ("tides", "since", "known"),
+    [
+        (CLOSES, [_at(2, 22), _at(3, 9), None], [["2026-03-04"], ["2026-03-05"], [None]]),
+        ((), [_at(3, 1)], [["2026-03-04"]]),
+    ],
+    indirect=["tides"],
+    ids=["its listing's market", "no listing"],
+)
+def test_a_row_is_known_by_the_sessions_of_its_own_market(
+    root: Path, tides: Any, since: list[Any], known: list[Any]
+) -> None:
+    """A row counts by its own market's closes, whichever other market closes between."""
+    # New York closes on the 2nd and the 4th, Hong Kong on the 3rd and the 5th; the listing the
+    # world does not name is known from its admission
+    listings = [str(uuid.UUID(int=n)) for n in (11, 12)]
     with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
-        for market, listing, hour, open_on in zip(markets, listings, hours, days, strict=True):
-            row = {"market_id": market}
-            admit(port, "market", row | {"mic": f"X{hour}", "valid_from": _at(1).date()})
-            admit(port, "listing", row | {"listing_id": listing})
-            closes = [{"session_date": _at(d).date(), "close_utc": _at(d, hour)} for d in open_on]
+        for n, (mic, hour, days) in enumerate((("XNYS", 21, (2, 4)), ("XHKG", 8, (3, 5)))):
+            row = {"market_id": str(uuid.UUID(int=n + 1))}
+            admit(port, "market", row | {"mic": mic, "valid_from": _at(1).date()})
+            admit(port, "listing", row | {"listing_id": listings[n]})
+            closes = [{"session_date": _at(d).date(), "close_utc": _at(d, hour)} for d in days]
             admit(port, "session", *(row | {"half_day": False} | one for one in closes))
-
-        def at(listing: str, height: float) -> dict[str, Any]:
-            day = _at(2).date()
-            return {"listing_id": listing, "day": day, "height": height, "printed_on": day}
-
-        admit(port, "tide", *(at(one, 4.0) for one in listings), source="HARBOUR")
-        found = "SELECT known_asof, known_at FROM tide_latest ORDER BY listing_id"
+        day = _at(2).date()
+        of = {"day": day, "height": 4.0, "printed_on": day}
+        brought = [of | {"listing_id": one} for one in (*listings, ISSUER)]
+        if not tides.declared.market_close:
+            brought = [tide(3, 4.0, 3)]
+        admit(port, "tide", *brought, source="HARBOUR")
+        told = "SELECT CASE WHEN known_asof < known_at THEN known_asof END FROM tide_latest"
         with storage.cursor(port.lake) as cursor:
-            first = [row[0] for row in cursor.execute(found).fetchall()]
-            admit(port, "tide", at(ISSUER, 4.0), source="HARBOUR")
-            (nowhere,) = cursor.execute(
-                f"SELECT known_asof = known_at FROM tide_latest WHERE listing_id = '{ISSUER}'"
-            ).fetchall()
+            assert [at for (at,) in cursor.execute(f"{told} ORDER BY ALL").fetchall()] == since
     ((_, seen),) = asked(root, ("sql", {"statement": "SELECT known_day FROM tides ORDER BY ALL"}))
-    assert first == [_at(2, 21), _at(3, 8)] and nowhere == (True,)
-    assert seen["rows"][:2] == [["2026-03-02"], ["2026-03-03"]]
+    assert seen["rows"] == known
 
 
 @pytest.mark.proves("data_layer.a_table_is_made_from_its_file_alone")

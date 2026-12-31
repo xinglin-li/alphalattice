@@ -2302,13 +2302,13 @@ class StorePort:
         this admission, and is known from it."""
         name, order = table.name, declared.judged_by
         at = f"make_timestamptz({known}::BIGINT)"
-        day, joined = f"CAST(b.{declared.known} AS TIMESTAMPTZ)", ""
+        lag = f"to_seconds({declared.lag_seconds})"
+        since, joined = f"CAST(b.{declared.known} AS TIMESTAMPTZ) + {lag}", ""
         if declared.market_close:
             markets, sessions = self._lookup("listing_market"), self._lookup("session_current")
             joined = first_close("b", f"b.{declared.known}", markets=markets, sessions=sessions)
-            day = "a.close_utc"
             # where the listing has no market here yet, its admission is the moment it was known by
-            day = f"coalesce({day}, {at})"
+            since = f"coalesce(a.close_utc + {lag}, {at})"
         if self.known[name].version > declared.version:
             raise DataError(
                 f"{name} was widened by a newer version of the product, which alone may add rows"
@@ -2337,7 +2337,7 @@ class StorePort:
         current = newest(name, self._id(name))
         return f"""
             WITH brought AS (
-                SELECT b.*, {day} + to_seconds({declared.lag_seconds}) AS _from
+                SELECT b.*, {since} AS _from
                 FROM (SELECT *, row({said}) AS _said, CASE{refused} END AS _refused
                       FROM (SELECT {conformed} FROM {source})) b{joined}
             ), placed AS (

@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:a009086a53d1bcc293aa619e64b621dce3a5918bb5ca3676f89fc5a67b29c11e",
+   "successor": "blake3:f1f4bc299db58ac62676e8561165b20863fd999babea6bd9e661ee635ff79a9e",
+   "change": "A plan asked for or run again while its update runs leads to that update",
+   "reason": "How a question about a running update is answered decides no result: its sealed plan and its stages are unchanged"
+  }
+ ]
+}
