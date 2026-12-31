@@ -105,6 +105,16 @@ PROJECTED: Final = (
     "input_admission",
     "input_candidate",
     "input_grant",
+    "operation_file",
+    "list_work",
+    "list_work_company",
+    "list_work_put_off",
+    "list_reading",
+    "list_waiting",
+    "list_change",
+    "foundation_rebuild",
+    "company_audit",
+    "provisional_bar",
 )
 """Every table replay rebuilds from the events alone; a new one goes at the end."""
 LATER_TABLES: Final = PROJECTED[PROJECTED.index("maintenance_cycle") :]
@@ -141,6 +151,21 @@ MACHINE_TEXT: Final = frozenset(
         "input_source.put_off",
         "input.admitted",
         "input_grant.given",
+        "operation_file.kept",
+        "list_work.begun",
+        "list_work.taken_over",
+        "list_work.tried",
+        "list_work.told",
+        "list_work.written",
+        "list_work.moved",
+        "list_work.carried",
+        "list_work.tried_again",
+        "list_waiting.kept",
+        "list_change.proposed",
+        "list_change.approved",
+        "company_audit.sealed",
+        "company_audit.bound",
+        "company_fetch.answered",
     }
 )
 """The types whose text is never forgotten: a definition's, which replay rebuilds the registry
@@ -1930,6 +1955,357 @@ def _input_grant_revoked(con: Con, e: Row, a: Attrs, text: str | None) -> None:
         "input_grant_unknown",
         "a grant was taken back that this workspace never gave",
     )
+
+
+@on("operation_file.kept")
+def _operation_file(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO operation_file VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
+        (
+            *(e["workspace_id"], e["subject_id"], a["place"], e["seq"], a["table"], a["state"]),
+            *(a["rows"], a.get("first_session"), a.get("last_session"), a["file_digest"]),
+        ),
+    )
+
+
+@on("operation_file.ended")
+def _operation_files_ended(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    ended = con.execute(
+        "UPDATE operation_file SET ended_us = ?, ended_by = ?"
+        " WHERE workspace_id = ? AND operation_id = ? AND ended_us IS NULL"
+        " AND place IN (SELECT value FROM json_each(?))",
+        (e["occurred_us"], a["why"], e["workspace_id"], e["subject_id"], _json(a["places"])),
+    )
+    if ended.rowcount != len(a["places"]):
+        raise _refuse("operation_file_unknown", "an operation ends a file that does not stand")
+
+
+@on("list_work.begun")
+def _list_work(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO list_work VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RUNNING', NULL,"
+        " NULL, NULL, ?, ?)",
+        (
+            *(e["workspace_id"], e["subject_id"], a["kind"], e["seq"], a.get("candidate_hash")),
+            *(a["manifest_id"], a["manifest_revision"], a.get("history_start")),
+            *(a["as_of_session"], a["listed"], e["occurred_us"], e["occurred_us"]),
+        ),
+    )
+    con.execute(
+        "INSERT INTO list_work_company (workspace_id, work_id, listing_id, symbol, calendar_id,"
+        " state, attempts, updated_us) SELECT ?1, ?2, value ->> 0, value ->> 1, value ->> 2,"
+        " 'PENDING', 0, ?3 FROM json_each(?4, '$.companies')",
+        (e["workspace_id"], e["subject_id"], e["occurred_us"], text),
+    )
+
+
+@on("list_work.taken_over")
+def _list_work_taken_over(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO list_work VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            *(e["workspace_id"], e["subject_id"], a["kind"], e["seq"], a.get("candidate_hash")),
+            *(a["manifest_id"], a["manifest_revision"], a.get("history_start")),
+            *(a["as_of_session"], a["listed"], a["lifecycle"], a.get("quality_hash")),
+            *(a.get("taken_manifest_id"), a.get("taken_manifest_revision")),
+            *(a["created_us"], e["occurred_us"]),
+        ),
+    )
+    con.execute(
+        "INSERT INTO list_work_company SELECT :workspace, :work, value ->> 0, value ->> 1,"
+        " value ->> 2, value ->> 3, value ->> 4, value ->> 5, value ->> 6, value ->> 7,"
+        " value ->> 8, value ->> 9, CASE WHEN changed AND NOT value ->> 11 THEN :seq END,"
+        " CASE WHEN value ->> 11 THEN :seq END, value ->> 10 FROM (SELECT given.value, EXISTS"
+        " (SELECT 1 FROM json_each(:text, '$.changes') said WHERE said.key = given.value ->> 0)"
+        " AS changed FROM json_each(:text, '$.companies') given)",
+        _said(e, text),
+    )
+
+
+def _said(e: Row, text: str | None) -> dict[str, Any]:
+    """What an event of an operation on a list gives each statement by name."""
+    named = {"workspace": e["workspace_id"], "work": e["subject_id"], "seq": e["seq"]}
+    return named | {"now": e["occurred_us"], "text": text}
+
+
+def _companies_go(con: Con, e: Row, a: Attrs, text: str | None, change: str) -> None:
+    """Write one event's change to each company its text names, `given.value` being what the text
+    says of it."""
+    gone = con.execute(
+        f"UPDATE list_work_company SET {change}, updated_us = :now"
+        " FROM json_each(:text, '$.companies') AS given"
+        " WHERE workspace_id = :workspace AND work_id = :work"
+        " AND listing_id = CASE given.type WHEN 'array' THEN given.value ->> 0"
+        " ELSE given.value END",
+        _said(e, text),
+    )
+    if gone.rowcount != a["companies"]:
+        raise _refuse("list_work_company_unknown", "an operation moves a company it has not")
+
+
+@on("list_work.tried")
+def _list_work_tried(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    spent = (
+        "attempts = attempts + 1, grant_used_us = CASE WHEN grant_receipt_hash IS NOT NULL"
+        " THEN coalesce(grant_used_us, :now) END"
+    )
+    _companies_go(con, e, a, text, spent)
+
+
+@on("list_work.told")
+def _list_work_told(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    _companies_go(con, e, a, text, "through = given.value ->> 1, told_seq = :seq")
+
+
+@on("list_work.written")
+def _list_work_written(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    stands = "state = 'UPDATED', failure_code = NULL, change_seq = told_seq, told_seq = NULL"
+    _companies_go(con, e, a, text, stands)
+
+
+@on("list_work.moved")
+def _list_work_moved(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    stands = (
+        "state = given.value ->> 1, failure_code = given.value ->> 2,"
+        " through = coalesce(given.value ->> 3, through), change_seq = CASE WHEN EXISTS (SELECT 1"
+        " FROM json_each(:text, '$.changes') said WHERE said.key = listing_id) THEN :seq"
+        " ELSE change_seq END"
+    )
+    _companies_go(con, e, a, text, stands)
+
+
+@on("list_work.carried")
+def _list_work_carried(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    carried = con.execute(
+        "UPDATE list_work_company SET failure_code = NULL, through = first.through,"
+        " state = CASE WHEN first.told_seq IS NULL THEN first.state ELSE 'PENDING' END,"
+        " change_seq = first.change_seq, told_seq = first.told_seq, updated_us = :now"
+        " FROM json_each(:text, '$.companies') AS given, list_work_company AS first"
+        " WHERE list_work_company.workspace_id = :workspace AND list_work_company.work_id = :work"
+        " AND list_work_company.listing_id = given.value AND first.workspace_id = :workspace"
+        " AND first.work_id = :first AND first.listing_id = given.value",
+        _said(e, text) | {"first": a["from"]},
+    )
+    if carried.rowcount != a["companies"]:
+        raise _refuse("list_work_company_unknown", "an operation carries a company neither has")
+
+
+@on("list_work.tried_again")
+def _list_work_tried_again(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    granted = "CASE WHEN given.value ->> 1 IS NULL THEN {0} ELSE {1} END"
+    stands = (
+        "state = 'PENDING', failure_code = NULL,"
+        f" grant_wait_us = {granted.format('grant_wait_us', 'given.value ->> 2')},"
+        f" grant_used_us = {granted.format('grant_used_us', 'NULL')},"
+        " grant_receipt_hash = coalesce(given.value ->> 1, grant_receipt_hash)"
+    )
+    _companies_go(con, e, a, text, stands)
+
+
+@on("list_work.went", "list_work.completed")
+def _list_work_went(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    _one(
+        con.execute(
+            "UPDATE list_work SET lifecycle = ?, quality_hash = coalesce(?, quality_hash),"
+            " taken_manifest_id = coalesce(?, taken_manifest_id),"
+            " taken_manifest_revision = coalesce(?, taken_manifest_revision), updated_us = ?"
+            " WHERE workspace_id = ? AND work_id = ?",
+            (
+                *(a.get("lifecycle", "COMPLETED"), a.get("quality_hash"), a.get("manifest_id")),
+                *(a.get("manifest_revision"), e["occurred_us"]),
+                *(e["workspace_id"], e["subject_id"]),
+            ),
+        ),
+        "list_work_unknown",
+        "an operation on a list goes on that never began",
+    )
+
+
+@on("list_work.put_off")
+def _list_work_put_off(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO list_work_put_off VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+        (
+            *(e["workspace_id"], e["subject_id"], a["retry_id"], a["failure_code"], a["retry_us"]),
+            *(a["observed_workers"], a["next_workers"], a["companies_hash"], a["policy_hash"]),
+            e["occurred_us"],
+        ),
+    )
+
+
+@on("list_work.put_off_ended")
+def _list_work_put_off_ended(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    _one(
+        con.execute(
+            "UPDATE list_work_put_off SET ended_us = ? WHERE workspace_id = ? AND work_id = ?"
+            " AND retry_id = ? AND ended_us IS NULL",
+            (e["occurred_us"], e["workspace_id"], e["subject_id"], a["retry_id"]),
+        ),
+        "list_work_put_off_unknown",
+        "a wait ends that no operation stands in",
+    )
+
+
+@on("list_source.read")
+def _list_source_read(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO list_reading VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            *(e["workspace_id"], e["seq"], a["observation_hash"], e["subject_id"]),
+            e["occurred_us"],
+            *(a.get("previous_us"), a["membership_hash"], a["source_hash"]),
+            a["first_eligible_session"],
+        ),
+    )
+
+
+@on("list_waiting.kept")
+def _list_waiting_kept(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    whose = (e["workspace_id"], e["subject_id"])
+    says = (json.dumps(a["read_on"]), int(a["settled"]))
+    if text is not None:
+        con.execute(
+            "INSERT OR REPLACE INTO list_waiting VALUES (?, ?, ?, ?, ?)", (*whose, e["seq"], *says)
+        )
+        return
+    _one(
+        con.execute(
+            "UPDATE list_waiting SET read_on = ?, settled = ?"
+            " WHERE workspace_id = ? AND market_profile = ?",
+            (*says, *whose),
+        ),
+        "list_waiting_unknown",
+        "the list that waits is not said",
+    )
+
+
+@on("list_waiting.ended")
+def _list_waiting_ended(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    _one(
+        con.execute(
+            "DELETE FROM list_waiting WHERE workspace_id = ? AND market_profile = ?",
+            (e["workspace_id"], e["subject_id"]),
+        ),
+        "list_waiting_unknown",
+        "a list waits no more that never did",
+    )
+
+
+@on("list_change.proposed")
+def _list_change_proposed(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO list_change (workspace_id, change_id, market_profile, proposed_seq,"
+        " prior_revision, fingerprint, joins, leaves, lifecycle, created_us)"
+        " VALUES (?1, ?2, ?3, ?4, ?5, ?6, json_array_length(?7, '$.additions'),"
+        " json_array_length(?7, '$.removals'), 'PROPOSED', ?8)",
+        (
+            *(e["workspace_id"], e["subject_id"], a["market_profile"], e["seq"]),
+            *(a.get("prior_manifest_revision"), a["membership_fingerprint"], text),
+            e["occurred_us"],
+        ),
+    )
+
+
+def _list_change_goes(con: Con, e: Row, change: str, *given: object) -> None:
+    _one(
+        con.execute(
+            f"UPDATE list_change SET {change} WHERE workspace_id = ? AND change_id = ?",
+            (*given, e["workspace_id"], e["subject_id"]),
+        ),
+        "list_change_unknown",
+        "a change of a list goes on that was never proposed",
+    )
+
+
+@on("list_change.approved")
+def _list_change_approved(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    stands = "lifecycle = 'ONBOARDING_IN_PROGRESS', approved_us = ?, approved_seq = ?"
+    _list_change_goes(con, e, stands, e["occurred_us"], e["seq"])
+
+
+@on("list_change.going")
+def _list_change_going(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    says = (e["occurred_us"], a["lifecycle"], a["manifest_revision"])
+    _list_change_goes(con, e, "going_us = ?, going_lifecycle = ?, going_revision = ?", *says)
+
+
+@on("list_change.in_force")
+def _list_change_in_force(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    stands = (
+        "activated_us = ?, lifecycle = ?, next_revision = ?, going_us = NULL,"
+        " going_lifecycle = NULL, going_revision = NULL"
+    )
+    _list_change_goes(con, e, stands, e["occurred_us"], a["lifecycle"], a["manifest_revision"])
+
+
+@on("foundation_rebuild.required")
+def _foundation_rebuild(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO foundation_rebuild (workspace_id, change_id, prior_revision, next_revision,"
+        " lifecycle, created_us, updated_us) VALUES (?, ?, ?, ?, 'REQUIRED', ?, ?)",
+        (
+            *(e["workspace_id"], e["subject_id"], a.get("prior_manifest_revision")),
+            *(a["manifest_revision"], e["occurred_us"], e["occurred_us"]),
+        ),
+    )
+
+
+@on("foundation_rebuild.began", "foundation_rebuild.fulfilled", "foundation_rebuild.blocked")
+def _foundation_rebuild_goes(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    lifecycle = {"began": "RUNNING"}.get(kind := e["type"].partition(".")[2], kind.upper())
+    _one(
+        con.execute(
+            "UPDATE foundation_rebuild SET lifecycle = ?, updated_us = ?, failure_code = ?,"
+            " panel_hash = ?, factor_result_hash = ?, factor_slate_hash = ?, outcome_hash = ?,"
+            " foundation_hash = ?, marker_hash = ? WHERE workspace_id = ? AND change_id = ?",
+            (
+                *(lifecycle, e["occurred_us"], a.get("failure_code"), a.get("panel_hash")),
+                *(a.get("factor_result_hash"), a.get("factor_slate_hash"), a.get("outcome_hash")),
+                *(a.get("foundation_hash"), a.get("marker_hash")),
+                *(e["workspace_id"], e["subject_id"]),
+            ),
+        ),
+        "foundation_rebuild_unknown",
+        "a rebuild goes on that nothing asked for",
+    )
+
+
+@on("company_audit.sealed")
+def _company_audit(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT INTO company_audit SELECT :workspace, :seq, given.key, given.value ->> 0,"
+        " :manifest, given.value ->> 1, :provider, :asked, :as_of, given.value ->> 3, :now, :seq,"
+        " given.key"
+        " FROM json_each(:text) given",
+        {
+            **{"workspace": e["workspace_id"], "seq": e["seq"], "now": e["occurred_us"]},
+            **{"manifest": a["manifest_revision"], "provider": a["provider"], "text": text},
+            **{"as_of": a["requested_as_of"], "asked": int(a.get("asked", False))},
+        },
+    )
+
+
+@on("company_audit.bound")
+def _company_audit_bound(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    bound = con.execute(
+        "INSERT INTO company_audit SELECT o.workspace_id, ?1, given.key, given.value ->> 0, ?2,"
+        " o.listing_id, o.provider, o.asked, o.requested_as_of, o.history_start, o.observed_us,"
+        " o.audit_seq, o.audit_place FROM json_each(?3) given CROSS JOIN company_audit o"
+        " ON +o.workspace_id = ?4 AND o.receipt_hash = given.value ->> 1",
+        (e["seq"], a["manifest_revision"], text, e["workspace_id"]),
+    )
+    if bound.rowcount != a["companies"]:
+        raise _refuse("company_audit_unknown", "a list takes on an audit nobody told of")
+
+
+@on("company_fetch.answered")
+def _company_fetch(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    if e["subject_id"] == "PROVISIONAL_VOLUME_ESTIMATED":  # the one answer that is read again
+        con.execute(
+            "INSERT OR IGNORE INTO provisional_bar SELECT ?, value ->> 0, value ->> 1, ?"
+            " FROM json_each(?)",
+            (e["workspace_id"], e["occurred_us"], text),
+        )
 
 
 def differences(a: sqlite3.Connection, b: sqlite3.Connection) -> list[str]:

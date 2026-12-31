@@ -46,6 +46,7 @@ from tests._support.researcher_methodology_session_fixtures import (
 from tests._support.researcher_methodology_surface_hooks import offline_execution_environment
 from tests.researcher_methodology_surface.real_workspace import OBSERVED_AT
 from tests.researcher_methodology_surface.session_workspace import copy_workspace
+from tests.workspace_maintenance.registries import market_on_log
 
 pytestmark = pytest.mark.usefixtures("recording_history")  # it holds what they publish
 
@@ -664,7 +665,7 @@ def test_a_split_reaches_the_kept_history_the_frozen_read_and_the_next_day_as_st
     store = AlphaCurrentArtifactStore(daily_workspace / "artifacts")
     first = _capture(daily_workspace, FIRST, WIDE)
     _publish(store, first)
-    listing, market = first.ordered_listing_ids[1], MarketDataRepository(daily_workspace)
+    listing, market = first.ordered_listing_ids[1], market_on_log(daily_workspace)
     acquisition = build_quality_filtered_research_manifest(
         split_history.manifest, eligible_listing_ids=(listing,)
     )

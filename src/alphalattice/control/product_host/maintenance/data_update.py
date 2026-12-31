@@ -903,6 +903,25 @@ NETWORK_WORK_WORDS = {
 """Named provider work: the same needs in the plan and a compact Task refusal."""
 
 
+def one_update(
+    its: WorkspaceDataUpdatePlan, asked: WorkspaceDataUpdatePlan, *, begun: bool
+) -> bool:
+    """Whether an update that has not ended is the one asked for: a list has one at a time,
+    whatever moment each request was made at. One that still waits on data that moved since is no
+    such: it ends by name at its start.
+
+    Args:
+        its: The plan of the update that has not ended.
+        asked: The plan of the request.
+        begun: Whether that update is past the check of its data.
+    """
+    return (
+        asked.change is None
+        and its.request.market_profile_id == asked.request.market_profile_id
+        and (begun or its.before == asked.before)
+    )
+
+
 class WorkspaceDataUpdateApplication:
     """Own admitted Data/Feature maintenance, exact change consent and task-bound receipts."""
 
@@ -1489,6 +1508,10 @@ class WorkspaceDataUpdateApplication:
             return False
         plan = self._plan_of(task, require_current=False)
         return plan.change is None and plan.before != state
+
+    def _one_update(self, task: TaskRecord, plan: WorkspaceDataUpdatePlan) -> bool:
+        begun = task.active_work_item_id not in (None, _STAGES[0])
+        return one_update(self._plan_of(task, require_current=False), plan, begun=begun)
 
     def _plan_answer(
         self, planned: WorkspaceDataUpdatePlan, now: datetime, *, admitted: bool
@@ -2256,6 +2279,11 @@ class WorkspaceDataUpdateApplication:
             return self._admit_change(plan)
         if existing is not None:
             return CommandAdmission.reopened(existing, self.resume_stopped(existing, plan))
+        waits = next((task for task in self._unfinished() if self._one_update(task, plan)), None)
+        if waits is not None:
+            after = self.resume_stopped(waits, self._plan_of(waits, require_current=False))
+            runs = after.lifecycle in (TaskLifecycle.QUEUED, TaskLifecycle.RUNNING)
+            return replace(CommandAdmission.reopened(waits, after), joined=runs)
         if (
             read_workspace_inputs(
                 self.session.workspace, plan.binding, allow_transition=plan.change is not None
@@ -2268,10 +2296,19 @@ class WorkspaceDataUpdateApplication:
             goal=goal,
             plan=workflow,
             observed_at=self.clock(),
-            same_work=lambda task: self._overtaken(task, plan.before),
+            same_work=lambda task: (
+                self._overtaken(task, plan.before)
+                or (
+                    task.lifecycle is not TaskLifecycle.RECOVERY_REQUIRED
+                    and self._one_update(task, plan)
+                )
+            ),
             supersede_owed=True,
-        ).record
-        return CommandAdmission(task_id=admitted.task_id, lifecycle=admitted.lifecycle.value)
+        )
+        task = admitted.record
+        return CommandAdmission(
+            task.task_id, task.lifecycle.value, joined=admitted.duplicate_active
+        )
 
     def _source_access_admitted(self) -> bool:
         """Whether the update may read its provider: one the Host supplies, or the network."""

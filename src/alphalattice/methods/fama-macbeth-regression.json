@@ -37,8 +37,8 @@
    },
    "tex": "z_t(y_{it}) = a_t + b_t z_t(x_{it}) + c_t^{\\mathsf{T}} Z_{it} + e_{it}, \\qquad \\bar b = \\frac{1}{T}\\sum_{t=1}^{T} b_t",
    "where": {
-    "en": "For stock i on day t, y is the forward return, x the signal, z the daily standardization and Z the control columns. T counts the fitted sessions.",
-    "zh": "对第 t 日的股票 i，y 为未来收益，x 为信号，z 表示按日标准化，Z 为控制变量。T 为完成拟合的交易日数。"
+    "en": "For stock $i$ on day $t$, $y$ is the forward return, $x$ the signal, $z$ the daily standardization and $Z$ the control columns. That day’s intercept is $a_t$, its slope on the signal $b_t$, its slopes on the controls $c_t$ and its residuals $e$. $T$ counts the fitted sessions and $\\bar b$ is the mean slope.",
+    "zh": "对第 $t$ 日的股票 $i$，$y$ 为未来收益，$x$ 为信号，$z$ 表示按日标准化，$Z$ 为控制变量。$a_t$、$b_t$、$c_t$ 分别为当日的截距、信号斜率和控制变量斜率，$e$ 为残差。$T$ 为完成拟合的交易日数，$\\bar b$ 为平均斜率。"
    }
   }
  ],

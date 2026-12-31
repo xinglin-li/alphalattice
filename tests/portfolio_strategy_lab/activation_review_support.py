@@ -55,7 +55,6 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
     build_quality_filtered_research_manifest,
     qualification_obligation,
 )
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.cli import main
 from alphalattice.investment.alpha_research.inputs.frozen_price_volume import (
     FrozenPriceVolumeInputs,
@@ -111,6 +110,7 @@ from alphalattice.kernel.identity import blake3_filename
 from tests._support.history_fixtures import workspace_recorded
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import admit_market_fixture
+from tests.workspace_maintenance.registries import market_on_log
 
 PACKAGE = REBOUND_RETURN_BOOK_RECIPE.strategy_id
 _HASH = str(canonical_hash("activation review synthetic QA support"))
@@ -600,7 +600,7 @@ def _bootstrap_market(
         membership_fingerprint=str(canonical_hash(listings)),
         qualification_policy_hash=str(canonical_hash("synthetic activation QA qualification")),
     )
-    market = MarketDataRepository(workspace)
+    market = market_on_log(workspace)
     candidate_document = {
         "kind": "synthetic-activation-review-candidates",
         "listing_ids": listings,

@@ -32,10 +32,10 @@ from alphalattice.foundation.market_data_ops.sources.providers import HydrationE
 from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     ActionAuditScopeInsufficient,
-    MarketDataRepository,
 )
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
 from tests.workspace_maintenance.audit_workspace import audit_one
+from tests.workspace_maintenance.registries import market_on_log
 
 HISTORY = (date(2026, 7, 27), date(2026, 7, 28), date(2026, 7, 29), date(2026, 7, 30))
 NEW = date(2026, 7, 31)
@@ -59,7 +59,7 @@ def _store(tmp_path: Path):  # type: ignore[no-untyped-def]
     manifest = build_quality_filtered_research_manifest(
         acquisition_manifest(), eligible_listing_ids=("listing-aapl",)
     )
-    store = MarketDataRepository(tmp_path / "workspace")
+    store = market_on_log(tmp_path / "workspace")
     store.bootstrap(manifest)
     bar = {"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0, "volume": 1_000_000}
 
@@ -221,7 +221,7 @@ def test_a_new_dividend_restates_stored_history_alone_only_at_its_implied_factor
     manifest = build_quality_filtered_research_manifest(
         acquisition_manifest(), eligible_listing_ids=("listing-aapl",)
     )
-    store = MarketDataRepository(tmp_path / "workspace")
+    store = market_on_log(tmp_path / "workspace")
     store.bootstrap(manifest)
     sessions = [date(2026, 5, 1) + timedelta(n) for n in range(92)]
     ex_date, factor = sessions[-1], (1 - 0.5 / _close(sessions[-2])) * (1.001 if mismatched else 1)
@@ -439,7 +439,7 @@ def test_a_dividend_the_librarys_repair_changed_is_read_again_before_it_counts(
     manifest = build_quality_filtered_research_manifest(
         acquisition_manifest(), eligible_listing_ids=("listing-aapl",)
     )
-    store = MarketDataRepository(tmp_path / "workspace")
+    store = market_on_log(tmp_path / "workspace")
     store.bootstrap(manifest)
     authority = resolve_trading_session_authority(
         start=date(2026, 5, 1), end=NEW, as_of_timestamp=NOW + timedelta(days=1)

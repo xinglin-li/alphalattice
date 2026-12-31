@@ -1,0 +1,15 @@
+{
+  "name": "list-work",
+  "factory": "alphalattice.foundation.market_data_ops.storage.list_work_move:moved_family",
+  "tables": [
+    "current_universe_onboarding",
+    "current_universe_onboarding_listing",
+    "current_universe_hydration_deferred",
+    "current_universe_maintenance",
+    "current_universe_maintenance_listing",
+    "onboarding_raw_stage",
+    "onboarding_action_stage"
+  ],
+  "bytes_per_row": 2700,
+  "seconds_per_million_rows": 2500
+}

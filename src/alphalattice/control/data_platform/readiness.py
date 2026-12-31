@@ -535,7 +535,7 @@ class WorkspaceReadinessGate:
             )
         )
         if fingerprint == record.active_membership_fingerprint:
-            self.market_data.keep_waiting_list(self.market_profile_id, None)
+            self.market_data.keep_waiting_list(self.market_profile_id, None, observed_at=now)
             self._save(
                 record,
                 status=(
@@ -571,7 +571,9 @@ class WorkspaceReadinessGate:
             covered=rule is not None and rule.yes() is not None,
         )
         if judged.verdict == "ASK":
-            self.market_data.keep_waiting_list(self.market_profile_id, None)
+            self.market_data.keep_waiting_list(
+                self.market_profile_id, None, observed_at=observed_at
+            )
             asked = self._propose_manifest_refresh(
                 record, bootstrap=bootstrap, observed_at=observed_at, renamed=judged.renamed
             )
@@ -585,7 +587,7 @@ class WorkspaceReadinessGate:
             read_on=alike,
             settled=judged.verdict == "TAKE",
         )
-        self.market_data.keep_waiting_list(self.market_profile_id, waiting)
+        self.market_data.keep_waiting_list(self.market_profile_id, waiting, observed_at=observed_at)
         kept = self._save(
             record,
             status=(
@@ -656,7 +658,7 @@ class WorkspaceReadinessGate:
             bootstrap=bootstrap_from_candidate_manifest_document(change.document),
             observed_at=observed_at,
         )
-        self.market_data.keep_waiting_list(self.market_profile_id, None)
+        self.market_data.keep_waiting_list(self.market_profile_id, None, observed_at=observed_at)
         return decision
 
     def _carry_forward_source(
@@ -876,7 +878,6 @@ class WorkspaceReadinessGate:
                 membership_fingerprint=proposal.membership_fingerprint,
                 additions=proposal.additions,
                 removals=proposal.removals,
-                lifecycle="ONBOARDING_IN_PROGRESS",
                 approved_at=now,
                 created_at=now,
                 approved_by=consent.authority(),
@@ -1114,7 +1115,6 @@ class WorkspaceReadinessGate:
             membership_fingerprint=proposal.membership_fingerprint,
             additions=proposal.additions,
             removals=proposal.removals,
-            lifecycle="PROPOSED",
             approved_at=None,
             created_at=observed_at,
             renamed=renamed,

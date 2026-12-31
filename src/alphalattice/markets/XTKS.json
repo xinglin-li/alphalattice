@@ -1,0 +1,53 @@
+{
+  "id": "XTKS",
+  "name": {"en": "Tokyo", "zh-CN": "东京"},
+  "mics": ["XTKS"],
+  "calendar": "XTKS",
+  "zone": "Asia/Tokyo",
+  "currency": "JPY",
+  "quote_scale": 1,
+  "annual_sessions": 242,
+  "year_sessions": 242,
+  "reference": null,
+  "sources": {
+    "yfinance": {
+      "suffix": ".T",
+      "class_mark": "-",
+      "prices": "split_adjusted",
+      "page": "https://help.yahoo.com/kb/SLN28256.html"
+    }
+  },
+  "rules": {
+    "lot": [
+      {
+        "value": 100,
+        "since": "2018-10-01",
+        "page": "https://www.jpx.co.jp/english/equities/trading/domestic/03.html"
+      }
+    ],
+    "band": [
+      {
+        "value": null,
+        "since": null,
+        "page": "https://www.jpx.co.jp/english/equities/trading/domestic/06.html",
+        "why": "The reference price and the exchange's widening rules determine the daily limit."
+      }
+    ],
+    "settlement_days": [
+      {
+        "value": 2,
+        "since": "2019-07-16",
+        "page": "https://www.jpx.co.jp/english/equities/clearing-settlement/tplus2-settlement-cycle/index.html"
+      }
+    ],
+    "venue_fee": [
+      {
+        "value": null,
+        "since": null,
+        "page": "https://www.jpx.co.jp/english/rules-participants/participants/fees/",
+        "why": "Participant and broker fees depend on the applicable tariff."
+      }
+    ]
+  },
+  "reach": "asked about"
+}

@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from alphalattice import markets
-from alphalattice.markets import MARKETS, declared_markets, market
+from alphalattice.markets import declared_markets, market
 
 TEST_SOURCE = "src/alphalattice/markets/__init__.py"
 OURS = {
@@ -29,8 +29,8 @@ def test_new_york_is_the_market_of_its_exchanges_and_of_a_listing_that_names_non
     assert (ours.quote_scale, ours.annual_sessions, ours.year_sessions) == (1, 252, 252)
     assert (ours.reference, ours.reach) == ("SPY", "held")
     assert ours.sources["yfinance"].prices == "split_adjusted"
-    with pytest.raises(ValueError, match=r"market\.undeclared: XHKG"):
-        market("XHKG")
+    with pytest.raises(ValueError, match=r"market\.undeclared: XASX"):
+        market("XASX")
 
 
 def test_a_rule_is_the_one_of_its_day_and_an_unproved_one_is_refused_with_why() -> None:
@@ -75,7 +75,29 @@ def test_a_file_that_breaks_its_form_stops_the_start_and_is_named(
     added = tmp_path / "XTAE.json"
     added.write_text(json.dumps(SUNDAY), encoding="utf-8")
     found, unnamed = declared_markets(tmp_path)
-    assert found.keys() == {*MARKETS, "XTAE"} and unnamed.id == "XNYS"
+    assert found.keys() == {"XNYS", "XNAS", "XTAE"} and unnamed.id == "XNYS"
     added.write_text(json.dumps(SUNDAY | change), encoding="utf-8")
     with pytest.raises(ValueError, match=named):
         declared_markets(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("mic", "zone", "suffix", "currency", "scale"),
+    [
+        ("XHKG", "Asia/Hong_Kong", ".HK", "HKD", 1),
+        ("XTKS", "Asia/Tokyo", ".T", "JPY", 1),
+        ("XLON", "Europe/London", ".L", "GBP", 0.01),
+    ],
+    ids=["hong-kong", "tokyo", "london-pence"],
+)
+def test_each_cash_market_names_its_quote(
+    mic: str, zone: str, suffix: str, currency: str, scale: float
+) -> None:
+    """A Yahoo price bears the local currency, published quote scale and calendar."""
+    of = market(mic)
+    assert (of.calendar, of.zone.key) == (mic, zone)
+    assert (of.sources["yfinance"].suffix, of.sources["yfinance"].prices) == (
+        suffix,
+        "split_adjusted",
+    )
+    assert (of.currency, of.quote_scale, of.reach) == (currency, scale, "asked about")

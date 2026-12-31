@@ -101,7 +101,7 @@ from tests.workspace_maintenance.local_data_provider import (
     recording_provider,
     unchanged_membership_source,
 )
-from tests.workspace_maintenance.registries import registry_of
+from tests.workspace_maintenance.registries import market_on_log, registry_of
 
 
 @pytest.fixture(scope="module")
@@ -241,7 +241,7 @@ def test_failed_price_history_keeps_source_facts_without_admitting_rows(tmp_path
     manifest = build_quality_filtered_research_manifest(
         acquisition_manifest(), eligible_listing_ids=("listing-aapl",)
     )
-    market = MarketDataRepository(tmp_path / "workspace")
+    market = market_on_log(tmp_path / "workspace")
     market.bootstrap(manifest)
     valid = {
         "session_date": "2026-07-30",

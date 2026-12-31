@@ -90,8 +90,10 @@ def said(part: str, source: str, *values: str) -> str:
     return f"SELECT '{part}' AS part, to_json([{each}])::VARCHAR AS said FROM {source}"
 
 
-_TYPES: Final = {"at": "TIMESTAMP", "session": "DATE"} | dict.fromkeys(
-    ("count", "sequence", "workers"), "BIGINT"
+_TYPES: Final = (
+    dict.fromkeys(("at", "until"), "TIMESTAMP")
+    | dict.fromkeys(("session", "start", "through"), "DATE")
+    | dict.fromkeys(("count", "sequence", "workers"), "BIGINT")
 )
 """The SQL type of an old column by the ending of its name; any other is text."""
 
@@ -162,6 +164,10 @@ def _take(told: Told, moving: Moving) -> None:
     log, workspace = moving.port().log, moving.workspace_id
     kinds = {name: str(form["subject"]) for name, (_words, form) in told.forms.items()}
     laid = moving.kept(told.name).select(["type", "subject", "occurred_us", "attrs", "text"])
+    if laid["occurred_us"].null_count:
+        first = pc.index(pc.is_null(laid["occurred_us"]), True).as_py()
+        row = f"{laid['type'][first]} {laid['subject'][first]}"
+        raise ValueError(f"the workspace's store gives {row} no hour")
     rows: list[tuple[Subject, Step]] = []
     steps: dict[Subject, list[Step]] = {}
     for type_, subject, at, attrs, text in zip(

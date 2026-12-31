@@ -37,8 +37,8 @@
    },
    "tex": "S = \\sqrt{N}\\, \\frac{\\bar{r}}{s}",
    "where": {
-    "en": "r̄ is the mean daily return, s is its sample standard deviation and N is the number of sessions per year.",
-    "zh": "r̄ 为日收益率均值，s 为日收益率的样本标准差，N 为全年交易日数。"
+    "en": "$\\bar r$ is the mean daily return, $s$ is its sample standard deviation and $N$ is the number of sessions per year.",
+    "zh": "$\\bar r$ 为日收益率均值，$s$ 为日收益率的样本标准差，$N$ 为全年交易日数。"
    }
   }
  ],

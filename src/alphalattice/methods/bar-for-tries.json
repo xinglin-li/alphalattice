@@ -30,8 +30,8 @@
   "zh": "按检验次数调整后的临界值。结果的 t 值须高于该值才算显著。"
  },
  "how": {
-  "en": "The cutoff measures distance above zero in standard errors. The Šidák correction targets a {luck:.0%} probability of at least one false positive across all tries. It uses Student’s t distribution with one fewer degree of freedom than the number of blocks in the sample.",
-  "zh": "临界值用标准误的倍数表示。Šidák 校正的目标是将全部检验中至少出现一次误报的概率控制在 {luck:.0%}。临界值取自 t 分布，自由度为样本区块数减一。"
+  "en": "The cutoff is one-sided and measures distance above zero in standard errors. The Šidák correction targets a {luck:.0%} probability of at least one false positive across all tries. It uses Student’s t distribution with one fewer degree of freedom than the number of blocks in the sample.",
+  "zh": "临界值为单侧，用高出零的标准误倍数表示。Šidák 校正的目标是将全部检验中至少出现一次误报的概率控制在 {luck:.0%}。临界值取自 t 分布，自由度为样本区块数减一。"
  },
  "formulas": [
   {
@@ -41,8 +41,8 @@
    },
    "tex": "c_m = F_{t_\\nu}^{-1}\\!\\left((1 - \\alpha)^{1/m}\\right), \\qquad \\nu = \\frac{n}{b} - 1",
    "where": {
-    "en": "m is the number of tries and n is the number of trading sessions. Each block spans b = {together} sessions by default. Models with longer forecast horizons may use longer blocks. The target error rate is α = {luck:.0%}. F is the cumulative distribution function of Student’s t distribution with ν degrees of freedom.",
-    "zh": "m 为检验次数，n 为交易日数。区块长度 b 默认为 {together} 个交易日，模型预测期较长时会增加。α = {luck:.0%} 表示目标误报率。F 为 t 分布函数，自由度为 ν。"
+    "en": "$m$ is the number of tries and $n$ is the number of trading sessions. Each block spans $b$ = {together} sessions by default. Models with longer forecast horizons may use longer blocks. The target error rate is $\\alpha$ = {luck:.0%}. $F$ is the cumulative distribution function of Student’s $t$ distribution with $\\nu$ degrees of freedom.",
+    "zh": "$m$ 为检验次数，$n$ 为交易日数。区块长度 $b$ 默认为 {together} 个交易日，模型预测期较长时会增加。$\\alpha$ = {luck:.0%} 表示目标误报率。$F$ 为 $t$ 分布函数，自由度为 $\\nu$。"
    }
   }
  ],

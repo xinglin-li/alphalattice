@@ -1328,11 +1328,6 @@
   "detail": "The study's implementation or its research input changed since this plan was previewed, so the plan no longer says what would run; plan it again and run the new preview.",
   "next_action": "PLAN_AGAIN_AND_RUN_THE_NEW_PREVIEW"
  },
- "research_experiment.input_table_left_out": {
-  "detail": "A research input was asked for a table it is made without. Nothing that reads an input opens that table, so the input leaves it out instead of answering as if it were empty. The input's other tables read as before, and the workspace itself holds the table.",
-  "message_id": "research_experiment.input_table_left_out.detail",
-  "next_action": "READ_THE_TABLE_IN_THE_WORKSPACE"
- },
  "research_experiment.input_not_in_backup": {
   "detail": "This study's input is not here: this workspace was restored from a backup, and a backup holds no study input. The study's results stand and read as before. A new study binds a new input, once the workspace has been prepared.",
   "message_id": "research_experiment.input_not_in_backup.detail",

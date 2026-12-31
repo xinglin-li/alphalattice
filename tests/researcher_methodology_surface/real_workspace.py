@@ -1455,7 +1455,9 @@ def _build_workspace(
         provider = SeededWalkProvider(symbols, sessions, sector_size=sector_size)
         load = _source_loader_for(symbols, standard)
 
-    store = MarketDataRepository(workspace)
+    from tests.workspace_maintenance.registries import market_on_log
+
+    store = market_on_log(workspace)
     # Onboarding installs the current-feature schema, so this repository has to
     # know the revision too -- otherwise the table is created on the shipped
     # factor axis and the runtime later computes a factor it cannot store.

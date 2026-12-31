@@ -42,8 +42,8 @@
    },
    "tex": "L = \\frac{N}{n} \\sum_{t=1}^{n} d_t",
    "where": {
-    "en": "dₜ is the strategy’s return on day t minus the equally weighted list’s return that day, both after costs. The sample contains n sessions, with N = {year:.0f} sessions per year.",
-    "zh": "dₜ 为第 t 日策略与原股票池等权组合的收益率之差，两者均已扣除成本。n 为样本交易日数，N = {year:.0f} 为全年交易日数。"
+    "en": "$d_t$ is the strategy’s return on day $t$ minus the equally weighted list’s return that day, both after costs. The sample contains $n$ sessions, with $N$ = {year:.0f} sessions per year.",
+    "zh": "$d_t$ 为第 $t$ 日策略与原股票池等权组合的收益率之差，两者均已扣除成本。$n$ 为样本交易日数，$N$ = {year:.0f} 为全年交易日数。"
    }
   },
   {
@@ -51,10 +51,10 @@
     "en": "Conditions for a significant lead",
     "zh": "判定策略领先的条件"
    },
-   "tex": "n \\ge n_0, \\qquad L > c_m E, \\qquad A > c_m \\max(E_A, E)",
+   "tex": "n \\ge n^*, \\qquad L > c_m E, \\qquad A > c_m \\max(E_A, E)",
    "where": {
-    "en": "n is the number of sessions and n₀ = {spoken} is the minimum for a verdict. E is the annualized block standard error of lead L. The cutoff for m tries is cₘ. A is the annualized incremental lead and its standard error is E with subscript A. All conditions must hold. Skip the final condition if there are no earlier strategies. With today’s list, even a result above the cutoff remains inconclusive.",
-    "zh": "n 为交易日数，n₀ = {spoken} 为给出判定所需的最少交易日数。E 为年化超额收益 L 的区块标准误，cₘ 为检验 m 次后的临界值。A 为相对此前策略的年化增量，下标为 A 的 E 表示增量的标准误。各条件须同时满足。此前没有检验过的策略时，跳过最后一项。用当前成分股回溯历史时，即使超过临界值，结论仍为“无法判断”。"
+    "en": "$n$ is the number of sessions and $n^*$ = {spoken} is the minimum for a verdict. $E$ is the annualized block standard error of lead $L$. The cutoff for $m$ tries is $c_m$. $A$ is the annualized incremental lead and its standard error is $E_A$. All conditions must hold. Skip the final condition if there are no earlier strategies. With today’s list, even a result above the cutoff remains inconclusive.",
+    "zh": "$n$ 为交易日数，$n^*$ = {spoken} 为给出判定所需的最少交易日数。$E$ 为年化超额收益 $L$ 的区块标准误，$c_m$ 为检验 $m$ 次后的临界值。$A$ 为相对此前策略的年化增量，$E_A$ 为该增量的标准误。各条件须同时满足。此前没有检验过的策略时，跳过最后一项。用当前成分股回溯历史时，即使超过临界值，结论仍为“无法判断”。"
    }
   }
  ],

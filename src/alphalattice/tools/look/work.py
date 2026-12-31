@@ -18,6 +18,7 @@ from alphalattice.protocols.plugin_contract.readers import (
     BookNow,
     Course,
     Filing,
+    MarketQuote,
     NotHeld,
     further,
 )
@@ -57,6 +58,7 @@ def answer(
     last_filings: Callable[[str], tuple[Filing, ...]],
     since: str | None = None,
     amount: float | None = None,
+    market_quote: Callable[[str], MarketQuote | None] | None = None,
 ) -> Told:
     """What has become of each thing named, side by side over the days all of them have.
 
@@ -68,7 +70,10 @@ def answer(
         last_filings: A company's last filings.
         since: The day to count from, at its close; the last 252 sessions where left out.
         amount: Dollars put in at that close.
+        market_quote: The local close of a single name on an asked-about market, where applicable.
     """
+    if len(names) == 1 and market_quote is not None and (quote := market_quote(names[0])):
+        return _quote(quote, say)
     found = courses(names)
     shared = reduce(np.intersect1d, [one.sessions for one in found])
     # from the first day all of them have a price on to the last
@@ -125,6 +130,40 @@ def answer(
         deceives=_deceives(own, subjects, base, asked, late, say),
         following=_following(own, held, base),
         warnings=_live_history(own, shared[-1].item(), say),
+    )
+
+
+def _quote(one: MarketQuote, say: Say) -> Told:
+    """Give the observed close and its source basis, with the market's requested cutoff."""
+    unit = "GBp" if (one.currency, one.scale) == ("GBP", 0.01) else one.currency
+    basis = say("quote_split_adjusted") if one.basis == "split_adjusted" else say("quote_as_traded")
+    sentence = say(
+        "market_close",
+        name=one.symbol,
+        price=one.price,
+        unit=unit,
+        day=one.day,
+        basis=basis,
+    )
+    caveats = [say("market_quote_only")]
+    if one.day < one.through:
+        caveats.insert(0, say("market_quote_missing", day=one.through))
+    facts = {
+        "market": one.market,
+        "day": str(one.day),
+        "closed_at": one.closed_at.isoformat(),
+        "through": str(one.through),
+        "price": one.price,
+        "quote_unit": unit,
+        "quote_scale": one.scale,
+        "currency": one.currency,
+        "price_basis": one.basis,
+    }
+    return Told(
+        sentence,
+        "CLOSE_TO_CLOSE",
+        [Subject(one.symbol, one.symbol, {}, {"market_quote": facts})],
+        deceives=caveats,
     )
 
 

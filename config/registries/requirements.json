@@ -2685,6 +2685,40 @@
       "layer": "integration",
       "seconds": 5
     },
+    "data_layer.an_operation_goes_on_where_its_files_are_whole": {
+      "description": "If a file that a stop cut short or a disk damaged were read as rows, an update that goes on would publish prices its source never gave.",
+      "lower_layer": "A stop between a file and its event is only seen on a real log and disk.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 2
+    },
+    "data_layer.an_operations_file_goes_with_its_last_company": {
+      "description": "If a file went with its first company, or a company's rows came back once a later file of it ended, the others would be fetched again or a published company written twice.",
+      "lower_layer": "The rows of real files, read back after each company's end, show what stands.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 2
+    },
+    "data_layer.an_operations_file_goes_with_its_last_place": {
+      "description": "If fetched files stayed after the lake took their rows in, each update would leave a copy of its prices on the disk; if one went while a place names it, those companies would be fetched twice.",
+      "lower_layer": "Places on a real log decide which files on the disk go.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 2
+    },
+    "data_layer.an_operations_file_names_its_rows": {
+      "description": "If a file could hold rows of a company it does not name, or without their day, an update that goes on after a stop would leave them out or take the wrong ones in.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.an_operations_later_rows_stand": {
+      "description": "If an earlier fetch of a company stood beside a later one, or an action its source took back still counted, an update would publish prices nobody audited together.",
+      "lower_layer": "Which rows stand is what the files and their places on a real log answer together.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 2
+    },
     "data_layer.an_owed_list_is_read_whatever_its_version": {
       "description": "An admission snapshot's commit info is read as the events it owes, one envelope written before the list as a list of one, and an unknown version refused.",
       "owner": "alphalattice.foundation.data_layer",
@@ -3767,6 +3801,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_platform.an_older_stores_changes_stand_as_they_stood": {
+      "description": "If an upgrade lost a change of a stock list or its approval, the person would be asked again, or a list nobody approved would be used.",
+      "lower_layer": "What an older store holds is read by the queries of a real store and told to a real log.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "integration",
+      "seconds": 10
+    },
     "data_platform.an_older_stores_updates_are_asked_for_as_before": {
       "description": "If an upgrade lost a note, an audit or the hour of a list's update, a stopped day would be refused, a chain of audits would begin again or a past day would be built from later prices.",
       "lower_layer": "The old rows, the log's events and what its readers answer are compared on a real store and log.",
@@ -3807,6 +3848,12 @@
         "why": "Its shared resumed seed runs a full data update Task after a cancel, measured at 15.5 s quiet and 24.3 s loaded beside a 7 s Host start.",
         "decided": "2026-12-18: registered large and nightly_only with its two siblings, which restore the same seed."
       }
+    },
+    "data_platform.what_an_older_store_says_last_is_told_from_an_end": {
+      "description": "If a state an older store was left in were taken for an end, restoring that store would refuse a log that has gone on since.",
+      "owner": "alphalattice.control.data_platform",
+      "layer": "unit",
+      "seconds": 1
     },
     "data_platform.what_the_log_has_of_an_older_store_stands": {
       "description": "If an audit seen at another hour were taken for another audit, or an update still under way for one that ended, an old backup could not be restored beside a newer data root.",
@@ -6928,6 +6975,25 @@
       "layer": "unit",
       "seconds": 1
     },
+    "market_data_ops.a_change_of_a_list_is_in_force_or_not": {
+      "description": "If a change of a list that a stop left on its way were taken for one in force, or the reverse, the next update would work on a list the workspace does not stand on.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "market_data_ops.a_change_of_a_list_is_told_from_reading_to_force": {
+      "description": "If a change of a list were told out of turn, a list could change with nobody's yes, or wait and never be asked about.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Each step is one unit of a real log, and what a later one reads is what its handlers wrote there."
+    },
+    "market_data_ops.a_change_over_a_stop_joins_what_both_runs_moved": {
+      "description": "If a change over a stop named fewer sessions than both runs moved, what is built on the others would stay as it was.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
     "market_data_ops.a_chunk_gives_each_unit_its_own_quality_verdict": {
       "description": "Units read together as one table each get the quality verdict and refusal code they get alone, whatever form their rows take.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -6950,6 +7016,12 @@
     },
     "market_data_ops.a_companys_sector_is_the_one_said_by_then": {
       "description": "If a sector said later, or one an earlier release did not keep, were read into a day before it, a past day would be judged on what nobody knew then.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "market_data_ops.a_failed_company_is_tried_within_its_attempts": {
+      "description": "If a company whose source failed were asked past its attempts, or twice for one wait, a source that is down would be asked for it without end.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "unit",
       "seconds": 1
@@ -7079,6 +7151,12 @@
       "lower_layer": "The replacement is decided across the provider's answers, the stored read time and the audit's own transaction.",
       "seconds": 10
     },
+    "market_data_ops.a_part_of_an_hours_audits_is_known": {
+      "description": "If a store kept in the middle of an update were refused beside its log, its backup could not be restored.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
     "market_data_ops.a_rate_limited_retry_backs_off": {
       "description": "If a rate-limited provider call were retried at once, the retry would hit the same limit and hammer the provider.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -7156,6 +7234,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "market_data_ops.a_taking_in_left_half_done_by_an_older_release_begins_anew": {
+      "description": "If a taking in an older release left half done answered for the same list after the upgrade, that list could never be taken in again.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "An older store's rows, the log and the runner that takes the list in meet only on a real workspace."
+    },
     "market_data_ops.a_ticker_is_mapped_once": {
       "description": "If every new list wrote each ticker again, nothing audited before would be proved by the mapping that stands, and every company's whole history would be asked for again.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -7201,6 +7286,19 @@
       "seconds": 20,
       "lower_layer": "The list's digests are read back from two market stores and the world both publish into, which a unit test has not."
     },
+    "market_data_ops.an_audit_is_told_once_and_found_by_its_question": {
+      "description": "If an audit were told twice, lost, or found for another list or day, prices would be fetched for nothing or used unchecked.",
+      "lower_layer": "What a question finds is what the handlers of a real log wrote and its indexes order.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 10
+    },
+    "market_data_ops.an_audit_reads_back_as_it_was_sealed": {
+      "description": "If a receipt read back otherwise than it was sealed, its audit would prove nothing, and every company would be asked for again.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
     "market_data_ops.an_audited_batch_commits_its_outcomes_together": {
       "description": "An audited batch's quality admissions and its ready units commit in one transaction after its world reads, so the batch pays one commit for its outcomes.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -7220,6 +7318,27 @@
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "unit",
       "seconds": 1
+    },
+    "market_data_ops.an_older_stores_audits_stand_as_they_stood": {
+      "description": "If an upgrade lost an audit or changed what it found, a list would be checked again whole, or trusted where nobody checked.",
+      "lower_layer": "What an older store holds is read by the queries of a real store and told to a real log.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 10
+    },
+    "market_data_ops.an_older_stores_operations_stand_as_they_stood": {
+      "description": "If an upgrade lost where an operation on a list stood, or took one that had stopped for one that ended, a day's prices would be missed or never checked again.",
+      "lower_layer": "What an older store holds is read by the queries of a real store and told to a real log.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 10
+    },
+    "market_data_ops.an_operation_on_a_list_is_told_company_by_company": {
+      "description": "If an operation on a list lost where a company of it stands, a restart would fetch it past its attempts, take one that failed for one that is done, or go on over another list.",
+      "lower_layer": "Where a company stands is what the log's own projection holds after its events.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 10
     },
     "market_data_ops.an_own_record_is_laid_down_as_it_was_written": {
       "description": "If a workspace's receipt were laid down under the other place a company has, in the computer's own zone, or without a column an earlier release kept, it would speak of prices that are not its own.",
@@ -7247,6 +7366,13 @@
       "layer": "integration",
       "seconds": 20,
       "lower_layer": "A receipt is journaled in the store's own transaction and published through the lake's one writer; no unit test of either holds both."
+    },
+    "market_data_ops.an_upkeep_stopped_beside_its_commit_keeps_its_change": {
+      "description": "If an update that stopped beside the commit of its prices went on without what it had changed, features built on those prices would never be made again, and a result would stand on prices nobody holds.",
+      "lower_layer": "Whether prices were written when a run died is a fact of the store's own commit, beside the log's.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 10
     },
     "market_data_ops.bars_are_admitted_in_whole_years_under_a_bound": {
       "description": "A provider's bars are admitted as consecutive whole years while their count fits a bound, a year over it alone.",
@@ -7565,6 +7691,12 @@
       "owner": "alphalattice.markets",
       "layer": "contract",
       "seconds": 10
+    },
+    "methods.a_formula_shown_gives_the_products_own_number": {
+      "description": "If a formula on a page were not what the code computes, the owner, who checks the product by its formulas, would be told a wrong thing is right.",
+      "owner": "alphalattice.methods",
+      "layer": "unit",
+      "seconds": 1
     },
     "observation_runtime.a_page_that_does_not_advance_is_named": {
       "description": "If a reader followed a ledger page that does not move its cursor, it would read the same page forever.",
@@ -9307,6 +9439,13 @@
       "lower_layer": "The question, the person's click and their relayed words are a real Host's roads, and the unit layer may not import product_host.composition.",
       "seconds": 5
     },
+    "product_host.a_list_has_one_update_at_a_time": {
+      "description": "If two requests made a moment apart each became an update, a list would be fetched and built twice, and the second would run on data the first had already moved.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Two sealed plans of a real workspace meet in its own Task queue."
+    },
     "product_host.a_lists_reports_come_in_behind_the_persons_work": {
       "description": "If a list's reports were read without the person's yes, held the queue, or stopped for good at a silent source, a question on figures would read a list half filled.",
       "owner": "alphalattice.control.product_host",
@@ -9993,6 +10132,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "The choice stands on the case, receipt and Goal records of a real workspace store, which no unit double keeps."
+    },
+    "product_host.an_asked_share_keeps_its_market_day_and_quote_unit": {
+      "description": "An asked share is read through the latest completed session of its own market, a halt leaves a missing price, and the stored quote and answer preserve the source's unit.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "The Host fetches, stores and reads back the same native quote through data and look."
     },
     "product_host.an_earlier_array_is_told_by_the_record_that_cites_it": {
       "description": "What an array of an earlier version is for is read from the Alpha lifecycle's and the prepared studies' own records, each proved, and from no file elsewhere in the workspace.",

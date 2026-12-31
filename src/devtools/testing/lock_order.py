@@ -37,6 +37,7 @@ ORDER: tuple[str, ...] = (
     "control.product_host.composition.workspace_activity.WorkspaceActivity._road_wake_lock",
     "foundation.data_layer.history_runtime._once",
     "foundation.data_layer.governance.COPYING",
+    "foundation.data_layer.operation_folder.ONE_WRITER",
     "foundation.data_layer.arrays._writing",
     "foundation.data_layer.store.StorePort._writer",
     "foundation.data_layer.log.HostLog._guard",

@@ -38,8 +38,8 @@
    },
    "tex": "\\min_t \\left( \\frac{V_t}{\\max_{s \\le t} V_s} - 1 \\right)",
    "where": {
-    "en": "Vₜ is the value on day t of one dollar invested at the start.",
-    "zh": "Vₜ 为期初投入一元在第 t 日的价值。"
+    "en": "$V_t$ is the value on day $t$ of one dollar invested at the start. Some answers give the fall without its minus sign.",
+    "zh": "$V_t$ 为期初投入一元在第 $t$ 日的价值。部分结果略去负号，只列跌幅。"
    }
   }
  ],

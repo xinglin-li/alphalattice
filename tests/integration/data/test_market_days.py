@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
+import exchange_calendars
 import pytest
 
 from alphalattice.capabilities.data import calendar, market_days
@@ -53,3 +54,21 @@ def test_a_half_day_closes_at_its_own_hour_and_a_span_turned_round_has_no_day() 
     closes = market_days.bell(NEW_YORK, date(2026, 11, 27), "close")
     assert closes == datetime(2026, 11, 27, 18, tzinfo=UTC)
     assert not len(market_days.sessions(NEW_YORK, date(2026, 5, 2), date(2026, 5, 1)))
+
+
+@pytest.mark.parametrize(
+    ("mic", "first", "last", "closes"),
+    [("XHKG", (4, 0), (5, 0), (8, 0)), ("XTKS", (2, 30), (3, 30), (6, 30))],
+    ids=["hong-kong-lunch", "tokyo-lunch"],
+)
+def test_a_cash_market_does_not_end_at_lunch(
+    mic: str, first: tuple[int, int], last: tuple[int, int], closes: tuple[int, int]
+) -> None:
+    """A lunch break is inside one labelled trading session with an afternoon close."""
+    of = market(mic)
+    day = date(2026, 5, 11)
+    exchange = exchange_calendars.get_calendar(of.calendar, start="2026-05-01", end="2026-05-31")
+    begins, resumes = exchange.session_break_start_end(day.isoformat())
+    assert (begins, resumes, market_days.bell(of, day, "close")) == tuple(
+        datetime(2026, 5, 11, *hour, tzinfo=UTC) for hour in (first, last, closes)
+    )

@@ -37,8 +37,8 @@
    },
    "tex": "q_h = \\frac{1}{\\sqrt{h}}\\, q_{\\mathrm{own}} + \\left(1 - \\frac{1}{\\sqrt{h}}\\right) q_{\\mathrm{normal}}",
    "where": {
-    "en": "Each q is a quantile in units of volatility, drawn from historical returns or the normal distribution.",
-    "zh": "各 q 分别表示历史分位数和正态分位数，均以波动率为单位。"
+    "en": "$h$ is the number of sessions ahead. Each $q$ is a quantile in units of volatility: $q_h$ is the one used, and the other two come from the stock’s own past returns and the normal distribution.",
+    "zh": "$h$ 为向前的交易日数。各 $q$ 均为以波动率为单位的分位数：$q_h$ 为实际采用的分位数，另外两个分别取自该股的历史收益率和正态分布。"
    }
   }
  ],

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import cache
@@ -162,6 +162,8 @@ class HydrationEvidence:
     provisional_sessions: tuple[date, ...] = ()
     """The newest session when its row was built from its regular hours and proved close, since
     the source had not settled it: its open, range and volume move once more."""
+    quote_unit: str | None = None
+    """The unambiguous unit on the daily chart, including a provider's minor-currency spelling."""
 
 
 @runtime_checkable
@@ -393,7 +395,13 @@ class YFinanceMarketDataProvider:
     _initialization_lock: Lock = field(default_factory=Lock, init=False, repr=False)
 
     @contextmanager
-    def _ticker(self, yf: Any, symbol: str, provisional: list[date] | None = None) -> Iterator[Any]:
+    def _ticker(
+        self,
+        yf: Any,
+        symbol: str,
+        provisional: list[date] | None = None,
+        quote_units: set[str] | None = None,
+    ) -> Iterator[Any]:
         """Coalesce native GETs and check daily chart bodies before normalization.
 
         A bounded daily answer's newest row is made its session's own (`newest_row.settle`),
@@ -438,6 +446,11 @@ class YFinanceMarketDataProvider:
 
         def bounded(document: Any) -> None:
             verify(document)
+            if quote_units is not None:
+                with suppress(KeyError, TypeError, IndexError):
+                    unit = document["chart"]["result"][0]["meta"]["currency"]
+                    if isinstance(unit, str) and unit:
+                        quote_units.add(unit)
             became, session = settle(document, hours, quote)
             if became is NewestRow.PROVISIONAL and provisional is not None and session is not None:
                 provisional.append(session)
@@ -517,9 +530,10 @@ class YFinanceMarketDataProvider:
         end: date,
         provisional: list[date] | None = None,
         *,
+        quote_units: set[str] | None = None,
         repair: bool = True,
     ) -> Any:
-        with self._ticker(yf, symbol, provisional) as ticker:
+        with self._ticker(yf, symbol, provisional, quote_units) as ticker:
             return ticker.history(
                 start=start.isoformat(),
                 end=(end + timedelta(days=1)).isoformat(),
@@ -578,8 +592,11 @@ class YFinanceMarketDataProvider:
             raise ValueError("hydration provider range start is after end")
         yf = self._module()
         provisional: list[date] = []
+        quote_units: set[str] = set()
         try:
-            frame = self._daily_history(yf, provider_symbol, start, end, provisional, repair=repair)
+            frame = self._daily_history(
+                yf, provider_symbol, start, end, provisional, quote_units=quote_units, repair=repair
+            )
         except ProviderFetchError:
             raise
         except Exception as exc:
@@ -621,6 +638,7 @@ class YFinanceMarketDataProvider:
             ),
             provider_policy_hash=_POLICY_HASHES[repair],
             provisional_sessions=tuple(sorted(set(provisional))),
+            quote_unit=next(iter(quote_units)) if len(quote_units) == 1 else None,
         )
 
     @spanned("network", "yfinance_adjusted_closes")

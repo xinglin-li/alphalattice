@@ -34,7 +34,6 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
 from alphalattice.foundation.market_data_ops.storage.action_audit import ActionAuditObservation
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application import goal_history
 from alphalattice.interface.local_application.cli_profile import COMMAND_EXAMPLES
 from alphalattice.interface.local_application.goals import Goal, GoalDeclaration
@@ -45,6 +44,7 @@ from alphalattice.investment.risk_research.surfaces.decomposition import (
 from alphalattice.kernel.config import CPU_SHARE, Change, process_override
 from alphalattice.protocols.plugin_contract.readers import BookDay, DayRanks
 from tests.setup_support import setup_done
+from tests.workspace_maintenance.registries import market_on_log
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILE = "us-current-index-research"
@@ -67,7 +67,7 @@ def declarations() -> dict[str, dict[str, Any]]:
 
 
 def _seed_market(workspace: Path) -> UniverseManifest:
-    market = MarketDataRepository(workspace)
+    market = market_on_log(workspace)
     path = ROOT / "config" / "market-profiles" / f"{PROFILE}.yaml"
     names = [asked_name_manifest(path, symbol) for symbol in SYMBOLS]
     profile, listings = names[0].profile, tuple(one.listings[0] for one in names)

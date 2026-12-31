@@ -1,0 +1,160 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:6cf54c5fa487ec76c45cbeec4ff9473617951093eeb641464d249f3671b9f1ec",
+   "successor": "blake3:c274ab831662724946ac8d3562ef6c26cf658dabbf4615e90793d066f326159a",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:1f75d57ece5f56eb6a4aa205ccc3a0a4aeb248839eb93a000503eb517fa660ce",
+   "successor": "blake3:833ebbca5dece3a942ae3d1431f7031de26665346e1ea44e364c25503a69cc85",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:1f75d57ece5f56eb6a4aa205ccc3a0a4aeb248839eb93a000503eb517fa660ce",
+   "successor": "blake3:833ebbca5dece3a942ae3d1431f7031de26665346e1ea44e364c25503a69cc85",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:b46bc38b6e009e807e8e006b675299abd6d1f7fe55d2715d7ef2132b89c71445",
+   "successor": "blake3:fac18ce4ee37a2ff111300a369bfb42a491b3b78b12f141bab3041de9ffa6af1",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:05f4ad7a472c8c99e4630be622cc04c4841ee3c965d5dcc162b5a58e4670514e",
+   "successor": "blake3:e2799efd524e3d7b5cfb0dfbb4f9d41af41da4366ffe3af373539e9a41894d47",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:96e77623d8c5f60dad856fcfcb0de4f944aeaf880c502e9497144b4bc70a1147",
+   "successor": "blake3:5666ef8b24d88fce07c2e0d8c96c37a30aff0633753002a73f597923d0d96af4",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:e8a36ecab4a4ae8cf520c15ee0b20df451548a9bb9e40c96cf23de57dedb1965",
+   "successor": "blake3:82ceb343cf9c26af2606850470674aa78ce62a799937ac4eb47c1005e0dbdd4d",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:4648fd6235ce84ec151fac3ce35056f1293c31d7d24648c5c8c1248cc2443f82",
+   "successor": "blake3:304b9e08bc9e4985851e061c326a69d0df1ff5bfa378fac2a61772de1ebc2167",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:732f17533167c52d0b60fd4195c46aec579ad5ae6829f634e5dacf0cd7c4281a",
+   "successor": "blake3:fbf0ac9c3a7769639a6b6d6d61126f64b45e004372d79d6732478feb60c71e63",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:4c5b4cab48e12c58196d74eac390e94f37d207be700f2b9275d54bcc47e4dd8e",
+   "successor": "blake3:de1c0c95da3f53c93d52a315e579d70763fa9502d4313a8b02085fb4bc2420db",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:9a72f756323394fb5d4004722e5ea0ff033ccb621cfcab531215edbf5b2daeb6",
+   "successor": "blake3:5853152cf74bc1999e07317e32a2362dfb953414d80ab7a6dc0ba0bdf941cc33",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:f7efd3c2a232c1beacd44a80425b1955fa9c9c94e3df482ce6a98ff8ea7c948e",
+   "successor": "blake3:85eb0883036ad7dc0bf46c03f011a5bb601194d2bce31cbac898f0daa1e7672a",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:2d11d00a59faa9141c79f075f403a8b26663aacc7bda689ce8b2f6770d496af2",
+   "successor": "blake3:481fedc505dbdc2b75c31053f41ec055a07f15b3d361fdfa5887e1d1fadc4446",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:a41de230006e2e11feef1fd3b8e6dc662034c4103135ff42f06b4e7b2d2fd25b",
+   "successor": "blake3:bee01579b6a9a9614bc6fcc3e6b0f082644942bba43a65d08e3b92aa535c8e00",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:02bb0f626b0400d3349e9579a4f4f6fdb6b977119fefe2c334f98bec9285dca8",
+   "successor": "blake3:913754615c43de71cfc0f8b52b5539e4b140105f49989d1fc223d325619965b8",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:746ea28daa2eabfff72e797dd5349ae01868580162ad4b8496e1a0152c2e32f9",
+   "successor": "blake3:4815ee96a0f858dc914b18b8aad8f7794e835cdc5ad901f42b00a1ce49a55ec1",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:d455e2913a9ef8c9bdf357281e9d60e82291c130189184dc22e553e743f62c15",
+   "successor": "blake3:c142c0f9937faf02f09129ea6ade52b9a63ead59db693b0effa35b3f7ba06ebb",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:05bc48b979478be1b8ffa944652b1008179065705b5f6439841e07ebe0fb376a",
+   "successor": "blake3:970ce49a65b5bc51168a1000cdcce3447b937508a3810d6e22bdb9fca2f77d15",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:80ff5546a2d1a54281b32566a99c2634c3534bfda197ea6f29a49a0b8352616c",
+   "successor": "blake3:fdc6bf7972f8dd3d569956e9010bb086916d695b2b785f4a137d326b16e0c569",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:2c6fd765f4700d4e4cf6ee95b5d7d11e6293840f033a6b4af1392b2882b69e21",
+   "successor": "blake3:efbb5881f2943a8de451e12b996b9b3aac0597cbb486a69be1195542a3464fd9",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:222bbcc61e8759c96741d63399406cd435e94576c58eaf7a4a7ed3ea9f2be783",
+   "successor": "blake3:f81082cb13bd227b665c7f6c3e87f9b74a214ac20612e93dcb2060bf3a1fd22a",
+   "change": "",
+   "reason": ""
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:2c23887d8d830c02d0539cf623bc53bf32b8ed58e6b0939ff33a6cd591c2689d",
+   "successor": "blake3:4afe48ec314de24c87348b9afa80993d40d4d2179ce70a28bb24295cdfc470d0",
+   "change": "",
+   "reason": ""
+  }
+ ]
+}

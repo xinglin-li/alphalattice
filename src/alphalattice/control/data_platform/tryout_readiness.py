@@ -73,7 +73,6 @@ class TrialReadiness(WorkspaceReadinessGate):
         )
         self.market_data.bootstrap(runner.acquisition_manifest)
         runner.admit(observed_at=now)
-        status = WorkspaceReadinessStatus.ONBOARDING_IN_PROGRESS
         transition = self.market_data.record_manifest_transition(
             transition_id=proposal.transition_id,
             market_profile_id=self.market_profile_id,
@@ -81,7 +80,6 @@ class TrialReadiness(WorkspaceReadinessGate):
             membership_fingerprint=proposal.membership_fingerprint,
             additions=proposal.additions,
             removals=(),
-            lifecycle=status.value,
             approved_at=now,
             created_at=now,
         )

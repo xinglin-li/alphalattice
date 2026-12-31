@@ -1,0 +1,12 @@
+{
+  "name": "list-changes",
+  "factory": "alphalattice.control.data_platform.maintenance.list_changes_move:moved_family",
+  "tables": [
+    "manifest_transition",
+    "feature_universe_rebuild_requirement",
+    "universe_source_observation",
+    "universe_waiting_list"
+  ],
+  "bytes_per_row": 12500,
+  "seconds_per_million_rows": 2500
+}

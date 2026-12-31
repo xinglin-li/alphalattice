@@ -393,6 +393,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
     "new preview; a succeeded one is read back and an interrupted one is recoverable",
     (
         "control/product_host/maintenance/data_update.py",
+        "WorkspaceDataUpdateApplication.admit",
+        "QUEUED,RUNNING",
+    ): "a second request for a list's update joins the one under way; one owed its recovery or "
+    "deferred is that update too, but does nothing now, so its admission says how it goes on",
+    (
+        "control/product_host/maintenance/data_update.py",
         "bind_existing_data_workspace",
         "BLOCKED,CANCELLED,SUCCEEDED",
     ): ENDED,

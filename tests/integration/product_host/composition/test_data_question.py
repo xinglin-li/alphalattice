@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -13,7 +14,10 @@ import httpx
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.control.product_host.composition import company_reports, data_question
+from alphalattice.control.product_host.composition import company_reports, data_question, tool_calls
+from alphalattice.control.product_host.composition.operation_route_families import (
+    WorkspaceOperationCall,
+)
 from alphalattice.control.workspace_runtime.network_access import set_network_access
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
 from alphalattice.evidence.alternative_evidence.sources import admission
@@ -24,12 +28,17 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     record_evidence_source_consent,
 )
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.market_data_ops.sources.contracts import ProviderAdjustedClosePoint
+from alphalattice.foundation.market_data_ops.sources.providers import HydrationEvidence
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.answers import ANSWERS
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
     worded_refusal,
+)
+from alphalattice.interface.local_application.portfolio_research import (
+    PortfolioResearchOperationRequest,
 )
 from tests.integration.alternative_evidence.runtime.test_company_figures import Served
 from tests.integration.market_data_ops.runtime.test_asked_names import (
@@ -151,6 +160,94 @@ def test_a_busy_source_says_when_to_ask_again(workspace: Path) -> None:
         "asked_names.source_busy",
         "2026-08-03T23:05:00+00:00",
     )
+
+
+@pytest.mark.proves("product_host.an_asked_share_keeps_its_market_day_and_quote_unit")
+def test_an_asked_share_uses_its_market_day_and_quote_unit(workspace: Path) -> None:
+    """A market day's bar is still absent during the session and a halt leaves a gap."""
+
+    class OverseasSource(Source):
+        def fetch_hydration(
+            self, *, listing_id: str, provider_symbol: str, start: date, end: date
+        ) -> HydrationEvidence:
+            del start
+            self.asked.append((provider_symbol, end))
+            unit, days = {
+                "0700.HK": ("HKD", ("2026-08-04", "2026-08-06")),
+                "7203.T": ("JPY", ("2026-08-06",)),
+                "VOD.L": ("GBp", ("2026-08-06",)),
+                "WRONG.L": ("GBP", ("2026-08-06",)),
+            }[provider_symbol]
+            return HydrationEvidence(
+                daily_rows=tuple(
+                    {
+                        "session_date": day,
+                        "open": 100.0,
+                        "high": 102.0,
+                        "low": 98.0,
+                        "close": 101.0,
+                        "volume": 1_000,
+                        "split_ratio": 0.0,
+                        "cash_dividend": 0.0,
+                        "capital_gain": 0.0,
+                    }
+                    for day in days
+                ),
+                actions=(),
+                adjusted_closes=tuple(
+                    ProviderAdjustedClosePoint(
+                        listing_id, self.name, date.fromisoformat(day), 101.0
+                    )
+                    for day in days
+                ),
+                quote_unit=unit,
+            )
+
+    source = OverseasSource()
+    host = _host(workspace, source)
+    host.goals.clock = lambda: NOW.replace(day=7, hour=8)
+    host.execute = lambda request, caller: data_question.route(
+        WorkspaceOperationCall(host, request, caller)
+    )
+    look = PortfolioResearchOperationRequest(operation="ANALYZE_LOOK", names=("VOD.L",))
+    looked = tool_calls.route(WorkspaceOperationCall(host, look, "HUMAN"))
+    (subject,) = looked["subjects"]
+    assert looked["status"] == "ANALYZE_LOOK"
+    assert (subject["market_quote"]["price"], subject["market_quote"]["quote_unit"]) == (
+        101.0,
+        "GBp",
+    )
+    assert "101.0 GBp" in looked["sentence"]
+    assert source.asked == [("VOD.L", date(2026, 8, 6))]
+    answer = _fetch(host, "0700.hk", "7203.T", "VOD.L", "WRONG.L", "0700.XX")
+    ANSWERS["DATA_FETCH"].model_validate(answer)
+    hk, jp, uk, wrong, absent = answer["companies"]
+    thursday = date(2026, 8, 6)
+    assert set(source.asked) == {
+        ("0700.HK", thursday),
+        ("7203.T", thursday),
+        ("VOD.L", thursday),
+        ("WRONG.L", thursday),
+    }
+    assert (hk["market"], hk["currency"], hk["days_without_a_price"]) == ("XHKG", "HKD", 1)
+    assert (jp["market"], jp["currency"], jp["closed_at"]) == (
+        "XTKS",
+        "JPY",
+        "2026-08-06T06:30:00+00:00",
+    )
+    assert (uk["market"], uk["currency"], uk["quote_scale"], uk["closed_at"]) == (
+        "XLON",
+        "GBP",
+        0.01,
+        "2026-08-06T15:30:00+00:00",
+    )
+    assert uk["price_basis"] == "split_adjusted"
+    assert wrong["why"] == "asked_names.prices_unusable"
+    assert absent["why"] == "asked_names.no_such_company"
+    price = history.read_sql(
+        statement="SELECT symbol, day, close FROM price WHERE symbol = 'VOD.L'"
+    )
+    assert price is not None and price["rows"] == [["VOD.L", "2026-08-06", 101.0]]
 
 
 @pytest.mark.proves("product_host.a_questions_companies_bring_their_prices")

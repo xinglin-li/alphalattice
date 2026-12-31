@@ -64,6 +64,7 @@ from alphalattice.control.workspace_runtime.database import (
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.data_layer.history_runtime import held
+from alphalattice.foundation.data_layer.list_updates import log_rows
 from alphalattice.foundation.feature_engine.catalog.contracts import (
     FeatureCatalog,
     desktop_core_feature_bundle,
@@ -118,9 +119,11 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import (
 )
 from alphalattice.foundation.market_data_ops.storage import (
     company_sectors,
+    coverage,
     market_snapshots,
     own_records,
 )
+from alphalattice.foundation.market_data_ops.storage.company_audits import CompanyAudits
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     ActionAuditScopeInsufficient,
     FeatureSourceDelta,
@@ -2475,10 +2478,10 @@ def test_interrupted_pending_listing_at_attempt_limit_is_not_fetched(
     # A set naming a listing the run does not hold is refused whole: nothing counted or updated.
     run = {"maintenance_id": maintenance.maintenance_id, "observed_at": NOW}
     named = ("listing-aapl", "listing-absent")
-    with pytest.raises(ValueError, match="maintenance listing is not pending"):
+    with pytest.raises(ValueError, match="listing is not pending"):
         market_data.begin_current_universe_maintenance_listing_attempt(listing_ids=named, **run)
-    with pytest.raises(ValueError, match="maintenance listing does not exist"):
-        market_data._complete_maintenance_listings(
+    with pytest.raises(ValueError, match="listing does not exist"):
+        market_data.tell_maintenance_changes(
             [(listing, date(2026, 7, 31), {}) for listing in named], **run
         )
 
@@ -2709,90 +2712,6 @@ def test_a_consumed_grant_is_not_spent_again_and_a_new_wait_grants_once_more(
     )
 
 
-def test_a_table_written_before_grants_reads_without_one_and_is_not_migrated_by_reading(
-    tmp_path: Path,
-) -> None:
-    """A table written before grants reads without one and is not migrated by reading."""
-
-    market_data, provider, runner, maintenance_id = _two_exhausted_listings(tmp_path)
-    connection = market_data.database.connect(read_only=False)
-    try:
-        for column in (
-            "retry_grant_consumed_at",
-            "retry_grant_wait_until",
-            "retry_grant_receipt_hash",
-        ):
-            connection.execute(
-                f"ALTER TABLE current_universe_maintenance_listing DROP COLUMN {column}"
-            )
-    finally:
-        connection.close()
-
-    def columns() -> set[str]:
-        handle = market_data.database.connect(read_only=True)
-        try:
-            return {
-                str(row[1])
-                for row in handle.execute(
-                    "PRAGMA table_info('current_universe_maintenance_listing')"
-                ).fetchall()
-            }
-        finally:
-            handle.close()
-
-    before = columns()
-    assert "retry_grant_receipt_hash" not in before and "attempt_count" in before
-    assert _listing_states(market_data, maintenance_id) == {
-        "listing-aapl": ("FAILED", 2, "data.maintenance_stale_payload", None),
-        "listing-msft": ("FAILED", 2, "data.maintenance_stale_payload", None),
-    }
-    assert columns() == before
-    # Over the old table, the budget still governs: nothing is granted,
-    # nothing is fetched, both units are exhausted.
-    exhausted = runner().run(observed_at=NOW + timedelta(minutes=8))
-    assert exhausted.status is CurrentUniverseMaintenanceStatus.COMPLETED
-    assert provider.calls == []
-    # The runner's admission upgraded the table; a granted wait is now held
-    # on the row and spent by the attempt, exactly as on a new workspace.
-    assert "retry_grant_receipt_hash" in columns()
-    wait = NOW + timedelta(minutes=9)
-    granted = runner(**{"listing-aapl": ("1" * 64, wait)}).run(
-        observed_at=NOW + timedelta(minutes=10)
-    )
-    assert granted.status is CurrentUniverseMaintenanceStatus.COMPLETED
-    assert provider.calls == ["listing-aapl"]
-    assert _listing_states(market_data, maintenance_id)["listing-aapl"] == (
-        "UPDATED",
-        3,
-        None,
-        "consumed",
-    )
-    # Half a grant is no grant: a receipt whose wait is missing exempts nothing.
-    connection = market_data.database.connect(read_only=False)
-    try:
-        connection.execute(
-            """
-            UPDATE current_universe_maintenance_listing
-            SET state = 'FAILED', failure_code = 'data.maintenance_stale_payload',
-                retry_grant_receipt_hash = ?, retry_grant_wait_until = NULL,
-                retry_grant_consumed_at = NULL
-            WHERE maintenance_id = ? AND listing_id = 'listing-msft'
-            """,
-            ["2" * 64, maintenance_id],
-        )
-    finally:
-        connection.close()
-    assert _listing_states(market_data, maintenance_id)["listing-msft"] == (
-        "FAILED",
-        2,
-        "data.maintenance_stale_payload",
-        None,
-    )
-    half = runner().run(observed_at=NOW + timedelta(minutes=11))
-    assert half.status is CurrentUniverseMaintenanceStatus.COMPLETED
-    assert provider.calls == ["listing-aapl"]
-
-
 def test_listing_authorization_reuses_verified_unaffected_prefix(tmp_path: Path) -> None:
     manifest, market_data, _, _ = _maintenance_workspace(
         tmp_path, eligible_listing_ids=("listing-aapl", "listing-msft")
@@ -2936,7 +2855,7 @@ def test_reused_change_document_does_not_advance_action_audit_chain(
 
 
 def test_rolling_provider_receipt_cannot_be_laundered_into_full_audit_anchor(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Control: Rolling provider receipt cannot be laundered into full audit anchor."""
     manifest, market_data, feature_state, panel_state = _maintenance_workspace(tmp_path)
@@ -2982,26 +2901,18 @@ def test_rolling_provider_receipt_cannot_be_laundered_into_full_audit_anchor(
         is None
     )
     # The exact receipt identity matters as well as matching the current bytes.
-    with market_data._connect() as connection:
-        connection.execute(
-            "UPDATE action_audit_receipt SET max_adjusted_close_difference_bps = ? "
-            "WHERE receipt_hash = ?",
-            [rolling_receipt.max_adjusted_close_difference_bps + 1, rolling_receipt.receipt_hash],
-        )
-    try:
+    other = replace(
+        rolling_receipt,
+        max_adjusted_close_difference_bps=rolling_receipt.max_adjusted_close_difference_bps + 1,
+    )
+    with monkeypatch.context() as patched:
+        patched.setattr(CompanyAudits, "of_session", lambda *_args, **_kwargs: [other])
         assert (
             market_data.verified_action_audit_receipt(
                 manifest, receipt_hash=rolling_receipt.receipt_hash, **verification
             )
             is None
         )
-    finally:
-        with market_data._connect() as connection:
-            connection.execute(
-                "UPDATE action_audit_receipt SET max_adjusted_close_difference_bps = ? "
-                "WHERE receipt_hash = ?",
-                [rolling_receipt.max_adjusted_close_difference_bps, rolling_receipt.receipt_hash],
-            )
     mutation_gate = WorkspaceMutationGate()
     registry = registry_of(market_data.path)
     polluted = ActionAuditChainReceipt.create(
@@ -3851,24 +3762,108 @@ _MAINTENANCE_TABLES = (
     "raw_daily_bar_current",
     "bar_revision",
     "corporate_action_current",
-    "provider_attempt",
-    "action_audit_receipt",
     "provider_adjusted_close_current",
-    "current_universe_maintenance_listing",
 )
 
 
-def _maintenance_rows(market_data: MarketDataRepository) -> dict[str, list[tuple[object, ...]]]:
+def _maintenance_rows(
+    market_data: MarketDataRepository, maintenance_id: str
+) -> dict[str, list[tuple[object, ...]]]:
+    """What a run left in the store, and each of its listings on the log."""
     connection = market_data.database.connect(read_only=True)
     try:
         series = own_records.SERIES
         with own_records.placed(connection, market_data.path, series) as revisions:
-            return {
-                table: sorted(connection.execute(f"SELECT * FROM {rows}").fetchall(), key=repr)
-                for table, rows in ((series, revisions), *((t, t) for t in _MAINTENANCE_TABLES))
+            rows = {
+                table: sorted(connection.execute(f"SELECT * FROM {source}").fetchall(), key=repr)
+                for table, source in ((series, revisions), *((t, t) for t in _MAINTENANCE_TABLES))
             }
     finally:
         connection.close()
+    units = market_data.current_universe_maintenance_listings(maintenance_id)
+    audits = log_rows(
+        "SELECT receipt_hash FROM company_audit WHERE workspace_id = ? ORDER BY receipt_hash",
+        (market_data.audits.workspace_id,),
+    )
+    return rows | {
+        "listings": [(repr(unit),) for unit in units],
+        "audits": [tuple(row) for row in audits],
+    }
+
+
+class _Stopped(BaseException):
+    """The process ends here: nothing of the run handles it."""
+
+
+@pytest.mark.parametrize(
+    ("side", "step"),
+    [
+        pytest.param("before", "tell_maintenance_changes", id="before-the-prices-commit"),
+        pytest.param("after", "seal", id="after-it-and-before-its-audits"),
+        pytest.param("after", "complete_maintenance_listings", id="after-its-audits"),
+    ],
+)
+@pytest.mark.proves("market_data_ops.an_upkeep_stopped_beside_its_commit_keeps_its_change")
+def test_an_upkeep_stopped_on_either_side_of_its_commit_reports_the_same_change(
+    tmp_path: Path, monkeypatch, side: str, step: str
+) -> None:
+    """What a stopped run changed is reported by the run that goes on, though it may find its
+    prices written already and nothing left to change."""
+    moved = ("new_sessions", "raw_correction_sessions", "adjusted_return_change_sessions")
+
+    def run(root: Path, *, stopped: bool) -> tuple[object, ...]:
+        manifest, market_data, provider, as_of = _listings_one_session_due(root, dividend=True)
+
+        def runner() -> CurrentUniverseMaintenance:
+            return CurrentUniverseMaintenance(
+                store=market_data,
+                manifest=manifest,
+                provider=provider,
+                as_of_session=as_of,
+                max_workers=1,
+                mutation_gate=WorkspaceMutationGate(),
+            )
+
+        if stopped:
+            owner: Any = CompanyAudits if step == "seal" else market_data
+            going = getattr(owner, step)
+
+            def stop(*args, **kwargs):
+                if step == "tell_maintenance_changes":
+                    going(*args, **kwargs)
+                raise _Stopped
+
+            with monkeypatch.context() as patched:
+                patched.setattr(owner, step, stop)
+                with pytest.raises(_Stopped):
+                    runner().run(observed_at=NOW)
+            units = market_data.current_universe_maintenance_listings(runner().maintenance_id)
+            assert {unit.state for unit in units} == {"PENDING"}
+            assert all(unit.told_change and unit.change_document is None for unit in units)
+            held = {market_data.raw_bar_sessions(unit.listing_id)[-1] == as_of for unit in units}
+            assert held == {side == "after"}
+            listings = [unit.listing_id for unit in units]
+            checked = coverage.actions_read_through(market_data, listings)
+            assert (as_of in checked.values()) == (step == "complete_maintenance_listings")
+        outcome = runner().run(observed_at=NOW + timedelta(minutes=5))
+        units = market_data.current_universe_maintenance_listings(outcome.maintenance_id)
+        assert all(unit.told_change is None for unit in units)
+        listings = [unit.listing_id for unit in units]
+        assert {*coverage.actions_read_through(market_data, listings).values()} == {as_of}
+        return outcome.status, [
+            (
+                unit.listing_id,
+                unit.state,
+                unit.raw_through,
+                {name: (unit.change_document or {})[name] for name in moved},
+                (unit.change_document or {})["action_correction_start"],
+            )
+            for unit in units
+        ]
+
+    clean = run(tmp_path / "clean", stopped=False)
+    assert clean[1][0][3]["new_sessions"], clean
+    assert run(tmp_path / "stopped", stopped=True) == clean
 
 
 @pytest.mark.parametrize("refused", ["", "restated", "audit-scope"])
@@ -3891,7 +3886,7 @@ def test_a_listing_that_fails_inside_its_transaction_is_rolled_back_and_applied_
                 provider, step = _RecordingProvider(unsent=out), "_apply_validated_batches"
         else:
             manifest, market_data, provider, as_of = _listings_one_session_due(root, dividend=True)
-            step = "_complete_maintenance_listings"
+            step = "tell_maintenance_changes"
         faults: list[str] = []
         named: list[list[str]] = []
 
@@ -3908,7 +3903,7 @@ def test_a_listing_that_fails_inside_its_transaction_is_rolled_back_and_applied_
                     fault
                     and not faults
                     and operation.__name__ == step
-                    and kwargs["_connection"] is not None
+                    and kwargs.get("_connection", True) is not None
                 ):
                     faults.append(step)
                     raise RuntimeError("fault after the batch's bars and audit")
@@ -3944,6 +3939,6 @@ def test_a_listing_that_fails_inside_its_transaction_is_rolled_back_and_applied_
         assert {u.attempt_count for u in units} == {1}
         assert tuple(u.listing_id for u in units if u.state == "FAILED") == failed
         assert {market_data.raw_bar_sessions(each)[-1] for each in every} == {as_of}
-        return _maintenance_rows(market_data)
+        return _maintenance_rows(market_data, outcome.maintenance_id)
 
     assert run(tmp_path / "faulted", fault=True) == run(tmp_path / "clean", fault=False)

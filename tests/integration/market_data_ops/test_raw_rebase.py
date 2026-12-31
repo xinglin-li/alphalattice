@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -28,12 +27,11 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
 )
 from alphalattice.foundation.market_data_ops.sources.providers import HydrationEvidence
 from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from tests._support.identity_fixtures import fixture_digest
 from tests.feature_engine.panel_workspace import panel_machine as panel_machine
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
 from tests.workspace_maintenance.audit_workspace import audit_one
-from tests.workspace_maintenance.registries import registry_of
+from tests.workspace_maintenance.registries import market_on_log, registry_of, upkeep_changes
 
 SESSIONS = tuple(date(2026, 5, 1) + timedelta(n) for n in range(92))
 
@@ -62,7 +60,7 @@ def test_a_split_rebases_the_stored_bars_once_and_discloses_it(
     manifest = build_quality_filtered_research_manifest(
         acquisition_manifest(), eligible_listing_ids=("listing-aapl",)
     )
-    store = MarketDataRepository(tmp_path / "workspace")
+    store = market_on_log(tmp_path / "workspace")
     store.bootstrap(manifest)
     ex_date = SESSIONS[-5] if late else SESSIONS[-1]
     # As traded: the split halves the price from its ex-date; a late one was stored unreported.
@@ -157,12 +155,7 @@ def test_a_split_rebases_the_stored_bars_once_and_discloses_it(
     assert delta.sessions == (ex_date,)
     with store.database.read_transaction() as connection:
         (rebase,) = recorded(connection, store.path, ("listing-aapl",))
-        change = json.loads(
-            connection.execute(
-                "SELECT change_json FROM current_universe_maintenance_listing"
-                " WHERE state = 'UPDATED'"
-            ).fetchall()[-1][0]
-        )
+    change = upkeep_changes(store)[-1]
     assert (rebase.ex_date, rebase.price_factor, rebase.volume_factor) == (
         ex_date,
         1 / ratio,

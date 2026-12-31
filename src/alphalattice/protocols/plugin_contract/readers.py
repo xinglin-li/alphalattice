@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime
 from functools import reduce
 from typing import Any, Final, Literal
 
@@ -25,6 +25,21 @@ class NotHeld(ValueError):
         super().__init__(code)
         self.said = said
         """What the refusal says beside its code: the name asked, the nearest that stand."""
+
+
+@dataclass(frozen=True, slots=True)
+class MarketQuote:
+    """One completed daily quote, in the source's own unit."""
+
+    symbol: str
+    market: str
+    day: date
+    through: date
+    closed_at: datetime
+    price: float
+    currency: str
+    scale: float
+    basis: Literal["split_adjusted", "unadjusted"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -484,6 +499,7 @@ __all__ = [
     "DayRanks",
     "Filing",
     "Forecast",
+    "MarketQuote",
     "NotHeld",
     "PriceHistory",
     "StudyRecord",

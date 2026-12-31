@@ -821,6 +821,443 @@
     "metric_version": "definition"
    }
   },
+  "log.operation_file": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "operation_id",
+    "place"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "kept_seq": "link",
+    "operation_id": "value: the name of a taking in or an update of a list",
+    "place": "value: its place among its operation's files"
+   },
+   "up": "workspace_id",
+   "links": [
+    "kept_seq"
+   ],
+   "times": {
+    "kept_seq": "log_seq",
+    "first_session": "market_date",
+    "last_session": "market_date",
+    "ended_us": "utc_us"
+   },
+   "status": {
+    "state": {
+     "states": [
+      "fetched",
+      "audited"
+     ],
+     "terminal": [
+      "fetched",
+      "audited"
+     ],
+     "moves": {},
+     "enforced_by": "trigger operation_file_state_moves"
+    }
+   }
+  },
+  "log.list_work": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "work_id"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "begun_seq": "link",
+    "work_id": "value: the name of a taking in or an update of a list",
+    "manifest_id": "value: the name of the list it works on",
+    "taken_manifest_id": "value: the name of the list it left"
+   },
+   "up": "workspace_id",
+   "links": [
+    "begun_seq"
+   ],
+   "times": {
+    "begun_seq": "log_seq",
+    "history_start": "market_date",
+    "as_of_session": "market_date",
+    "created_us": "utc_us",
+    "updated_us": "utc_us"
+   },
+   "status": {
+    "lifecycle": {
+     "states": [
+      "RUNNING",
+      "DEFERRED",
+      "BLOCKED",
+      "COMPLETED"
+     ],
+     "terminal": [],
+     "moves": {
+      "RUNNING": [
+       "DEFERRED",
+       "BLOCKED",
+       "COMPLETED"
+      ],
+      "DEFERRED": [
+       "RUNNING",
+       "BLOCKED",
+       "COMPLETED"
+      ],
+      "BLOCKED": [
+       "RUNNING",
+       "DEFERRED",
+       "COMPLETED"
+      ],
+      "COMPLETED": [
+       "RUNNING"
+      ]
+     },
+     "enforced_by": "trigger list_work_lifecycle_moves"
+    }
+   }
+  },
+  "log.list_work_company": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "work_id",
+    "listing_id"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "work_id": "link",
+    "listing_id": "value: the market's own name of the company",
+    "calendar_id": "value: an exchange's calendar",
+    "change_seq": "link",
+    "told_seq": "link"
+   },
+   "up": [
+    "workspace_id",
+    "work_id"
+   ],
+   "links": [
+    "change_seq",
+    "told_seq"
+   ],
+   "times": {
+    "through": "market_date",
+    "grant_wait_us": "utc_us",
+    "grant_used_us": "utc_us",
+    "change_seq": "log_seq",
+    "told_seq": "log_seq",
+    "updated_us": "utc_us"
+   },
+   "status": {
+    "state": {
+     "states": [
+      "PENDING",
+      "RAW_READY",
+      "QUALITY_ELIGIBLE",
+      "FEATURE_READY",
+      "RAW_FAILED",
+      "AUDIT_FAILED",
+      "QUALITY_INELIGIBLE",
+      "HISTORY_INELIGIBLE",
+      "UPDATED",
+      "FAILED"
+     ],
+     "terminal": [],
+     "moves": {
+      "PENDING": [
+       "RAW_READY",
+       "QUALITY_ELIGIBLE",
+       "FEATURE_READY",
+       "RAW_FAILED",
+       "AUDIT_FAILED",
+       "QUALITY_INELIGIBLE",
+       "HISTORY_INELIGIBLE",
+       "UPDATED",
+       "FAILED"
+      ],
+      "RAW_READY": [
+       "PENDING",
+       "QUALITY_ELIGIBLE",
+       "FEATURE_READY",
+       "RAW_FAILED",
+       "AUDIT_FAILED",
+       "QUALITY_INELIGIBLE",
+       "HISTORY_INELIGIBLE"
+      ],
+      "QUALITY_ELIGIBLE": [
+       "PENDING",
+       "RAW_READY",
+       "FEATURE_READY",
+       "RAW_FAILED",
+       "AUDIT_FAILED",
+       "QUALITY_INELIGIBLE",
+       "HISTORY_INELIGIBLE"
+      ],
+      "FEATURE_READY": [
+       "PENDING",
+       "RAW_READY",
+       "QUALITY_ELIGIBLE",
+       "RAW_FAILED",
+       "AUDIT_FAILED",
+       "QUALITY_INELIGIBLE",
+       "HISTORY_INELIGIBLE"
+      ],
+      "RAW_FAILED": [
+       "PENDING",
+       "RAW_READY",
+       "QUALITY_ELIGIBLE",
+       "FEATURE_READY",
+       "AUDIT_FAILED",
+       "QUALITY_INELIGIBLE",
+       "HISTORY_INELIGIBLE"
+      ],
+      "AUDIT_FAILED": [
+       "PENDING",
+       "RAW_READY",
+       "QUALITY_ELIGIBLE",
+       "FEATURE_READY",
+       "RAW_FAILED",
+       "QUALITY_INELIGIBLE",
+       "HISTORY_INELIGIBLE"
+      ],
+      "QUALITY_INELIGIBLE": [
+       "PENDING",
+       "RAW_READY",
+       "QUALITY_ELIGIBLE",
+       "FEATURE_READY",
+       "RAW_FAILED",
+       "AUDIT_FAILED",
+       "HISTORY_INELIGIBLE"
+      ],
+      "HISTORY_INELIGIBLE": [
+       "PENDING",
+       "RAW_READY",
+       "QUALITY_ELIGIBLE",
+       "FEATURE_READY",
+       "RAW_FAILED",
+       "AUDIT_FAILED",
+       "QUALITY_INELIGIBLE"
+      ],
+      "UPDATED": [
+       "PENDING",
+       "FAILED"
+      ],
+      "FAILED": [
+       "PENDING",
+       "UPDATED"
+      ]
+     },
+     "enforced_by": "trigger list_work_company_state_moves"
+    }
+   }
+  },
+  "log.list_work_put_off": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "work_id",
+    "retry_id"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "work_id": "link",
+    "retry_id": "value: the name of a wait"
+   },
+   "up": [
+    "workspace_id",
+    "work_id"
+   ],
+   "links": [],
+   "times": {
+    "retry_us": "utc_us",
+    "created_us": "utc_us",
+    "ended_us": "utc_us"
+   }
+  },
+  "log.list_reading": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "read_seq"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "read_seq": "link"
+   },
+   "up": "workspace_id",
+   "links": [
+    "read_seq"
+   ],
+   "times": {
+    "observed_us": "utc_us",
+    "previous_us": "utc_us",
+    "first_eligible_session": "market_date",
+    "read_seq": "log_seq"
+   }
+  },
+  "log.list_waiting": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "market_profile"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "kept_seq": "link",
+    "market_profile": "value: the name of a market"
+   },
+   "up": "workspace_id",
+   "links": [
+    "kept_seq"
+   ],
+   "times": {
+    "kept_seq": "log_seq"
+   }
+  },
+  "log.list_change": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "change_id"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "change_id": "value: the name of a change of a list",
+    "proposed_seq": "link",
+    "approved_seq": "link"
+   },
+   "up": "workspace_id",
+   "links": [
+    "proposed_seq",
+    "approved_seq"
+   ],
+   "times": {
+    "proposed_seq": "log_seq",
+    "approved_seq": "log_seq",
+    "created_us": "utc_us",
+    "approved_us": "utc_us",
+    "activated_us": "utc_us",
+    "going_us": "utc_us"
+   },
+   "status": {
+    "lifecycle": {
+     "states": [
+      "PROPOSED",
+      "ONBOARDING_IN_PROGRESS",
+      "ACTIVATED",
+      "SOURCE_CHANGED_ACTIVE_SET_UNCHANGED"
+     ],
+     "terminal": [
+      "ACTIVATED",
+      "SOURCE_CHANGED_ACTIVE_SET_UNCHANGED"
+     ],
+     "moves": {
+      "PROPOSED": [
+       "ONBOARDING_IN_PROGRESS",
+       "ACTIVATED",
+       "SOURCE_CHANGED_ACTIVE_SET_UNCHANGED"
+      ],
+      "ONBOARDING_IN_PROGRESS": [
+       "ACTIVATED",
+       "SOURCE_CHANGED_ACTIVE_SET_UNCHANGED"
+      ]
+     },
+     "enforced_by": "trigger list_change_lifecycle_moves"
+    }
+   }
+  },
+  "log.foundation_rebuild": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "change_id"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "change_id": "value: the name of a change of a list"
+   },
+   "up": "workspace_id",
+   "links": [],
+   "times": {
+    "created_us": "utc_us",
+    "updated_us": "utc_us"
+   },
+   "status": {
+    "lifecycle": {
+     "states": [
+      "REQUIRED",
+      "RUNNING",
+      "FULFILLED",
+      "BLOCKED"
+     ],
+     "terminal": [
+      "FULFILLED"
+     ],
+     "moves": {
+      "REQUIRED": [
+       "RUNNING",
+       "BLOCKED",
+       "FULFILLED"
+      ],
+      "RUNNING": [
+       "FULFILLED",
+       "BLOCKED"
+      ],
+      "BLOCKED": [
+       "RUNNING"
+      ]
+     },
+     "enforced_by": "trigger foundation_rebuild_lifecycle_moves"
+    }
+   }
+  },
+  "log.company_audit": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "said_seq",
+    "place"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "said_seq": "link",
+    "listing_id": "value: the market's own name of the company",
+    "audit_seq": "link",
+    "place": "value: its place in the text of the event that says it"
+   },
+   "up": "workspace_id",
+   "links": [
+    "said_seq",
+    "audit_seq"
+   ],
+   "times": {
+    "said_seq": "log_seq",
+    "audit_seq": "log_seq",
+    "requested_as_of": "market_date",
+    "history_start": "market_date",
+    "observed_us": "utc_us"
+   }
+  },
+  "log.provisional_bar": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "listing_id",
+    "session_date",
+    "observed_us"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "listing_id": "value: the market's own name of the company",
+    "session_date": "value: the day of the bar",
+    "observed_us": "value: the hour of its source's answer"
+   },
+   "up": "workspace_id",
+   "links": [],
+   "times": {
+    "session_date": "market_date",
+    "observed_us": "utc_us"
+   }
+  },
   "log.prediction": {
    "home": "projection",
    "key": [

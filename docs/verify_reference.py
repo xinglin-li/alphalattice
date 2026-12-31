@@ -61,7 +61,7 @@ class Page(HTMLParser):
             self.links.append(target)
         if tag == "link" and values.get("type") == "text/markdown":
             self.markdown = values.get("href") or ""
-        if tag == "math":
+        if tag == "div" and values.get("class") == "math":
             self.math += 1
 
 
@@ -169,7 +169,7 @@ def verify(site: Path, root: str, told: list[str]) -> None:
             sum(row == "$$" for row in download.read_text(encoding="utf-8").splitlines()) // 2
         )
         if formulas != page.math:
-            raise ValueError(f"{source}: expected {formulas} MathML blocks, read {page.math}")
+            raise ValueError(f"{source}: expected {formulas} formulas, read {page.math}")
 
     check_told(html, told)
     for path, page in html.items():

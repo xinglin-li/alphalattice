@@ -37,9 +37,8 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
     candidate_manifest_document,
     membership_fingerprint,
 )
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from tests._support.development_universe import Listing, bootstrap
-from tests.workspace_maintenance.registries import registry_of
+from tests.workspace_maintenance.registries import market_on_log, registry_of
 
 TEST_SOURCE = "src/alphalattice/control/data_platform/index_changes.py"
 PROFILE = (
@@ -63,7 +62,7 @@ class Evenings:
     """A workspace on the approved list, and what each evening's update reads after it."""
 
     def __init__(self, root: Path) -> None:
-        self.market = MarketDataRepository(root / "workspace")
+        self.market = market_on_log(root / "workspace")
         self.yes: IndexYes | None = YES
         self.sec: Mapping[str, str] | None = {"NEW": "1", "NEXT": "2"}
         self.before: Mapping[str, str] = {}

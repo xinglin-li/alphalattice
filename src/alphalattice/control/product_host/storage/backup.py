@@ -184,14 +184,6 @@ MARKET_TABLES: Final[tuple[str, ...]] = (
     "universe_manifest_listing",
     "universe_bootstrap",
     "universe_membership_event",
-    "universe_source_observation",
-    # The provider attempts.
-    "provider_attempt",
-    "current_universe_hydration_deferred",
-    # The audit receipts.
-    "action_audit_receipt",
-    "remediation_execution",
-    # The admission table.
     # The workspace's names of its companies, and what it wrote that world has not published.
     "market_profile",
     "listing",
@@ -201,13 +193,6 @@ MARKET_TABLES: Final[tuple[str, ...]] = (
     "raw_daily_bar_current",
     "corporate_action_current",
     "provider_adjusted_close_current",
-    # What a daily update continues from.
-    "current_universe_onboarding",
-    "current_universe_onboarding_listing",
-    "current_universe_maintenance",
-    "current_universe_maintenance_listing",
-    "manifest_transition",
-    "universe_waiting_list",
     "workspace_readiness",
     # What each factor build read, which proves a past day's factors once they are built again.
     "feature_materialization_receipt",
@@ -235,6 +220,20 @@ MOVED_TABLES: Final = (
     "feature_input_delegation",
     "feature_input_provider_deferred",
     "feature_input_candidate_binding",
+    "current_universe_onboarding",
+    "current_universe_onboarding_listing",
+    "current_universe_maintenance",
+    "current_universe_maintenance_listing",
+    "current_universe_hydration_deferred",
+    "manifest_transition",
+    "feature_universe_rebuild_requirement",
+    "universe_waiting_list",
+    "universe_source_observation",
+    "provider_attempt",
+    "action_audit_receipt",
+    "remediation_execution",
+    "onboarding_raw_stage",
+    "onboarding_action_stage",
 )
 """Those an earlier product held there and this one keeps in the machine's catalog or its log: a
 store that was not brought over yet has them still, and no other lacks them."""

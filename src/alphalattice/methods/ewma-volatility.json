@@ -39,8 +39,8 @@
    },
    "tex": "\\sigma_{t+1}^2 = \\lambda \\sigma_t^2 + (1 - \\lambda) r_t^2",
    "where": {
-    "en": "λ = {decay} is the decay factor and rₜ is the log return on day t.",
-    "zh": "λ = {decay} 为衰减系数，rₜ 为第 t 日的对数收益率。"
+    "en": "$\\lambda$ = {decay} is the decay factor and $r_t$ is the log return on day $t$. A day without a return leaves the variance as it was.",
+    "zh": "$\\lambda$ = {decay} 为衰减系数，$r_t$ 为第 $t$ 日的对数收益率。当日没有收益率时，方差保持不变。"
    }
   }
  ],

@@ -71,8 +71,8 @@ from alphalattice.foundation.market_data_ops.storage.action_audit import (
     ActionAuditObservation,
     projection_refusal_listing,
 )
+from alphalattice.foundation.market_data_ops.storage.company_audits import ActionAuditReceipt
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
-    ActionAuditReceipt,
     CurrentUniverseOnboardingListing,
     CurrentUniverseQualityAdmission,
     HydrationDeferred,
@@ -837,7 +837,7 @@ class CurrentUniverseOnboarding:
                     deferred=existing_deferred,
                 )
             resolved = self.store.resolve_hydration_deferred(
-                existing_deferred.deferred_retry_id, observed_at=now
+                self.onboarding_id, existing_deferred.deferred_retry_id, observed_at=now
             )
             effective_workers = min(self.hydration_workers, resolved.next_workers)
         self.store.set_current_universe_onboarding_lifecycle(

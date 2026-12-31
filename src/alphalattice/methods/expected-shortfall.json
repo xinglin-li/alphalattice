@@ -26,8 +26,8 @@
    "gives": {"en": "Expected shortfall under the normal model", "zh": "正态模型下的预期尾部损失"},
    "tex": "\\mathrm{ES}=\\sigma\\,\\phi(z)/a",
    "where": {
-    "en": "σ is daily portfolio volatility and φ is the standard normal density. The probability above the standard normal quantile z is a, equal to one twentieth.",
-    "zh": "σ 为组合单日波动率，φ 为标准正态分布的密度函数。标准正态分位数 z 对应的右尾概率 a 为二十分之一。"
+    "en": "$\\sigma$ is daily portfolio volatility and $\\phi$ is the standard normal density. The probability above the standard normal quantile $z$ is $a$, equal to one twentieth.",
+    "zh": "$\\sigma$ 为组合单日波动率，$\\phi$ 为标准正态分布的密度函数。标准正态分位数 $z$ 对应的右尾概率 $a$ 为二十分之一。"
    }
   }
  ],

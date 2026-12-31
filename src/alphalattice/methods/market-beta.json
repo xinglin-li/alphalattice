@@ -37,8 +37,8 @@
    },
    "tex": "\\beta = \\frac{\\mathrm{cov}(r_p, r_m)}{\\mathrm{var}(r_m)}",
    "where": {
-    "en": "Over the last {year} sessions, rₚ denotes the portfolio’s daily return and rₘ denotes the index’s daily return.",
-    "zh": "取最近 {year} 个交易日的数据。rₚ 为组合日收益率，rₘ 为指数日收益率。"
+    "en": "Over the last {year} sessions, $r_p$ denotes the portfolio’s daily return and $r_m$ denotes the index’s daily return.",
+    "zh": "取最近 {year} 个交易日的数据。$r_p$ 为组合日收益率，$r_m$ 为指数日收益率。"
    }
   }
  ],

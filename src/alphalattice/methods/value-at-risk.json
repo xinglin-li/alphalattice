@@ -38,10 +38,10 @@
     "en": "One-day value at risk",
     "zh": "单日风险价值"
    },
-   "tex": "\\mathrm{VaR} = z\\, \\sigma_{\\mathrm{day}}",
+   "tex": "\\mathrm{VaR} = z\\, \\sigma",
    "where": {
-    "en": "z = {quantile:.4f} and σ is daily portfolio volatility.",
-    "zh": "z = {quantile:.4f}，σ 为组合单日波动率。"
+    "en": "$z$ = {quantile:.4f} and $\\sigma$ is daily portfolio volatility.",
+    "zh": "$z$ = {quantile:.4f}，$\\sigma$ 为组合单日波动率。"
    }
   }
  ],
@@ -60,8 +60,8 @@
   "zh": "同时列出的预期尾部损失为最差二十分之一情形下的平均亏损。"
  },
  "assumes": {
-  "en": "The model assumes normally distributed daily returns.",
-  "zh": "模型假定日收益率服从正态分布。"
+  "en": "Daily returns are normally distributed around zero.",
+  "zh": "日收益率服从均值为零的正态分布。"
  },
  "fails": {
   "when": {

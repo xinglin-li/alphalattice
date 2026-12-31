@@ -40,8 +40,8 @@
    },
    "tex": "p_{(k)} \\le \\frac{k}{m \\sum_{i=1}^{m} 1/i}\\, \\alpha",
    "where": {
-    "en": "Sort the p-values in ascending order. Here m is the number of factors and α = {alpha:.0%}. Find the largest k that satisfies the inequality. All factors through rank k pass.",
-    "zh": "p 值按升序排列，m 为因子总数，α = {alpha:.0%}。找出满足条件的最大 k，排名从首位到第 k 位的因子均通过。"
+    "en": "Sort the $p$-values in ascending order. Here $m$ is the number of factors and $\\alpha$ = {alpha:.0%}. Find the largest $k$ that satisfies the inequality. All factors through rank $k$ pass.",
+    "zh": "$p$ 值按升序排列，$m$ 为因子总数，$\\alpha$ = {alpha:.0%}。找出满足条件的最大 $k$，排名从首位到第 $k$ 位的因子均通过。"
    }
   }
  ],

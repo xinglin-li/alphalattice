@@ -22,6 +22,7 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import sanitiz
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
 from tests.workspace_maintenance.audit_workspace import audit_one
+from tests.workspace_maintenance.registries import market_on_log
 
 Day = Callable[[list[date], date, int], tuple[str | None, str]]
 
@@ -33,7 +34,7 @@ def _audits(tmp_path: Path) -> tuple[MarketDataRepository, Day, str]:
     manifest = build_quality_filtered_research_manifest(
         acquisition_manifest(), eligible_listing_ids=("listing-aapl",)
     )
-    market_data = MarketDataRepository(tmp_path / "workspace")
+    market_data = market_on_log(tmp_path / "workspace")
     market_data.bootstrap(manifest)
     sessions: list[date] = []
     bar = {"open": 100.0, "high": 101.0, "low": 99.0, "close": 100.0, "volume": 1_000_000}

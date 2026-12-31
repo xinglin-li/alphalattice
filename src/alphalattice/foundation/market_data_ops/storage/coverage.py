@@ -61,6 +61,7 @@ def unqualified(
     sessions its newest qualification saw a price on and the last session it read, None where
     none was counted."""
     pending = market_snapshots.pending_table(market.path, "raw_daily_bar_current")
+    sessions = world_reads.list_work(market.path).sessions()
     with market.database.read_transaction(bind_relations=False) as connection:
         priced = (
             f"SELECT listing_id FROM {market_snapshots.VERSIONS} WHERE world_table = 'raw_bar'"
@@ -78,12 +79,17 @@ def unqualified(
                 ) AS observed, (
                     SELECT arg_max(o.as_of_session, a.evaluated_at)
                     FROM {measures} a
-                    JOIN current_universe_onboarding o USING (onboarding_id)
+                    JOIN (SELECT unnest($works::VARCHAR[]) AS onboarding_id,
+                        unnest($sessions::DATE[]) AS as_of_session) o USING (onboarding_id)
                     WHERE a.listing_id = l.listing_id
                 ) AS through
-                FROM listing l WHERE l.market_profile_id = ?
+                FROM listing l WHERE l.market_profile_id = $profile
                 """,
-                [market_profile_id],
+                {
+                    "works": list(sessions),
+                    "sessions": list(sessions.values()),
+                    "profile": market_profile_id,
+                },
             ).fetchnumpy()
     through = rows.pop("through").astype("datetime64[D]").tolist()
     listings, symbols, priced_ones, observed = (column.tolist() for column in rows.values())
@@ -106,13 +112,4 @@ def actions_read_through(
 ) -> dict[str, date]:
     """The day each listing's dividends and splits were last read and checked to; one never checked
     is absent."""
-    with market.database.read_transaction(bind_relations=False) as connection:
-        rows = connection.execute(
-            """
-            SELECT listing_id, max(requested_as_of) AS through FROM action_audit_receipt
-            WHERE listing_id IN (SELECT unnest(?::VARCHAR[])) GROUP BY listing_id
-            """,
-            [list(listing_ids)],
-        ).fetchnumpy()
-    days = rows["through"].astype("datetime64[D]").tolist()
-    return dict(zip(rows["listing_id"].tolist(), days, strict=True))
+    return market.audits.checked_through(listing_ids)

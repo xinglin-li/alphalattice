@@ -5364,6 +5364,9 @@
     "upgrade.first_start.family.own_records": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Price checks and adjustments", "zh-CN": "价格检查与调整记录"}},
     "upgrade.first_start.family.list_updates": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "What each data update did", "zh-CN": "历次数据更新记录"}},
     "upgrade.first_start.family.list_decisions": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Decisions on data issues", "zh-CN": "数据问题的处理决定"}},
+    "upgrade.first_start.family.list_work": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "How far each data update got", "zh-CN": "各次数据更新的进度"}},
+    "upgrade.first_start.family.list_changes": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Changes to the stock list", "zh-CN": "股票名单变更记录"}},
+    "upgrade.first_start.family.company_audits": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Checks of companies' prices", "zh-CN": "公司行情核对记录"}},
     "upgrade.first_start.family.proof_documents": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Proofs of feature panels and outcomes", "zh-CN": "特征面板与执行结果的证明文件"}},
     "upgrade.first_start.time": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Time it takes", "zh-CN": "所需时间"}},
     "upgrade.first_start.time_about": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["time"], "words": {"en": "About {time}", "zh-CN": "约 {time}"}},
@@ -7604,15 +7607,6 @@
       "words": {
         "en": "This backup uses the earlier format. Restore it with the original release.",
         "zh-CN": "此备份使用旧版格式。请用创建此备份的版本恢复。"
-      }
-    },
-    "research_experiment.input_table_left_out.detail": {
-      "owner": "alphalattice.control.workspace_runtime",
-      "kind": "MESSAGE",
-      "arguments": [],
-      "words": {
-        "en": "A research input was asked for a table it is made without. Nothing that reads an input opens that table, so the input leaves it out instead of answering as if it were empty. The input's other tables read as before, and the workspace itself holds the table.",
-        "zh-CN": "所请求的数据表不在这份研究输入中。读取研究输入的程序都不使用该表，因此制作时未将其收入，而不是返回空表。输入中的其他数据表可照常读取，工作区本身仍保留该表。"
       }
     },
     "research_experiment.input_not_in_backup.detail": {
@@ -13815,6 +13809,11 @@
     "workbench.tools.gap_chosen_after_looking": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["looks"], "words": {"en": "The count of distinct pairs in this work is {looks}. Among twenty pairs, one can appear to return by chance. Picking names after seeing their prices can make the evidence look stronger.", "zh-CN": "这项工作已检验 {looks} 组不同的标的。每检验二十组，可能有一组仅凭偶然就显得会收敛。先看行情再挑选标的，可能夸大证据。"}},
     "workbench.tools.gap_engle_granger_unavailable": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "The prices moved too closely for a reliable Engle-Granger statistic or p-value.", "zh-CN": "两者的价格走势过于接近，无法得出可靠的 Engle-Granger 统计量和 p 值。"}},
     "workbench.tools.look": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Performance", "zh-CN": "行情查看"}},
+    "workbench.tools.look_market_close": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["basis", "day", "name", "price", "unit"], "words": {"en": "{name} last closed at {price} {unit} on {day} ({basis}).", "zh-CN": "{name} 最近收于 {price} {unit}，交易日为 {day}（{basis}）。"}},
+    "workbench.tools.look_quote_split_adjusted": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "split-adjusted price", "zh-CN": "按拆股调整的价格"}},
+    "workbench.tools.look_quote_as_traded": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "price as traded", "zh-CN": "当日成交价格"}},
+    "workbench.tools.look_market_quote_missing": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "The latest settled session, {day}, has no price here.", "zh-CN": "此处没有最近一个已结束交易日（{day}）的行情。"}},
+    "workbench.tools.look_market_quote_only": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Only a local price is available. Returns, SEC filings, reported figures and committee review are unavailable for this listing.", "zh-CN": "此标的仅提供当地行情，暂无收益率、SEC 申报文件、财报数据及委员会评审。"}},
     "workbench.tools.look_since": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["day", "said"], "words": {"en": "From {day}: {said}.", "zh-CN": "自 {day} 起：{said}。"}},
     "workbench.tools.look_lately": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["days", "last", "said"], "words": {"en": "Over the last {days} sessions, to {last}: {said}.", "zh-CN": "近 {days} 个交易日（截至 {last}）：{said}。"}, "one": {"by": "days", "en": "Over the last {days} session, to {last}: {said}."}},
     "workbench.tools.look_no_price_by": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["day", "said"], "words": {"en": "There is no price here by {day}, so no return since then. {said}.", "zh-CN": "{day} 及之前没有行情，无法计算此后的收益率。{said}。"}},

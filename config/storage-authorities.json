@@ -2,9 +2,7 @@
   "schema": "alphalattice.playpen.storage-authority-registry",
   "groups": [
     {
-      "tables": [
-        "knowledge_lexical_terms"
-      ],
+      "tables": ["knowledge_lexical_terms"],
       "database": "log connection temp schema",
       "semantic_role": "normalized term and position stream used to rebuild the native lexical view",
       "generation_model": "OPERATIONAL_PROJECTION",
@@ -14,9 +12,7 @@
       "artifact_relationship": "OPERATIONAL_PROJECTION"
     },
     {
-      "tables": [
-        "passage_text"
-      ],
+      "tables": ["passage_text"],
       "database": "an in-memory connection of the asking process",
       "semantic_role": "the words of the product's own declared texts, searched by a sentence",
       "generation_model": "OPERATIONAL_PROJECTION",
@@ -26,9 +22,7 @@
       "artifact_relationship": "OPERATIONAL_PROJECTION"
     },
     {
-      "tables": [
-        "decision"
-      ],
+      "tables": ["decision"],
       "database": "decisions.sqlite3",
       "semantic_role": "workspace decision questions, scoped person answers, and one-use approvals",
       "generation_model": "OPERATIONAL_PROJECTION",
@@ -36,19 +30,6 @@
       "retention_owner": "door; retains decisions with the workspace",
       "rebuildability": "AUDIT_LEDGER_REQUIRED",
       "artifact_relationship": "PROVENANCE_ONLY"
-    },
-    {
-      "tables": [
-        "onboarding_raw_stage",
-        "onboarding_action_stage"
-      ],
-      "database": "workspace",
-      "semantic_role": "durable onboarding provider payload pending action audit, excluded from canonical and world admission",
-      "generation_model": "OPERATIONAL_PROJECTION",
-      "authority_owner": "market_data_ops.storage.MarketDataRepository",
-      "retention_owner": "task_control; removed by successful atomic audit completion",
-      "rebuildability": "SOURCE_OR_DURABLE_EVIDENCE_REQUIRED",
-      "artifact_relationship": "OPERATIONAL_PROJECTION"
     },
     {
       "tables": [
@@ -122,8 +103,7 @@
     {
       "tables": [
         "universe_bootstrap",
-        "universe_membership_event",
-        "universe_source_observation"
+        "universe_membership_event"
       ],
       "database": "workspace",
       "semantic_role": "bootstrap boundary and append-only forward membership journal",
@@ -132,47 +112,6 @@
       "retention_owner": "verified-head reachability",
       "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
       "artifact_relationship": "MACHINE_AUTHORITY"
-    },
-    {
-      "tables": [
-        "universe_waiting_list"
-      ],
-      "database": "workspace",
-      "semantic_role": "current governed admission state",
-      "generation_model": "SINGLE_CURRENT",
-      "authority_owner": "market_data_ops.storage.MarketDataRepository",
-      "retention_owner": "data_operations",
-      "rebuildability": "REASSESSMENT_ALLOWED",
-      "artifact_relationship": "OPERATIONAL_PROJECTION"
-    },
-    {
-      "tables": [
-        "provider_attempt",
-        "current_universe_hydration_deferred"
-      ],
-      "database": "workspace",
-      "semantic_role": "bounded attempt and failure ledger",
-      "generation_model": "BY_REVISION",
-      "authority_owner": "market_data_ops.storage.MarketDataRepository",
-      "retention_owner": "task-receipt reachability",
-      "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
-      "artifact_relationship": "RECEIPT_EVIDENCE"
-    },
-    {
-      "tables": [
-        "current_universe_onboarding",
-        "current_universe_onboarding_listing",
-        "current_universe_maintenance",
-        "current_universe_maintenance_listing",
-        "manifest_transition"
-      ],
-      "database": "workspace",
-      "semantic_role": "task and transition control projection",
-      "generation_model": "OPERATIONAL_PROJECTION",
-      "authority_owner": "market_data_ops.storage.MarketDataRepository",
-      "retention_owner": "task_control",
-      "rebuildability": "RECONCILE_FROM_RECEIPTS_WHERE_DEFINED",
-      "artifact_relationship": "OPERATIONAL_PROJECTION"
     },
     {
       "tables": [
@@ -185,21 +124,6 @@
       "retention_owner": "workspace_runtime",
       "rebuildability": "RECONCILE_FROM_RECEIPTS_WHERE_DEFINED",
       "artifact_relationship": "OPERATIONAL_PROJECTION"
-    },
-    {
-      "tables": [
-        "feature_universe_rebuild_requirement"
-      ],
-      "database": "workspace",
-      "semantic_role": "post-membership research-foundation rebuild lifecycle",
-      "generation_model": "OPERATIONAL_PROJECTION",
-      "authority_owner": "research_foundation.storage.ResearchFoundationStateRepository",
-      "retention_owner": "research_foundation",
-      "rebuildability": "RECONCILE_FROM_RECEIPTS_WHERE_DEFINED",
-      "artifact_relationship": "OPERATIONAL_PROJECTION",
-      "schema_writers": [
-        "market_data_ops"
-      ]
     },
     {
       "tables": [
@@ -314,19 +238,6 @@
       "schema_writers": [
         "market_data_ops"
       ]
-    },
-    {
-      "tables": [
-        "action_audit_receipt",
-        "remediation_execution"
-      ],
-      "database": "workspace",
-      "semantic_role": "durable market-data audit and remediation execution receipts",
-      "generation_model": "BY_REVISION",
-      "authority_owner": "market_data_ops.storage.MarketDataRepository",
-      "retention_owner": "artifact reachability",
-      "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
-      "artifact_relationship": "RECEIPT_EVIDENCE"
     },
     {
       "tables": [

@@ -274,7 +274,6 @@ class CandidateDataRequalification:
                 membership_fingerprint=membership_fingerprint(bootstrap.source_manifest),
                 additions=tuple(item.symbol for item in outcome.research_manifest.listings),
                 removals=(),
-                lifecycle="ONBOARDING_IN_PROGRESS",
                 approved_at=observed_at,
                 created_at=observed_at,
             )

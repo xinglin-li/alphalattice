@@ -62,7 +62,7 @@ from .agent_tables import (
     pair_look,
     rows_of,
 )
-from .data_question import INDEX, NO_LIST, Brought, bring, is_company, lacking, needed
+from .data_question import INDEX, NO_LIST, Brought, bring, is_company, lacking, market_quote, needed
 from .day_facts import day_ranks, prepared_index, price_history, study_record
 from .experience_read import kept_directions
 from .kept_forecasts import keep, said_ranges, session_after
@@ -88,6 +88,7 @@ READERS: Final[Mapping[str, Callable[..., Any]]] = MappingProxyType(
         "kept_directions": kept_directions,
         "keep": keep,
         "last_filings": last_filings,
+        "market_quote": market_quote,
         "price_history": price_history,
         "said_ranges": said_ranges,
         "session_after": session_after,
@@ -209,6 +210,12 @@ def _worked_out(
             readers["table_bars"] = partial(_barred, readers["table_bars"], ask, operations)
         if operation in FIGURES:
             brought = dict[str, Brought]()
+            if "market_quote" in readers:
+                readers["market_quote"] = partial(
+                    readers["market_quote"],
+                    caller=caller,
+                    unknown=partial(unknown_name, operations),
+                )
             if "courses" in readers:
                 readers["courses"] = partial(
                     _taken, readers["courses"], TAKES[operation], ask, brought, operations

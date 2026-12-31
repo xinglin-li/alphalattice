@@ -1350,12 +1350,12 @@ def test_a_cancelled_successor_without_a_verified_stage_gives_its_source_back_so
 
 
 def test_only_the_foundation_writes_its_rebuild_requirement() -> None:
-    """Regression: Market Data's activation inserted the Foundation's rebuild requirement
-    by its own SQL, a state the storage registry gives to Foundation; the owner defines the
-    insert and the activation runs it as the caller's step, inside its transaction."""
+    """Regression: Market Data's activation wrote the Foundation's rebuild requirement itself, a
+    state the storage registry gives to Foundation; the owner defines its events and the
+    activation tells them as the caller's step, inside its unit of the log."""
 
     root = Path(__file__).resolve().parents[2] / "src" / "alphalattice"
-    writes = re.compile(r"(?:INSERT INTO|UPDATE)\s+feature_universe_rebuild_requirement")
+    writes = re.compile(r"\"foundation_rebuild\.required\", *transition_id")
     writers = sorted(
         path.relative_to(root).as_posix()
         for path in root.rglob("*.py")

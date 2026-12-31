@@ -237,7 +237,6 @@ def kept(tmp_path_factory: pytest.TempPathFactory) -> Kept:
                 connection,
                 store.path,
                 folder / "input" / "market-data.duckdb",
-                omit=frozenset(),
                 scratch=folder,
                 archive=world.universe_archive_tables(store.path, connection),
             )

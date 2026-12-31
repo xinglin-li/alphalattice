@@ -62,7 +62,8 @@ _COLUMNS: Final = {
         "grant_hash case_token preparation_task_id document_json document_hash revoked_at"
     ),
 }
-_GIVEN: Final = "epoch_us((document_json->>'$.issued_at')::TIMESTAMPTZ)"
+_GIVEN: Final = "coalesce(epoch_us((document_json->>'$.issued_at')::TIMESTAMPTZ), 0)"
+"""When a grant was given; one whose document does not say is as old as can be."""
 _TOLD: Final = f"""
 WITH told AS (
   SELECT epoch_us(created_at) AS occurred_us, 0 AS step, 'listing.set_aside' AS type,

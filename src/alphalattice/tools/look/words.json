@@ -1,4 +1,24 @@
 {
+  "market_close": {
+    "en": "{name} last closed at {price} {unit} on {day} ({basis}).",
+    "zh": "{name} 最近收于 {price} {unit}，交易日为 {day}（{basis}）。"
+  },
+  "quote_split_adjusted": {
+    "en": "split-adjusted price",
+    "zh": "按拆股调整的价格"
+  },
+  "quote_as_traded": {
+    "en": "price as traded",
+    "zh": "当日成交价格"
+  },
+  "market_quote_missing": {
+    "en": "The latest settled session, {day}, has no price here.",
+    "zh": "此处没有最近一个已结束交易日（{day}）的行情。"
+  },
+  "market_quote_only": {
+    "en": "Only a local price is available. Returns, SEC filings, reported figures and committee review are unavailable for this listing.",
+    "zh": "此标的仅提供当地行情，暂无收益率、SEC 申报文件、财报数据及委员会评审。"
+  },
   "since": {
     "en": "From {day}: {said}.",
     "zh": "自 {day} 起：{said}。"

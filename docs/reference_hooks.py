@@ -5,8 +5,6 @@ from __future__ import annotations
 import re
 from html import escape
 
-from latex2mathml.converter import convert
-
 ICONS = {
     "test": "M4 19h16M7 19V9m5 10V4m5 15v-7",
     "data": (
@@ -56,7 +54,7 @@ def on_page_markdown(markdown: str, page, config, files) -> str:
                 formula = "\n".join(math).strip()
                 if not formula:
                     raise ValueError(f"{page.file.src_uri}: an empty formula")
-                rendered.append(f'<div class="math">{convert(formula, display="block")}</div>')
+                rendered.append(f'<div class="math">{"".join(map(display, beside(formula)))}</div>')
                 math = None
         elif math is not None:
             math.append(line)
@@ -70,14 +68,42 @@ def on_page_markdown(markdown: str, page, config, files) -> str:
             if item and not listed and above.strip() and not above.startswith(("#", "|")):
                 rendered.append("")
             listed = bool(item) or (listed and bool(line.strip() or fence))
-            rendered.append(line)
+            rendered.append(line if fence else INLINE.sub(inline, line))
     if math is not None:
         raise ValueError(f"{page.file.src_uri}: an unterminated display formula")
     return "\n".join(rendered)
 
 
+def beside(formula: str) -> list[str]:
+    """The formulas written beside each other in one display, each for a line of its own."""
+    depth, parts = 0, [""]
+    for piece in re.split(r"(\\qquad|\\begin\{\w+\}|\\end\{\w+\}|(?<!\\)[{}])", formula):
+        if piece == r"\qquad" and depth == 0:
+            parts.append("")
+            continue
+        depth += (piece == "{" or piece.startswith(r"\begin")) - (
+            piece == "}" or piece.startswith(r"\end")
+        )
+        parts[-1] += piece
+    return [part.strip().rstrip(",") for part in parts]
+
+
+def display(formula: str) -> str:
+    return f'<div class="tex">{escape(formula)}</div>'
+
+
+def inline(found: re.Match[str]) -> str:
+    """A symbol in a sentence, kept from the Markdown renderer; a code span stays as written."""
+    if found.group("tex") is None:
+        return found.group(0)
+    kept = "".join(f"&#{ord(one)};" if one in '\\_*|&<>"' else one for one in found.group("tex"))
+    return f'<span class="tex">{kept}</span>'
+
+
+# A closing mark follows no space and precedes no digit, so two prices are no formula.
+INLINE = re.compile(r"\x60[^\x60]*\x60|(?<![\w\\$])\$(?P<tex>[^\s$](?:[^$]*[^\s$])?)\$(?![\d$])")
 LIST_ITEM = re.compile(r"\s*(?:[-*+]|1\.)\s+\S")
-CODE = re.compile(r"<(pre|code|math)\b.*?</\1>", re.S)
+CODE = re.compile(r'<(pre|code)\b.*?</\1>|<(div|span) class="tex">.*?</\2>', re.S)
 LEFT_AS_WRITTEN = re.compile(
     r"\x60{3}|docs-example|\]\([^)\s]+\)|\{#[\w-]+\}|\*\*\S|&lt;/?(?:details|summary)"
     "|[\u3002\uff1a\uff1b.:;]\\s+-\\s+\\S"  # a list that ran on as one paragraph

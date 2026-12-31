@@ -121,6 +121,7 @@ from tests.feature_engine.panel_workspace import (
     panel_machine as panel_machine,
 )
 from tests.workspace_maintenance.audit_workspace import audit_one
+from tests.workspace_maintenance.registries import market_on_log
 
 CASE_ROOT = Path(__file__).resolve().parents[3] / "tests/feature_engine"
 PLAYPEN_ROOT = CASE_ROOT.parents[1]
@@ -936,7 +937,7 @@ class RecordingReferenceProvider(FixtureProvider):
 
 def test_spy_reference_uses_bounded_overlap_after_full_anchor(tmp_path: Path) -> None:
     manifest = fixture_manifest()
-    market_data = MarketDataRepository(tmp_path / "workspace")
+    market_data = market_on_log(tmp_path / "workspace")
     feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
     PanelStateRepository(market_data.database, market_data=market_data)
     provider = RecordingReferenceProvider()

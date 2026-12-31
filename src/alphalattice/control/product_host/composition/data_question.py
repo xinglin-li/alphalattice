@@ -13,8 +13,12 @@ from functools import cache, partial
 from itertools import islice
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
 
+from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.control.data_platform.readiness import latest_settled_us_session
+from alphalattice.control.data_platform.readiness import (
+    daily_source_ready_at,
+    latest_settled_us_session,
+)
 from alphalattice.control.product_host.composition.company_name_display import (
     company_names,
     name_words,
@@ -35,6 +39,7 @@ from alphalattice.foundation.market_data_ops.runtime.asked_names import (
     AskedNames,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import (
+    asked_market,
     asked_name_manifest,
     read_market_profile,
 )
@@ -62,8 +67,8 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
 from alphalattice.kernel.telemetry import resolved_input
-from alphalattice.markets import market
-from alphalattice.protocols.plugin_contract.readers import NotHeld
+from alphalattice.markets import Market, market
+from alphalattice.protocols.plugin_contract.readers import MarketQuote, NotHeld
 from alphalattice.protocols.plugin_contract.tool import Lack, told_lack
 
 if TYPE_CHECKING:
@@ -229,7 +234,16 @@ class _Found(NamedTuple):
 
 
 def _symbol(asked: str) -> str:
-    return asked.strip().upper().replace("-", ".")
+    symbol = asked.strip().upper()
+    return symbol if asked_market(symbol) else symbol.replace("-", ".")
+
+
+def _settled(of: Market, now: datetime) -> date:
+    """The latest session whose daily bar can stand, by the market's own clock."""
+    day = market_days.session_of(of, now)
+    if now < daily_source_ready_at(market_days.bell(of, day, "close")):
+        return market_days.session_of(of, market_days.day_starts(of, day) - timedelta(seconds=1))
+    return day
 
 
 def is_company(name: str) -> bool:
@@ -304,6 +318,8 @@ def _company(
     symbol = _symbol(asked)
     if symbol != INDEX and not is_company(asked):
         return _Found(None, "asked_names.not_a_company")
+    if asked_market(symbol) is not None:
+        return _Found(symbol, known=False)
     if symbol in listed or symbol in called():
         return _Found(symbol)
     if _SYMBOL.fullmatch(symbol):
@@ -370,7 +386,22 @@ class _Asked:
         # From a list's first price of a company on, the list's are the ones served.
         self.days = {one: found[listing] for one, listing in self.ids.items() if found.get(listing)}
         self.owned = [one for one in taken if one not in self.days]
-        self.owed = self.apart.owed(self.owned, self.through)
+        self.markets: dict[str, Market] = {}
+        self.cutoffs: dict[str, date] = {}
+        self.groups: dict[str, list[str]] = {}
+        for symbol in self.owned:
+            of = asked_market(symbol)
+            group = "" if of is None else of.id
+            if of is not None:
+                self.markets[symbol] = of
+            if group not in self.cutoffs:
+                self.cutoffs[group] = self.through if of is None else _settled(of, self.now)
+            self.groups.setdefault(group, []).append(symbol)
+        self.owed = [
+            symbol
+            for group, symbols in self.groups.items()
+            for symbol in self.apart.owed(symbols, self.cutoffs[group])
+        ]
 
     @property
     def registry(self) -> SecIssuerRegistrySnapshot | None:
@@ -425,13 +456,17 @@ def fetch_prices(
     here = _Asked(asked, operations)
     source = here.admitted(caller) if here.owed else None
     stopped = source if isinstance(source, str) else None
+    names, wanted = here.names(), here.owed
     if source is not None and not isinstance(source, str):
-        held = here.apart.fetch(
-            here.owned, source, through=here.through, observed_at=here.now, names=here.names()
-        )
+        held = {
+            symbol: record
+            for group, symbols in here.groups.items()
+            for symbol, record in here.apart.fetch(
+                symbols, source, through=here.cutoffs[group], observed_at=here.now, names=names
+            ).items()
+        }
     else:
         held = here.apart.told(here.owned)
-    names, wanted = here.names(), here.owed
     # The index stands beside every question and is no company: its filings are not looked for.
     shares = [
         Company(one, world_listing(here.ids[one]), each[0])
@@ -441,10 +476,10 @@ def fetch_prices(
     shares += [
         Company(one, asked_listing(each.listing_id), each.first)
         for one, each in held.items()
-        if each.first is not None and one != INDEX
+        if each.first is not None and one != INDEX and one not in here.markets
     ]
     reports: Mapping[str, dict[str, object]] = {}
-    if not here.reads_only(caller):
+    if not here.reads_only(caller) and (shares or not here.markets):
         reports = bring_reports(
             here.workspace,
             shares,
@@ -460,6 +495,9 @@ def fetch_prices(
     verified.update(symbol for symbol, record in held.items() if record.sessions > 0)
     if all(here.found[name].symbol in verified for name in asked):
         resolved_input("companies", list(asked), [here.found[name].symbol for name in asked])
+    through = here.through
+    if len(here.cutoffs) == 1 and not here.days:
+        (through,) = here.cutoffs.values()
 
     def tell(name: str, one: _Found) -> dict[str, Any]:
         if one.symbol is None:
@@ -475,7 +513,19 @@ def fetch_prices(
         known["in_a_list"] = one.symbol in here.listed
         lacks = _why("asked_names.list_lacks") if known["in_a_list"] else {}
         waits = _why(stopped) if stopped is not None and one.symbol in here.owed else {}
-        return {**known, **lacks, **_held(held[one.symbol], here.now), **waits}
+        own = held[one.symbol]
+        market_facts: dict[str, object] = {}
+        if (of := here.markets.get(one.symbol)) is not None:
+            market_facts = {
+                "market": of.id,
+                "currency": of.currency,
+                "quote_scale": of.quote_scale,
+                "price_basis": of.sources["yfinance"].prices,
+                "through": str(here.cutoffs[of.id]),
+            }
+            if own.last is not None:
+                market_facts["closed_at"] = market_days.bell(of, own.last, "close").isoformat()
+        return {**known, **lacks, **_held(own, here.now), **market_facts, **waits}
 
     # What stops the fetch is the answer's own refusal, with its question; it still tells each name.
     if stopped is None:
@@ -483,7 +533,7 @@ def fetch_prices(
     else:
         answer = {**refused(stopped), "command": fetch_command(wanted)}
     return answer | {
-        "through": str(here.through),
+        "through": str(through),
         "companies": [tell(name, one) for name, one in here.found.items()],
         "note": "A company that is in no list here is kept because it was asked about: no list, "
         "strategy or daily update reads it, and its prices stand at its last day until it is "
@@ -510,6 +560,8 @@ class Brought(NamedTuple):
     fetched_now: bool = False
     lack: Lack | None = None
     """What is missing of it, and why: its prices, or the newest of them."""
+    last: date | None = None
+    """The last day with a price in the asked-name store."""
 
 
 def bring(
@@ -585,13 +637,47 @@ def bring(
         elif symbol in again and again[symbol] is not None:
             code, step = "asked_names.source_busy", f"ask again at {again[symbol]}"
         if code is None:
-            return Brought(symbol, listed, True, first, symbol in came)
+            return Brought(symbol, listed, True, first, symbol in came, last=own.last)
         if first is None and code == NO_PRICES and not one.known:
             return Brought(None, lack=lacking(name, unknown(name)))
         lack = lacks(name, code, first, step)
-        return Brought(symbol, listed, True, first, symbol in came, lack)
+        return Brought(symbol, listed, True, first, symbol in came, lack, own.last)
 
     return {name: one_of(name, one) for name, one in here.found.items()}
+
+
+def market_quote(
+    operations: Any,
+    name: str,
+    *,
+    caller: OperationCaller,
+    unknown: Callable[[str], NotHeld],
+) -> MarketQuote | None:
+    """The local close of a single asked market symbol, brought by the existing price request."""
+    symbol = _symbol(name)
+    if (of := asked_market(symbol)) is None:
+        return None
+    own = bring([name], operations, caller, unknown)[name]
+    if own.lack is not None:
+        raise needed(name, own.lack, [own.lack])
+    apart = asked_names(operations.workspace_session.workspace)
+    day = own.last
+    if day is None or (store := apart.store()) is None:
+        raise NotHeld(NO_PRICES, asked=name)
+    rows = store.raw_close_volume_observations((apart.listing_id(symbol),), start=day, through=day)
+    if rows.num_rows != 1:
+        raise NotHeld(NO_PRICES, asked=name)
+    return MarketQuote(
+        symbol=symbol,
+        market=of.id,
+        day=day,
+        through=_settled(of, operations.goals.clock()),
+        closed_at=market_days.bell(of, day, "close"),
+        price=float(rows["close"][0].as_py()),
+        currency=of.currency,
+        scale=of.quote_scale,
+        basis=of.sources["yfinance"].prices,
+    )
 
 
 def lacking(name: str, why: NotHeld) -> Lack:

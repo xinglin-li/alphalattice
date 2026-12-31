@@ -37,8 +37,8 @@
    },
    "tex": "N = \\left( \\frac{\\sum_i |w_i| \\sigma_i}{\\sigma_p} \\right)^2",
    "where": {
-    "en": "wᵢ is the weight of holding i, σᵢ is its volatility and σₚ is portfolio volatility.",
-    "zh": "wᵢ 为第 i 只股票的持仓权重，σᵢ 为该股波动率，σₚ 为组合波动率。"
+    "en": "$w_i$ is the weight of holding $i$, $\\sigma_i$ is its volatility and $\\sigma_p$ is portfolio volatility.",
+    "zh": "$w_i$ 为第 $i$ 只股票的持仓权重，$\\sigma_i$ 为该股波动率，$\\sigma_p$ 为组合波动率。"
    }
   }
  ],

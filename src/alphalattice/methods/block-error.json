@@ -35,10 +35,10 @@
     "en": "Standard error of the mean",
     "zh": "均值的标准误"
    },
-   "tex": "\\mathrm{se} = \\sqrt{\\frac{b}{n} \\cdot \\frac{1}{n} \\sum_{i=1}^{n} \\left(\\bar{x}_{i,b} - \\bar{x}\\right)^2}",
+   "tex": "\\mathrm{se} = \\sqrt{\\frac{b}{n} \\cdot \\frac{1}{n} \\sum_{i=1}^{n} \\left(\\bar{x}_i - \\bar{x}\\right)^2}",
    "where": {
-    "en": "x̄ is the mean over n sessions. The block mean x̄ᵢ,ᵦ covers b sessions starting on day i, wrapping from the last day back to the first.",
-    "zh": "x̄ 为 n 个交易日的均值。x̄ᵢ,ᵦ 为从第 i 日起连续 b 个交易日的均值，超过样本末尾时接回首日。"
+    "en": "$\\bar x$ is the mean over $n$ sessions. The block mean $\\bar x_i$ covers $b$ sessions starting on day $i$, wrapping from the last day back to the first.",
+    "zh": "$\\bar x$ 为 $n$ 个交易日的均值。$\\bar x_i$ 为从第 $i$ 日起连续 $b$ 个交易日的均值，超过样本末尾时接回首日。"
    }
   }
  ],

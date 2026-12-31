@@ -62,6 +62,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 from tests.workspace_maintenance.acquisition_manifest import acquisition_manifest
 from tests.workspace_maintenance.audit_workspace import audit_one
 from tests.workspace_maintenance.local_data_provider import reset_yfinance_cache
+from tests.workspace_maintenance.registries import market_on_log
 from tests.workspace_maintenance.wire_scenarios import SCENARIOS
 
 CRUMB = "replay-crumb"
@@ -756,7 +757,7 @@ class ReplayedWorkspace:
             replace(acquisition, profile=replace(acquisition.profile, provider="yfinance")),
             eligible_listing_ids=(LISTING,),
         )
-        market = MarketDataRepository(root / "workspace")
+        market = market_on_log(root / "workspace")
         market.bootstrap(manifest)
         provider = YFinanceMarketDataProvider(root / "provider-cache")
         replay.today = first = replay.days[0]

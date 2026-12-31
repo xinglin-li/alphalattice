@@ -1,0 +1,55 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:de1c0c95da3f53c93d52a315e579d70763fa9502d4313a8b02085fb4bc2420db",
+   "successor": "blake3:a009086a53d1bcc293aa619e64b621dce3a5918bb5ca3676f89fc5a67b29c11e",
+   "change": "An update of a list is one operation on the log; the workspace's own database keeps nothing of it",
+   "reason": "The replay against ac7bc5f3a holds every family, first use and next day equal; the records differ by the ended tables' own 84 rows"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:5853152cf74bc1999e07317e32a2362dfb953414d80ab7a6dc0ba0bdf941cc33",
+   "successor": "blake3:45e3dab29fbf3ddce4700d7c463150cb749e68cdcb1657605a7afe1b4d667155",
+   "change": "An update of a list is one operation on the log; the workspace's own database keeps nothing of it",
+   "reason": "The replay against ac7bc5f3a holds every family, first use and next day equal; the records differ by the ended tables' own 84 rows"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:bee01579b6a9a9614bc6fcc3e6b0f082644942bba43a65d08e3b92aa535c8e00",
+   "successor": "blake3:abf036173c0b8b85318f660fd8e4b0303f24eb85dcb7c5a4b824c03d0eb8849b",
+   "change": "An update of a list is one operation on the log; the workspace's own database keeps nothing of it",
+   "reason": "The replay against ac7bc5f3a holds every family, first use and next day equal; the records differ by the ended tables' own 84 rows"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:913754615c43de71cfc0f8b52b5539e4b140105f49989d1fc223d325619965b8",
+   "successor": "blake3:fa31e9854607fdddb1c0629ae58e55498602d141085a3ed53ff44db81aaf95e4",
+   "change": "An update of a list is one operation on the log; the workspace's own database keeps nothing of it",
+   "reason": "The replay against ac7bc5f3a holds every family, first use and next day equal; the records differ by the ended tables' own 84 rows"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:c142c0f9937faf02f09129ea6ade52b9a63ead59db693b0effa35b3f7ba06ebb",
+   "successor": "blake3:5328707a6709262130f532bee267837b31b32b77496ca7c481bb8f7acc2a8dc7",
+   "change": "An update of a list is one operation on the log; the workspace's own database keeps nothing of it",
+   "reason": "The replay against ac7bc5f3a holds every family, first use and next day equal; the records differ by the ended tables' own 84 rows"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:fdc6bf7972f8dd3d569956e9010bb086916d695b2b785f4a137d326b16e0c569",
+   "successor": "blake3:a21c93f6a6a85a4cdeb41b458330cffa4f2da3dca075535f57f1dfb8a6ce3806",
+   "change": "An update of a list is one operation on the log; the workspace's own database keeps nothing of it",
+   "reason": "The replay against ac7bc5f3a holds every family, first use and next day equal; the records differ by the ended tables' own 84 rows"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:4afe48ec314de24c87348b9afa80993d40d4d2179ce70a28bb24295cdfc470d0",
+   "successor": "blake3:554f186135bff3b32f9ca59c56237843ed9bed5f46c41df35486d0b64d7f90dc",
+   "change": "An update of a list is one operation on the log; the workspace's own database keeps nothing of it",
+   "reason": "The replay against ac7bc5f3a holds every family, first use and next day equal; the records differ by the ended tables' own 84 rows"
+  }
+ ]
+}

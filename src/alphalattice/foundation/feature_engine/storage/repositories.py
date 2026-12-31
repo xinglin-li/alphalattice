@@ -110,8 +110,8 @@ from alphalattice.foundation.market_data_ops.storage import (
     sector_readings,
     world_reads,
 )
+from alphalattice.foundation.market_data_ops.storage.company_audits import ActionAuditReceipt
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
-    ActionAuditReceipt,
     FeaturePersistenceSqlProfiler,
     FeaturePersistenceTimingSink,
     MarketDataRepository,
@@ -2748,24 +2748,12 @@ class FeatureStateRepository(WorkspaceRepository):
                     SELECT reference.reference_id, reference.listing_id, reference.provider,
                            reference.symbol, reference.revision_hash,
                            reference.action_audit_receipt_hash,
-                           reference.latest_session, reference.updated_at,
-                           receipt.receipt_hash, receipt.listing_id, receipt.provider,
-                           receipt.manifest_revision, receipt.mapping_revision,
-                           receipt.requested_as_of, receipt.history_start, receipt.history_end,
-                           receipt.raw_evidence_hash, receipt.action_set_hash,
-                           receipt.action_evidence_hash,
-                           receipt.provider_adjusted_close_evidence_hash,
-                           receipt.max_adjusted_close_difference_bps,
-                           receipt.adjusted_close_mismatch_count,
-                           receipt.first_adjusted_close_mismatch_session,
-                           receipt.diagnostic_policy_hash, receipt.observed_at
+                           reference.latest_session, reference.updated_at
                     FROM {readings} AS reference
-                    LEFT JOIN action_audit_receipt AS receipt
-                      ON receipt.receipt_hash = reference.action_audit_receipt_hash
                     """
                 )
                 row = storage.first(result)
-            if row is None or row[8] is None:
+            if row is None or row[5] is None:
                 return None
             current = dict(
                 zip(
@@ -2779,11 +2767,14 @@ class FeatureStateRepository(WorkspaceRepository):
                         "latest_session",
                         "updated_at",
                     ),
-                    row[:8],
+                    row,
                     strict=True,
                 )
             )
-            receipt = ActionAuditReceipt(*row[8:])
+            named = self._market_data.audits.named([str(current["action_audit_receipt_hash"])])
+            if not named:
+                return None
+            receipt = named[0]
             provider = str(current["provider"])
             if (
                 str(current["listing_id"]) != listing_id

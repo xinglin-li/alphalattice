@@ -613,6 +613,8 @@ PRIVATE_PREFIXES = (
     "workspaces/data-platform-qa/",
     "playpen-board/",
 )
+# Another project's file, kept as it was released: its own short names are no label of ours.
+RELEASED_BY_OTHERS = ("docs/site/theme/assets/katex/",)
 SCAN_RULES = {
     "NO_SECRET": "A PUBLIC file must not contain a credential, access token or private key.",
     "NO_PRIVATE_ABSOLUTE_PATH": (
@@ -841,7 +843,7 @@ def internal_id_ratchet(
         ).encode()
     ).hexdigest()[:16]
     for row in decisions:
-        if row["kind"] != "PUBLIC":
+        if row["kind"] != "PUBLIC" or row["path"].startswith(RELEASED_BY_OTHERS):
             continue
         path = row["path"]
         try:

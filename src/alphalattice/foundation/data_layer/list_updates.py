@@ -11,17 +11,69 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Final
 
-from alphalattice.foundation.data_layer.history_runtime import workspace_folder_key
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.foundation.data_layer.history_runtime import (
+    _array_reader,
+    held,
+    opened_log,
+    workspace_folder_key,
+)
 from alphalattice.foundation.data_layer.log import HostLog, define_in, read_committed_log
 from alphalattice.foundation.data_layer.root import data_root
 
 AUDIT: Final = "action_audit.received"
 Forms = dict[str, tuple[str, dict[str, object]]]
 """Event types by name: what each says, and its form."""
+
+
+def define(
+    log: HostLog, connection: sqlite3.Connection, forms: Forms, type_: str, workspace_id: str
+) -> None:
+    """Register one event type in the log's open unit, unless the log has it."""
+    words, form = forms[type_]
+    spec = {"work": False, "durable": False} | form
+    define_in(log, connection, "event_type", type_, words, spec, workspace=workspace_id)
+
+
+def log_rows(sql: str, given: Sequence[object]) -> Sequence[Sequence[Any]]:
+    """The rows of one read of the log: the one this process holds, else the data root's as it is
+    committed. A data root with no log yet has none."""
+    with _array_reader() as (_root, read):
+        rows: Sequence[Sequence[Any]] = read(sql, given)
+    return rows
+
+
+def known(workspace_id: str | None) -> str:
+    """The workspace of this name.
+
+    Raises:
+        DataError: `history.workspace_unknown` for a folder the log knows no workspace by.
+    """
+    if workspace_id is None:
+        raise DataError(
+            "the log knows no workspace by this folder; open it once with its Host",
+            code="history.workspace_unknown",
+        )
+    return workspace_id
+
+
+@contextmanager
+def workspace_unit(
+    workspace_id: str | None,
+) -> Iterator[tuple[HostLog, sqlite3.Connection, str]]:
+    """One decision on a workspace's list: what is read in it and what it tells are on the log
+    whole, or not at all. One the log does not know is refused (`known`).
+    """
+    workspace = known(workspace_id)
+    opened = opened_log()
+    log = opened[0] if opened is not None else held()  # the one its readers read
+    with log.unit() as connection:
+        yield log, connection, workspace
 
 
 def tell(
@@ -40,12 +92,10 @@ def tell(
     """Append one event of a workspace's list in the log's open unit, its type registered by the
     first one. One that comes from an earlier release's row has the id worked out from that `row`,
     and nothing in it that another data root would make otherwise but the hour it is recorded."""
-    words, form = forms[type_]
-    spec = {"work": False, "durable": False} | form
-    define_in(log, connection, "event_type", type_, words, spec, workspace=workspace_id)
+    define(log, connection, forms, type_, workspace_id)
     log.record(
         type_,
-        (str(form["subject"]), subject),
+        (str(forms[type_][1]["subject"]), subject),
         attrs,
         text=text,
         workspace=workspace_id,
@@ -86,4 +136,15 @@ def published_hours(workspace: Path) -> tuple[int, ...]:
     return tuple(json.loads(hours))
 
 
-__all__ = ["AUDIT", "Forms", "audit_says", "published_hours", "tell", "workspace_of"]
+__all__ = [
+    "AUDIT",
+    "Forms",
+    "audit_says",
+    "define",
+    "known",
+    "log_rows",
+    "published_hours",
+    "tell",
+    "workspace_of",
+    "workspace_unit",
+]

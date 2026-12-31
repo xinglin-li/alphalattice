@@ -37,10 +37,10 @@
     "en": "Effective number of risk directions",
     "zh": "有效风险方向数"
    },
-   "tex": "N = \\frac{1}{\\sum_k p_k^2}, \\qquad p_k = \\frac{\\lambda_k (v_k^{\\top} w)^2}{w^{\\top} S w}",
+   "tex": "N = \\frac{1}{\\sum_g P_g^2}, \\qquad P_g = \\frac{\\sum_{k \\in g} \\lambda_k (v_k^{\\top} w)^2}{w^{\\top} S w}",
    "where": {
-    "en": "S is the covariance matrix of daily holding returns. Its eigenvalues are λₖ and its eigenvectors are vₖ. The weights are w, and pₖ is the share of portfolio variance in direction k. Add the shares of components whose eigenvalues are at least {same:.0%} of the largest in their group.",
-    "zh": "S 为持仓日收益率的协方差矩阵，λₖ 和 vₖ 分别为特征值和特征向量。w 为持仓权重，pₖ 为第 k 个方向的组合方差占比。特征值达到同组最大值 {same:.0%} 及以上的主成分合为一个方向，占比相加。"
+    "en": "$S$ is the covariance matrix of daily holding returns. Its eigenvalues are $\\lambda_k$ and its eigenvectors are $v_k$. The weights are $w$. Components whose eigenvalues are at least {same:.0%} of the largest in their group form one direction $g$, and $P_g$ is its share of portfolio variance.",
+    "zh": "$S$ 为持仓日收益率的协方差矩阵，$\\lambda_k$ 和 $v_k$ 分别为特征值和特征向量。$w$ 为持仓权重。特征值达到同组最大值 {same:.0%} 及以上的主成分合为一个方向 $g$，$P_g$ 为该方向在组合方差中的占比。"
    }
   }
  ],

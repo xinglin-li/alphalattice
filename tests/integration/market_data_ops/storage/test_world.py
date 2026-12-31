@@ -31,15 +31,13 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
 )
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
 from alphalattice.control.workspace_runtime.database import (
-    TABLE_LEFT_OUT,
     MarketProjection,
     WorkspaceConnection,
     release_workspace_database,
-    table_columns,
 )
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
 from alphalattice.control.workspace_runtime.verified_facts import full_content_proof
-from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer import history, history_runtime
 from alphalattice.foundation.data_layer.backup import relocate_catalog
 from alphalattice.foundation.data_layer.chain import digest as text_digest
 from alphalattice.foundation.data_layer.store import KNOWN, stage
@@ -161,9 +159,24 @@ def _opened(folder: Path) -> Iterator[None]:
         history.release_history()
 
 
+@contextmanager
+def _known(folder: Path) -> Iterator[None]:
+    """The log that will be its Host's knows the folder's workspace, and publishes nothing of it:
+    no Host is open."""
+    with history.own_root(folder / "data"):
+        (folder / "workspace").mkdir(exist_ok=True)
+        history_runtime.workspace_on_log(folder / "workspace", "workspace", "w1")
+        yield
+
+
 def _written(folder: Path) -> tuple[MarketDataRepository, UniverseManifest]:
     """A workspace its own owner wrote: two listings' bars, AAPL's adjusted closes and a
     dividend."""
+    with _known(folder):
+        return _write(folder)
+
+
+def _write(folder: Path) -> tuple[MarketDataRepository, UniverseManifest]:
     manifest = acquisition_manifest()
     store = MarketDataRepository(folder / "workspace")
     store.bootstrap(manifest)
@@ -1333,6 +1346,8 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
     )
     # A different workspace owns a different bootstrap even when both use the same profile.
     other = MarketDataRepository(tmp_path / "other-universe")
+    root = history.store().root
+    history.workspace_on_log(other.workspace, "other", workspace_id="w-universe2", root=root)
     other.bootstrap(manifest)
     next_selection = NOW + timedelta(days=1)
     other_days = (
@@ -2077,7 +2092,7 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
 ) -> None:
     """A sealed selection and a published workspace copied to another data root refuse their
     market reads until carried, then read there as they read on their own root; a transaction
-    that reads no market row waits for no carry, and a table left out is refused by name."""
+    that reads no market row waits for no carry."""
     store, _manifest, database = workspace
     with store.database.connect(read_only=False) as connection:
         market_snapshots.install(connection)
@@ -2090,7 +2105,7 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
     with store.database.connect(read_only=False) as connection:
         with pytest.raises(ValueError, match="content_hash_scratch_unowned"):
             market_snapshots.write_selection_index(
-                connection, store.path, sealed.path, omit=frozenset(), scratch=None
+                connection, store.path, sealed.path, scratch=None
             )
         assert not sealed.path.exists()  # refused before anything is attached or written
 
@@ -2102,12 +2117,10 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
 
         with monkeypatch.context() as writing:
             writing.setattr(WorkspaceConnection, "sql", source_rows, raising=False)
-            columns = table_columns(connection, "onboarding_raw_stage")
             *_, digest = market_snapshots.write_selection_index(
                 connection,
                 store.path,
                 sealed.path,
-                omit=frozenset({"onboarding_raw_stage"}),
                 scratch=tmp_path,
                 archive=world.universe_archive_tables(store.path, connection),
             )
@@ -2123,18 +2136,6 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
     with sealed._connect(read_only=True) as connection:
         (catalog,) = storage.first(connection.execute("SELECT current_database()"))
         assert market_snapshots.content_hash(connection, catalog, scratch=tmp_path) == digest
-        # The table it was made without still tells its columns and is never read as empty.
-        gone = "onboarding_raw_stage"
-        assert table_columns(connection, gone) == columns
-        for asked in (
-            f"SELECT count(*) FROM {gone}",
-            f"SELECT listing_id FROM listing LEFT JOIN {gone} USING (listing_id)",
-            f"SELECT listing_id FROM listing l WHERE NOT EXISTS"
-            f" (SELECT 1 FROM {gone} o WHERE o.listing_id = l.listing_id)",
-        ):
-            for read in (connection.execute, connection.sql):
-                with pytest.raises(ValueError, match=f"^{TABLE_LEFT_OUT}:{gone}$"):
-                    read(asked).fetchall()
         named = connection.execute(
             f"SELECT world_table, version_id FROM {market_snapshots.VERSIONS} ORDER BY ALL"
         ).fetchall()
@@ -2235,20 +2236,21 @@ def test_a_first_use_reads_at_its_own_moment_the_mappings_and_members_it_wrote(
         ).fetchall()
     assert journal_times == [(now.replace(tzinfo=None),)]
     bars(store, manifest, DAYS, 101.0, 0)
-    audit_one(
-        store,
-        manifest,
-        listing_id="listing-aapl",
-        provider="fixture",
-        actions=(),
-        adjusted_closes=tuple(
-            ProviderAdjustedClosePoint("listing-aapl", "fixture", d, 100.5) for d in DAYS
-        ),
-        history_start=DAYS[0],
-        history_end=DAYS[-1],
-        observed_at=now,
-    )
-    receipt = store.latest_action_audit_receipt(listing_id="listing-aapl", provider="fixture")
+    with _known(tmp_path):
+        audit_one(
+            store,
+            manifest,
+            listing_id="listing-aapl",
+            provider="fixture",
+            actions=(),
+            adjusted_closes=tuple(
+                ProviderAdjustedClosePoint("listing-aapl", "fixture", d, 100.5) for d in DAYS
+            ),
+            history_start=DAYS[0],
+            history_end=DAYS[-1],
+            observed_at=now,
+        )
+        receipt = store.latest_action_audit_receipt(listing_id="listing-aapl", provider="fixture")
     history.open_history("w1", "workspace", tmp_path / "workspace", root=tmp_path / "data")
     try:
         world.admit(store.workspace / "market-data.duckdb", "w1")

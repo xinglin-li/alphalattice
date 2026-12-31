@@ -42,6 +42,7 @@ from tests.workspace_maintenance.audit_workspace import (
     audit_one,
     build_audit_workspace,
     receipt_context,
+    receipts_for,
     seed_action_audit_rows,
 )
 from tests.workspace_maintenance.data_update_support import _provider
@@ -49,19 +50,14 @@ from tests.workspace_maintenance.local_data_provider import (
     NOW,
     unchanged_membership_source,
 )
+from tests.workspace_maintenance.registries import market_on_log
 
 
-@pytest.fixture(scope="module")
-def audit_source(tmp_path_factory):
-    return build_audit_workspace(tmp_path_factory.mktemp("raw-audit") / "workspace")
-
-
-def test_action_audit_reuse_does_not_order_equal_time_revisions_by_hash(audit_source, tmp_path):
+def test_action_audit_reuse_does_not_order_equal_time_revisions_by_hash(tmp_path):
 
     workspace = tmp_path / "workspace"
-    shutil.copytree(audit_source[0], workspace)
+    manifest = build_audit_workspace(workspace)
     market = MarketDataRepository(workspace)
-    manifest = audit_source[1]
     listing = manifest.listings[0]
     bars = market.raw_bar_tables({listing.listing_id: None}, through=AS_OF)[listing.listing_id]
     original = {name: bars[name][-1].as_py() for name in ("open", "high", "low", "close", "volume")}
@@ -157,14 +153,13 @@ def test_action_audit_reuse_does_not_order_equal_time_revisions_by_hash(audit_so
 
 
 def test_child_rebinding_replaces_a_stale_bound_receipt_and_then_costs_nothing(
-    audit_source, tmp_path, monkeypatch
+    tmp_path, monkeypatch
 ):
     """Child rebinding replaces a stale bound receipt and then costs nothing."""
 
     workspace = tmp_path / "workspace"
-    shutil.copytree(audit_source[0], workspace)
+    parent = build_audit_workspace(workspace)
     market = MarketDataRepository(workspace)
-    parent = audit_source[1]
     listing = parent.listings[0]
     bars = market.raw_bar_tables({listing.listing_id: None}, through=AS_OF)[listing.listing_id]
     original = {name: bars[name][-1].as_py() for name in ("open", "high", "low", "close", "volume")}
@@ -312,14 +307,13 @@ def test_child_rebinding_replaces_a_stale_bound_receipt_and_then_costs_nothing(
 
 
 def test_older_ancestor_receipt_that_proves_the_current_bytes_is_not_pruned_by_its_instant(
-    audit_source, tmp_path, monkeypatch
+    tmp_path, monkeypatch
 ):
     """Control: Older ancestor receipt proves current bytes is not pruned by its instant."""
 
     workspace = tmp_path / "workspace"
-    shutil.copytree(audit_source[0], workspace)
+    parent = build_audit_workspace(workspace)
     market = MarketDataRepository(workspace)
-    parent = audit_source[1]
     listing = parent.listings[0]
     sessions = market.raw_bar_sessions(listing.listing_id, through=AS_OF)
     window_start = sessions[-45]
@@ -407,14 +401,13 @@ def test_older_ancestor_receipt_that_proves_the_current_bytes_is_not_pruned_by_i
 
 
 def test_a_later_full_audit_over_the_same_range_does_not_supersede_an_older_valid_one(
-    audit_source, tmp_path, monkeypatch
+    tmp_path, monkeypatch
 ):
     """Control: Later full audit over same range never supersede older valid one."""
 
     workspace = tmp_path / "workspace"
-    shutil.copytree(audit_source[0], workspace)
+    parent = build_audit_workspace(workspace)
     market = MarketDataRepository(workspace)
-    parent = audit_source[1]
     listing = parent.listings[0]
     sessions = market.raw_bar_sessions(listing.listing_id, through=AS_OF)
     window_start = sessions[-45]
@@ -469,17 +462,7 @@ def test_a_later_full_audit_over_the_same_range_does_not_supersede_an_older_vali
     assert not verifies(full_b, t3)
     assert verifies(rolling_a, t3)
     assert full_history_answer(t3) is None  # the t2 copy is refused, nothing else answers
-    connection = market._connect(read_only=True)
-    try:
-        held = {
-            row[0]
-            for row in connection.execute(
-                "SELECT receipt_hash FROM action_audit_receipt WHERE manifest_revision = ?",
-                [child.revision_sha256],
-            ).fetchall()
-        }
-    finally:
-        connection.close()
+    held = {one.receipt_hash for one in receipts_for(market, child.revision_sha256)}
     assert full_a.receipt_hash not in held
     assert bound_b.receipt_hash in held and len(held) == 1
     # The binding: the t1 receipt is taken, the child answers the full-history
@@ -514,13 +497,12 @@ def test_a_later_full_audit_over_the_same_range_does_not_supersede_an_older_vali
     assert validated == []
 
 
-def test_child_binding_carries_the_parent_receipt_in_its_recorded_scope(audit_source, tmp_path):
+def test_child_binding_carries_the_parent_receipt_in_its_recorded_scope(tmp_path):
     """Child binding carries the parent receipt in its recorded scope."""
 
     workspace = tmp_path / "workspace"
-    shutil.copytree(audit_source[0], workspace)
+    manifest = build_audit_workspace(workspace)
     market = MarketDataRepository(workspace)
-    manifest = audit_source[1]
     listing, other = manifest.listings[0], manifest.listings[1]
     bars = market.raw_bar_tables({listing.listing_id: None}, through=AS_OF)[listing.listing_id]
     sessions = bars["session_date"].to_pylist()
@@ -568,18 +550,11 @@ def test_child_binding_carries_the_parent_receipt_in_its_recorded_scope(audit_so
     market.bootstrap(child)
 
     def receipts(revision: str) -> list[tuple]:
-        connection = market._connect(read_only=True)
-        try:
-            return connection.execute(
-                """
-                SELECT history_start, history_end, raw_evidence_hash, observed_at
-                FROM action_audit_receipt WHERE manifest_revision = ? AND requested_as_of = ?
-                ORDER BY listing_id
-                """,
-                [revision, AS_OF],
-            ).fetchall()
-        finally:
-            connection.close()
+        return [
+            (one.history_start, one.history_end, one.raw_evidence_hash, one.observed_at)
+            for one in receipts_for(market, revision)
+            if one.requested_as_of == AS_OF
+        ]
 
     hashes = market.bind_action_audit_receipts_to_manifest(
         source, child, requested_as_of=AS_OF, now=NOW
@@ -854,7 +829,7 @@ def test_rolling_action_audit_ignores_actions_outside_declared_scope(tmp_path: P
     manifest = build_quality_filtered_research_manifest(
         acquisition_manifest(), eligible_listing_ids=("listing-aapl",)
     )
-    market_data = MarketDataRepository(tmp_path / "workspace")
+    market_data = market_on_log(tmp_path / "workspace")
     market_data.bootstrap(manifest)
     sessions = (
         date(2026, 7, 1),
@@ -910,17 +885,18 @@ def test_rolling_action_audit_ignores_actions_outside_declared_scope(tmp_path: P
     assert market_data.actions("listing-aapl") == (historical_dividend,)
 
 
-def test_a_batch_audit_writes_what_each_listing_writes_alone(audit_source, tmp_path):
+def test_a_batch_audit_writes_what_each_listing_writes_alone(tmp_path):
     """One call for two listings gives each its own receipt and rows; a refusal writes none."""
     from alphalattice.foundation.market_data_ops.storage.duckdb import (
         ActionAuditScopeInsufficient,
     )
 
-    manifest, listings = audit_source[1], audit_source[1].listings[:2]
+    manifest = build_audit_workspace(tmp_path / "source")
+    listings = manifest.listings[:2]
 
     def store(name):
-        shutil.copytree(audit_source[0], tmp_path / name)
-        return MarketDataRepository(tmp_path / name)
+        shutil.copytree(tmp_path / "source", tmp_path / name)
+        return market_on_log(tmp_path / name)
 
     def observed(market, listing, drop=0):
         sessions = market.raw_bar_sessions(listing.listing_id, through=AS_OF)
@@ -942,10 +918,11 @@ def test_a_batch_audit_writes_what_each_listing_writes_alone(audit_source, tmp_p
             names = connection.execute(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = 'main'"
             ).fetchall()
-            return {
+            held = {
                 name: sorted(map(repr, connection.execute(f'SELECT * FROM "{name}"').fetchall()))
                 for (name,) in names
             }
+            return held | {"audits": receipts_for(market, manifest.revision_sha256)}
         finally:
             connection.close()
 

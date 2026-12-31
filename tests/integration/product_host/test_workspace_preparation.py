@@ -58,6 +58,7 @@ from tests.researcher_methodology_surface.real_workspace import (
     _source_loader_for,
     build_real_risk_workspace,
 )
+from tests.workspace_maintenance.registries import market_on_log
 from tests.workspace_task_runner.task_control_support import task_execution
 
 NO_READY = "data.current_universe_no_feature_ready_listings"
@@ -1169,10 +1170,9 @@ def test_listing_activity_is_bound_bounded_and_optional(
         from alphalattice.foundation.market_data_ops.sources.universe import (
             bootstrap_from_candidate_manifest_document,
         )
-        from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
         from tests.researcher_methodology_surface.real_workspace import PROFILE_PATH
 
-        store = MarketDataRepository(session.workspace)
+        store = market_on_log(session.workspace)
         owned = json.loads(app._path(task.task_id, "onboarding").read_text("utf-8"))
         run = store.current_universe_onboarding_run(owned["onboarding_id"])
         frozen = json.loads(app._path(task.task_id, "freeze_sources").read_text("utf-8"))
@@ -1841,7 +1841,7 @@ def _first_use_takes_the_trials_prices(
     with first_host as live:
         application = live.operations.preparation
         target = date.fromisoformat(application.plan()["target_session"])
-        market = MarketDataRepository(first)
+        market = market_on_log(first)
         gate = application._gate()
         assert market.readiness.load(gate.market_profile_id) is None
         union = gate.start_approved_onboarding(

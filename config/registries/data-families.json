@@ -14,27 +14,6 @@
     "backup-install"
   ],
   "families": {
-    "universe-onboarding-payload": {
-      "summary": "durable sanitized raw bars and actions awaiting their onboarding unit's adjustment audit",
-      "class": "external-observation",
-      "tier": 3,
-      "home": "workspace onboarding_raw_stage and onboarding_action_stage until the completed audit transaction publishes the canonical composite",
-      "location": "workspace-database",
-      "bytes": null,
-      "covers": [
-        "table:onboarding_raw_stage"
-      ],
-      "authority_owners": [
-        "market_data_ops.storage.MarketDataRepository"
-      ],
-      "persistence_owner": "market_data_ops.storage.duckdb:MarketDataRepository",
-      "writers": [],
-      "readers": [
-        "market_data_ops.runtime.universe_onboarding"
-      ],
-      "store_step": "the repository retains the pending provider payload, then admits its committed raw-plus-audit composite through the existing world owner",
-      "placement_reason": "The unit must survive an audit interruption without publishing unaudited rows or refetching its raw payload. These task-owned staging tables are excluded from world admission and removed only with successful audit completion. They did not exist in the registry's measured 0.2.7 QA workspace."
-    },
     "market-current": {
       "summary": "current market source-of-record rows: profiles, listings, provider symbols, current raw bars, corporate actions and provider adjusted closes",
       "class": "external-observation",
@@ -295,80 +274,13 @@
       ],
       "persistence_owner": "market_data_ops.storage.duckdb:MarketDataRepository"
     },
-    "universe-waiting-list": {
-      "summary": "the changed list a workspace has not been asked about yet",
-      "class": "derived",
-      "tier": 3,
-      "home": "log measure, read through the log view admission",
-      "location": "workspace-database",
-      "bytes": 786432,
-      "covers": [
-        "table:universe_waiting_list"
-      ],
-      "authority_owners": [
-        "market_data_ops.storage.MarketDataRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.publication",
-        "causal_outcomes.execution.readers",
-        "data_platform.candidate_requalification",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.data_changes",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.inputs.quality",
-        "feature_engine.producers.reference_data",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.repositories",
-        "market_data_ops.publication.session_marks",
-        "market_data_ops.returns.semantic_revisions",
-        "market_data_ops.runtime.universe_maintenance",
-        "market_data_ops.runtime.universe_onboarding",
-        "market_data_ops.storage.source_prefix",
-        "portfolio_inputs.benchmark",
-        "portfolio_inputs.tradability.surface",
-        "product_host.composition.decision_advancement",
-        "product_host.composition.evidence_authority_setup",
-        "product_host.composition.portfolio_result_context",
-        "product_host.composition.portfolio_updates",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_activation",
-        "product_host.composition.strategy_calibration",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.feature_preprocessing",
-        "product_host.research_authoring.frozen_portfolio",
-        "product_host.research_authoring.input_revisions",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.research_authoring.portfolio_handoff",
-        "product_host.research_authoring.risk_handoff",
-        "product_host.storage.input_references",
-        "risk_research.surfaces.returns"
-      ]
-    },
     "provider-attempts": {
-      "summary": "the bounded ledger of provider attempts and deferred hydrations",
+      "summary": "what a source refused or had not settled, and the waits it asked an operation on a list for",
       "class": "event-log",
       "tier": 3,
-      "home": "log event",
-      "location": "workspace-database",
+      "home": "log event, list_work_put_off and provisional_bar",
+      "location": "machine-data-root",
       "bytes": 262144,
-      "covers": [
-        "table:provider_attempt"
-      ],
       "authority_owners": [
         "market_data_ops.storage.MarketDataRepository"
       ],
@@ -424,15 +336,12 @@
       ]
     },
     "universe-task-projection": {
-      "summary": "universe onboarding, maintenance and manifest transition control rows",
+      "summary": "how far each taking in and upkeep of a list has come, company by company, and how a list changes",
       "class": "event-log",
       "tier": 3,
-      "home": "log task, task_step and wait",
-      "location": "workspace-database",
+      "home": "log event, list_work, list_work_company, list_change, list_reading and list_waiting",
+      "location": "machine-data-root",
       "bytes": 1835008,
-      "covers": [
-        "table:current_universe_onboarding"
-      ],
       "authority_owners": [
         "market_data_ops.storage.MarketDataRepository"
       ],
@@ -509,15 +418,12 @@
       ]
     },
     "foundation-rebuild-requirement": {
-      "summary": "the post-membership research-foundation rebuild requirement",
+      "summary": "what a change of a list's companies asks of the research that stands on it",
       "class": "event-log",
       "tier": 3,
-      "home": "log wait",
-      "location": "workspace-database",
+      "home": "log event and foundation_rebuild",
+      "location": "machine-data-root",
       "bytes": 262144,
-      "covers": [
-        "table:feature_universe_rebuild_requirement"
-      ],
       "authority_owners": [
         "research_foundation.storage.ResearchFoundationStateRepository"
       ],
@@ -792,15 +698,12 @@
       ]
     },
     "market-audit-receipts": {
-      "summary": "market-data audit and remediation execution receipts",
+      "summary": "the checks of companies' prices and distributions against their source, and the remedies carried out",
       "class": "event-log",
       "tier": 3,
-      "home": "log event",
-      "location": "workspace-database",
+      "home": "log event and company_audit",
+      "location": "machine-data-root",
       "bytes": 786432,
-      "covers": [
-        "table:action_audit_receipt"
-      ],
       "authority_owners": [
         "market_data_ops.storage.MarketDataRepository"
       ],
@@ -4077,10 +3980,11 @@
       "summary": "the 0.2.8 data root's databases: the event log with its definition registry, the search index, and the Host's lock",
       "class": "event-log",
       "tier": 1,
-      "home": "the data root itself: log.sqlite (log.sql), written only by the Host's append, with the knowledge store's tables, the DuckLake catalog (catalog.sql) with its data/ files, written only by StorePort after its Parquet is staged under staging/, machine/identity, the one name of this very root, written once by the process that holds the log, when the root is made or first asked for, read by an upgrade's run to know its own record, in no backup and gone only with the root, so a root restored in its place has another, machine/host.lock, the one Host's lock naming its holder, beside it each serving Host's endpoint record under its workspace's key, which the next Host's publication retires, machine/workers/<pid>.json, each Task worker a Host started (its pid and start time and its Host's), removed by a later Host's start once it ends, blobs/<BLAKE3 hex>, each experience body the renderer keeps, blobs/<artifact_id>, each array body the array door keeps (data_layer.arrays), staged beside its place as blobs/.<artifact_id>.<pid>.staging, and blobs/<artifact_id>, each research-input file and binding manifest the input door keeps (data_layer.inputs), blobs/<artifact_id>, each script an agent ran and each print of one (data_layer.scripts), and views/research-inputs/<pin_id>/, each kept binding linked as its folder, rebuilt on a miss",
+      "home": "the data root itself: log.sqlite (log.sql), written only by the Host's append, with the knowledge store's tables, the DuckLake catalog (catalog.sql) with its data/ files, written only by StorePort after its Parquet is staged under staging/, machine/identity, the one name of this very root, written once by the process that holds the log, when the root is made or first asked for, read by an upgrade's run to know its own record, in no backup and gone only with the root, so a root restored in its place has another, machine/host.lock, the one Host's lock naming its holder, beside it each serving Host's endpoint record under its workspace's key, which the next Host's publication retires, machine/workers/<pid>.json, each Task worker a Host started (its pid and start time and its Host's), removed by a later Host's start once it ends, blobs/<BLAKE3 hex>, each experience body the renderer keeps, blobs/<artifact_id>, each array body the array door keeps (data_layer.arrays), staged beside its place as blobs/.<artifact_id>.<pid>.staging, and blobs/<artifact_id>, each research-input file and binding manifest the input door keeps (data_layer.inputs), blobs/<artifact_id>, each script an agent ran and each print of one (data_layer.scripts), operations/<an operation>/<BLAKE3 hex>.parquet, the rows an update of a list keeps until the lake takes them in (data_layer.operation_files), cleared by the update once their places end and by the Host's start for every file no event on the log names, and views/research-inputs/<pin_id>/, each kept binding linked as its folder, rebuilt on a miss",
       "location": "machine-data-root",
       "bytes": null,
       "writers": [
+        "data_layer.operation_files:_place",
         "data_layer.scripts:_kept",
         "data_layer.log:HostLog",
         "data_layer.log:_sync",

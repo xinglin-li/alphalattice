@@ -37,8 +37,8 @@
    },
    "tex": "a = \\begin{cases} \\bar{d} - \\sum_j \\beta_j \\bar{d}_j & \\lVert e - \\bar{e} \\rVert > \\varepsilon \\lVert d - \\bar{d} \\rVert \\\\ 0 & \\lVert e - \\bar{e} \\rVert \\le \\varepsilon \\lVert d - \\bar{d} \\rVert \\end{cases} \\qquad \\mathrm{se}(a) = \\mathrm{se}_b(e) \\sqrt{\\frac{n}{n - k}}",
    "where": {
-    "en": "d is the new strategy’s daily lead and dⱼ is the daily lead of earlier strategy j. The fit uses n sessions and k earlier strategies. β gives the least-squares weights. Subtracting the weighted sum of earlier leads from d gives the difference e. The formula uses its block standard error. If the variation in e is at most ε = {same:g} times the variation in d, the test treats it as rounding error. The two series then differ by at most a constant, and both the contribution and its standard error are zero.",
-    "zh": "d 为新策略的日超额收益，dⱼ 为此前第 j 个策略的日超额收益。用 n 个交易日的数据和 k 个此前的策略，按最小二乘法估计权重 β。e 为新策略与该组合的日超额收益之差，采用区块法估计标准误。若 e 的波动不超过 d 的波动的 ε 倍（ε = {same:g}），则按舍入误差处理。此时两条序列至多相差一个常数，增量和标准误都记为零。"
+    "en": "$d$ is the new strategy’s daily lead and $d_j$ is the daily lead of earlier strategy $j$, zero on a day it does not have. The fit uses $n$ sessions and $k$ earlier strategies. $\\beta$ gives the least-squares weights. Subtracting the weighted sum of earlier leads from $d$ gives the difference $e$. The formula uses its block standard error. If the variation in $e$ is at most $\\varepsilon$ = {same:g} times the variation in $d$, the test treats it as rounding error. The two series then differ by at most a constant, and both the contribution and its standard error are zero.",
+    "zh": "$d$ 为新策略的日超额收益，$d_j$ 为此前第 $j$ 个策略的日超额收益，缺失的日期按零计。用 $n$ 个交易日的数据和 $k$ 个此前的策略，按最小二乘法估计权重 $\\beta$。$e$ 为新策略与该组合的日超额收益之差，采用区块法估计标准误。若 $e$ 的波动不超过 $d$ 的波动的 $\\varepsilon$ 倍（$\\varepsilon$ = {same:g}），则按舍入误差处理。此时两条序列至多相差一个常数，增量和标准误都记为零。"
    }
   }
  ],

@@ -37,8 +37,8 @@
    },
    "tex": "(p - o)^2",
    "where": {
-    "en": "p is the probability recorded in advance. The outcome o equals one if the event occurred and zero otherwise.",
-    "zh": "p 为事前记录的概率。事件发生时 o 为一，否则为零。"
+    "en": "$p$ is the probability recorded in advance. The outcome $o$ equals one if the event occurred and zero otherwise.",
+    "zh": "$p$ 为事前记录的概率。事件发生时 $o$ 为一，否则为零。"
    }
   }
  ],

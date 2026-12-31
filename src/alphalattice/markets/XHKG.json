@@ -1,0 +1,60 @@
+{
+  "id": "XHKG",
+  "name": {"en": "Hong Kong", "zh-CN": "香港"},
+  "mics": ["XHKG"],
+  "calendar": "XHKG",
+  "zone": "Asia/Hong_Kong",
+  "currency": "HKD",
+  "quote_scale": 1,
+  "annual_sessions": 247,
+  "year_sessions": 247,
+  "reference": "2800.HK",
+  "sources": {
+    "yfinance": {
+      "suffix": ".HK",
+      "class_mark": "-",
+      "prices": "split_adjusted",
+      "page": "https://help.yahoo.com/kb/SLN28256.html"
+    }
+  },
+  "rules": {
+    "lot": [
+      {
+        "value": null,
+        "since": null,
+        "page": "https://www.hkex.com.hk/Global/Exchange/FAQ/Securities-Market/Trading/Securities-Market-Operations?sc_lang=en",
+        "why": "The issuer sets the board lot for each security. The listing's lot is required."
+      }
+    ],
+    "band": [
+      {
+        "value": null,
+        "since": null,
+        "page": "https://www.hkex.com.hk/Global/Exchange/FAQ/Securities-Market/Trading/VCM?sc_lang=en",
+        "why": "The volatility control mechanism and the auction price limits depend on the security and the trading period."
+      }
+    ],
+    "settlement_days": [
+      {
+        "value": 2,
+        "since": null,
+        "page": "https://www.hkex.com.hk/Services/Clearing/Securities/Overview/Settlement?sc_lang=en"
+      }
+    ],
+    "venue_fee": [
+      {
+        "value": 0.0000565,
+        "since": "2023-01-01",
+        "page": "https://www.hkex.com.hk/Services/Rules-and-Forms-and-Fees/Fees/Securities-%28Hong-Kong%29/Trading/Transaction?sc_lang=en"
+      }
+    ],
+    "standard_stock_stamp_duty": [
+      {
+        "value": 0.001,
+        "since": "2023-11-17",
+        "page": "https://www.ird.gov.hk/eng/ppr/archives/23111501.htm"
+      }
+    ]
+  },
+  "reach": "asked about"
+}

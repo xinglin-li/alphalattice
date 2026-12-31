@@ -163,6 +163,11 @@ def reference_label(source: dict[str, str]) -> str:
     return label if source["title"] in label else f"{label} {source['title']}"
 
 
+def powers(words: str) -> str:
+    """A number the code writes as 1e-09, as a reader writes it."""
+    return re.sub(r"\b1e-0*(\d+)\b", r"$10^{-\1}$", words)
+
+
 def section(parts: list[str], title: str, anchor: str, *content: str) -> None:
     if present := [each for each in content if each.strip()]:
         parts.extend((heading(title, anchor), *present))
@@ -196,7 +201,9 @@ def method(
                 signature = inspect.signature(call, eval_str=False)
             except (TypeError, ValueError):
                 continue  # an object whose library does not publish a Python signature
-            signatures.append(f"{call.__name__}{signature}")
+            # A module that defers its annotations gives each as text; the page shows the type.
+            typed = re.sub(r"(:|->) '([^']+)'", r"\1 \2", str(signature))
+            signatures.append(f"{call.__name__}{typed}")
     if signatures:
         sections.append(fenced("python", "\n".join(signatures)))
     section(sections, words["returns"], "returns", item["gives"])
@@ -205,7 +212,7 @@ def method(
     for record in (item, *parts):
         for formula in record["formulas"]:
             sections.extend(
-                (f"**{formula['gives']}**", f"$$\n{formula['tex']}\n$$", formula["where"])
+                (f"**{formula['gives']}**", f"$$\n{formula['tex']}\n$$", powers(formula["where"]))
             )
     sections.extend(item["fails"].values())
     if item.get("ours"):

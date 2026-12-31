@@ -38,10 +38,10 @@
     "en": "Covariance matrix of holding returns",
     "zh": "持仓收益率的协方差矩阵"
    },
-   "tex": "\\Sigma = G \\left( B F B^{\\top} + E \\right) G",
+   "tex": "\\Sigma = G \\left( B F B^{\\top} + E \\right) G, \\qquad G_{ii} = \\frac{\\sigma_i}{\\sqrt{(B F B^{\\top} + E)_{ii}}}",
    "where": {
-    "en": "G contains current stock volatilities, B records sector membership, F is the sector factor covariance matrix and E contains stock-specific variances.",
-    "zh": "G 为个股当前波动率，B 表示行业归属，F 为行业因子协方差矩阵，E 为个股特有方差。"
+    "en": "$B$ records sector membership, $F$ is the sector factor covariance matrix and $E$ is the diagonal matrix of stock-specific variances. $G$ is diagonal and sets the volatility of each stock $i$ in $\\Sigma$ to $\\sigma_i$, its current volatility.",
+    "zh": "$B$ 表示行业归属，$F$ 为行业因子协方差矩阵，$E$ 为由个股特有方差构成的对角矩阵。$G$ 为对角矩阵，使 $\\Sigma$ 中每只股票 $i$ 的波动率等于其当前波动率 $\\sigma_i$。"
    }
   }
  ],

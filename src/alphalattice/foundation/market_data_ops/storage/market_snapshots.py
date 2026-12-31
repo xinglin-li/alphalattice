@@ -30,7 +30,6 @@ from alphalattice.control.workspace_runtime.database import (
     MarketProjection,
     WorkspaceDatabase,
     bind_each_connection,
-    leave_out,
     market_projection_owner,
     table_columns,
 )
@@ -345,17 +344,15 @@ def write_selection_index(
     database: Path,
     destination: Path,
     *,
-    omit: frozenset[str],
     scratch: Path | None,
     archive: Mapping[str, pa.Table] | None = None,
 ) -> tuple[int, int, str]:
     """Freeze the published index and supporting tables without any market bodies: the
     selection's snapshot and cutoff, and the frozen file's logical content (`content_hash`, its
-    spill in `scratch`), hashed from the copy's inputs in the same transaction. A table to `omit`
-    is in neither: reading it is refused by name (`leave_out`). The copied tables have no key: it
-    guards a table that is written, and its index took a quarter of the file. Refused by name with
-    no scratch before anything is written. Its archived universe rows have the same columns
-    and values as a workspace that kept them locally."""
+    spill in `scratch`), hashed from the copy's inputs in the same transaction. The copied tables
+    have no key: it guards a table that is written, and its index took a quarter of the file.
+    Refused by name with no scratch before anything is written. Its archived universe rows have the
+    same columns and values as a workspace that kept them locally."""
     if scratch is None:
         raise ValueError("market_data_ops.content_hash_scratch_unowned")
     if destination.exists():
@@ -405,9 +402,7 @@ def write_selection_index(
                 column = live_columns.get(name)
                 select = f"SELECT * EXCLUDE ({column})" if column is not None else "SELECT *"
                 query = f"{select} FROM {quoted}.main.{table}"
-                if name in omit:
-                    leave_out(connection, "frozen_selection", name)
-                elif name in OVERLAYS:
+                if name in OVERLAYS:
                     contents[name] = _table_digests(connection, f"{query} LIMIT 0", 0, spill)
                 elif name in archive:
                     contents[name] = _write_archived_table(

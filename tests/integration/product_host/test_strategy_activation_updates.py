@@ -42,7 +42,7 @@ from tests.portfolio_strategy_lab.host_requests import (
     with_lifecycle,
 )
 from tests.workspace_maintenance.local_data_provider import HeldDataProvider
-from tests.workspace_maintenance.registries import registry_of
+from tests.workspace_maintenance.registries import registry_of, upkeep_changes
 
 
 @pytest.mark.proves("data_platform.a_deferred_update_resumes_once_due_on_its_own_universe")
@@ -245,12 +245,7 @@ def test_an_update_that_meets_a_restated_price_audits_it_and_asks_nobody(
         (task,) = [t for t in registry.tasks() if t.task_kind == ADVANCEMENT_TASK_KIND]
         assert task.failure_code != "data.full_history_audit_approval_required", task
         assert attempts(str(task.task_id))["update_inputs"] == 1, task
-        with MarketDataRepository(live.workspace).database.read_transaction() as connection:
-            [(stored,)] = connection.execute(
-                "SELECT change_json FROM current_universe_maintenance_listing"
-                " WHERE symbol = 'SAA' AND state = 'UPDATED' ORDER BY updated_at DESC LIMIT 1"
-            ).fetchall()
-        change = json.loads(stored)
+        change = upkeep_changes(MarketDataRepository(live.workspace), "SAA")[-1]
         assert change["audit_scope"] == "FULL" and change["raw_correction_sessions"], change
 
 

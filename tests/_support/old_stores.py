@@ -202,6 +202,158 @@ TOLD |= {
 }
 
 
+LIST_WORK = """
+CREATE TABLE current_universe_onboarding (onboarding_id VARCHAR PRIMARY KEY,
+  candidate_manifest_hash VARCHAR, candidate_manifest_json VARCHAR,
+  acquisition_manifest_id VARCHAR, acquisition_manifest_revision VARCHAR, history_start DATE,
+  as_of_session DATE, lifecycle VARCHAR, quality_admission_hash VARCHAR,
+  research_manifest_id VARCHAR, research_manifest_revision VARCHAR, created_at TIMESTAMP,
+  updated_at TIMESTAMP);
+CREATE TABLE current_universe_onboarding_listing (onboarding_id VARCHAR, listing_id VARCHAR,
+  symbol VARCHAR, calendar_id VARCHAR, state VARCHAR, failure_code VARCHAR, raw_through DATE,
+  updated_at TIMESTAMP, PRIMARY KEY (onboarding_id, listing_id));
+CREATE TABLE current_universe_hydration_deferred (deferred_retry_id VARCHAR PRIMARY KEY,
+  onboarding_id VARCHAR, failure_code VARCHAR, retry_after_at TIMESTAMP, observed_workers INTEGER,
+  next_workers INTEGER, affected_listing_set_hash VARCHAR, transport_policy_hash VARCHAR,
+  created_at TIMESTAMP, resolved_at TIMESTAMP);
+CREATE TABLE current_universe_maintenance (maintenance_id VARCHAR PRIMARY KEY,
+  research_manifest_id VARCHAR, research_manifest_revision VARCHAR, as_of_session DATE,
+  lifecycle VARCHAR, created_at TIMESTAMP, updated_at TIMESTAMP);
+CREATE TABLE current_universe_maintenance_listing (maintenance_id VARCHAR, listing_id VARCHAR,
+  symbol VARCHAR, state VARCHAR, failure_code VARCHAR, raw_through DATE, change_json VARCHAR,
+  updated_at TIMESTAMP, attempt_count INTEGER DEFAULT 0, retry_grant_receipt_hash VARCHAR,
+  retry_grant_wait_until TIMESTAMP, retry_grant_consumed_at TIMESTAMP,
+  PRIMARY KEY (maintenance_id, listing_id));
+"""
+_CANDIDATES = '{"candidates": [{"symbol": "AAPL"}, {"symbol": "MSFT"}]}'
+_TAKING = ("candidate", _CANDIDATES, "us:acquisition:list", "revision", "2016-08-03", _DAY)
+_CHANGED = '{"new_sessions": ["2026-07-31"]}'
+WORK: dict[str, list[tuple[object, ...]]] = {
+    "current_universe_onboarding": [
+        ("taken", *_TAKING, "COMPLETED", "quality", "id", "left", _AT, _AT + 5),
+        ("half", *_TAKING, "RUNNING", None, None, None, _AT + 6, _AT + 7),
+    ],
+    "current_universe_onboarding_listing": [
+        ("taken", "listing-aapl", "AAPL", "XNAS", "FEATURE_READY", None, _DAY, _AT + 4),
+        ("taken", "listing-msft", "MSFT", "XNAS", "RAW_FAILED", "data.none", None, _AT + 2),
+        ("half", "listing-aapl", "AAPL", "XNAS", "RAW_READY", None, _DAY, _AT + 7),
+    ],
+    "current_universe_hydration_deferred": [
+        ("over", "taken", "data.limited", _AT + 3, 4, 2, "h", "p", _AT + 1, _AT + 3),
+        ("on", "half", "data.limited", _AT + 9, 2, 1, "h", "p", _AT + 7, None),
+    ],
+    "current_universe_maintenance": [
+        ("kept", "id", "left", _DAY, "COMPLETED", _AT + 10, _AT + 12),
+        ("died", "id", "left", _DAY, "RUNNING", _AT + 13, _AT + 14),
+    ],
+    "current_universe_maintenance_listing": [
+        ("kept", "listing-aapl", "AAPL", "UPDATED", None, _DAY, _CHANGED, _AT + 11, 1, *[None] * 3),
+        (
+            *("kept", "listing-msft", "MSFT", "FAILED", "data.none", None, '{"why": "none"}'),
+            *(_AT + 12, 3, "receipt", _AT + 11, _AT + 12),
+        ),
+        ("died", "listing-aapl", "AAPL", "UPDATED", None, _DAY, _CHANGED, _AT + 14, 1, *[None] * 3),
+        ("died", "listing-msft", "MSFT", "PENDING", None, None, None, _AT + 13, 2, *[None] * 3),
+    ],
+}
+"""Each way an operation on a list stood, once: one of each kind that ended, one that had not."""
+TOLD |= {"list_work.taken_over": 4, "list_work.put_off": 2, "list_work.put_off_ended": 1}
+
+
+LIST_CHANGES = """
+CREATE TABLE manifest_transition (transition_id VARCHAR PRIMARY KEY, market_profile_id VARCHAR,
+  prior_manifest_revision VARCHAR, next_manifest_revision VARCHAR, membership_fingerprint VARCHAR,
+  additions_json VARCHAR, removals_json VARCHAR, lifecycle VARCHAR, approved_at TIMESTAMP,
+  activated_at TIMESTAMP, created_at TIMESTAMP, renamed_json VARCHAR, approved_by_json VARCHAR);
+CREATE TABLE feature_universe_rebuild_requirement (transition_id VARCHAR PRIMARY KEY,
+  prior_manifest_revision VARCHAR, next_manifest_revision VARCHAR, lifecycle VARCHAR,
+  created_at TIMESTAMP, updated_at TIMESTAMP, panel_snapshot_hash VARCHAR,
+  factor_result_hash VARCHAR, factor_slate_hash VARCHAR, execution_outcome_hash VARCHAR,
+  foundation_hash VARCHAR, revision_marker_hash VARCHAR, failure_code VARCHAR);
+CREATE TABLE universe_source_observation (observation_hash VARCHAR PRIMARY KEY,
+  market_profile_id VARCHAR, observed_at TIMESTAMP, previous_observed_at TIMESTAMP,
+  candidate_membership_hash VARCHAR, source_identity_hash VARCHAR, first_eligible_session DATE);
+CREATE TABLE universe_waiting_list (market_profile_id VARCHAR PRIMARY KEY,
+  candidate_manifest_json VARCHAR, read_on_json VARCHAR, settled BOOLEAN);
+"""
+_BUILT = tuple(f"blake3:{part}" for part in ("panel", "factor", "slate", "outcome", "base", "mark"))
+_BY = '{"by": "the person"}'
+CHANGES: dict[str, list[tuple[object, ...]]] = {
+    "manifest_transition": [
+        (
+            *("first", "us", None, "r1", "m1", '["AAPL", "MSFT"]', "[]", "ACTIVATED"),
+            *(_AT, _AT + 5, _AT, None, None),
+        ),
+        (
+            *("renames", "us", "r1", "r1", "m2", "[]", "[]"),
+            *("SOURCE_CHANGED_ACTIVE_SET_UNCHANGED", _AT + 7, _AT + 8, _AT + 6),
+            *('[["FB", "META"]]', _BY),
+        ),
+        (
+            *("begun", "us", "r1", None, "m3", '["NVDA"]', '["MSFT"]', "ONBOARDING_IN_PROGRESS"),
+            *(_AT + 10, None, _AT + 9, None, _BY),
+        ),
+        (
+            *("asked", "us", "r1", None, "m4", "[]", '["AAPL"]', "PROPOSED"),
+            *(None, None, _AT + 11, None, None),
+        ),
+    ],
+    "feature_universe_rebuild_requirement": [
+        ("first", None, "r1", "FULFILLED", _AT + 5, _AT + 6, *_BUILT, None),
+        ("second", "r1", "r2", "REQUIRED", _AT + 5, None, *[None] * 7),
+        ("third", "r2", "r3", "RUNNING", _AT + 6, _AT + 7, *[None] * 7),
+        ("fourth", "r3", "r4", "BLOCKED", _AT + 7, _AT + 8, *[None] * 6, "data.none"),
+    ],
+    "universe_source_observation": [
+        ("o1", "us", _AT, None, "m1", "page", "2026-08-03"),
+        ("o2", "us", _AT + 6, _AT, "m2", "page", "2026-08-04"),
+    ],
+    "universe_waiting_list": [("us", _CANDIDATES, '["2026-07-31"]', True)],
+}
+"""Each way a change of a list stood, what one asked of the research, two readings of the source
+and a list that waits."""
+TOLD |= {"list_change.proposed": 4, "list_change.approved": 3, "list_change.in_force": 2}
+TOLD |= {"foundation_rebuild.required": 4, "list_source.read": 2, "list_waiting.kept": 1}
+TOLD |= {f"foundation_rebuild.{kind}": 1 for kind in ("began", "fulfilled", "blocked")}
+
+
+COMPANY_AUDITS = """
+CREATE TABLE action_audit_receipt (receipt_hash VARCHAR PRIMARY KEY, listing_id VARCHAR,
+  provider VARCHAR, manifest_revision VARCHAR, mapping_revision VARCHAR, requested_as_of DATE,
+  history_start DATE, history_end DATE, raw_evidence_hash VARCHAR, action_set_hash VARCHAR,
+  action_evidence_hash VARCHAR, provider_adjusted_close_evidence_hash VARCHAR,
+  max_adjusted_close_difference_bps DOUBLE, adjusted_close_mismatch_count INTEGER,
+  first_adjusted_close_mismatch_session DATE, diagnostic_policy_hash VARCHAR,
+  observed_at TIMESTAMP);
+CREATE TABLE provider_attempt (attempt_id VARCHAR PRIMARY KEY, listing_id VARCHAR,
+  failure_code VARCHAR, range_start DATE, range_end DATE, outcome VARCHAR, observed_at TIMESTAMP);
+CREATE TABLE remediation_execution (proposal_hash VARCHAR PRIMARY KEY, option_id VARCHAR,
+  executed_at TIMESTAMP);
+"""
+_FOUND = ("map", _DAY, "2016-08-01", _DAY, "bars", "actions", "said", "closes", 0.1 + 0.2, 2, _DAY)
+AUDITS: dict[str, list[tuple[object, ...]]] = {
+    "action_audit_receipt": [
+        ("made", "listing-aapl", "fixture", "r1", *_FOUND, "policy", _AT),
+        ("taken-on", "listing-aapl", "fixture", "r2", *_FOUND, "policy", _AT),
+        ("beside", "listing-msft", "fixture", "r1", *_FOUND, "policy", _AT),
+        (
+            *("window", "listing-aapl", "fixture", "r2", "map", "2026-08-03", "2026-06-19"),
+            *("2026-08-03", "bars-2", "actions", "said", None, None, None, None, None, _AT + 5),
+        ),
+    ],
+    "provider_attempt": [
+        ("got-a", "listing-aapl", None, "2016-08-01", _DAY, "SUCCESS", _AT),
+        ("got-m", "listing-msft", None, "2016-08-01", _DAY, "SUCCESS", _AT),
+        ("no", "listing-msft", "data.none", _DAY, _DAY, "FAILURE", _AT + 5),
+        ("half", "listing-aapl", None, _DAY, _DAY, "PROVISIONAL_VOLUME_ESTIMATED", _AT + 5),
+    ],
+    "remediation_execution": [("proposal", "refresh", _AT + 6)],
+}
+"""Two companies' audits, one of them taken on by a second list and one over a window alone, what
+their source answered, and a remedy."""
+TOLD |= {"company_audit.sealed": 3, "company_fetch.answered": 3, "remedy.executed": 1}
+
+
 def keep_rows(
     connection: Any, tables: str, rows: Mapping[str, Sequence[tuple[object, ...]]]
 ) -> None:
@@ -246,6 +398,9 @@ def old_workspace(folder: Path) -> tuple[MarketDataRepository, str]:
     with store.database.transaction() as connection:
         keep_rows(connection, LIST_UPDATES, UPDATES)
         keep_rows(connection, LIST_DECISIONS, DECISIONS)
+        keep_rows(connection, LIST_WORK, WORK)
+        keep_rows(connection, LIST_CHANGES, CHANGES)
+        keep_rows(connection, COMPANY_AUDITS, AUDITS)
         connection.execute(DATA_QUALITY)
         for listing, (state, why, at) in QUALITY.items():
             connection.execute(
@@ -256,13 +411,19 @@ def old_workspace(folder: Path) -> tuple[MarketDataRepository, str]:
 
 
 __all__ = [
+    "AUDITS",
+    "CHANGES",
+    "COMPANY_AUDITS",
     "DATA_QUALITY",
     "DECISIONS",
+    "LIST_CHANGES",
     "LIST_DECISIONS",
     "LIST_UPDATES",
+    "LIST_WORK",
     "QUALITY",
     "TOLD",
     "UPDATES",
+    "WORK",
     "keep_rows",
     "old_workspace",
 ]

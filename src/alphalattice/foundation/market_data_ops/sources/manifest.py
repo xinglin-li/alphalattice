@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, replace
 from datetime import date
@@ -20,6 +21,7 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
     membership_fingerprint,
 )
 from alphalattice.kernel.identity import canonical_hash
+from alphalattice.markets import MARKETS, Market
 from alphalattice.protocols.research_authoring.selection import load_safe_yaml_document
 
 _LISTING_NAMESPACE = UUID("1d8862b4-a419-4d1a-999d-cf70583f9957")
@@ -363,6 +365,25 @@ def build_current_index_acquisition_manifest(
     )
 
 
+_VENUE_SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9.=-]{0,23}")
+
+
+def asked_market(symbol: str) -> Market | None:
+    """Resolve a source-qualified symbol using the installed market declarations."""
+    if _VENUE_SYMBOL.fullmatch(symbol):
+        for mic, of in MARKETS.items():
+            source = of.sources.get("yfinance")
+            if (
+                mic == of.id
+                and source
+                and source.suffix
+                and symbol.endswith(source.suffix)
+                and len(symbol) > len(source.suffix)
+            ):
+                return of
+    return None
+
+
 def asked_name_manifest(profile_path: Path, symbol: str) -> UniverseManifest:
     """The manifest of one company that no list holds, under the id every list would give it.
 
@@ -371,11 +392,24 @@ def asked_name_manifest(profile_path: Path, symbol: str) -> UniverseManifest:
         symbol: Its symbol, a share class behind a full stop.
     """
     profile = _market_profile(read_market_profile(profile_path), manifest_as_of=_ASKED_AS_OF)
+    mic, provider_symbol = "US_INDEX_CANDIDATE", symbol.replace(".", "-")
+    if (of := asked_market(symbol)) is not None:
+        source = of.sources[profile.provider]
+        profile = replace(
+            profile,
+            market_profile_id=f"{profile.market_profile_id}-asked-{of.id.lower()}",
+            display_name=of.name["en"],
+            market=of.id,
+            currency=of.currency,
+            calendar_id=of.id,
+            daily_price_basis=source.prices,
+        )
+        mic, provider_symbol = of.id, symbol
     listing = ManifestListing(
         listing_id=_listing_id(profile, symbol),
         symbol=symbol,
-        mic="US_INDEX_CANDIDATE",
-        provider_symbol=symbol.replace(".", "-"),
+        mic=mic,
+        provider_symbol=provider_symbol,
     )
     revision = _canonical_hash(
         {

@@ -13,10 +13,11 @@ from pathlib import Path
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import create_data_root, experiences
+from alphalattice.foundation.data_layer import create_data_root, experiences, operation_files
 from alphalattice.foundation.data_layer import project as projections
 from alphalattice.foundation.data_layer.chain import CHAIN_VERSION
 from alphalattice.foundation.data_layer.input_decisions import Deciding, Grant, SetAside
+from alphalattice.foundation.data_layer.list_updates import tell
 from alphalattice.foundation.data_layer.log import HostLog, envelope, replay, uuid7, verify_whole
 from alphalattice.foundation.data_layer.project import (
     PROJECTED,
@@ -27,6 +28,12 @@ from alphalattice.foundation.data_layer.project import (
 from alphalattice.foundation.data_layer.reading import reading_session
 from alphalattice.foundation.data_layer.root import seed_rows
 from alphalattice.foundation.data_layer.store import feature_table
+from alphalattice.foundation.market_data_ops.storage import (
+    company_audits,
+    list_changes,
+    list_work,
+)
+from alphalattice.foundation.research_foundation.storage import repository
 from tests._support.history_fixtures import open_store_fixture
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/project.py"
@@ -331,6 +338,10 @@ def history(tmp_path_factory):
         _knowledge(log)
         _list_updates(log)
         _input_decisions(log)
+        _operation_files(log)
+        _list_work(log)
+        _list_changes(log)
+        _company_audits(log)
     return root, artifacts
 
 
@@ -355,6 +366,109 @@ def _list_updates(log):
     audit = {"listing_id": "l1", "provider": "sample", "audit_scope": "full"}
     audit |= {"full_anchor_receipt_hash": "a1", "covered_session": "2026-11-13"}
     log.record("action_audit.received", ("action_audit", "a1"), audit, text="{}", **AGENT)
+
+
+def _operation_files(log):
+    """An update keeps the rows of two steps, and the lake takes the first in."""
+    kept = {"table": "prices", "state": "fetched", "rows": 1, "file_digest": "f", "companies": 1}
+    told = [("operation_file.kept", {"place": place, **kept}, '["l1"]') for place in (1, 2)]
+    told.append(("operation_file.ended", {"places": [1], "why": "taken_in"}, None))
+    with log.unit() as con:
+        for kind, attrs, text in told:
+            given = (log, con, operation_files.EVENTS, AGENT["workspace"], kind, "o1", attrs)
+            tell(*given, occurred_us=T0, text=text)
+
+
+def _list_work(log):
+    """An upkeep of two companies, stopped once between a change told and its prices written."""
+    begun = {"kind": "upkeep", "manifest_id": "m", "manifest_revision": "r", "listed": 2}
+    failed = {"companies": [["l2", "FAILED", "data.x", None]], "changes": {"l2": {"why": "x"}}}
+    wait = {"retry_id": "w1", "failure_code": "data.x", "retry_us": T0, "observed_workers": 2}
+    wait |= {"next_workers": 1, "companies_hash": "h", "policy_hash": "p"}
+    told = {"companies": [["l1", "2026-07-31"]], "changes": {"l1": {"inserted": 1}}}
+    both, one = {"companies": 2}, {"companies": 1}
+    listed = {"companies": [["l1", "ONE", None], ["l2", "TWO", None]], "candidate": None}
+    over = begun | {"as_of_session": "2026-07-30", "lifecycle": "COMPLETED", "companies": 1}
+    over |= {"created_us": T0}
+    rows = [["l1", "ONE", None, "UPDATED", None, "2026-07-30", 1, None, None, None, T0, False]]
+    steps = [
+        ("begun", "u1", begun | {"as_of_session": "2026-07-31"}, listed),
+        ("tried", "u1", both, {"companies": ["l1", "l2"]}),
+        ("told", "u1", one, told),
+        ("moved", "u1", one, failed),
+        ("put_off", "u1", wait, None),
+        ("went", "u1", {"lifecycle": "DEFERRED"}, None),
+        ("put_off_ended", "u1", {"retry_id": "w1"}, None),
+        ("tried_again", "u1", one, {"companies": [["l2", "receipt", T0]]}),
+        ("tried", "u1", both, {"companies": ["l1", "l2"]}),
+        ("written", "u1", one, {"companies": ["l1"]}),
+        ("taken_over", "u0", over, {"companies": rows, "changes": {"l1": {}}, "candidate": None}),
+        ("begun", "u2", begun | {"as_of_session": "2026-07-31"}, listed),
+        ("carried", "u2", one | {"from": "u1"}, {"companies": ["l1"]}),
+        ("told", "u2", one, {"companies": [["l2", "2026-07-31"]], "changes": {"l2": {}}}),
+        ("completed", "u1", {}, None),
+    ]
+    with log.unit() as con:
+        for kind, work, attrs, said in steps:
+            given = (log, con, list_work.EVENTS, AGENT["workspace"], f"list_work.{kind}", work)
+            text = None if said is None else json.dumps(said)
+            tell(*given, attrs, occurred_us=T0, text=text)
+
+
+def _list_changes(log):
+    """A list read twice, its change from the wait to its force, one that is on its way, and what
+    the first asks of the research."""
+    read = {"membership_hash": "m", "source_hash": "s", "first_eligible_session": "2026-08-03"}
+    proposed = {"market_profile": "us", "membership_fingerprint": "m"}
+    whose, by = {"additions": ["A"], "removals": [], "renamed": []}, {"by": "the person"}
+    force = {"lifecycle": "ACTIVATED", "manifest_revision": "r1"}
+    built = dict.fromkeys(repository._BUILT, "blake3:1")
+    waits, waits_on = {"read_on": ["2026-07-31"], "settled": False}, {"candidates": []}
+    steps = [
+        ("list_source.read", "us", read | {"observation_hash": "o1"}, None),
+        ("list_source.read", "us", read | {"observation_hash": "o2", "previous_us": T0}, None),
+        ("list_waiting.kept", "eu", waits, waits_on),
+        ("list_waiting.kept", "us", waits, waits_on),
+        ("list_waiting.kept", "us", waits | {"settled": True}, None),
+        ("list_waiting.ended", "us", {}, None),
+        *(("list_change.proposed", one, proposed, whose) for one in ("c1", "c2", "c3")),
+        *(("list_change.approved", one, {}, by) for one in ("c1", "c2")),
+        *(("list_change.going", one, force, None) for one in ("c1", "c2")),
+        ("list_change.in_force", "c1", force, None),
+        *(("foundation_rebuild.required", one, {"manifest_revision": "r1"}, None) for one in "abc"),
+        *(("foundation_rebuild.began", one, {}, None) for one in "ab"),
+        ("foundation_rebuild.fulfilled", "a", built, None),
+        ("foundation_rebuild.blocked", "b", {"failure_code": "data.x"}, None),
+    ]
+    forms = list_changes.EVENTS | repository.EVENTS
+    with log.unit() as con:
+        for kind, subject, attrs, said in steps:
+            text = None if said is None else json.dumps(said)
+            given = (log, con, forms, AGENT["workspace"], kind, subject, attrs)
+            tell(*given, occurred_us=T0, text=text)
+
+
+def _company_audits(log):
+    """An audit of two companies, one taken on by another list, and a bar not settled yet."""
+    sealed = {"provider": "sample", "manifest_revision": "m1", "requested_as_of": "2026-07-31"}
+    found = ["map", "2016-08-01", "2026-07-31", *["said"] * 3, *[None] * 5]
+    steps = [
+        ("company_audit.sealed", "m1", sealed | {"companies": 2}, [[r, r, *found] for r in "ab"]),
+        ("company_audit.bound", "m2", {"manifest_revision": "m2", "companies": 1}, [["c", "a"]]),
+        *(
+            (
+                "company_fetch.answered",
+                answer,
+                {"companies": 1},
+                [["a", "2026-07-31", "", None, "n"]],
+            )
+            for answer in ("FAILURE", company_audits.PROVISIONAL)
+        ),
+    ]
+    with log.unit() as con:
+        for kind, subject, attrs, said in steps:
+            given = (log, con, company_audits.EVENTS, AGENT["workspace"], kind, subject, attrs)
+            tell(*given, occurred_us=T0, text=json.dumps(said))
 
 
 def _input_decisions(log):

@@ -53,6 +53,7 @@ import alphalattice.foundation.data_layer.taken as taken
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.capabilities.domain_contracts.environment import offline
+from alphalattice.foundation.data_layer import operation_folder
 from alphalattice.foundation.data_layer.admit import secrets_in
 from alphalattice.foundation.data_layer.asking import STATEMENTS_IDLE, StatementReader
 from alphalattice.foundation.data_layer.breakdown import goal_trace as traced_goal
@@ -343,6 +344,7 @@ def store() -> StorePort | None:
             _open["store"] = port
     # The collector takes the backup's lock first, so run it outside the log guard.
     port.started["unheld"] = port.collect_unheld()
+    port.started["operations"] = operation_folder.sweep(root, port.log.read)
     return port
 
 

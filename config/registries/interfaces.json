@@ -6771,7 +6771,6 @@
         "market_data_ops",
         "portfolio_inputs",
         "product_host",
-        "research_foundation",
         "task_control",
         "workspace_runtime"
       ],

@@ -1,0 +1,66 @@
+{
+  "id": "XLON",
+  "name": {"en": "London", "zh-CN": "伦敦"},
+  "mics": ["XLON"],
+  "calendar": "XLON",
+  "zone": "Europe/London",
+  "currency": "GBP",
+  "quote_scale": 0.01,
+  "annual_sessions": 253,
+  "year_sessions": 253,
+  "reference": null,
+  "sources": {
+    "yfinance": {
+      "suffix": ".L",
+      "class_mark": "-",
+      "prices": "split_adjusted",
+      "page": "https://help.yahoo.com/kb/SLN28256.html"
+    }
+  },
+  "rules": {
+    "lot": [
+      {
+        "value": null,
+        "since": null,
+        "page": "https://www.londonstockexchange.com/en/markets-products/asset-classes/shares/sets",
+        "why": "Minimum order size and tick size depend on the listing."
+      }
+    ],
+    "band": [
+      {
+        "value": null,
+        "since": null,
+        "page": "https://docs.londonstockexchange.com/sites/default/files/documents/Service%20Technical%20Description%20-%2010.12.2020.pdf",
+        "why": "Price monitoring and auction rules depend on the instrument and trading period."
+      }
+    ],
+    "settlement_days": [
+      {
+        "value": 2,
+        "since": null,
+        "page": "https://www.gov.uk/government/publications/accelerated-settlement-t1/policy-note-mandating-t1-settlement-in-the-uk"
+      },
+      {
+        "value": 1,
+        "since": "2027-10-11",
+        "page": "https://www.gov.uk/government/publications/accelerated-settlement-t1/policy-note-mandating-t1-settlement-in-the-uk"
+      }
+    ],
+    "standard_purchase_tax": [
+      {
+        "value": 0.005,
+        "since": null,
+        "page": "https://www.gov.uk/tax-buy-shares"
+      }
+    ],
+    "venue_fee": [
+      {
+        "value": null,
+        "since": null,
+        "page": "https://www.londonstockexchange.com/en/markets-products/asset-classes/shares/sets",
+        "why": "Charges depend on the participant's tariff and the order."
+      }
+    ]
+  },
+  "reach": "asked about"
+}

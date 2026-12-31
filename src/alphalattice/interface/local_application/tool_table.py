@@ -790,9 +790,11 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "holding. `positions_for`: The session the book's positions are for. "
                 "`volatility_history`: Complete and omitted earlier 21-session "
                 "windows, with counts above and below the recent one when available. "
-                "A share no index list here holds says so in `in_a_list`, with the "
-                "first day of its prices in `prices_from` and whether they came for "
-                "this very question in `fetched_now`."
+                "`market_quote`: One local daily quote with its market, session day, "
+                "UTC cutoff, currency, quote unit and scale, and price basis. A share "
+                "no index list here holds says so in `in_a_list`, with the first day "
+                "of its prices in `prices_from` and whether they came for this very "
+                "question in `fetched_now`."
             ),
         },
         _FORM["lacks"],
@@ -861,7 +863,7 @@ WORK: Final[dict[str, tuple[str, tuple[str, ...]]]] = {
     "ANALYZE_COMPARE": ("compare", ("courses",)),
     "ANALYZE_FORETELL": ("foretell", ("courses", "said_ranges", "session_after", "keep")),
     "ANALYZE_GAP": ("gap", ("courses", "pair_look")),
-    "ANALYZE_LOOK": ("look", ("book_now", "courses", "last_filings")),
+    "ANALYZE_LOOK": ("look", ("book_now", "courses", "last_filings", "market_quote")),
     "ANALYZE_RELATE": ("relate", ("courses",)),
 }
 """Each operation's folder and the Host's readers it is handed."""

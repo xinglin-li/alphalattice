@@ -63,6 +63,7 @@ from tests.researcher_methodology_surface.real_workspace import (
     RealRiskWorkspace,
     build_real_risk_workspace,
 )
+from tests.workspace_maintenance.registries import market_on_log
 
 
 @pytest.mark.usefixtures("recording_history")  # the chunks are admitted to its catalog
@@ -871,7 +872,7 @@ def test_outcomes_and_risk_keep_the_historical_members_of_a_ragged_panel(
         ).to_pylist()
     )
     provider = SeededWalkProvider(SYMBOLS, sessions)
-    market = MarketDataRepository(source.workspace)
+    market = market_on_log(source.workspace)
     updated = CurrentUniverseMaintenance(
         store=market,
         manifest=source.manifest,

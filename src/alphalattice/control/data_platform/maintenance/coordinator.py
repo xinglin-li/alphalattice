@@ -137,8 +137,8 @@ from alphalattice.foundation.market_data_ops.sources.price_integrity import (
 from alphalattice.foundation.market_data_ops.sources.providers import MarketDataProvider
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.action_audit import AdjustedHistory
+from alphalattice.foundation.market_data_ops.storage.company_audits import ActionAuditReceipt
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
-    ActionAuditReceipt,
     MarketDataRepository,
 )
 from alphalattice.foundation.market_data_ops.storage.world import market_of

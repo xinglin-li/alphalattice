@@ -159,6 +159,12 @@ def test_a_step_that_comes_after_one_nobody_holds_is_refused(
             told_of(monkeypatch, laid, [], after=after)
 
 
+def test_a_step_without_its_hour_is_refused_by_its_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    laid: list[Any] = [("one", ASKED), ("two", ("list.noted", None, "b"))]
+    with pytest.raises(ValueError, match=r"store gives list\.noted two no hour$"):
+        told_of(monkeypatch, laid, [])
+
+
 def test_an_events_id_is_its_rows_own_on_every_data_root(monkeypatch: pytest.MonkeyPatch) -> None:
     """A second note is another row, wherever the telling begins; so is one of another workspace."""
     laid = [("l", ASKED), ("l", NOTED), ("l", NOTED)]

@@ -99,21 +99,26 @@ def test_every_decision_of_an_older_store_stands_as_it_stood(moving: Moving) -> 
 
 @pytest.mark.proves("data_layer.an_older_stores_decisions_stand_as_they_stood")
 def test_a_store_older_than_a_column_or_a_table_moves_with_what_it_has(moving: Moving) -> None:
-    """No day is invented for a company set aside before days were kept."""
+    """No day is invented for a company set aside before days were kept, and a grant whose document
+    does not say when it was given stands all the same."""
     moving.folder.mkdir()
     with moving.source() as store:
         store.execute("DELETE FROM listing_quarantine WHERE lifecycle = 'WITHDRAWN'")
         days = ("effective_session", "cleared_effective_session")
         for column in (*days, "continuation_json", "withdrawal_json"):
             store.execute(f"ALTER TABLE listing_quarantine DROP COLUMN {column}")
-        store.execute("DROP TABLE feature_input_delegation")
+        store.execute("DROP TABLE feature_input_provider_deferred")
+        store.execute("UPDATE feature_input_delegation SET document_json = '{}'")
     family = moved_family()
     family.carry(moving)
     assert all(was == now for was, now in family.proof(moving))
     family.take(moving)
     decisions = InputDecisions("w")
     assert {one.first_session for one in decisions.standing()} == {None}
-    assert decisions.grants() == []
+    assert [(one.document, one.revoked) for one in decisions.grants()] == [
+        ("{}", True),
+        ("{}", False),
+    ]
 
 
 GIVEN_UP = {

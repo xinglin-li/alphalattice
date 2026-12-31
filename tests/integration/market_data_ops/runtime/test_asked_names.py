@@ -317,14 +317,16 @@ def test_a_stopped_fetch_keeps_what_it_finished(
 
 @pytest.mark.proves("market_data_ops.an_asked_name_moves_no_list")
 def test_a_fetch_beside_a_daily_update_publishes_nothing_of_it(tmp_path: Path) -> None:
-    """While the update has written and not yet ended, a fetch ends: world has the asked name and
-    none of the update's rows, which come whole when it ends."""
+    """While the update has written and not yet ended, and holds its store, a fetch ends: world has
+    the asked names, one the update fetches among them, and none of the update's rows, which come
+    whole when it ends."""
     with _opened(tmp_path) as asked, ThreadPoolExecutor(1) as person:
-        store, manifest = MarketDataRepository(tmp_path / "workspace"), _list_of(("KO",))
-        with store.writing():
+        store, manifest = MarketDataRepository(tmp_path / "workspace"), _list_of(("KO", "PEP"))
+        with store.database.retain(read_only=False), store.writing():
             _hydrated(store, manifest)
-            fetch = person.submit(asked.fetch, ("RKLB",), Source(), through=MONDAY, observed_at=NOW)
-            assert fetch.result(60)["RKLB"].fetched
+            names = ("RKLB", "PEP")
+            fetch = person.submit(asked.fetch, names, Source(), through=MONDAY, observed_at=NOW)
+            assert all(fetch.result(60)[name].fetched for name in names)
             assert (_served("RKLB") > 0, _served("KO")) == (True, 0)
         assert _served("KO") == _served("RKLB")
 

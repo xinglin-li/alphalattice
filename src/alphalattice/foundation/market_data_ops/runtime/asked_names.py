@@ -16,6 +16,7 @@ from time import perf_counter
 from types import MappingProxyType
 from typing import Final
 
+from alphalattice.capabilities.data import market_days
 from alphalattice.control.workspace_runtime.database import (
     ASKED_NAMES_DATABASE_FILENAME,
     WorkspaceDatabase,
@@ -23,6 +24,7 @@ from alphalattice.control.workspace_runtime.database import (
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     UniverseManifest,
+    asked_market,
     asked_name_manifest,
 )
 from alphalattice.foundation.market_data_ops.sources.price_integrity import BAR_SESSION_NOT_TRADING
@@ -108,9 +110,18 @@ class AskedNames:
         found = {symbol: days[listing] for symbol, listing in listings.items() if days[listing]}
         if not found:
             return {}
-        sessions = exchange_sessions(
-            min(each[0] for each in found.values()), max(each[-1] for each in found.values())
-        )
+        first = min(each[0] for each in found.values())
+        last = max(each[-1] for each in found.values())
+        schedules: dict[str, Sequence[date]] = {}
+        chosen = {symbol: asked_market(symbol) for symbol in found}
+        for of in chosen.values():
+            key = "" if of is None else of.id
+            if key not in schedules:
+                schedules[key] = (
+                    exchange_sessions(first, last)
+                    if of is None
+                    else market_days.sessions(of, first, last).tolist()
+                )
         return {
             symbol: AskedName(
                 symbol,
@@ -118,9 +129,11 @@ class AskedNames:
                 each[0],
                 each[-1],
                 len(each),
-                sum(each[0] <= day <= each[-1] for day in sessions) - len(each),
+                sum(each[0] <= day <= each[-1] for day in schedules[of.id if of else ""])
+                - len(each),
             )
             for symbol, each in found.items()
+            for of in (chosen[symbol],)
         }
 
     def store(self) -> MarketDataRepository | None:
@@ -290,9 +303,36 @@ class AskedNames:
         """Keep one company's prices and actions with the audit of them, or nothing of it."""
         manifest = self._manifest(symbol)
         listing = manifest.listings[0].listing_id
+        of = asked_market(symbol)
+        if of is not None:
+            units = (
+                {"GBp", "GBX"} if (of.currency, of.quote_scale) == ("GBP", 0.01) else {of.currency}
+            )
+            if evidence.quote_unit not in units:
+                raise ValueError(f"{symbol}: the chart does not use the declared quote unit")
+            if unfinished := frozenset(evidence.provisional_sessions):
+                evidence = replace(
+                    evidence,
+                    daily_rows=tuple(
+                        row
+                        for row in evidence.daily_rows
+                        if date.fromisoformat(str(row["session_date"])) not in unfinished
+                    ),
+                    adjusted_closes=tuple(
+                        point
+                        for point in evidence.adjusted_closes
+                        if point.session_date not in unfinished
+                    ),
+                )
         batch = sanitize_payload(manifest, provider, {symbol: evidence.daily_rows}, (symbol,))
         days = [bar.session_date for bar in batch.bars]
-        if not {*days} <= {*exchange_sessions(min(days), max(days))}:
+        first, last = min(days), max(days)
+        scheduled = (
+            exchange_sessions(first, last)
+            if of is None
+            else market_days.sessions(of, first, last).tolist()
+        )
+        if not {*days} <= set(scheduled):
             raise ValueError(BAR_SESSION_NOT_TRADING)
         self._store.bootstrap(manifest)
         with market_snapshots.transaction(self._store.database, (listing,)) as connection:
@@ -303,7 +343,7 @@ class AskedNames:
                 observed_at=observed_at,
                 _connection=connection,
             )
-            self._store.complete_action_audit(
+            audited = self._store.complete_action_audit(
                 manifest,
                 ActionAuditObservation(
                     listing_id=listing,
@@ -316,6 +356,7 @@ class AskedNames:
                 ),
                 _connection=connection,
             )
+        self._store.audits.seal([receipt for receipt, _counts in audited])
 
     def listing_id(self, symbol: str) -> str:
         """The id of a company in a workspace, the one a list gives it too."""

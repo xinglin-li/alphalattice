@@ -748,6 +748,9 @@ def test_an_upgrade_begun_by_the_earlier_list_ends_by_it_before_the_move_begins(
         "listing-quality",
         "list-updates",
         "list-decisions",
+        "list-work",
+        "list-changes",
+        "company-audits",
     )
     asked(store).run()
     assert moved(workspace_id) == WHOLE and start(store) is None

@@ -37,8 +37,8 @@
    },
    "tex": "\\sigma = \\sqrt{N}\\, s",
    "where": {
-    "en": "s is the sample standard deviation of daily returns. N is the number of trading sessions in a year.",
-    "zh": "s 为日收益率的样本标准差，N 为全年交易日数。"
+    "en": "$s$ is the sample standard deviation of daily returns. $N$ is the number of trading sessions in a year.",
+    "zh": "$s$ 为日收益率的样本标准差，$N$ 为全年交易日数。"
    }
   },
   {
@@ -48,8 +48,8 @@
    },
    "tex": "\\mathrm{se}(\\sigma) = \\frac{\\sigma}{2} \\sqrt{\\frac{\\kappa - 1}{n}}",
    "where": {
-    "en": "κ is the kurtosis of daily returns, the fourth central moment divided by the squared variance. It equals three for a normal distribution. n is the number of daily returns.",
-    "zh": "κ 为日收益率的峰度。正态分布的峰度为三。n 为日收益率的观测数。"
+    "en": "$\\kappa$ is the kurtosis of daily returns, the fourth central moment divided by the squared variance. It equals three for a normal distribution. $n$ = {year:.0f} is the number of daily returns.",
+    "zh": "$\\kappa$ 为日收益率的峰度，即四阶中心矩除以方差的平方，正态分布的峰度为三。$n$ = {year:.0f} 为日收益率的观测数。"
    }
   }
  ],

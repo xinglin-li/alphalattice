@@ -18,9 +18,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Final, NamedTuple
 
-from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer.history_runtime import _array_reader, held, opened_log
-from alphalattice.foundation.data_layer.list_updates import Forms, tell
+from alphalattice.foundation.data_layer.list_updates import Forms, log_rows, tell, workspace_unit
 from alphalattice.foundation.data_layer.log import HostLog
 
 LATEST: Final = sys.maxsize
@@ -196,7 +194,7 @@ _ASIDE: Final = (
 
 def _aside(rows: Sequence[Sequence[Any]], cutoff_us: int = LATEST) -> list[SetAside]:
     """The rows as they stood at a cutoff: one that ended later still stands."""
-    stands = {
+    stands: dict[str, Any] = {
         "cleared_us": None,
         "cleared_session": None,
         "qualification_receipt_hash": None,
@@ -232,20 +230,11 @@ class InputDecisions:
     @contextmanager
     def deciding(self) -> Iterator[Deciding]:
         """One decision: what it tells is on the log whole, or not at all."""
-        if self.workspace_id is None:
-            raise DataError(
-                "the log knows no workspace by this folder; open it once with its Host",
-                code="history.workspace_unknown",
-            )
-        opened = opened_log()
-        log = opened[0] if opened is not None else held()  # the one `_read` reads
-        with log.unit() as connection:
-            yield Deciding(log, connection, self.workspace_id)
+        with workspace_unit(self.workspace_id) as unit:
+            yield Deciding(*unit)
 
     def _read(self, sql: str, *given: object) -> Sequence[Sequence[Any]]:
-        with _array_reader() as (_root, read):
-            rows: Sequence[Sequence[Any]] = read(sql, (self.workspace_id, *given))
-        return rows
+        return log_rows(sql, (self.workspace_id, *given))
 
     def set_aside(
         self,

@@ -49,7 +49,7 @@ from tests.workspace_maintenance.local_data_provider import (
     recording_provider,
     unchanged_membership_source,
 )
-from tests.workspace_maintenance.registries import carry_list_updates
+from tests.workspace_maintenance.registries import carry_list_updates, market_on_log
 
 
 def set_parallel_test_budget(workspace: Path) -> None:
@@ -177,7 +177,7 @@ def maintenance_workspace(
     manifest = build_quality_filtered_research_manifest(
         acquisition or acquisition_manifest(), eligible_listing_ids=eligible_listing_ids
     )
-    market_data = MarketDataRepository(tmp_path / "workspace")
+    market_data = market_on_log(tmp_path / "workspace")
     feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
     panel_state = PanelStateRepository(market_data.database, market_data=market_data)
     market_data.bootstrap(manifest)

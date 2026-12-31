@@ -206,7 +206,6 @@ def test_set_based_raw_persistence_is_equivalent_idempotent_and_faster(tmp_path)
         assert connection.execute(
             "SELECT session_date, payload_hash FROM raw_daily_bar_current ORDER BY session_date"
         ).fetchall() == [(bar.session_date, _bar_hash(bar)) for bar in corrected_bars]
-        assert connection.execute("SELECT count(*) FROM provider_attempt").fetchone()[0] == 2
         assert (
             connection.execute(
                 "SELECT count(*) FROM corporate_action_current WHERE status = 'ACTIVE'"

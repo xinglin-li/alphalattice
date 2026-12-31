@@ -1,0 +1,11 @@
+{
+  "name": "company-audits",
+  "factory": "alphalattice.foundation.market_data_ops.storage.company_audits_move:moved_family",
+  "tables": [
+    "action_audit_receipt",
+    "provider_attempt",
+    "remediation_execution"
+  ],
+  "bytes_per_row": 800,
+  "seconds_per_million_rows": 500
+}

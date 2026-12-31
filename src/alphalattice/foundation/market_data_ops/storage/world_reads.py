@@ -47,6 +47,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
 )
 from alphalattice.foundation.data_layer.input_decisions import InputDecisions
 from alphalattice.foundation.data_layer.root import WorldCatalog, data_root, world_table_ids
+from alphalattice.foundation.market_data_ops.storage.list_work import ListWork
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import blake3_from_filename
 
@@ -403,6 +404,13 @@ def decisions(database: Path) -> InputDecisions:
     with read_by_name(data_root()):
         whose, seen = workspace(database), selected(database)
     return InputDecisions(whose) if seen is None else InputDecisions(whose, seen)
+
+
+def list_work(database: Path) -> ListWork:
+    """The operations on the lists of the workspace owning this database, read as `decisions`
+    are."""
+    known = decisions(database)
+    return ListWork(known.workspace_id, known.cutoff_us)
 
 
 def _folder(workspace_id: str) -> Path | None:

@@ -17,14 +17,15 @@ from alphalattice.control.data_platform.maintenance.contracts import (
     ActionAuditChainReceipt,
     ActionAuditScope,
 )
+from alphalattice.foundation.data_layer.list_updates import log_rows
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     ManifestListing,
     UniverseManifest,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
 from alphalattice.foundation.market_data_ops.storage.action_audit import ActionAuditObservation
+from alphalattice.foundation.market_data_ops.storage.company_audits import ActionAuditReceipt
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
-    ActionAuditReceipt,
     MarketDataRepository,
 )
 from tests.researcher_methodology_surface.real_workspace import (
@@ -33,6 +34,17 @@ from tests.researcher_methodology_surface.real_workspace import (
     SeededWalkProvider,
 )
 from tests.workspace_maintenance.acquisition_manifest import acquisition_manifest
+from tests.workspace_maintenance.registries import market_on_log
+
+
+def receipts_for(market: MarketDataRepository, revision: str) -> list[ActionAuditReceipt]:
+    """The audits that stand for a list, by company."""
+    names = log_rows(
+        "SELECT receipt_hash FROM company_audit WHERE workspace_id = ? AND manifest_revision = ?",
+        (market.audits.workspace_id, revision),
+    )
+    found = market.audits.named([str(name) for (name,) in names])
+    return sorted(found, key=lambda one: one.listing_id)
 
 
 def receipt_context(
@@ -63,27 +75,21 @@ def receipt_context(
         )
 
     def verifies(receipt: ActionAuditReceipt, now: datetime) -> bool:
-        connection = market._connect(read_only=True)
-        try:
-            return (
-                market._rebindable_action_audit_receipt(
-                    connection,
-                    listing_id=listing.listing_id,
-                    provider="yfinance",
-                    requested_as_of=AS_OF,
-                    now=now,
-                    manifest_revision=parent.revision_sha256,
-                    receipt_hash=receipt.receipt_hash,
-                )
-                is not None
-            )
-        finally:
-            connection.close()
+        found = market._rebindable_action_audit_receipt(
+            listing_id=listing.listing_id,
+            provider="yfinance",
+            requested_as_of=AS_OF,
+            now=now,
+            manifest_revision=parent.revision_sha256,
+            receipt_hash=receipt.receipt_hash,
+        )
+        return found is not None
 
     return bind, full_history_answer, verifies
 
 
-def build_audit_workspace(root: Path) -> tuple[Path, UniverseManifest]:
+def build_audit_workspace(root: Path) -> UniverseManifest:
+    """A workspace of two companies whose whole history was audited, and its list."""
     start = AS_OF - timedelta(days=180)
     base = acquisition_manifest()
     manifest = replace(
@@ -101,7 +107,7 @@ def build_audit_workspace(root: Path) -> tuple[Path, UniverseManifest]:
         raise AssertionError("receipt fixture requires an older range plus its rolling tail")
     symbols = tuple(listing.symbol for listing in manifest.listings)
     provider = SeededWalkProvider(symbols, sessions)
-    market = MarketDataRepository(root)
+    market = market_on_log(root)
     market.bootstrap(manifest)
     market.apply_validated_batch(
         manifest,
@@ -129,7 +135,7 @@ def build_audit_workspace(root: Path) -> tuple[Path, UniverseManifest]:
             requested_as_of=AS_OF,
             observed_at=OBSERVED_AT,
         )
-    return root, manifest
+    return manifest
 
 
 def audit_one(store, manifest, *, _connection=None, **observation):  # type: ignore[no-untyped-def]

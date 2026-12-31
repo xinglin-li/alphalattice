@@ -9,6 +9,7 @@ import uuid
 import weakref
 from dataclasses import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import pyarrow as pa
@@ -34,10 +35,16 @@ from alphalattice.foundation.data_layer.list_updates import workspace_of
 from alphalattice.foundation.data_layer.log import HostLog, read_committed_log
 from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.foundation.market_data_ops.storage import world_reads
+from alphalattice.foundation.market_data_ops.storage.company_audits import EVENTS as AUDIT_EVENTS
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.list_changes import EVENTS as CHANGE_EVENTS
+from alphalattice.foundation.market_data_ops.storage.list_work import EVENTS as WORK_EVENTS
+from alphalattice.foundation.research_foundation.storage.repository import EVENTS as REBUILD_EVENTS
 from tests.pytest_environment import replace_for_good
 
-KINDS = LIST_EVENTS.keys() | INPUT_EVENTS.keys()
+KINDS = frozenset().union(
+    LIST_EVENTS, INPUT_EVENTS, WORK_EVENTS, CHANGE_EVENTS, REBUILD_EVENTS, AUDIT_EVENTS
+)
 """The kinds of event a kept workspace brings with it: what its own tables held once."""
 MARK = "kept-by-the-tests"
 """Beside a record these tests laid, never beside one a restore left."""
@@ -46,6 +53,8 @@ _TAKEN: weakref.WeakKeyDictionary[HostLog, dict[Path, tuple[object, ...]]] = (
     weakref.WeakKeyDictionary()
 )
 """By log, each folder whose kept record it took in: under which id, and which record."""
+_NAMED: dict[Path, str] = {}
+"""The workspace a record that is taken in from beside its folder is of."""
 
 
 def registry_of(store: Path) -> DuckDbWorkspaceMaintenanceRegistry:
@@ -61,6 +70,19 @@ def market_on_log(workspace: Path) -> MarketDataRepository:
     return store
 
 
+def upkeep_changes(market: MarketDataRepository, symbol: str | None = None) -> list[dict[str, Any]]:
+    """What the upkeeps of a workspace's lists changed in the prices of their companies, or of one,
+    the newest last."""
+    works = world_reads.list_work(market.path)
+    names = works._read(
+        "SELECT work_id FROM list_work WHERE workspace_id = ?1 AND kind = 'upkeep'"
+        " ORDER BY begun_seq"
+    )
+    units = [one for (name,) in names for one in works.companies(name)]
+    ended = [one for one in units if one.state == "UPDATED" and symbol in {None, one.symbol}]
+    return [one.change or {} for one in sorted(ended, key=lambda one: one.updated_us)]
+
+
 def _known_here(folder: Path, *, opened: bool = True) -> str:
     """The id this process's log knows the workspace in `folder` by, which holds from now on what
     its record told of it. The record stays for the next log, or the next id. One that is only
@@ -72,9 +94,13 @@ def _known_here(folder: Path, *, opened: bool = True) -> str:
     if (record / MARK).is_file():
         taken = _TAKEN.setdefault(log, {})
         if taken.get(folder) != (named, *_which(record)):
-            aside = Path(shutil.copytree(record, record.with_name("record-of-the-tests")))
-            carried_record.admit(folder)
-            aside.rename(record)
+            with TemporaryDirectory() as apart:  # the folder may be a sealed one: it stays as it is
+                shutil.copytree(
+                    record, Path(apart) / carried_record.FOLDER, copy_function=shutil.copyfile
+                )
+                _NAMED[Path(apart)] = named
+                carried_record.admit(Path(apart))
+                del _NAMED[Path(apart)]
             taken[folder] = (named, *_which(record))
     else:
         carried_record.admit(folder)  # what a restore left, as a first open takes it in
@@ -110,7 +136,7 @@ def _left(record: Path) -> list[dict[str, Any]]:
     rows, folder = _LEFT(record), record.parents[len(carried_record.FOLDER.parts) - 1]
     if not (record / MARK).is_file():
         return rows
-    if (named := named_workspace_id(folder)) is None:
+    if (named := _NAMED.get(folder) or named_workspace_id(folder)) is None:
         with held().reading() as connection:
             named = workspace_of(connection, folder)
         named = named or workspace_on_log(folder, folder.name)

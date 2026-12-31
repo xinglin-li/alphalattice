@@ -5155,6 +5155,11 @@
 "count": 1,
 "description": "Calendar days before the last held one that are read again with the missing ones, so a corrected day and a new action are seen."
 },
+"src/alphalattice/foundation/market_data_ops/runtime/asked_names.py::units::0.01": {
+"class": "METHOD",
+"count": 1,
+"description": "Validate the provider's GBp and GBX quote units for a market declaring prices in hundredths of a pound."
+},
 "src/alphalattice/foundation/market_data_ops/runtime/diagnostics.py::absolute_divergence_bound::0.05": {
 "class": "LIMIT",
 "count": 1

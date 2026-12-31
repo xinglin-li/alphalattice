@@ -180,12 +180,17 @@
     "volatility_history": {
       "type": "object",
       "description": "Complete and omitted earlier 21-session windows, with counts above and below the recent one when available."
+    },
+    "market_quote": {
+      "type": "object",
+      "description": "One local daily quote with its market, session day, UTC cutoff, currency, quote unit and scale, and price basis."
     }
   },
   "readers": [
     "book_now",
     "courses",
-    "last_filings"
+    "last_filings",
+    "market_quote"
   ],
   "listed": "Use when asked how one to five companies or books have done, and how they move.",
   "shelf": {

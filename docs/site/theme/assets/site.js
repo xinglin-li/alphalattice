@@ -8,6 +8,7 @@ language.addEventListener('click', () => {
   language.hash = location.hash;
 });
 const menu=on=>{document.body.classList.toggle('showmenu',on);$('#hamb').setAttribute('aria-expanded',on)};$('#hamb').onclick=()=>menu(!document.body.classList.contains('showmenu'));$('#navmask').onclick=()=>menu(false);
+document.querySelectorAll('.tex').forEach(e=>katex.render(e.textContent,e,{displayMode:e.tagName==='DIV',throwOnError:false}));
 /* The page as Markdown: fetched before the press ends, so the copy is made in the same gesture. */
 const more=$('.pagecopy .more'),box=$('.pagecopy .menu'),open=on=>{box.hidden=!on;more.setAttribute('aria-expanded',on)};let md;
 const page=()=>md??=fetch($('#copyMd').dataset.md).then(r=>r.text());$('.pagecopy').onpointerenter=page;
