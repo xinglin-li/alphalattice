@@ -3,7 +3,9 @@
 `config/registries/released-stores.json` keeps the shape of every table that release declares and
 the making of every table of its log and its catalog. A folder it wrote holds those, so a declared
 table that moved without a higher version, or a table of the log made another way, stops the
-person's Host at its first start after the upgrade. A release's cut writes the file anew.
+person's Host at its first start after the upgrade. It keeps the release's commands too, each with
+its operation: a goal the Host opened names the one that began it. A release's cut writes the file
+anew.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import project, root, world_tables
+from alphalattice.interface.local_application.operations import GRAMMAR
 from alphalattice.kernel.config import maintainer_entry
 
 KEPT: Final = "config/registries/released-stores.json"
@@ -55,6 +58,10 @@ def stands(folder: Path) -> dict[str, Any]:
             for name, table in sorted(world_tables.WORLD.items())
             if table.declared is not None
         },
+        # a command that two operations answer is the first's, as a goal's reader has it
+        "commands": dict(
+            sorted({f"{o.noun} {o.verb}": name for name, o in reversed(GRAMMAR.items())}.items())
+        ),
     }
 
 

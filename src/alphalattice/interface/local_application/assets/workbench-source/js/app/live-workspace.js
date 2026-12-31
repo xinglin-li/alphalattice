@@ -1206,7 +1206,7 @@ const LiveWorkspace = (() => {
     const unread=failed ? notRead(t('Backups not read'),failed,explain(String(failed).split(':')[0])) : '';
     if(!bk) return Board.card('backups',{name,ic,tools:make},unread || Board.held());
     const kept=bk.generations || [], last=kept[0], attempt=bk.last_automatic_attempt, refused=(bk.refusals || []).map(r=>refusedAt(r,r.generation_hash,r.generation_file));
-    const wrong=attempt?.status==='FAILED' ? html`<p class="sheet-warn">${Board.state('watch',sayStorage('backup_failed',{when:when(attempt.at)}))} ${explain(attempt.failure_code) || codeWords(attempt.failure_code || '')}</p>` : attempt?.status==='PENDING' ? html`<p class="sheet-warn">${Board.state('waiting',sayStorage('backup_waits'))}</p>` : '';
+    const wrong=bk.being_written ? html`<p class="sheet-warn">${Board.state('waiting',sayStorage('backup_writing',{when:when(bk.being_written.since)}))}</p>` : attempt?.status==='FAILED' ? html`<p class="sheet-warn">${Board.state('watch',sayStorage('backup_failed',{when:when(attempt.at)}))} ${explain(attempt.failure_code) || codeWords(attempt.failure_code || '')}</p>` : attempt?.status==='PENDING' ? html`<p class="sheet-warn">${Board.state('waiting',sayStorage('backup_waits'))}</p>` : '';
     if(!last) return Board.card('backups',{name,ic,tools:make},html`${unread}${refused}${wrong}${refused.length ? '' : Board.none(html`<p>${sayStorage('backup_none')}</p><p>${sayStorage('backup_next')}</p>`)}`);
     const holds=g=>g.record_holds ? ` · ${sayStorage('backup_record')}` : '';
     const rows=kept.map(g=>html`<li><span>${when(g.created_at)}</span><span class="still">${t(g.reason==='REQUEST' ? 'On request' : 'After a data update')}${holds(g)}</span></li>`);

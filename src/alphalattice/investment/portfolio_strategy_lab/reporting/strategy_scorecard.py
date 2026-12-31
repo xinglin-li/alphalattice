@@ -752,7 +752,7 @@ def _before_words(
     if adds is None:
         return [say("prior_untested")]
     kept = scorecard["before_it"]
-    over = _over_words(kept, scorecard["span"]["sessions"], then, standing.files_then - 1, say)
+    over = _over_words(kept, scorecard["span"]["sessions"], then, standing.files_now - 1, say)
     if not (count := kept["against"]):
         return over
     needed = added_needs(lead, adds, standing.files_then, scorecard["span"]["sessions"])
@@ -783,10 +783,10 @@ def _before_words(
 def _over_words(
     kept: Mapping[str, Any], sessions: int, then: Word, tried: int, say: Callable[..., str]
 ) -> list[str]:
-    """What a file's word stands over, where that is not every version its bar counts (`tried`, on
-    any list) on all of its days: on how many of its sessions it was set against them, what
-    `better` is said of, and the files of its list that were not compared, which it may be the
-    same idea as."""
+    """What a file's word stands over, where that is not every version its bar counts to this day
+    (`tried`, on any list) on all of its days: on how many of its sessions it was set against
+    them, what `better` is said of, and the files of its list that were not compared, which it may
+    be the same idea as."""
     said, against = [], kept["against"]
     if (days := kept.get("days", sessions)) < sessions:
         said.append(say("prior_days", days=f"{days:,}", sessions=f"{sessions:,}"))

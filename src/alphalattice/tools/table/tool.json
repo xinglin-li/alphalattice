@@ -209,7 +209,7 @@
         ],
         "when": {
           "en": "Where a curve of daily returns is held against luck.",
-          "zh": "检验每日收益曲线是否超出随机波动时。"
+          "zh": "将每日收益曲线与随机波动比较时。"
         }
       }
     ],

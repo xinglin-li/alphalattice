@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from contextlib import nullcontext
 from typing import (
     Any,
     Literal,
@@ -361,7 +362,8 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
         """Back up the held state outside the workspace, or read what is kept.
 
         `WORKSPACE_BACKUPS` reads the root and the kept generations and makes none, so the
-        Storage page can show them before a person chooses "back up now".
+        Storage page can show them before a person chooses "back up now". It waits for no backup
+        that is being written: it names it.
         """
 
         # Backup readers need the backup store, which is unnecessary for Host startup.
@@ -374,7 +376,7 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
         )
 
         workspace = self.workspace_session.workspace
-        with self._backup_lock:
+        with self._backup_lock if make else nullcontext():
             try:
                 backups = WorkspaceBackups(
                     workspace,

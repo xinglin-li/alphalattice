@@ -525,11 +525,14 @@ def _check_proposed_observation_forms() -> None:
 def test_a_folder_the_last_release_wrote_opens(monkeypatch: pytest.MonkeyPatch) -> None:
     """A table it declares moves only under a higher version, and one of its log or its catalog not
     at all: a person's Host would refuse the folder at its first start after the upgrade."""
+    from alphalattice.control.product_host.publication import goals
     from alphalattice.foundation.data_layer import world_tables
     from devtools.architecture import released_stores
 
     kept, now = json.loads((ROOT / released_stores.KEPT).read_bytes()), released_stores.stands(ROOT)
     assert list(released_stores.refused(kept, now)) == []
+    known = {one: goals.session_work_named(f"Session work: {one}") for one in kept["commands"]}
+    assert known == kept["commands"], "a goal a renamed command opened is known by its old name"
     assert kept["release"] == now["release"], (
         "a release was cut: run `python -m devtools.architecture.released_stores`"
     )

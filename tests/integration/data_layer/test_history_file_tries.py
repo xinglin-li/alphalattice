@@ -321,7 +321,7 @@ def test_only_another_first_day_makes_a_judged_file_another_try(
     first = _as_an_older_writer(log, monkeypatch) if older else _begun(log, before)
     if not ended:
         asked = tries.enter(log, "w1", replace(ENTRY, model="sonnet"), actor=AGENT)
-        assert asked == (first, "running") and tries.counted(log).files == 1
+        assert asked[:2] == (first, "running") and tries.counted(log).files == 1
         return
     tries.complete(log, "w1", first, actor=AGENT)
 
@@ -331,7 +331,7 @@ def test_only_another_first_day_makes_a_judged_file_another_try(
         tries.complete(log, "w1", asked.trial_id, actor=AGENT)
 
     assert len({first, asked.trial_id}) == tries.counted(log).files == made
-    assert older or tries.enter(log, "w1", before, actor=AGENT) == (first, "completed")
+    assert older or tries.enter(log, "w1", before, actor=AGENT)[:2] == (first, "completed")
     kept = [tuple(row) for row in log.read("SELECT model FROM trial ORDER BY registered_seq")]
     assert kept == [("opus",)] if made == 1 else kept == [(None,), ("sonnet",)]
     renews = "SELECT json_extract(context, '$.renews') FROM trial WHERE trial_id = ?"
@@ -360,7 +360,7 @@ def test_a_try_goes_on_after_its_process_was_killed(root, state):
     trial = child.stdout.strip()
     with _open(root) as log:
         again = replace(ENTRY, chance=0.9)
-        assert tries.enter(log, "w1", again, actor=AGENT) == (trial, state)
+        assert tries.enter(log, "w1", again, actor=AGENT)[:2] == (trial, state)
         running = tries.start(log, "w1", trial, ENTRY.file, **JUDGED, actor=AGENT)
         assert (running.trial_id, running.file) == (trial, ENTRY.file)
         assert [day.isoformat() for day in (running.first, running.last)] == [
@@ -371,7 +371,7 @@ def test_a_try_goes_on_after_its_process_was_killed(root, state):
         bound = "SELECT recipe_key, selection_id FROM trial WHERE trial_id = ?"
         assert tuple(log.read(bound, (trial,))[0]) == (running.recipe_key, running.selection_id)
         tries.complete(log, "w1", trial, actor=AGENT)
-        assert tries.enter(log, "w1", again, actor=AGENT) == (trial, "completed")
+        assert tries.enter(log, "w1", again, actor=AGENT)[:2] == (trial, "completed")
         phases = "SELECT phase FROM event WHERE type = 'trial' AND subject_id = ? ORDER BY seq"
         assert [row[0] for row in log.read(phases, (trial,))] == ["started", "completed"]
         assert [row[0] for row in log.read("SELECT confidence FROM prediction")] == [0.3]

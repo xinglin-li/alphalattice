@@ -1823,7 +1823,10 @@
     "strategy_set.too_many": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A set holds at most thirty versions; nothing was started.", "zh-CN": "一组最多 30 个版本；没有开始运行。"}},
     "strategy_set.one_file_varies": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "`--vary` changes the lines of one file: name that one alone.", "zh-CN": "`--vary` 只调整一个文件的内容：请只写这一个文件。"}},
     "strategy_set.strategies_only": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A set is of strategies: judge the files of models one at a time.", "zh-CN": "一组版本只能是策略：模型文件请逐个检验。"}},
-    "strategy_set.count_not_recorded": {"owner": "alphalattice.control.product_host.verdicts", "kind": "MESSAGE", "arguments": ["tried"], "words": {"en": "Not counted yet: the {tried} versions you now say your scripts compared. This set was sent before without that number and has not begun. Give the same command again once its status lists the versions, and they are counted then.", "zh-CN": "本次说明的脚本比较次数 {tried} 尚未计入：这组版本此前提交时没有这个数字，且还未开始。待任务状态列出各版本后，再次发送同一命令即可计入。"}, "one": {"by": "tried", "en": "Not counted yet: the {tried} version you now say your scripts compared. This set was sent before without that number and has not begun. Give the same command again once its status lists the versions, and it is counted then."}},
+    "strategy_set.count_waits": {"owner": "alphalattice.control.product_host.verdicts", "kind": "MESSAGE", "arguments": ["tried"], "words": {"en": "Not decided yet: how many of the {tried} versions you say your scripts compared count. That is decided when this set is entered, and its answer says it then.", "zh-CN": "本次说明的脚本比较次数 {tried} 如何计入，要到这组版本登记时才确定，届时结果中会说明。"}, "never_one": "It is told as a number of the versions said, one among them."},
+    "strategy_set.scripts_counted": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["tried"], "words": {"en": "Its agent says its scripts compared {tried} versions before these were chosen. They are counted with the files tried.", "zh-CN": "据智能体说明，选定这组版本前其脚本比较过 {tried} 个版本，均已计入尝试次数。"}, "one": {"by": "tried", "en": "Its agent says its scripts compared {tried} version before these were chosen. It is counted with the files tried."}},
+    "strategy_set.scripts_said_before": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["tried"], "words": {"en": "The number its agent said its scripts compared, {tried}, was said before with these versions, so it was taken for the same comparison and counted once. If it was of another, give the command again with `--another-comparison true`.", "zh-CN": "智能体说明的脚本比较次数 {tried} 此前已对这组版本说明过，因此视为同一次比较，只计一次。如果那是另一次比较，请加上 `--another-comparison true` 重新发送命令。"}, "never_one": "It is told as a number, and what follows it is of the number and not of the versions."},
+    "strategy_set.count_not_recorded": {"owner": "alphalattice.control.product_host.verdicts", "kind": "MESSAGE", "arguments": ["tried"], "words": {"en": "Not counted yet: the {tried} versions you now say your scripts compared. This set was sent before you said so, and has not begun. Give the same command again once its status lists the versions, and they are counted then.", "zh-CN": "本次说明的脚本比较次数 {tried} 尚未计入：这组版本在此之前已提交，且还未开始。待任务状态列出各版本后，再次发送同一命令即可计入。"}, "one": {"by": "tried", "en": "Not counted yet: the {tried} version you now say your scripts compared. This set was sent before you said so, and has not begun. Give the same command again once its status lists the versions, and it is counted then."}},
     "strategy_set.file_exists": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A version's file is there already and says something else; nothing was written over it.", "zh-CN": "某个版本的文件已经存在且内容不同；没有覆盖。"}},
     "strategy_set.label.judge": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Judge a set of versions", "zh-CN": "检验一组版本"}},
     "strategy_set.too_many_of": {"by_id": true, "owner": "alphalattice.control.product_host.verdicts", "kind": "MESSAGE", "arguments": ["of", "most"], "words": {"en": "{of} versions were named; a set holds at most {most}. Leave out values, or name two sets, each with its own idea.", "zh-CN": "共给出 {of} 个版本，一组最多 {most} 个。请减少取值，或分成两组并分别写明想法。"}, "never_one": "A set is refused for its size only above thirty versions."},
@@ -3627,6 +3630,7 @@
     "workbench.page.storage_backup_kept": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "size"], "words": {"en": "latest; {n} kept, {size}", "zh-CN": "最近一次，保留 {n} 份，共 {size}"}},
     "workbench.page.storage_backup_record": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "with the research record", "zh-CN": "含研究记录"}},
     "workbench.page.storage_backup_failed": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["when"], "words": {"en": "Backup of {when} failed", "zh-CN": "{when} 备份失败"}},
+    "workbench.page.storage_backup_writing": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["when"], "words": {"en": "Backing up since {when}", "zh-CN": "正在备份，{when} 开始"}},
     "workbench.page.storage_backup_waits": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Backup starts after the current task", "zh-CN": "当前任务完成后备份"}},
     "workbench.page.storage_backup_ask": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["when"], "words": {"en": "Restore the backup of {when} into a new folder", "zh-CN": "将 {when} 的备份恢复到新文件夹"}},
     "workbench.page.storage_backup_where": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Backups are stored outside the workspace.", "zh-CN": "备份保存在工作区之外。"}},
@@ -5460,6 +5464,7 @@
     "workbench.page.tries_since_ic": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "value", "error"], "words": {"en": "IC {value} ± {error} over {n} tested", "zh-CN": "已检验 {n} 日 IC {value} ± {error}"}},
     "workbench.page.tries_earlier": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Against earlier files", "zh-CN": "与先前文件比较"}},
     "workbench.page.tries_over": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Compared with", "zh-CN": "参与比较"}},
+    "workbench.page.tries_over_list": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "its list alone", "zh-CN": "仅其名单"}},
     "workbench.page.tries_over_of": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "of"], "words": {"en": "{n} of {of} earlier versions", "zh-CN": "先前 {of} 个版本中的 {n} 个"}, "one": {"by": "of", "en": "{n} of 1 earlier version"}},
     "workbench.page.tries_own": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Own excess", "zh-CN": "自身超额"}},
     "workbench.page.tries_own_error": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["value", "error"], "words": {"en": "{value} ± {error}", "zh-CN": "{value} ± {error}"}},
@@ -10841,7 +10846,7 @@
     "report.strategy.index_shared_days": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["days", "left", "strategy", "list", "earned", "fall"], "words": {"en": "Over the {days} of these days that an S&P 500 fund (SPY) has a price for, {left} left out, it earned {strategy} a year, its list {list} and SPY, dividends included, {earned}; at its deepest SPY fell {fall}.", "zh-CN": "其中 {days} 个交易日有标普 500 指数基金（SPY）的行情，剔除 {left} 个：该策略年化收益率为 {strategy}，其名单为 {list}，SPY（含股息）为 {earned}，SPY 最大回撤为 {fall}。"}},
     "report.strategy.index_too_few_days": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["days", "left"], "words": {"en": "An S&P 500 fund (SPY) has a price for {days} of these days and none for {left}, too few to set it beside this one.", "zh-CN": "标普 500 指数基金（SPY）仅在其中 {days} 个交易日有行情，缺少 {left} 个，不足以并列比较。"}},
     "report.strategy.index_same_days": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["earned", "fall"], "words": {"en": "Over the same days an S&P 500 fund (SPY), dividends included, earned {earned} a year and at its deepest fell {fall}.", "zh-CN": "同期标普 500 指数基金（SPY，含股息）的年化收益率为 {earned}，最大回撤为 {fall}。"}},
-    "report.strategy.lead": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["lead", "meant"], "words": {"en": "Its lead is {lead} a year: {meant}.", "zh-CN": "\u7b56\u7565\u7684\u5e74\u5316\u8d85\u989d\u6536\u76ca\u4e3a {lead}\u3002{meant}\u3002"}},
+    "report.strategy.lead": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["lead", "meant"], "words": {"en": "By the average of its daily returns its lead is {lead} a year: {meant}.", "zh-CN": "\u6309\u65e5\u5747\u6536\u76ca\u6298\u7b97\uff0c\u7b56\u7565\u7684\u5e74\u5316\u8d85\u989d\u6536\u76ca\u4e3a {lead}\u3002{meant}\u3002"}},
     "report.strategy.bar_first": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["needed"], "words": {"en": "as the first file tried here it needed {needed}", "zh-CN": "\u8fd9\u662f\u672c\u5de5\u4f5c\u533a\u9996\u4e2a\u53d7\u68c0\u9a8c\u7684\u6587\u4ef6\uff0c\u6240\u9700\u9886\u5148\u5e45\u5ea6\u4e3a {needed}"}},
     "report.strategy.bar_later": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["number", "needed"], "words": {"en": "as file number {number} tried here it needed {needed}", "zh-CN": "\u8fd9\u662f\u672c\u5de5\u4f5c\u533a\u7b2c {number} \u4e2a\u53d7\u68c0\u9a8c\u7684\u6587\u4ef6\uff0c\u6240\u9700\u9886\u5148\u5e45\u5ea6\u4e3a {needed}"}},
     "report.strategy.bar_told": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["number", "told", "needed"], "words": {"en": "as file number {number} tried here, with {told} more its publisher tells of, it needed {needed}", "zh-CN": "这是本工作区第 {number} 个受检验的文件，计入发布者自述的另外 {told} 个版本后，所需领先幅度为 {needed}"}},
@@ -12151,6 +12156,7 @@
     "plugin_activation.decline": {"owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [], "words": {"en": "Keep those permissions closed for this fingerprint. The requested run cannot proceed.", "zh-CN": "拒绝向具有所示指纹的插件授予这些权限。此次运行无法继续。"}},
     "plugin_activation.declined": {"owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [], "words": {"en": "The person already declined these permissions for this plugin fingerprint. There is no pending decision to answer.", "zh-CN": "本人已拒绝向具有此指纹的插件授予这些权限。目前没有待答复的决定。"}},
     "plugin_activation.unattended": {"owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [], "words": {"en": "An unattended run cannot ask the person for plugin approval. An attended run can present the question.", "zh-CN": "无人值守运行无法向本人请求插件批准。请在有人值守的会话中提出问题。"}},
+    "docs.first_example_intro": {"owner": "alphalattice.capabilities.knowledge", "kind": "MESSAGE", "arguments": [], "words": {"en": "Ask your agent:", "zh-CN": "对智能体说："}},
     "strategy.deploy": {
       "owner": "alphalattice.interface.local_application",
       "kind": "PERSON_QUESTION",
@@ -12478,12 +12484,12 @@
         "lead"
       ],
       "words": {
-        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead of {lead} points a year is more than luck gives, on this one list only.",
-        "zh-CN": "检验区间 {first} 至 {last}，扣除成本后它每年收益 {earned}，持有名单本身为 {listed}；年化超额收益 {lead} 个百分点，超出运气所能带来的，但仅限这一个名单。"
+        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead by the average day, {lead} points a year, is more than luck gives, on this one list only.",
+        "zh-CN": "检验区间 {first} 至 {last}，扣除成本后它每年收益 {earned}，持有名单本身为 {listed}；按日均收益折算的年化超额为 {lead} 个百分点，超出运气所能带来的，但仅限这一个名单。"
       },
       "one": {
         "by": "lead",
-        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead of {lead} point a year is more than luck gives, on this one list only."
+        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead by the average day, {lead} point a year, is more than luck gives, on this one list only."
       }
     },
     "strategy_deploy.past_of_a_file_untold": {
@@ -12497,12 +12503,12 @@
         "lead"
       ],
       "words": {
-        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}, a lead of {lead} points a year. Whether it is better cannot be told on this list: it holds today's companies in years before they joined it, and those that left are missing.",
-        "zh-CN": "检验区间 {first} 至 {last}，扣除成本后它每年收益 {earned}，持有名单本身为 {listed}；年化超额收益 {lead} 个百分点。在这份名单上无法判断它是否更好：名单用的是今天的成分股，算进了它们入选之前的年份，也缺了已经离开的公司。"
+        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}, a lead by the average day of {lead} points a year. Whether it is better cannot be told on this list: it holds today's companies in years before they joined it, and those that left are missing.",
+        "zh-CN": "检验区间 {first} 至 {last}，扣除成本后它每年收益 {earned}，持有名单本身为 {listed}；按日均收益折算的年化超额为 {lead} 个百分点。在这份名单上无法判断它是否更好：名单用的是今天的成分股，算进了它们入选之前的年份，也缺了已经离开的公司。"
       },
       "one": {
         "by": "lead",
-        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}, a lead of {lead} point a year. Whether it is better cannot be told on this list: it holds today's companies in years before they joined it, and those that left are missing."
+        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}, a lead by the average day of {lead} point a year. Whether it is better cannot be told on this list: it holds today's companies in years before they joined it, and those that left are missing."
       }
     },
     "strategy_deploy.past_of_a_file_repeats": {
@@ -12516,12 +12522,12 @@
         "lead"
       ],
       "words": {
-        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}, a lead of {lead} points a year. Files judged before it had already shown that lead. A file joined from the best of earlier ones looks like this whether it is good or not. What can tell is the year kept shut, which is opened when it is put to work, and the days from then on.",
-        "zh-CN": "检验区间 {first} 至 {last}，扣除成本后它每年收益 {earned}，持有名单本身为 {listed}；年化超额收益 {lead} 个百分点。这份领先已由此前检验过的文件体现。把此前表现最好的几份文件合成一份，无论是否真的有效，结果都会是这样。能给出答案的，是启用时才打开的那一年行情，以及此后的交易日。"
+        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}, a lead by the average day of {lead} points a year. Files judged before it had already shown that lead. A file joined from the best of earlier ones looks like this whether it is good or not. What can tell is the year kept shut, which is opened when it is put to work, and the days from then on.",
+        "zh-CN": "检验区间 {first} 至 {last}，扣除成本后它每年收益 {earned}，持有名单本身为 {listed}；按日均收益折算的年化超额为 {lead} 个百分点。这份领先已由此前检验过的文件体现。把此前表现最好的几份文件合成一份，无论是否真的有效，结果都会是这样。能给出答案的，是启用时才打开的那一年行情，以及此后的交易日。"
       },
       "one": {
         "by": "lead",
-        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}, a lead of {lead} point a year. Files judged before it had already shown that lead. A file joined from the best of earlier ones looks like this whether it is good or not. What can tell is the year kept shut, which is opened when it is put to work, and the days from then on."
+        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}, a lead by the average day of {lead} point a year. Files judged before it had already shown that lead. A file joined from the best of earlier ones looks like this whether it is good or not. What can tell is the year kept shut, which is opened when it is put to work, and the days from then on."
       }
     },
     "strategy_deploy.past_of_a_file_luck": {
@@ -12535,12 +12541,12 @@
         "lead"
       ],
       "words": {
-        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead of {lead} points a year cannot be told from luck.",
-        "zh-CN": "检验区间 {first} 至 {last}，扣除成本后它每年收益 {earned}，持有名单本身为 {listed}；年化超额收益 {lead} 个百分点，与运气无法区分。"
+        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead by the average day, {lead} points a year, cannot be told from luck.",
+        "zh-CN": "检验区间 {first} 至 {last}，扣除成本后它每年收益 {earned}，持有名单本身为 {listed}；按日均收益折算的年化超额为 {lead} 个百分点，与运气无法区分。"
       },
       "one": {
         "by": "lead",
-        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead of {lead} point a year cannot be told from luck."
+        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead by the average day, {lead} point a year, cannot be told from luck."
       }
     },
     "strategy_deploy.past_of_a_file_worse": {
@@ -12554,12 +12560,12 @@
         "lead"
       ],
       "words": {
-        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead of {lead} points a year is below zero by more than luck gives.",
-        "zh-CN": "检验区间 {first} 至 {last}，扣除成本后它每年收益 {earned}，持有名单本身为 {listed}；年化超额收益 {lead} 个百分点，低于零的幅度超出运气所能带来的。"
+        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead by the average day, {lead} points a year, is below zero by more than luck gives.",
+        "zh-CN": "检验区间 {first} 至 {last}，扣除成本后它每年收益 {earned}，持有名单本身为 {listed}；按日均收益折算的年化超额为 {lead} 个百分点，低于零的幅度超出运气所能带来的。"
       },
       "one": {
         "by": "lead",
-        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead of {lead} point a year is below zero by more than luck gives."
+        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead by the average day, {lead} point a year, is below zero by more than luck gives."
       }
     },
     "strategy_deploy.past_of_a_file_not_judged": {
@@ -12582,12 +12588,12 @@
         "lead"
       ],
       "words": {
-        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead of {lead} points a year comes from a span too short to tell from luck.",
-        "zh-CN": "检验区间 {first} 至 {last}，扣除成本后它每年收益 {earned}，持有名单本身为 {listed}；年化超额收益 {lead} 个百分点，但区间太短，无法与运气区分。"
+        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead by the average day, {lead} points a year, comes from a span too short to tell from luck.",
+        "zh-CN": "检验区间 {first} 至 {last}，扣除成本后它每年收益 {earned}，持有名单本身为 {listed}；按日均收益折算的年化超额为 {lead} 个百分点，但区间太短，无法与运气区分。"
       },
       "one": {
         "by": "lead",
-        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead of {lead} point a year comes from a span too short to tell from luck."
+        "en": "Judged from {first} to {last}, it earned {earned} a year after costs and holding its list {listed}; its lead by the average day, {lead} point a year, comes from a span too short to tell from luck."
       }
     },
     "strategy_activation.another_runs": {
@@ -12837,7 +12843,7 @@
     "table.pair_alike": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "On the days these shares have in common, the two in `asked` move alike, or one of them never moves, so neither can be said to move first. Leave one of them out.", "zh-CN": "在这些股票共有的交易日里，`asked` 中的两只走势完全一致，或其中一只没有变动，因此无法判断哪一只领先。请去掉其中一只。"}},
     "table.positions_first": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "`rows` rows stand on days the exchange was shut, and the step before left them out. Ask for `positions` first, which puts such a day's shares on the next session.", "zh-CN": "有 `rows` 行的日期没有开市，前一步已把它们略去。请把 `positions` 放在第一步，这些日期的权重会记到下一个交易日。"}},
     "table.positions_not_numbers": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "`asked` holds something that is no share of the money. Give a column of numbers, 0.05 for five hundredths.", "zh-CN": "`asked` 中有不是资金权重的内容。请给出数值列，例如 0.05 表示百分之五。"}},
-    "table.positions_short": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "`asked` has a share below zero on `day`, and `rows` rows do: a short position, which no file here can hold. Give what the whole account returned each day instead: `strategy check \"<file>.csv\"` says whether it is more than luck. Or test the long half alone: keep the shares above zero, and say that it is the half.", "zh-CN": "`asked` 在 `day` 的权重小于零，共有 `rows` 行如此，属于空头持仓，策略文件无法持有。请改为提供整个账户的每日收益，用 `strategy check \"<file>.csv\"` 检验其能否排除随机波动；也可以只检验多头部分：保留大于零的权重，并注明只是多头部分。"}},
+    "table.positions_short": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "`asked` has a share below zero on `day`, and `rows` rows do: a short position, which no file here can hold. Give what the whole account returned each day instead: `strategy check \"<file>.csv\"` says how it stands to what luck gives, which is no verdict. Or test the long half alone: keep the shares above zero, and say that it is the half.", "zh-CN": "`asked` 在 `day` 的权重小于零，共有 `rows` 行如此，属于空头持仓，策略文件无法持有。请改为提供整个账户的每日收益，用 `strategy check \"<file>.csv\"` 与仅凭随机波动所能达到的水平比较，这不是检验结论；也可以只检验多头部分：保留大于零的权重，并注明只是多头部分。"}},
     "table.curve_not_one": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "`asked` has rows of `names` names, and a curve is of one account. For the shares held by day, ask for `positions`.", "zh-CN": "`asked` 包含 `names` 只证券的数据，而收益曲线只对应一个账户。如为每日持仓，请改用 `positions`。"}},
     "table.curve_not_worth": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "`asked` has a value that is no number, a worth of zero or less, or a day that lost everything. Give each day's return, as 0.01 for 1%, or what the account was worth on each day.", "zh-CN": "`asked` 中存在非数字的值、小于或等于零的净值，或单日亏损全部资金的收益。请提供每日收益率（0.01 表示 1%）或每日账户净值。"}},
     "table.curve_unclear": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "`asked` is neither what an account was worth nor what each day returned: it is a running total that begins at zero, or an amount of money. Give each day's return, as 0.01 for 1%, or add 1 to a running total of shares.", "zh-CN": "`asked` 既不是账户净值，也不是每日收益率，而是从零开始的累计值或金额。请提供每日收益率（0.01 表示 1%）；如为以小数表示的累计收益，请加 1 后再提交。"}},

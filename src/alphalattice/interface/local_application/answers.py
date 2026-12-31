@@ -137,7 +137,10 @@ class VersionsJudged(_Answer):
     them, and how far it is."""
     notes: list[str]
     """What to read the table with: which versions were refused, had begun before the set or were
-    judged by other prices."""
+    judged by other prices, and what the number its agent said its scripts compared came to."""
+    scripts: dict[str, int] | None = None
+    """How many versions its agent `said` its scripts compared, and how many of them were `counted`
+    when the set was entered: none where the number was taken for one said before."""
     lines: dict[str, str]
     """What each line that varies is called."""
     rows: list[dict[str, Any]]
@@ -1363,7 +1366,8 @@ class StrategySetAnswer(_Answer):
     versions: VersionsJudged | None = None
     """Its table; absent until its versions are checked and entered."""
     warnings: list[AnswerWarning] | None = None
-    """That a number of versions scripts compared, said with this request, is not counted yet."""
+    """What became of a number of versions scripts compared, said with this request: taken for one
+    said before, or not counted until the set is entered."""
     detail: str | None = None
     """Where the open question the versions are of stands."""
     next_commands: dict[str, str] | None = None

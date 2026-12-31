@@ -107,16 +107,17 @@ def opened_by_host(title: str | None) -> bool:
 
 
 def session_work_operation(declaration: GoalDeclaration) -> str | None:
-    """The operation whose automatic declaration this exactly is, for its display; None for
-    any other. The record keeps its declaration as written: a page says it in the operation's
-    own words, never its command."""
+    """The operation whose automatic declaration this is, for its display; None for any other.
+    It is known by what it holds, never by the sentences a release would write today: the
+    command its title names, quoted in its objective, and its one criterion's id. The record
+    keeps its declaration as written: a page says it in the operation's own words, never its
+    command."""
     if (operation := session_work_named(declaration.title)) is None:
         return None
-    for vendor in AGENT_HOSTS:
-        automatic = session_work_declaration(operation, vendor)
-        if declaration == GoalDeclaration.model_validate(automatic):
-            return operation
-    return None
+    command = GRAMMAR[operation]
+    own = [one.criterion_id for one in declaration.criteria] == ["recorded"]
+    quoted = f"`{command.noun} {command.verb}`: " in declaration.objective
+    return operation if own and quoted else None
 
 
 def _deliverables(goal: Goal) -> list[dict[str, object]] | None:
@@ -697,19 +698,7 @@ class GoalStore:
         """Authored intent, never an automatic session label; old records remain unchanged."""
         if goal.revision == 1 and any(e.get("goal_origin") == "SESSION_WORK" for e in entries):
             return None
-        first = next((e for e in entries if e.get("operation")), {})
-        operation, vendor = first.get("operation"), first.get("agent_vendor")
-        if (
-            isinstance(operation, str)
-            and operation in GRAMMAR
-            and vendor in AGENT_HOSTS
-            and goal.declaration
-            == (
-                GoalDeclaration.model_validate(
-                    session_work_declaration(str(operation), str(vendor))
-                )
-            )
-        ):
+        if session_work_operation(goal.declaration) is not None:
             return None
         return goal.declaration.objective
 

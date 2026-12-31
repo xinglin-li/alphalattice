@@ -419,7 +419,8 @@ class StrategySetCommand(StrategyJudgeCommand):
             "in_words": came_to(
                 *(rows, came, better, ends_at, held.ended, held.sealed), one_list=len(lists) < 2
             ),
-            "notes": notes(rows),
+            "notes": notes(rows, held.scripts),
+            **({} if held.scripts is None else {"scripts": dict(held.scripts)}),
             "lines": {line: line_named(line) for one in rows for line in one["varies"]},
             "rows": rows,
         }
@@ -614,7 +615,6 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
             if stands is not None:  # one that stopped on a list that has other names by now
                 end_set(log, held, stands.set_id, actor=actor)
             weighed = request.strategy_considered
-            again = runs.taken_again(log, held, said)
             sent_now = command.send(
                 {
                     "set": set_id,
@@ -642,7 +642,7 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
                     ],
                 }
             )
-            return runs.warned(sent_now, again)
+            return runs.warned(sent_now, [] if said is None else [_waits(said)])
     except StrategyRefused as error:
         return file_refused(error, shown)
     except DataError as error:
@@ -657,9 +657,7 @@ def _record(
     warning where it is taken for one said before."""
     if said is None or not stands.tries:
         return []
-    again = runs.taken_again(*ledger(), said)
-    join(*ledger(), stands.tries[0], goal, compared=said, actor=actor)
-    return again
+    return runs.taken(said, join(*ledger(), stands.tries[0], goal, compared=said, actor=actor))
 
 
 def _said_with(asked: Mapping[str, Any]) -> scripts.Said | None:
@@ -669,15 +667,18 @@ def _said_with(asked: Mapping[str, Any]) -> scripts.Said | None:
 
 
 def _not_entered(said: scripts.Said | None, sent: scripts.Said | None) -> list[dict[str, str]]:
-    """The warning beside a number said with a set whose Task has not entered it: that it is taken
-    for the one it was `sent` with, or else that it counts nowhere yet, as the Task enters the set
-    with that one or with none."""
+    """The warning beside a number said with a set whose Task has not entered it: that the one it
+    was `sent` with is counted then, which the ledger alone decides, and that another counts
+    nowhere yet, as the Task enters the set with that one or with none."""
     if said is None:
         return []
-    if sent is not None and said == sent._replace(another=False):
-        return [runs.taken(said)]
-    code = "strategy_set.count_not_recorded"
-    return [{"code": code, "detail": str(worded(code, slots={"tried": f"{said.tried:,}"}))}]
+    if sent is not None and said in (sent, sent._replace(another=False)):
+        return [_waits(said)]
+    return [runs.warning("strategy_set.count_not_recorded", said)]
+
+
+def _waits(said: scripts.Said) -> dict[str, str]:
+    return runs.warning("strategy_set.count_waits", said)
 
 
 def _label(one: versions.Written, vary: Sequence[str] | None) -> str:

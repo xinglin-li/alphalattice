@@ -38,8 +38,9 @@ A strategy file holds one name or many, long only, decided once a day. A rule it
 borrowed, within the day), or one you already ran in Python, is tested by its returns: save the day
 and what the account returned that day as a CSV and give its whole path,
 `alphalattice strategy check "<dir>/returns.csv"`, with `--tries` for how many versions you
-compared. The first of `in_words` says whether its lead over SPY is more than luck; the second, for
-a rule that sells short, whether its own gain is.
+compared. The first of `in_words` says how its lead over SPY stands to what luck gives; the second, for
+a rule that sells short, how its own gain does. Neither is a verdict: the comparison holds only for
+versions fixed before any was tested.
 
 Of several versions, keep them all in the one file, a column of daily returns for each. The answer
 takes the one named with `--kept`, or else the best of them, counts every column that holds numbers

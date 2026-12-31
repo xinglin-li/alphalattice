@@ -29,6 +29,43 @@ def test_no_page_a_user_reads_is_worse_than_its_ceiling() -> None:
     )
 
 
+@pytest.mark.proves("architecture.a_users_page_never_grows_worse")
+def test_a_bare_opening_example_is_introduced_in_both_builds_and_search(monkeypatch) -> None:
+    """The rendered page, its download and search introduce the same unintroduced example."""
+    monkeypatch.syspath_prepend(str(ROOT / "docs"))
+    from docs.generate_reference import manuscript, markdown_download
+
+    from alphalattice.capabilities.knowledge.pages import SITE, page_sections
+
+    groups = {"ask", "extend", "positions", "record"}
+    layout = tomllib.loads((ROOT / user_pages.NAVIGATION).read_text(encoding="utf-8"))
+    routes = [page["path"] for page in layout["pages"] if page["path"].partition("/")[0] in groups]
+    bare = re.compile(r"^# [^\n]+\n\s*(?P<block>(?:`{3,}|~{3,})[^\n]*\n[^\n]+)", re.M)
+    by_language = {}
+    for language, intro in (("en", "Ask your agent:"), ("zh", "对智能体说\uff1a")):
+        sections = page_sections(language)
+        supplied = set()
+        for route in routes:
+            path = f"{user_pages.PROSE}/{language}/{route}"
+            source = (ROOT / path).read_text(encoding="utf-8")
+            metadata, built = manuscript({"path": route}, language, {})
+            example = bare.search(source)
+            if example is None:
+                assert built.count(intro) == source.count(intro), path
+                continue
+            assert source.count(intro) == 0, path
+            first = example["block"]
+            assert first in built and built.split(first, 1)[0].rstrip().endswith(intro), path
+            download = markdown_download(built, metadata.get("description", ""))
+            assert first in download and download.split(first, 1)[0].rstrip().endswith(intro), path
+            address = f"{SITE}{'zh/' * (language == 'zh')}{route.removesuffix('.md')}/"
+            assert f"{intro}\n\n{first}" in sections[address].words, path
+            supplied.add(route)
+        by_language[language] = supplied
+    assert by_language["en"] and by_language["en"] == by_language["zh"]
+    print("Opening examples in both languages:", ", ".join(sorted(by_language["en"])))
+
+
 @pytest.mark.proves("architecture.a_users_page_discloses_outbound_hosts")
 def test_both_languages_disclose_the_product_and_install_hosts() -> None:
     """A new declared outbound host requires a disclosure in each language."""

@@ -62,7 +62,7 @@ const LiveTries = (() => {
   function drawn(one, {shown = () => true, away = ''} = {}) {
     const top = best(one), ticked = away ? new Set() : DataTable.ticked('tries'), road = away === 'first' ? [] : roadOf(one);
     if (one.tries.length < 2 || !top && (!owed(one).length || !placedOf(one).length)) return '';
-    const said = (x) => { const {score, today} = scoreOf(x); return [[say('ended'), wordOf(x)], ...(score === undefined ? [] : [[say('t'), fmt(score, 2)], [say('needed'), fmt(today, 2)]]), ...(overOf(x) ? [[say('over'), x.set_against ? say('over_of', {n: count(x.set_against.files), of: count(x.set_against.of)}) : say('not_asked')]] : [])]; };
+    const said = (x) => { const {score, today} = scoreOf(x); return [[say('ended'), wordOf(x)], ...(score === undefined ? [] : [[say('t'), fmt(score, 2)], [say('needed'), fmt(today, 2)]]), ...(overOf(x) ? [[say('over'), !x.set_against ? say('not_asked') : x.set_against.files ? say('over_of', {n: count(x.set_against.files), of: count(x.set_against.of)}) : say('over_list')]] : [])]; };
     const back = (x) => !shown(x) || ticked.size > 1 && !ticked.has(x.trial);
     const rows = one.tries.map((x, i) => ({key: away ? `${Researches.keyOf(one)}:${x.trial}` : x.trial, name: nameOf(x), told: x === top && one.tries.length <= MOST ? `${nameOf(x)} ${fmt(scoreOf(x).score, 2)}` : '', held: true, foot: count(i + 1), value: scoreOf(x).score, kind: kindOf(x) === 'passed' ? 'lead' : falls(x) ? 'short' : '', said: said(x), ink: ticked.has(x.trial) || x === top && !back(x) ? inkOf(x, ticked, top) : '', faded: back(x)}));
     const marks = one.tries.map((x) => scoreOf(x).today), printed = [...new Set(marks.filter(Number.isFinite).map((mark) => fmt(mark, 2)))];
@@ -253,11 +253,11 @@ const LiveTries = (() => {
     const more = out - files.length, names = [...files.map(({name}) => name), ...(more ? [t('report.strategy.prior_more', {count: count(more)})] : [])];
     return t(files.length ? LEFT + '_named' : LEFT, {count: count(out), names: names.join(I18N.zh ? '\u3001' : ', ')});
   }
-  /* What a passed try is better than, where that is not every version tested before it: it is read with its word wherever that stands. */
+  /* What a passed try is better than: it is read with its word wherever that stands, since the mark counts every version tested to this day and its word stands over those it was set against alone. */
   function overOf(x) {
     if (kindOf(x) !== 'passed' || !judged(x)) return '';
-    const {files, of} = x.set_against || {};
-    return files === undefined ? t('report.strategy.prior_untested') : files >= of ? '' : files ? t('report.strategy.prior_over', {count: count(files)}) : t('report.strategy.prior_over_list');
+    const files = x.set_against?.files;
+    return files === undefined ? t('report.strategy.prior_untested') : files ? t('report.strategy.prior_over', {count: count(files)}) : t('report.strategy.prior_over_list');
   }
   function beside(one, v) {
     if (!v) return [];

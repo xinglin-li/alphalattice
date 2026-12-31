@@ -21,7 +21,7 @@ Your agent writes the rule down, tells you what it had to assume, and tests it o
 | Trades charged 5 basis points a side | -0.6% | 11.5% |
 | All the days judged, not only the ones it chose | -0.3% | 11.1% |
 
-Holding SPY all the time earned 14.4% a year on the same days, so the rule failed. Being out of the market cost it 3.6 points a year. With all of that won back it would still trail SPY by 0.2 points a year, so no change of this rule is worth a try, and holding SPY is the plain way.
+Holding SPY all the time earned 14.4% a year on the same days, so the rule failed. By the average of its daily returns it trailed SPY by 3.8 points a year. Being out of the market cost it 3.6 of them. With all of that won back it would still trail by 0.2.
 
 ## What to hand over {#bring}
 

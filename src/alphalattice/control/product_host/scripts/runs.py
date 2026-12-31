@@ -9,7 +9,6 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 from alphalattice.foundation.data_layer import history, scripts
-from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.interface.local_application.call_span import REQUEST_CALL
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
@@ -57,19 +56,17 @@ def said(host: _Host, request: Any, chose: str) -> scripts.Said | None:
     return scripts.Said(*work_of(host), request.tried_in_scripts, chose, asking(), another)
 
 
-def taken(told: scripts.Said) -> dict[str, str]:
-    """The warning that a number is taken for one said before, and how to say that it is not."""
-    code = "strategy_judge.same_comparison"
-    return {"code": code, "detail": str(worded(code, slots={"tried": f"{told.tried:,}"}))}
+def warning(code: str, said: scripts.Said) -> dict[str, str]:
+    """A warning of the number that was said."""
+    return {"code": code, "detail": str(worded(code, slots={"tried": f"{said.tried:,}"}))}
 
 
-def taken_again(log: HostLog, workspace: str, told: scripts.Said | None) -> list[dict[str, str]]:
-    """That warning where the number would be taken so now, and something rests on it: a number to
-    count, or a run that is owed one."""
-    if told is None or not scripts.speaks(log.read, workspace, told).again:
+def taken(said: scripts.Said | None, spoken: scripts.Spoken | None) -> list[dict[str, str]]:
+    """The warning that the ledger took a number for one said before, and how to say that it is not,
+    where something rests on it: a number to count, or a run that is still owed one."""
+    if said is None or spoken is None or not spoken.again or not (said.tried or spoken.owed):
         return []
-    rests = told.tried or scripts.unsaid(log.read, workspace, told.goal, told.session)
-    return [taken(told)] if rests else []
+    return [warning("strategy_judge.same_comparison", said)]
 
 
 def warned(answer: dict[str, Any], warnings: Sequence[Mapping[str, str]]) -> dict[str, Any]:

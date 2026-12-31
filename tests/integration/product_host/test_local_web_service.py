@@ -3050,9 +3050,18 @@ def test_a_feature_listing_page_is_read_as_its_number(tmp_path: Path) -> None:
 
 
 @pytest.mark.proves("product_host.backup_listing_read_creates_no_generation")
-def test_the_kept_backups_are_read_without_making_one(tmp_path: Path):
-    """requirement: the Storage page reads the backup root and the kept generations
-    at GET /api/workspace/backup (`workspace backups`), and reading makes none."""
+def test_the_kept_backups_are_read_without_making_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """requirement: the Storage page reads the backup root and the kept generations at GET
+    /api/workspace/backup (`workspace backups`), which makes none and waits for none being
+    written: it says since when one is."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from alphalattice.control.product_host.storage import backup
+    from alphalattice.interface.local_application.portfolio_research import (
+        PortfolioResearchOperationRequest,
+    )
 
     root = tmp_path / "workspace"
     # This read uses the manifest and backup directory, not any study or market rows.
@@ -3063,6 +3072,30 @@ def test_the_kept_backups_are_read_without_making_one(tmp_path: Path):
         assert first["backup_root"] and isinstance(first["generations"], list)
         again = _json(live, "/api/workspace/backup")
         assert again["generations"] == first["generations"]
+        writing, ends = threading.Event(), threading.Event()
+
+        def held_open(_workspace: Path) -> tuple[()]:
+            writing.set()
+            ends.wait(30)
+            return ()
+
+        monkeypatch.setattr(backup.history, "let_go_arrays", held_open)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            made = pool.submit(
+                live.operations._backup_operation,
+                PortfolioResearchOperationRequest(operation="WORKSPACE_BACKUP"),
+            )
+            try:
+                assert writing.wait(10)
+                read = pool.submit(_json, live, "/api/workspace/backup").result(timeout=10)
+            finally:
+                ends.set()
+            assert made.result(timeout=10)["status"] == "BACKED_UP"
+        assert read["generations"] == first["generations"]
+        assert read["being_written"]["reason"] == "REQUEST" and read["being_written"]["since"]
+        after = _json(live, "/api/workspace/backup")
+        assert "being_written" not in after
+        assert len(after["generations"]) == len(first["generations"]) + 1
 
 
 @pytest.mark.proves("product_host.cpu_budget_answers_without_opening_the_review")

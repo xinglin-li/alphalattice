@@ -576,23 +576,25 @@ class TestOnOneHost:
         def full(*_: Any, **__: Any) -> Any:
             raise StrategyRefused(NO_ROOM, "not now")
 
+        codes = lambda answer: [one["code"] for one in answer.get("warnings", ())]
         said, others = {"tried_in_scripts": 40}, {"tried_in_scripts": 5}
         with monkeypatch.context() as busy:
             busy.setattr(strategy_set, "checked_entry", full)
             with monkeypatch.context() as released:  # 0.3.3.1 sent a set with three items of it
                 released.setattr(scripts.Said, "__iter__", lambda one: iter(one[:3]))
                 sent = client.request(asked | said)
+            assert codes(sent) == ["strategy_set.count_waits"]
             assert (stopped(finished(live, sent)) or [])[:2] == ["BLOCKED", NO_ROOM]
             waiting = client.request(asked | others)
             finished(live, waiting)
             (late,) = waiting["warnings"]
             assert late["code"] == "strategy_set.count_not_recorded" and " 5 " in late["detail"]
             assert counted(ledger()[0]).files == before, "it is not entered yet"
-        codes = lambda answer: [one["code"] for one in answer.get("warnings", ())]
         same = ["strategy_judge.same_comparison"]
         again = client.request(asked | said)
         found, log = table(live, again), ledger()[0]
-        assert codes(again) == same
+        assert codes(again) == ["strategy_set.count_waits"]
+        assert found["scripts"] == {"said": 40, "counted": 40}
         bars = [counted(log, row["trial"]).files for row in found["rows"]]
         assert bars == [before + 42] * 2 and counted(log).files == before + 42
 
@@ -604,6 +606,50 @@ class TestOnOneHost:
         few(live, "three", count=9)
         table(live, client.request(asked | {"strategy_file": ["two", "three"]} | said))
         assert counted(log).files == before + 93, "one version more, and those it was chosen from"
+
+    @pytest.mark.proves("product_host.a_set_that_cannot_be_judged_starts_nothing")
+    @pytest.mark.parametrize(
+        ("reads", "counts"),
+        [pytest.param(False, 0, id="none"), pytest.param(True, 40, id="prices-read-since")],
+    )
+    def test_a_waiting_set_says_what_its_number_came_to_once_it_is_entered(
+        self,
+        live: LocalPortfolioWebSession,
+        monkeypatch: pytest.MonkeyPatch,
+        reads: bool,
+        counts: int,
+    ) -> None:
+        """The set of a number said before is asked for anew. Whether that is one comparison is
+        decided when it is entered, by what its script has read by then, and until then nothing is
+        said of it."""
+        session = str(uuid4())
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+        monkeypatch.setattr(data_question, "told", lambda *_: None)
+        client = asking(live, None)
+        names = [f"waits-{counts}-{at}" for at in (1, 2)]
+        for at, name in enumerate(names, start=3):
+            few(live, name, count=at, body=FEW + f"    # {name}\n")
+        asked = {"operation": "STRATEGY_JUDGE", "strategy_file": names, "tried_in_scripts": 40}
+        run = script_asked_for_prices(session)
+        table(live, client.request(asked | ENTRY))
+        first = counted(ledger()[0]).files
+
+        def full(*_: Any, **__: Any) -> Any:
+            raise StrategyRefused(NO_ROOM, "not now")
+
+        monkeypatch.setattr(strategy_set, "lists_stand", lambda *_: False)
+        with monkeypatch.context() as busy:
+            busy.setattr(strategy_set, "checked_entry", full)
+            finished(live, client.request(asked | ENTRY))
+        if reads:
+            script_asked_for_prices(session, run)
+        waits = client.request(asked | ENTRY)
+        found = table(live, waits)
+
+        assert [one["code"] for one in waits["warnings"]] == ["strategy_set.count_waits"]
+        assert found["scripts"] == {"said": 40, "counted": counts}
+        assert any("--another-comparison" in one for one in found["notes"]) is not reads
+        assert counted(ledger()[0]).files == first + counts
 
     @pytest.mark.proves("product_host.a_set_is_held_to_the_number_its_research_declared")
     def test_a_set_is_held_to_the_number_its_research_declared(

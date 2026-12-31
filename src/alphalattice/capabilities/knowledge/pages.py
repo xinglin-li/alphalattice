@@ -20,6 +20,7 @@ from alphalattice.capabilities.domain_contracts.environment import package_versi
 from alphalattice.capabilities.domain_contracts.runtime_resources import (
     RUNTIME_MANIFEST,
     json_file,
+    message_entries,
     resolve_playpen_root,
     resource_path,
 )
@@ -41,6 +42,11 @@ _HEADING: Final = re.compile(r"(#{1,6}) +(.+?)(?: *\{#([^}\s]+)\})? *#*$")
 _FENCE: Final = re.compile(r"\s*(`{3,}|~{3,})")
 _VERSION: Final = re.compile(r"\d+(?:\.\d+)+$")
 _FRONT: Final = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
+_EXAMPLE_GROUPS: Final = frozenset({"ask", "extend", "positions", "record"})
+_BARE_EXAMPLE: Final = re.compile(
+    r"\A\s*#[ \t]+[^\n]+\n(?:[ \t]*\n|[ \t]*<!--[^\n]*-->[ \t]*\n)*"
+    r"(?P<fence>`{3,}|~{3,})"
+)
 _DESCRIPTION: Final = re.compile(r"^description: *(.+)$", re.MULTILINE)
 _FOR_THE_REPOSITORY: Final = re.compile(
     r"^(?:Last checked: .*|\[English]\(.*\)|<!--.*-->)$\n?", re.MULTILINE
@@ -70,6 +76,21 @@ class Section(NamedTuple):
     page: str
     headings: tuple[str, ...]
     words: str
+
+
+def with_example_intro(text: str, route: str, language: Language) -> str:
+    """Introduce a first example that stands alone under the page title."""
+    if route.partition("/")[0] not in _EXAMPLE_GROUPS:
+        return text
+    front = _FRONT.match(text)
+    start = front.end() if front else 0
+    example = _BARE_EXAMPLE.match(text[start:])
+    if example is None:
+        return text
+    at = start + example.start("fence")
+    locale = "zh-CN" if language == "zh" else "en"
+    intro = message_entries()["docs.first_example_intro"]["words"][locale]
+    return f"{text[:at]}{intro}\n\n{text[at:]}"
 
 
 def anchor_of(heading: str) -> str:
@@ -181,7 +202,10 @@ def page_sections(language: Language | Literal["agents"]) -> Mapping[str, Sectio
         place = f"public-source/{old}" if old else f"site/prose/{language}/{page['path']}"
         if (file := f"docs/{place}") in carried:
             text = resource_path(root, file).read_text(encoding="utf-8-sig")
-            found |= sections_of(text, _address(page["path"], language))
+            route = page["path"]
+            found |= sections_of(
+                with_example_intro(text, route, language), _address(route, language)
+            )
     return MappingProxyType(found)
 
 

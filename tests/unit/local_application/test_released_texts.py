@@ -158,6 +158,25 @@ def test_an_entry_of_ours_is_told_by_its_whole_start() -> None:
 
 
 @pytest.mark.proves("local_application.an_older_text_is_known_on_any_computer")
+def test_the_cache_is_the_one_a_uvx_run_stands_in(tmp_path, monkeypatch) -> None:
+    """uv's own settings file may put its cache anywhere; the environment that runs says where, but
+    only by uv's marks at the root: a folder of the person's may have the same names."""
+    monkeypatch.undo()
+    monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "by the variable"))
+    for mark in ("CACHEDIR.TAG", ".gitignore"):
+        (tmp_path / "by uv's file").mkdir(exist_ok=True)
+        (tmp_path / "by uv's file" / mark).touch()
+    for place, cache in (
+        ("by uv's file/archive-v0/now", "by uv's file"),
+        ("my environments/archive-v0/now", "by the variable"),
+        ("a tool/alphalattice", "by the variable"),
+    ):
+        beside = tmp_path / place / SCRIPTS / "alphalattice"
+        monkeypatch.setattr(released_texts, "own_launcher", lambda beside=beside: beside)
+        assert released_texts.own_places()[1:] == (str(beside), str(tmp_path / cache))
+
+
+@pytest.mark.proves("local_application.an_older_text_is_known_on_any_computer")
 def test_a_release_is_told_by_its_number() -> None:
     assert released_texts.newest(["0.3.3", "0.3.10", "0.3.3.1"]) == "0.3.10"
     assert released_texts.starts({"args": ["--from", "alphalattice==0.3.3.1", "x"]}) == "0.3.3.1"

@@ -136,3 +136,17 @@ def test_prices_a_script_read_are_owed_a_number_until_one_is_said(opened, comman
     _said(log, "own-comparison", 3, run="b")
     assert history_file_tries.counted(log).files == before + 9
     assert not owed("g1")
+
+    def same(goal: str | None) -> bool:
+        of = {"file": "blake3:both", "label": "both", "scripts": None}
+        of["scripts"] = scripts.Said(goal, SESSION, 3, "both")
+        return history_file_tries.enter(log, "w1", replace(FILE_ENTRY, **of), **AGENT).spoken.again
+
+    assert [same(goal) for goal in ("g1", "g2", "g2", "g1", None)] == [
+        False,
+        False,
+        True,
+        True,
+        True,
+    ]
+    assert history_file_tries.counted(log).files == before + 15, "each goal its own number"

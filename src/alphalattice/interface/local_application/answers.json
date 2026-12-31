@@ -11954,6 +11954,12 @@
     "meaning": "The machine's data-root backups an upgrade makes, outside every workspace: their root, bytes, the generations kept (`kept`, newest first) and each generation's name and time. A backup run holds them to `kept` too."
    },
    {
+    "name": "being_written",
+    "kind": "object",
+    "required": false,
+    "meaning": "The backup being written now: `since` when, and its `reason`, `REQUEST` or `DATA_UPDATE`. It is not among `generations` until it is whole. Absent when none is."
+   },
+   {
     "name": "refusals",
     "kind": "array",
     "required": false,

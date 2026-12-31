@@ -3347,7 +3347,7 @@
   "next_action": "GIVE_A_COLUMN_OF_SHARES"
  },
  "table.positions_short": {
-  "detail": "`asked` has a share below zero on `day`, and `rows` rows do: a short position, which no file here can hold. Give what the whole account returned each day instead: `strategy check \"<file>.csv\"` says whether it is more than luck. Or test the long half alone: keep the shares above zero, and say that it is the half.",
+  "detail": "`asked` has a share below zero on `day`, and `rows` rows do: a short position, which no file here can hold. Give what the whole account returned each day instead: `strategy check \"<file>.csv\"` says how it stands to what luck gives, which is no verdict. Or test the long half alone: keep the shares above zero, and say that it is the half.",
   "next_action": "GIVE_ITS_DAILY_RETURNS_OR_TEST_THE_LONG_HALF"
  },
  "table.curve_not_one": {
@@ -3590,7 +3590,7 @@
  "research_update.human_confirmation_required": {"detail": "Turning the daily research update on or off is the person's decision: ask the person in one line and, on a clear yes, send this again with --person-said and --asked; `automation show` reads its state.", "next_requests": {"automation": {"operation": "RESEARCH_UPDATE_AUTOMATION_READBACK"}}},
  "risk_research.execution_plan_changed": {"detail": "This study cannot be replayed as it ran: what its plan compiles to under the installed code is not what it sealed. It still reads back exactly as recorded. A continuation plans the same declaration under what is installed now; its plan says what it reuses and what it computes before anything runs.", "next_requests": {"overview": {"operation": "UPGRADE_OVERVIEW"}}},
  "strategy_activation.already_active": {"detail": "This strategy already runs forward, and its daily update continues it. To start it from another book, stop it first.", "next_requests": {"update": {"operation": "RESEARCH_UPDATE_PLAN"}}},
- "strategy_activation.another_runs": {"detail": "Another strategy runs here, and a saved book starts only in its place. Run `alphalattice strategy deploy <strategy_name>`: it asks the person, and starts it on their yes. A judged strategy file may also run beside it.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.another_runs": {"detail": "Another strategy runs here, and a saved book starts only in its place. Run `alphalattice strategy deploy \"<strategy_name>\"`: it asks the person, and starts it on their yes. A judged strategy file may also run beside it.", "next_requests": {"books": {"operation": "CONTROLS"}}},
  "strategy_activation.book_not_whole": {"detail": "A strategy runs forward from its book's last formation, decided from its first: run the book over its whole support (its components) and activate that run.", "next_requests": {"books": {"operation": "CONTROLS"}}},
  "strategy_activation.book_package_moved": {"detail": "This book ran under a strategy package that has changed since: run the book again and activate the new run.", "next_requests": {"books": {"operation": "CONTROLS"}}},
  "strategy_activation.book_result_absent": {"detail": "This book's result is not in the workspace's ledger: run the book again.", "next_requests": {"books": {"operation": "CONTROLS"}}},

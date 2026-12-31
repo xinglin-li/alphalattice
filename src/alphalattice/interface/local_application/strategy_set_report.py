@@ -60,9 +60,10 @@ def came_to(
     return said
 
 
-def notes(rows: Sequence[Mapping[str, Any]]) -> list[str]:
-    """What a reader must know of the table: which versions its rows cannot be read alike of. A
-    row says its list among what it `varies` only where they run on several."""
+def notes(rows: Sequence[Mapping[str, Any]], scripts: Mapping[str, int] | None = None) -> list[str]:
+    """What a reader must know of the table: which versions its rows cannot be read alike of, and
+    what the number its agent said its `scripts` compared came to. A row says its list among what
+    it `varies` only where they run on several."""
     among = {
         "refused": [one for one in rows if one["state"] == "refused"],
         "judged_before": [one for one in rows if one.get("judged_before")],
@@ -70,7 +71,11 @@ def notes(rows: Sequence[Mapping[str, Any]]) -> list[str]:
     }
     lists = {one["varies"].get("universe") for one in rows} - {None}
     apart = [_said("other_lists")] if len(lists) > 1 else []
-    return apart + [_said(code, names=_titles(held)) for code, held in among.items() if held]
+    apart += [_said(code, names=_titles(held)) for code, held in among.items() if held]
+    if scripts and scripts["said"]:
+        code = "scripts_counted" if scripts["counted"] else "scripts_said_before"
+        apart.append(_said(code, tried=scripts["said"]))
+    return apart
 
 
 def _titles(rows: Sequence[Mapping[str, Any]]) -> str:

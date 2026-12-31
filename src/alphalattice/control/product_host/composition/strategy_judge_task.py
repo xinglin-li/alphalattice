@@ -980,8 +980,7 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
                 return missing_judgment_entry(entered)
             if moved := moved_since(workspace, {trial: file}, now_us):
                 return missing_judgment_entry(entered) | moved
-            again = runs.taken_again(log, held, said)
-            join(
+            spoken = join(
                 log,
                 held,
                 trial,
@@ -993,7 +992,8 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
                 told=None if claim is None else (file.hash, claim.tried),
             )
             went_on = _went_on(operations, file, trial, file_result(log, trial), open_goal)
-            return runs.warned(went_on | _told_late(log, trial, file.hash, claim, went_on), again)
+            went_on |= _told_late(log, trial, file.hash, claim, went_on)
+            return runs.warned(went_on, runs.taken(said, spoken))
         entry = checked_entry(workspace, file, entered, goal, now_us, standing=trial)
         before, unknown = request.changed_from, None
         if kind is STRATEGY and before:
@@ -1016,12 +1016,11 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
             file_name=file_name,
             claim=claim,
         )
-        again = runs.taken_again(log, held, said)
         made = enter(log, held, entry, actor=actor)
         standing = file_result(log, made.trial_id)
         answer = _went_on(operations, file, made.trial_id, standing, open_goal)
         answer |= _told_late(log, made.trial_id, file.hash, claim, answer)
-        answer = runs.warned(answer, again)
+        answer = runs.warned(answer, runs.taken(said, made.spoken))
         if standing is not None:
             return answer
         if kind is STRATEGY:

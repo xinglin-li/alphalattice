@@ -29,7 +29,7 @@ from alphalattice.capabilities.knowledge.methods import (
     method_told,
     methods,
 )
-from alphalattice.capabilities.knowledge.pages import page_sections
+from alphalattice.capabilities.knowledge.pages import page_sections, with_example_intro
 from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     TRADING_SESSIONS_PER_YEAR,
 )
@@ -846,6 +846,7 @@ def manuscript(
     # A repository page's own first lines: the stamp for who keeps it, and the way to its English.
     kept = r"Last checked: .*" if language == "en" else r"Last checked: .*|\[English]\(.*\)"
     text = re.sub(rf"^(?:{kept})\n\n?", "", text, flags=re.M)
+    text = with_example_intro(text, path, language)
     if old:
         return front, legacy_links(text, old, path, routes)
     prefix = re.escape(PUBLIC_SITE + PREFIXES[language])

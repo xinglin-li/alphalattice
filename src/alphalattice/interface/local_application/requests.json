@@ -4364,8 +4364,8 @@
   },
   "strategy check": {
    "line": {
-    "en": "Says at once whether the daily returns of a backtest you wrote yourself, or of the best of many versions, are more than luck; or tries a strategy file on a few made-up days and says what to mend.",
-    "zh": "直接说明自己回测所得的每日收益，或多个版本中最好的一个，能否排除随机波动；也可用几天的模拟数据试运行策略文件，指出怎样修改。"
+    "en": "Says at once how the daily returns of a backtest you wrote yourself, or of the best of many versions, stand to what luck gives; or tries a strategy file on a few made-up days and says what to mend.",
+    "zh": "直接说明自己回测所得的每日收益，或多个版本中最好的一个，与仅凭随机波动所能达到的水平相比如何；也可用几天的模拟数据试运行策略文件，指出怎样修改。"
    },
    "en": [
     "My Python backtest made money. Could that be chance?",
@@ -4395,8 +4395,8 @@
    },
    "reference": {
     "when": {
-     "en": "Check that a strategy file can load and run on a small guarded sample, or give the full path of a CSV with a day and a daily return, or what the account was worth, from a backtest of your own: its lead over SPY and its gain above cash are each told with their error, and for how many tries they would still be more than luck. A CSV with a column for each version you tried is told by the one kept, or by the best of them, beside what luck alone brings the best of so many. On success of a file, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.",
-     "zh": "检查策略文件能否加载，并在受限环境的小样本上运行；也可给出自己回测所得 CSV 的完整路径，其中须有日期，以及每日收益率或账户净值，返回结果分别给出其相对 SPY 的超额收益和高出现金的收益，附误差，并说明尝试过多少个版本时仍能排除随机波动。CSV 每列为一个版本时，检验选定的或其中最好的一个，并给出同样多的版本仅凭随机波动能达到的水平。策略文件检查通过后，tried_before 列出工作区内同一名单的历史试验，包括目标下的试验和独立试验。失败和表现更差的试验排在前面，各组按登记时间从新到旧排列。每条包含标签、改动、结果和原先给出的概率。omitted 统计因五条或 1,200 字符上限而省略的试验。"
+     "en": "Check that a strategy file can load and run on a small guarded sample, or give the full path of a CSV with a day and a daily return, or what the account was worth, from a backtest of your own: its lead over SPY and its gain above cash are each told with their error, and for how many versions, all fixed before any was tested, they are past what luck gives the best. That is no verdict. A CSV with a column for each version you tried is told by the one kept, or by the best of them, beside what luck alone brings the best of so many. On success of a file, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.",
+     "zh": "检查策略文件能否加载，并在受限环境的小样本上运行；也可给出自己回测所得 CSV 的完整路径，其中须有日期，以及每日收益率或账户净值，返回结果分别给出其相对 SPY 的超额收益和高出现金的收益，附误差，并说明最多相当于多少个版本中最好的一个仅凭随机波动所能达到的水平；这一比较只适用于检验之前就已全部确定的版本，不是检验结论。CSV 每列为一个版本时，检验选定的或其中最好的一个，并给出同样多的版本仅凭随机波动能达到的水平。策略文件检查通过后，tried_before 列出工作区内同一名单的历史试验，包括目标下的试验和独立试验。失败和表现更差的试验排在前面，各组按登记时间从新到旧排列。每条包含标签、改动、结果和原先给出的概率。omitted 统计因五条或 1,200 字符上限而省略的试验。"
     },
     "instead": {
      "en": "Use strategy judge to submit a checked file for evaluation.",

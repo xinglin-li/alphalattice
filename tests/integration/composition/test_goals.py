@@ -25,6 +25,7 @@ from alphalattice.control.product_host.composition.portfolio_operations_dispatch
 from alphalattice.control.product_host.publication.goals import (
     opened_by_host,
     session_work_declaration,
+    session_work_operation,
 )
 from alphalattice.control.task_control.registry import (
     AdmissionRefused,
@@ -51,6 +52,7 @@ from alphalattice.interface.local_application.cli_contract import (
 from alphalattice.interface.local_application.goals import (
     Goal,
     GoalCompletion,
+    GoalDeclaration,
     GoalSession,
     GoalSubmission,
 )
@@ -430,11 +432,20 @@ def test_an_end_says_once_that_no_idea_left_out_was_written_down(
 
 @pytest.mark.proves("composition.a_works_facts_are_kept_as_they_happen")
 def test_a_goal_the_host_opened_is_known_by_its_title() -> None:
-    """Whatever request began it, one an earlier release named otherwise too; never a question."""
+    """Whatever request began it, one an earlier release named or worded otherwise too; never a
+    question."""
     own = {session_work_declaration(operation, "codex")["title"] for operation in GRAMMAR}
 
     assert all(map(opened_by_host, [*map(str, own), "Session work: experiment plan"]))
     assert not any(map(opened_by_host, [None, "", "Session work: is it worth it?", "study plan"]))
+    declared = GoalDeclaration.model_validate(session_work_declaration("STRATEGY_JUDGE", "codex"))
+    began = declared.objective.partition("`: ")[0]
+    worded = {"objective": f"{began}`: Judges one, as was said once.", "scope": "Said once."}
+    earlier = declared.model_copy(update=worded)
+    asked = declared.model_copy(update={"objective": "Is this one worth it?"})
+    assert [*map(session_work_operation, (declared, earlier, asked))] == ["STRATEGY_JUDGE"] * 2 + [
+        None
+    ]
 
 
 @pytest.mark.proves("composition.a_works_facts_are_kept_as_they_happen")

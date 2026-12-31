@@ -3161,7 +3161,9 @@
         "src/alphalattice/protocols/research_authoring/selection.py",
         "src/devtools/testing/sizes.py",
         "src/devtools/architecture/released_stores.py",
-        "config/registries/released-stores.json"
+        "config/registries/released-stores.json",
+        "src/alphalattice/control/product_host/publication/goals.py",
+        "src/alphalattice/interface/local_application/operations.py"
       ],
       "reason": "It checks the DDL, observation declarations and their schema readers, so the commit stage selects it for those inputs and the nightly runs it whole.",
       "escape_class": "a schema change that breaks a declared data-model rule",

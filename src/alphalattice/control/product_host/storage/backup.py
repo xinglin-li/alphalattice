@@ -1066,6 +1066,19 @@ class WorkspaceBackups:
             raise WorkspaceBackupError("workspace_backup.generations_kept_invalid")
         self._writable_root()
         stored = {} if stored is None else stored
+        _BEING_WRITTEN[self.workspace] = {"reason": reason, "since": utc_now().isoformat()}
+        try:
+            return self._created(reason, generations_kept, stop, stored)
+        finally:
+            _BEING_WRITTEN.pop(self.workspace, None)
+
+    def _created(
+        self,
+        reason: Literal["DATA_UPDATE", "REQUEST"],
+        generations_kept: int,
+        stop: Callable[[], bool],
+        stored: Stored,
+    ) -> BackupGeneration:
         captured = self._capture(
             lambda path, exported: (
                 self.objects.held(path) or self.objects.put_file(path, exported=exported)
@@ -1629,7 +1642,7 @@ class WorkspaceBackups:
                 refusals.append(self._generation_file_refusal(path.name))
                 continue
             try:
-                value = self._read_generation(path)
+                value = self._read_if_kept(path)
             except WorkspaceBackupError as error:
                 refusals.append(
                     {
@@ -1644,12 +1657,19 @@ class WorkspaceBackups:
             except (OSError, ValueError, TypeError):
                 refusals.append(self._generation_file_refusal(path.name))
                 continue
-            if value.workspace_path == str(self.workspace):
+            if value is not None and value.workspace_path == str(self.workspace):
                 readable.append(value)
         return (
             tuple(sorted(readable, key=lambda value: value.created_at, reverse=True)),
             tuple(refusals),
         )
+
+    def _read_if_kept(self, path: Path) -> BackupGeneration | None:
+        """A listed generation; None once a backup that ends meanwhile has pruned it."""
+        try:
+            return self._read_generation(path)
+        except FileNotFoundError:
+            return None
 
     @staticmethod
     def _generation_file_refusal(name: str) -> dict[str, str]:
@@ -2230,6 +2250,9 @@ ATTEMPT: Final = Path("runtime") / "backup" / "last-automatic-attempt.json"
 """The last automatic backup's outcome, kept in the workspace, where a backup root it could
 not write would not hold it."""
 
+_BEING_WRITTEN: Final[dict[Path, dict[str, str]]] = {}
+"""The backup this process writes now of each workspace: what asked for it, and since when."""
+
 
 def restore_from_root(
     workspace: Path,
@@ -2270,8 +2293,13 @@ def restore_from_root(
 
 
 def root_bytes(root: Path) -> int:
-    """The bytes a backup root holds: its generations and the objects they name."""
-    return sum(path.stat().st_size for path in _files(root)) if root.is_dir() else 0
+    """The bytes a backup root holds: its generations and the objects they name. A file that a
+    backup being written moves or prunes meanwhile counts nothing."""
+    held = 0
+    for path in _files(root) if root.is_dir() else ():
+        with suppress(FileNotFoundError):
+            held += path.stat().st_size
+    return held
 
 
 def keep_machine_backups(backups: WorkspaceBackups) -> None:
@@ -2673,6 +2701,7 @@ def backup_answer(backups: WorkspaceBackups, generation: BackupGeneration | None
     Returns:
         The answer.
     """
+    writing = _BEING_WRITTEN.get(backups.workspace)
     automatic = last_automatic_attempt(backups.workspace)
     if automatic is not None and automatic.get("failure_code"):
         # The automatic backup's refusal reads in words, with its way on, as a request's does.
@@ -2704,6 +2733,8 @@ def backup_answer(backups: WorkspaceBackups, generation: BackupGeneration | None
         **(_way_back(backups, readable_generations[0]) if readable_generations else {}),
         "machine_backups": machine_backups(),
     }
+    if writing is not None and generation is None:
+        body["being_written"] = writing
     if backups.pruning_failure is not None:  # beside the generation it was made with
         code = backups.pruning_failure
         body["pruning"] = {"status": "FAILED", "failure_code": code, **backups.pruning_words}

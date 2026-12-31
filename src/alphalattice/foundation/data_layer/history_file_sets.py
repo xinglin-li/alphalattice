@@ -127,6 +127,9 @@ class StandingSet(NamedTuple):
     sealed: Mapping[str, int] | None = None
     """How many files its own bar counted `first` and how many `files` it has counted since it was
     ended with versions that never began; None where its bar stayed."""
+    scripts: Mapping[str, int] | None = None
+    """How many versions its agent `said` its scripts compared, and how many were `counted` when it
+    was entered: none where the number was said before. None where none was said with it."""
 
     @property
     def tries(self) -> tuple[str, ...]:
@@ -177,7 +180,7 @@ def enter_set(
     """Enter a set whole, each version under its own try or the one that stands for its bytes, in
     one write that is on the disk when this returns. One entered already is left as it is. What an
     agent said its `scripts` compared (`FileEntry.scripts`) counts from here, before any of it
-    starts, so that the bar of each version holds it."""
+    starts, so that the bar of each version holds it, and the set keeps what it came to."""
     if not 1 <= len(versions) <= MOST:
         raise DataError(f"a set holds 1 to {MOST} versions", code="data_layer.file_entry_invalid")
     for one in versions:
@@ -209,7 +212,9 @@ def enter_set(
             "tries": [entered(one) for one in versions],
         }
         if scripts is not None and tries:
-            compared_in(log, con, workspace, next(iter(tries.values())), scripts, actor=actor)
+            of = next(iter(tries.values()))
+            spoken = compared_in(log, con, workspace, of, scripts, actor=actor)
+            attrs["scripts"] = {"said": scripts.tried, "counted": spoken.counts}
         named = [
             {"name": one.name, "file": one.file, "varies": dict(one.varies)}
             | ({} if one.refused is None else {"refused": dict(one.refused)})
@@ -336,6 +341,7 @@ def _read(row: Mapping[str, Any]) -> StandingSet:
         sealed={"first": came["files_first"], "files": came["files"]}
         if came and "files" in came
         else None,
+        scripts=entered.get("scripts"),
     )
 
 

@@ -330,6 +330,8 @@ class FileTry(NamedTuple):
 
     trial_id: str
     state: str
+    spoken: scripts.Spoken | None = None
+    """What the number said with it came to; None where none was."""
 
 
 _ISSUED: Final = object()
@@ -540,8 +542,8 @@ def enter_in(
     if (stands := next(answers, None)) is not None:
         own = (stands.trial_id, entry.goal, entry.idea)
         _join(log, con, workspace, *own, beside=stated(entry), actor=actor)
-        _compared(log, con, workspace, stands.trial_id, entry.scripts, actor=actor)
-        return stands
+        spoken = _compared(log, con, workspace, stands.trial_id, entry.scripts, actor=actor)
+        return stands._replace(spoken=spoken)
     renews = None if judged is None else str(judged["trial_id"])
     return _write(log, con, workspace, entry, recipe, renews, actor=actor)
 
@@ -557,11 +559,11 @@ def join(
     file_name: str | None = None,
     search: SearchEntry | None = None,
     told: tuple[str, int | None] | None = None,
-) -> None:
+) -> scripts.Spoken | None:
     """Make a standing try one of `goal`'s, under the idea it was entered with, and keep how many
     versions its agent said its scripts `compared`, and how many the maker of its file is `told` to
     have tried, by the file's bytes. Once all are kept, or with none, nothing is written; the entry
-    never changes."""
+    never changes. What the number compared came to is answered."""
     with log.unit(durable=told is not None) as con:
         require_goal(con, workspace, goal)
         idea = con.execute(_IDEA, (trial,)).fetchone()["text"]
@@ -574,10 +576,11 @@ def join(
             overrun = _search_overrun(con, goal, version, search)
         beside = _search_words(file_name, overrun)
         _join(log, con, workspace, trial, goal, idea, actor=actor, beside=beside)
-        _compared(log, con, workspace, trial, compared, actor=actor)
+        spoken = _compared(log, con, workspace, trial, compared, actor=actor)
         if told is not None:
             tell_tries_in(log, con, workspace, *told, source="claim", actor=actor)
     log.flush()
+    return spoken
 
 
 def _search_overrun(
@@ -604,10 +607,11 @@ def _compared(
     said: Said | None,
     *,
     actor: tuple[str, str],
-) -> None:
+) -> scripts.Spoken | None:
     """Keep what an agent said of its scripts with a try that stands (`compared_in`)."""
-    if said is not None:
-        compared_in(log, con, workspace, trial, said, actor=actor)
+    if said is None:
+        return None
+    return compared_in(log, con, workspace, trial, said, actor=actor)
 
 
 def compared_in(
@@ -618,13 +622,14 @@ def compared_in(
     said: Said,
     *,
     actor: tuple[str, str],
-) -> None:
+) -> scripts.Spoken:
     """Keep what an agent said of its scripts, in `log`'s open unit `con`, with what it is of and
-    how many versions count from here (`scripts.speaks`). Nothing where it adds none and settles
-    none: the same command is given again when it goes on."""
+    how many versions count from here (`scripts.speaks`), which is decided here alone and answered.
+    Nothing is kept where it adds none and settles none: the same command is given again when it
+    goes on."""
     spoken = scripts.speaks(log.read, workspace, said)
     if not spoken.counts and not spoken.settles:
-        return
+        return spoken
     spec = {"work": False, "subject": "trial", "required": ["goal", "session", "tried"]}
     text = "An agent said how many versions its scripts compared, with a file judged before."
     define_in(
@@ -633,6 +638,7 @@ def compared_in(
     log.record(
         scripts.COMPARED, ("trial", trial), spoken.kept(said), workspace=workspace, actor=actor
     )
+    return spoken
 
 
 def _join(
@@ -729,7 +735,7 @@ def _write(
         workspace=workspace,
         actor=actor,
     )
-    return FileTry(trial, "registered")
+    return FileTry(trial, "registered", spoken)
 
 
 def stated(entry: FileEntry) -> dict[str, Any]:

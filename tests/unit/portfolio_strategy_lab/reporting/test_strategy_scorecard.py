@@ -69,6 +69,9 @@ KEPT: dict[str, Any] = {
 DAY = 1_766_178_000_000_000  # 2025-12-19 21:00 UTC
 
 
+LEAD = "By the average of its daily returns its lead is"
+
+
 def read(
     lead: float | None,
     then: int,
@@ -385,7 +388,7 @@ def test_a_lead_of_two_errors_is_better_as_the_first_file_and_not_once_ten_were_
     assert said["in_words"] == [
         "From 2017-01-03 to 2025-12-19 it earned 11.2% a year after costs, and holding its list"
         " 8.2%.",
-        "Its lead is 3.0 points a year: as the first file tried here it needed 2.5 points, so it"
+        f"{LEAD} 3.0 points a year: as the first file tried here it needed 2.5 points, so it"
         " is better than its list by more than luck gives, on one list only.",
         "Now that 10 files were tried, the same lead reads: cannot be told from luck.",
         NOT_ASKED,
@@ -444,7 +447,7 @@ def test_a_lead_shown_by_earlier_files_says_whose_it_was() -> None:
     assert (said["word"], said["word_today"], line["word"], line["word_today"]) == (words,) * 4
     assert "only" not in said
     assert said["in_words"][1:5] == [
-        "Its lead is 6.0 points a year: as file number 13 tried here it needed 4.1 points, and it"
+        f"{LEAD} 6.0 points a year: as file number 13 tried here it needed 4.1 points, and it"
         " has that, but it cannot be told from the files judged before it.",
         "Set against the 12 files judged before it on this list, 0.4 points of that lead are its"
         " own, give or take 0.4 points, where it needed 4.1 points; most of the rest was shown by"
@@ -534,12 +537,14 @@ def test_better_is_said_only_of_what_was_compared(
 
     none = kept | {"judged": left_out, "against": 0, "shown_by": [], "days": sessions}
     alone = read(0.06, then=13, now=13, before_it=none)
-    (lead,) = (at for at, one in enumerate(alone["in_words"]) if "Its lead is" in one)
+    (lead,) = (at for at, one in enumerate(alone["in_words"]) if LEAD in one)
     after = alone["in_words"][lead + 1 : lead + 3]
     of = "Better is said of its list alone, and of no earlier file."
     assert alone["word"] == "better"
     assert (after[0], apart in after[1]) == (of, bool(left_out))
-    assert of not in read(0.06, then=1, now=13, before_it=none | {"judged": 0})["in_words"]
+    first_one = none | {"judged": 0}
+    assert of not in read(0.06, then=1, now=1, before_it=first_one)["in_words"]
+    assert of in read(0.06, then=1, now=13, before_it=first_one)["in_words"], "tried since"
     elsewhere = read(0.06, then=20, now=20, before_it=kept | {"days": sessions})["in_words"]
     assert any(one.startswith("Better is said of its list and of the 12") for one in elsewhere)
     assert not any("Set against" in one for one in alone["in_words"])
@@ -592,7 +597,7 @@ def test_a_scorecard_that_names_no_members_is_never_better() -> None:
     assert (kept["lead"], kept["chance"]) == (known["lead"], known["chance"])
     assert "only" in known and "only" not in kept
     assert kept["in_words"][1] == (
-        "Its lead is 6.0 points a year: as the first file tried here it needed 2.5 points, and it"
+        f"{LEAD} 6.0 points a year: as the first file tried here it needed 2.5 points, and it"
         f" has that. {UNTOLD_SAID} {UNTOLD_WAY}"
     )
 
@@ -623,7 +628,7 @@ def test_a_span_too_short_to_tell_keeps_its_measures_and_shows_no_error(
     assert said["sessions_missing"] == missing
     assert (said["days_cut"], "only" in said) == (3, False)
     assert said["in_words"][1] == (
-        f"Its lead is 90.0 points a year: the span is {missing} sessions too short to tell what"
+        f"{LEAD} 90.0 points a year: the span is {missing} sessions too short to tell what"
         " that means."
     )
 
@@ -643,7 +648,7 @@ def test_a_span_too_short_to_tell_keeps_its_measures_and_shows_no_error(
 )
 def test_a_lead_is_said_with_what_it_needed(lead: float, meant: str) -> None:
     """The twelfth file needs more than the first, and its place is named."""
-    assert read(lead, then=12, now=12)["in_words"][1] == f"Its lead is {meant}."
+    assert read(lead, then=12, now=12)["in_words"][1] == f"{LEAD} {meant}."
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
@@ -652,7 +657,7 @@ def test_chinese_names_an_excess_return_with_its_sign(lead: float) -> None:
     """No sentence says that a file is ahead by a negative number."""
     said = read(lead, then=12, now=12, locale="zh-CN")["in_words"][1]
 
-    assert said.startswith(f"策略的年化超额收益为 {100 * lead:.1f} 个百分点。")
+    assert said.startswith(f"按日均收益折算\uff0c策略的年化超额收益为 {100 * lead:.1f} 个百分点。")
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")

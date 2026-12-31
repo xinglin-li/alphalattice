@@ -177,12 +177,16 @@ EQUAL = "    return dict.fromkeys(day.names, 1 / len(day.names))\n"
 SLOWLY = "    time.sleep(0.02)\n" + EQUAL
 
 
-def script_asked_for_prices(session: str) -> None:
-    """What a session's script and its one call leave (`test_script_run` runs such a file)."""
+def script_asked_for_prices(session: str, again: str | None = None) -> str:
+    """What a session's script and its one call leave (`test_script_run` runs such a file), or one
+    more call of the run named `again`. Its run."""
     log, workspace = ledger()
-    run, trace = uuid4().hex[:16], uuid4().hex
-    whose = {"trace": trace, "by": f"claude-code:{session}", "held": False}
-    text = {"name": "search.py", "text": "script.data_ask(...)"}
-    scripts.begin(log, history.data_root(), workspace, run, **whose, **text)
+    run = again or uuid4().hex[:16]
+    trace = run * 2
+    if again is None:
+        whose = {"trace": trace, "by": f"claude-code:{session}", "held": False}
+        text = {"name": "search.py", "text": "script.data_ask(...)"}
+        scripts.begin(log, history.data_root(), workspace, run, **whose, **text)
     call = {"phase": "started", "trace": trace, "parent_span": run, "workspace": workspace}
     log.record(telemetry.SPAN_CLI_CALL, ("cli", None), {telemetry.COMMAND: "data ask"}, **call)
+    return run

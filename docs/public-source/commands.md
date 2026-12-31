@@ -2294,17 +2294,17 @@ Run the research strategy's required Alpha and Risk studies on the workspace's o
 
 ### strategy check
 
-Says at once whether the daily returns of a backtest you wrote yourself, or of the best of many versions, are more than luck; or tries a strategy file on a few made-up days and says what to mend.
+Says at once how the daily returns of a backtest you wrote yourself, or of the best of many versions, stand to what luck gives; or tries a strategy file on a few made-up days and says what to mend.
 
-Run a strategy's file on a few made-up days in its own guarded process: it passes, or the first fault names what is wrong and what to change. Of a CSV of daily returns from a backtest of your own, say whether they are more than luck; of another strategy seen elsewhere, what to bring.
+Run a strategy's file on a few made-up days in its own guarded process: it passes, or the first fault names what is wrong and what to change. Of a CSV of daily returns from a backtest of your own, say how they stand to what luck gives; of another strategy seen elsewhere, what to bring.
 
 - `--output` — Save the full answer.
-- `<name>` — The strategy: its file's name in the workspace's strategies/, without .py. Or the full path of a CSV with a day and a daily return, or what the account was worth, from code of your own: whether it is more than luck is answered at once; with a column for each version you tried, whether the best of them is. Of any other file somebody handed over, what kind of strategy it is and what to bring for it; left out, every kind's.
+- `<name>` — The strategy: its file's name in the workspace's strategies/, without .py. Or the full path of a CSV with a day and a daily return, or what the account was worth, from code of your own: how it stands to what luck gives is answered at once; with a column for each version you tried, how the best of them does. Of any other file somebody handed over, what kind of strategy it is and what to bring for it; left out, every kind's.
 - `--beside` — With a CSV of returns, the symbol it is set beside; SPY when omitted.
 - `--tries` — With a CSV of returns, how many versions this one was chosen from, itself counted; the most ever told of a file is what counts. One with a column for each counts them.
 - `--kept` — With a CSV of several versions, the column of the one that was kept; the one that earned the most for its swings when omitted.
 
-- Use it — Check that a strategy file can load and run on a small guarded sample, or give the full path of a CSV with a day and a daily return, or what the account was worth, from a backtest of your own: its lead over SPY and its gain above cash are each told with their error, and for how many tries they would still be more than luck. A CSV with a column for each version you tried is told by the one kept, or by the best of them, beside what luck alone brings the best of so many. On success of a file, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.
+- Use it — Check that a strategy file can load and run on a small guarded sample, or give the full path of a CSV with a day and a daily return, or what the account was worth, from a backtest of your own: its lead over SPY and its gain above cash are each told with their error, and for how many versions, all fixed before any was tested, they are past what luck gives the best. That is no verdict. A CSV with a column for each version you tried is told by the one kept, or by the best of them, beside what luck alone brings the best of so many. On success of a file, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.
 - Other cases — `strategy judge` for a rule written as a strategy file: it is tested whole, with costs and what was known each day.
 
 **Example**

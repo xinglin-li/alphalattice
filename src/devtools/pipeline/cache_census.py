@@ -45,6 +45,9 @@ CONTEXT_STATE = {
 MODULE_STATE = {
     # Module maps a function writes that hold live state, not a derived value: each entry is the
     # state itself (a worker, an open instance, a count), so it caches nothing.
+    "src/alphalattice/control/product_host/storage/backup.py::_BEING_WRITTEN": (
+        "the backup being written of each workspace, which its writer removes when it ends"
+    ),
     "src/alphalattice/control/task_control/child.py::_TASK_WORKERS": "a Task's live workers",
     "src/alphalattice/control/task_control/child.py::_BUSY": "each worker pool's running calls",
     "src/alphalattice/control/task_control/child.py::_IDLE": "each idle worker pool's retire time",

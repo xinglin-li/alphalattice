@@ -30,9 +30,9 @@ STRATEGY_FILE_ARGUMENTS: Final = {
     ("strategy", "check"): {
         "<name>": (
             f"{STRATEGY_FILE_NAME} Or the full path of a CSV with a day and a daily return, or "
-            "what the account was worth, from code of your own: whether it is more than luck is "
-            "answered at once; with a column for each version you tried, whether the best of them "
-            "is. Of any other file somebody handed over, what kind of strategy it is and what to "
+            "what the account was worth, from code of your own: how it stands to what luck gives "
+            "is answered at once; with a column for each version you tried, how the best of them "
+            "does. Of any other file somebody handed over, what kind of strategy it is and what to "
             "bring for it; left out, every kind's."
         ),
         "--beside": "With a CSV of returns, the symbol it is set beside; SPY when omitted.",
@@ -395,7 +395,7 @@ LOCAL_COMMANDS = (
         ("strategy", "check"),
         "Run a strategy's file on a few made-up days in its own guarded process: it passes, or "
         "the first fault names what is wrong and what to change. Of a CSV of daily returns from a "
-        "backtest of your own, say whether they are more than luck; of another strategy seen "
+        "backtest of your own, say how they stand to what luck gives; of another strategy seen "
         "elsewhere, what to bring.",
         offline=True,
     ),

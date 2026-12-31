@@ -215,6 +215,8 @@ class Spoken(NamedTuple):
     """Whether that run was owed one until now."""
     again: bool = False
     """Whether it is taken for one that was said before."""
+    owed: bool = False
+    """Whether a run is still owed a number after it."""
 
     def kept(self, said: Said) -> dict[str, Any]:
         """What an event keeps of `said`."""
@@ -276,18 +278,21 @@ def speaks(read: Read, workspace: str, said: Said) -> Spoken:
     It counts whole, the higher reading, since each is of a comparison of its own: nothing shows
     that two are of one, not that they are of one goal, of one session or of one run, which can
     compare twice. It is taken for one said `again` where the same run, or nobody's, said the same
-    number with the same file or set, and that run has read no prices since; it adds none then and
-    settles nothing, whatever another run is owed. An agent that means another comparison says so.
-    Any other settles the run that said it, else the oldest that is owed a number.
+    number with the same file or set for the same goal, or in the same session where it names none,
+    and that run has read no prices since; it adds none then and settles nothing, whatever another
+    run is owed. An agent that means another comparison says so. Any other settles the run that
+    said it, else the oldest that is owed a number.
     """
     sayings, read_at, owed = _heard(read, workspace, said.goal, said.session)
     if not said.another:
         sent = (said.run, said.chose, said.tried)
         for one in reversed(sayings):
-            if (one.by, one.chose, one.tried) == sent and read_at.get(one.run, 0) <= one.seq:
-                return Spoken(0, one.run, settles=False, again=True)
+            of_it = one.of_session if said.goal is None else one.of_goal
+            same = of_it and (one.by, one.chose, one.tried) == sent
+            if same and read_at.get(one.run, 0) <= one.seq:
+                return Spoken(0, one.run, settles=False, again=True, owed=bool(owed))
     run = said.run or next(iter(owed), None)
-    return Spoken(said.tried, run, run in owed)
+    return Spoken(said.tried, run, run in owed, owed=any(one != run for one in owed))
 
 
 __all__ = [

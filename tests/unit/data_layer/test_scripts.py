@@ -93,10 +93,31 @@ def test_a_count_is_of_the_comparison_that_made_it(came, counts, owed):
         spoken = scripts.speaks(read, "w1", said)
         got.append(spoken.counts)
         assert spoken.again is (spoken.counts == 0)
+        still_owed = spoken.owed
         sayings.append((len(runs), 1, 1, spoken.run, said.run, files, tried, 0))
 
     assert got == counts
-    assert scripts.unsaid(read, "w1", "g1", "claude-code:s1") is owed
+    assert scripts.unsaid(read, "w1", "g1", "claude-code:s1") is still_owed is owed
+
+
+@pytest.mark.proves("data_layer.a_script_count_belongs_to_its_comparison")
+@pytest.mark.parametrize(
+    ("goal", "earlier", "again"),
+    [
+        pytest.param("g2", "g1", False, id="another-goals"),
+        pytest.param("g2", "g2", True, id="its-own"),
+        pytest.param("g2", None, False, id="said-for-no-goal"),
+        pytest.param(None, "g1", True, id="said-for-none-in-that-session"),
+    ],
+)
+def test_one_goals_number_is_never_taken_for_anothers(goal, earlier, again):
+    """In one session, the same number with the same file. The session is looked through only for a
+    number that is said for no goal."""
+    of_goal = None if None in (goal, earlier) else int(goal == earlier)
+    row = (1, of_goal, 1, None, None, "one", 3, 0)
+    read = lambda query, _: [row] if query is scripts._SAYINGS else []
+
+    assert scripts.speaks(read, "w1", scripts.Said(goal, "s1", 3, "one")).again is again
 
 
 @pytest.mark.proves("data_layer.a_script_count_belongs_to_its_comparison")
