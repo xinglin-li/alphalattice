@@ -699,8 +699,9 @@ def test_a_work_its_words_found_stands_once_the_search_by_meaning_opens(
     it is handed nothing."""
     monkeypatch.setattr(earlier_works, "make_ready", lambda: None)  # opened below, in its place
     question = "Do calm names lead now?\nDoes the signal survive costs?"
-    with review_store(tmp_path):
-        monkeypatch.setattr(encoders, "StaticEncoder", _Words)
+    # the planted reader goes before the store, whose own end puts the true one back
+    with review_store(tmp_path), pytest.MonkeyPatch.context() as planted:
+        planted.setattr(encoders, "StaticEncoder", _Words)
         _ended(goals, "Do calm names lead?", {"nothing_new": "It was known."})
 
         by_words = earlier_works.nearest(question)

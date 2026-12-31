@@ -246,7 +246,7 @@ const LiveGoals = (() => {
     const sessions = LiveTeam.scene().sessions;
     const nameOf = (id, m, recipient = false) => {
       const roles = id && m.agent_vendor && m.agent_session ? [...new Set(messages.filter((x) => x.agent_id === id && x.agent_vendor === m.agent_vendor && x.agent_session === m.agent_session).map((x) => x.role).filter(Boolean))] : [];
-      const session = recipient && m.agent_vendor === 'codex' ? sessions.find((s) => s.id === m.agent_session) : null;
+      const session = recipient && AGENT_APPS[m.agent_vendor]?.wake ? sessions.find((s) => s.id === m.agent_session) : null;
       return html`<span tabindex="0" data-tip="${id || ''}">${roles.length ? roles.map(LiveTeam.roleName).join('/') : session ? LiveTeam.recipientName(session, id) : t('Unidentified')}</span>`;
     };
     const kinds = [...new Set(messages.map((m) => m.message_kind).filter(Boolean))];

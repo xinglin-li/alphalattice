@@ -2921,6 +2921,11 @@
   "detail": "road.checkpoint_moved",
   "next_action": "RUN_THE_ROAD"
  },
+ "road.review_restart_required": {
+  "message_id": "road.review_restart_required",
+  "detail": "road.review_restart_required",
+  "next_action": "CANCEL_AND_RESTART_REVIEW"
+ },
  "road.accepted_answer_unkept": {
   "message_id": "road.accepted_answer_unkept",
   "detail": "road.accepted_answer_unkept",

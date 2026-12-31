@@ -298,11 +298,13 @@ def keep_packed(
     workspace: str | None,
     durable: bool = True,
     capacity: Callable[[int], None] | None = None,
+    named: Callable[[str], None] | None = None,
 ) -> str:
     """Keep a lane's packed bytes for one `use` and return their BLAKE3 digest. `capacity` admits
-    the body's exact size before any of it is written."""
+    the body's exact size before any of it is written; `named` writes the events that name the body,
+    in one unit with its own, so no stop leaves a held body that nothing names."""
     array = describe_packed(payload)
-    return _keep(root, log, array, workspace, durable, capacity, use=admitted(use))
+    return _keep(root, log, array, workspace, durable, capacity, use=admitted(use), named=named)
 
 
 EARLIER_CODEC = "snappy"  # the codec array bodies were written with before they were uncompressed
@@ -795,6 +797,7 @@ def _keep(
     *,
     use: str | None,
     when_written: Callable[[str], None] | None = None,
+    named: Callable[[str], None] | None = None,
 ) -> str:
     """Keep a described array. Its use is None only for a body that an earlier version kept. One
     that its own work cannot make again names the workspace that holds it."""
@@ -814,17 +817,21 @@ def _keep(
                     f"the digest {content_digest} already names an array of another dtype or shape",
                     code="data_layer.array_digest_reused",
                 )
-            if known["body_state"] == "collected":
-                _restore(log, target, known, array, workspace, capacity)
-            elif known["body_state"] == "present":
-                if not in_place(root, log.read, artifact, content_digest):
-                    staged, _size, sealed = _write_staged(target, array, capacity)
-                    publish_body(staged, target, sealed=sealed, whole_file=False, synced=True)
-                _hold(log, artifact, workspace)
-            else:
-                raise _missing_body(content_digest)
-            if use is not None:
-                name_use(log, artifact, use, workspace)
+            state = known["body_state"]
+            if state == "present" and not in_place(root, log.read, artifact, content_digest):
+                staged, _size, sealed = _write_staged(target, array, capacity)
+                publish_body(staged, target, sealed=sealed, whole_file=False, synced=True)
+            with log.unit():
+                if state == "collected":
+                    _restore(log, target, known, array, workspace, capacity)
+                elif state == "present":
+                    _hold(log, artifact, workspace)
+                else:
+                    raise _missing_body(content_digest)
+                if use is not None:
+                    name_use(log, artifact, use, workspace)
+                if named is not None:
+                    named(content_digest)
         else:
             staged, size, sealed = _write_staged(target, array, capacity)
             _unplaced[target] = staged
@@ -834,15 +841,20 @@ def _keep(
                 if use is not None:
                     registered(log, workspace)
                     attrs["tags"] = {KEY: use}
-                log.record(
-                    "artifact.produced",
-                    ("artifact", artifact),
-                    attrs,
-                    workspace=workspace,
-                    committed=lambda done: _settled(target, staged, seal=sealed, committed=done),
-                )
+                with log.unit():
+                    log.record(
+                        "artifact.produced",
+                        ("artifact", artifact),
+                        attrs,
+                        workspace=workspace,
+                        committed=lambda done: _settled(
+                            target, staged, seal=sealed, committed=done
+                        ),
+                    )
+                    if named is not None:
+                        named(content_digest)
             except BaseException:
-                del _unplaced[target]  # refused: its staged body goes at the next start
+                _unplaced.pop(target, None)  # refused: its staged body goes at the next start
                 raise
             if when_written is not None:
                 when_written(content_digest)

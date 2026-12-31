@@ -19,7 +19,9 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, TypedDict
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.foundation.data_layer.chain import canonical
+from alphalattice.foundation.data_layer.root import mark_moved
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.log import HostLog
@@ -185,7 +187,8 @@ class UpgradeEnded(DataError):
 
 class Switch(NamedTuple):
     """How a run's new home is taken, after every family is verified. Its one durable `switched`
-    record is the boundary: before it nothing the families proved stands where it is read."""
+    record is the boundary: before it nothing the families proved stands where it is read. The data
+    root takes the number the releases before the move refuse in the same transaction."""
 
     ready: Callable[[UpgradeRunner], None]
     """Ask the new home for all of it and leave it as it was; raise where it would not take it."""
@@ -398,7 +401,10 @@ class UpgradeRunner:
         if self._switch is not None:
             if not self._switched:
                 self._switch.ready(self)
-                self._record("switched")
+                ((_, release),) = package_versions(("alphalattice",))
+                with self.log.unit() as con:
+                    self._record("switched", release=release)
+                    mark_moved(con)
                 self._switched = True
             if not self._taken:
                 self._record("taken", **self._switch.take(self))

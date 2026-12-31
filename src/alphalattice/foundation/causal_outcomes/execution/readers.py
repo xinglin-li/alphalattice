@@ -30,9 +30,12 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRep
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
 
 from .artifacts import (
+    CLAIM_CATEGORY,
     DEVELOPMENT_ONLY_MANIFEST_CATEGORY,
     DEVELOPMENT_ONLY_MARKER_CATEGORY,
     METHOD_BINDING_CATEGORY,
+    METHOD_SEAL_MARKER_CATEGORY,
+    RELEASE_CATEGORY,
     _ExecutionOutcomeArtifactStore,
     chunk_identity,
     rows_intact,
@@ -64,6 +67,7 @@ from .methods import (
     ExecutionOutcomeMethodBinding,
     ExecutionOutcomeMethodError,
     ExecutionOutcomeMethodSeal,
+    ExecutionOutcomeMethodSealMarker,
     ExecutionOutcomeSessionAxis,
     build_installed_execution_outcome_method_catalog,
     build_installed_execution_outcome_publication_policy_catalog,
@@ -904,10 +908,8 @@ class CausalExecutionOutcomeDevelopmentReader:
         and reading it again does not upgrade it.
         """
         manifest = self.load_manifest(snapshot_hash)
-        markers = tuple(
-            value
-            for value in self.artifacts.method_seal_markers()
-            if value.snapshot_hash == snapshot_hash
+        markers = self.artifacts.documents(
+            METHOD_SEAL_MARKER_CATEGORY, ExecutionOutcomeMethodSealMarker, about=snapshot_hash
         )
         if not markers:
             return ExecutionOutcomeMethodSeal(disposition="LEGACY_READBACK_ONLY")
@@ -940,18 +942,12 @@ class CausalExecutionOutcomeDevelopmentReader:
 
     def marker_for_snapshot(self, snapshot_hash: str) -> CausalExecutionOutcomeMarker:
         """Resolve the unique marker that authoritatively publishes a snapshot."""
-        root = self.artifacts.root / "markers"
-        matches = tuple(
-            marker
-            for path in (sorted(root.glob("*.json")) if root.is_dir() else ())
-            if (
-                marker := CausalExecutionOutcomeMarker.model_validate_json(path.read_bytes())
-            ).snapshot_hash
-            == snapshot_hash
+        matches = self.artifacts.documents(
+            "markers", CausalExecutionOutcomeMarker, about=snapshot_hash
         )
         if len(matches) != 1:
             raise ValueError("causal execution snapshot does not resolve one marker")
-        return cast(CausalExecutionOutcomeMarker, matches[0])
+        return matches[0]
 
 
 def _development_schedule(
@@ -1063,10 +1059,10 @@ class DevelopmentOnlyExecutionOutcomeReader:
         raise PermissionError("DEVELOPMENT_ONLY_OUTCOME_HAS_NO_SEALED_HOLDOUT")
 
     def marker_for_snapshot(self, snapshot_hash: str) -> DevelopmentOnlyExecutionOutcomeMarker:
-        matches = tuple(
-            value
-            for value in self.artifacts.development_only_markers()
-            if value.snapshot_hash == snapshot_hash
+        matches = self.artifacts.documents(
+            DEVELOPMENT_ONLY_MARKER_CATEGORY,
+            DevelopmentOnlyExecutionOutcomeMarker,
+            about=snapshot_hash,
         )
         if len(matches) != 1:
             raise ValueError("development-only snapshot does not resolve one marker")
@@ -1080,10 +1076,8 @@ class DevelopmentOnlyExecutionOutcomeReader:
         no authority to write it. It refuses rather than degrading to readback.
         """
         manifest = self.load_manifest(snapshot_hash)
-        markers = tuple(
-            value
-            for value in self.artifacts.method_seal_markers()
-            if value.snapshot_hash == snapshot_hash
+        markers = self.artifacts.documents(
+            METHOD_SEAL_MARKER_CATEGORY, ExecutionOutcomeMethodSealMarker, about=snapshot_hash
         )
         if len(markers) != 1:
             raise ExecutionOutcomeMethodError("DEVELOPMENT_ONLY_OUTCOME_SEAL_UNRESOLVED")
@@ -1122,8 +1116,6 @@ class DevelopmentOnlyExecutionOutcomeReader:
 
 class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmentReader):
     """Read one claim-bound Policy Holdout without exposing a generic sealed reader."""
-
-    _RELEASE_CATEGORY = "policy-holdout-releases"
 
     def __init__(
         self,
@@ -1221,13 +1213,14 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
     @classmethod
     def release_index_exists(cls, *, artifact_root: Path, claim_hash: str) -> bool:
         """Report physical release presence without treating corruption as absence."""
-        artifacts = _ExecutionOutcomeArtifactStore(artifact_root)
-        return (
-            artifacts.root
-            / cls._RELEASE_CATEGORY
-            / "by-claim"
-            / f"{blake3_filename(claim_hash)}.json"
-        ).is_file()
+        return _ExecutionOutcomeArtifactStore(artifact_root).files.exists(
+            cls._release_index(claim_hash)
+        )
+
+    @classmethod
+    def _release_index(cls, claim_hash: str) -> str:
+        """The name of the entry that says which release a claim has."""
+        return _ExecutionOutcomeArtifactStore.name(CLAIM_CATEGORY, claim_hash)
 
     @classmethod
     def load_release(
@@ -1247,14 +1240,8 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
 
         """
         artifacts = _ExecutionOutcomeArtifactStore(artifact_root)
-        index = (
-            artifacts.root
-            / cls._RELEASE_CATEGORY
-            / "by-claim"
-            / f"{blake3_filename(claim_hash)}.json"
-        )
         try:
-            payload = json.loads(index.read_text(encoding="utf-8"))
+            payload = json.loads(artifacts.files.read(cls._release_index(claim_hash)) or b"")
             if (
                 set(payload) != {"claim_hash", "release_hash"}
                 or payload["claim_hash"] != claim_hash
@@ -1263,8 +1250,8 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
                 raise ValueError("claim mismatch")
             value = PolicyHoldoutExecutionOutcomeRelease.model_validate(
                 artifacts.load_json(
-                    category=cls._RELEASE_CATEGORY,
-                    uri=artifacts._uri(cls._RELEASE_CATEGORY, str(payload["release_hash"])),
+                    category=RELEASE_CATEGORY,
+                    uri=artifacts._uri(RELEASE_CATEGORY, str(payload["release_hash"])),
                 )
             )
         except Exception as error:
@@ -1300,13 +1287,8 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
         watermark = self.market_store.execution_source_watermark(
             current, through=final_point.holding_end_session
         )
-        release_index = (
-            self.artifacts.root
-            / self._RELEASE_CATEGORY
-            / "by-claim"
-            / f"{blake3_filename(self.claim_hash)}.json"
-        )
-        if release_index.is_file():
+        index = self._release_index(self.claim_hash)
+        if self.artifacts.files.exists(index):
             durable = self.load_release(
                 artifact_root=self.artifact_root, claim_hash=self.claim_hash
             )
@@ -1344,17 +1326,11 @@ class CausalExecutionOutcomePolicyHoldoutReader(CausalExecutionOutcomeDevelopmen
             release_hash=canonical_hash(identity),
         )
         self.artifacts.publish_json(
-            category=self._RELEASE_CATEGORY,
+            category=RELEASE_CATEGORY,
             payload=release.model_dump(mode="json"),
             identity_field="release_hash",
         )
-        index = (
-            self.artifacts.root
-            / self._RELEASE_CATEGORY
-            / "by-claim"
-            / f"{blake3_filename(self.claim_hash)}.json"
-        )
-        self.artifacts._atomic_write(
+        self.artifacts.files.write(
             index,
             json.dumps(
                 {"claim_hash": self.claim_hash, "release_hash": release.release_hash},
@@ -1566,12 +1542,6 @@ def committed_outcome_chunks(
     only there), and its policy-holdout extensions. A chunk with no file there was written to the
     catalog of the data root it was served on."""
 
-    def json_files(folder: Path) -> list[Path]:
-        try:
-            return sorted(path for path in folder.iterdir() if path.suffix == ".json")
-        except FileNotFoundError:
-            return []
-
     workspace = workspace.resolve()
     roots = [(workspace / "artifacts", False)]
     inputs = workspace / "research-inputs"
@@ -1584,13 +1554,27 @@ def committed_outcome_chunks(
             raise ValueError("causal_outcomes.upgrade_path_invalid")
         store = _ExecutionOutcomeArtifactStore(artifact_root)
         published = {
-            CausalExecutionOutcomeMarker.model_validate_json(path.read_bytes()).snapshot_hash
-            for path in json_files(store.root / "markers")
+            one.snapshot_hash for one in store.documents("markers", CausalExecutionOutcomeMarker)
         }
-        diagnostic = {marker.snapshot_hash for marker in store.development_only_markers()}
+        diagnostic = {
+            one.snapshot_hash
+            for one in store.documents(
+                DEVELOPMENT_ONLY_MARKER_CATEGORY, DevelopmentOnlyExecutionOutcomeMarker
+            )
+        }
         readers = (
-            (store.manifests(), published, CausalExecutionOutcomeDevelopmentReader),
-            (store.development_only_manifests(), diagnostic, DevelopmentOnlyExecutionOutcomeReader),
+            (
+                store.documents("manifests", CausalExecutionOutcomeManifest),
+                published,
+                CausalExecutionOutcomeDevelopmentReader,
+            ),
+            (
+                store.documents(
+                    DEVELOPMENT_ONLY_MANIFEST_CATEGORY, DevelopmentOnlyExecutionOutcomeManifest
+                ),
+                diagnostic,
+                DevelopmentOnlyExecutionOutcomeReader,
+            ),
         )
         chunks: list[CausalExecutionOutcomeChunk] = []
         for manifests, markers, reader_type in readers:
@@ -1604,8 +1588,8 @@ def committed_outcome_chunks(
                 if not bound and isinstance(manifest, CausalExecutionOutcomeManifest):
                     chunks.extend(manifest.sealed_holdout_chunks)
         if not bound:
-            for index in json_files(store.root / "policy-holdout-releases" / "by-claim"):
-                claim_hash = blake3_from_filename(index.stem)
+            for name in store.files.names(CLAIM_CATEGORY):
+                claim_hash = blake3_from_filename(name.removesuffix(".json"))
                 if claim_hash is None:
                     raise ValueError("causal_outcomes.upgrade_path_invalid")
                 release = CausalExecutionOutcomePolicyHoldoutReader.load_release(

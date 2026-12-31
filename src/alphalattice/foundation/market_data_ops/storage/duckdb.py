@@ -104,6 +104,7 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import (
 from alphalattice.foundation.market_data_ops.storage import (
     listing_quality,
     market_snapshots,
+    own_records,
     world_reads,
 )
 from alphalattice.foundation.market_data_ops.storage import world as world_tables
@@ -125,7 +126,6 @@ from alphalattice.foundation.market_data_ops.storage.action_audit import (
 )
 from alphalattice.foundation.market_data_ops.storage.rebase import (
     RawBarRebase,
-    declare_rebases,
     ex_date_deltas,
     unrebased,
     watermark,
@@ -437,7 +437,8 @@ MARKET_DELTA: Final = (
 in each write's own transaction, so it holds exactly the committed, unpublished writes. A row
 names its kind (world.JOURNAL_KINDS), when its writer observed the write, and the exact key it
 changed: a listing, provider and day of bars or actions; a bar or action revision it appended, by
-its `revision_id`; under its market profile (`scope`), a listing whose own row changed, or one of
+its `revision_id`, which of a record of the workspace's own (`own_records.KINDS`) holds the row
+itself, as JSON; under its market profile (`scope`), a listing whose own row changed, or one of
 its provider symbol mappings, by provider and effective date (`day`); or a market profile whose
 profile-wide reference or universe rows changed (`listing_id` NULL). A publish takes the rows it
 names, in `seq` order, and deletes the journal through the last; no PRIMARY KEY, as a table
@@ -469,14 +470,12 @@ MARKET_TABLES: Final = (
     "onboarding_action_stage",
     "action_audit_receipt",
     "provider_adjusted_close_current",
-    "provider_adjusted_series_revision",
     "verified_year_fact",
     "provider_attempt",
     "remediation_execution",
     "current_universe_onboarding",
     "current_universe_onboarding_listing",
     "current_universe_hydration_deferred",
-    "current_universe_quality_admission",
     "current_universe_maintenance",
     "current_universe_maintenance_listing",
     "workspace_readiness",
@@ -485,12 +484,6 @@ MARKET_TABLES: Final = (
     "feature_daily_revision",
     "feature_ineligibility_run",
     "feature_materialization_receipt",
-    "market_reference_current",
-    "sector_classification_current",
-    "sector_classification_revision",
-    "sector_reference_receipt",
-    "sector_reference_progress",
-    "sector_reference_staging",
     "workspace_token_bucket",
     "sector_panel_rebuild_requirement",
     "panel_factor_availability",
@@ -1149,6 +1142,15 @@ def _active_actions(
     )
 
 
+_QUALITY_COLUMNS: Final = (
+    "onboarding_id", "listing_id", "eligible", "expected_sessions", "observed_sessions",
+    "missing_sessions", "missing_ratio", "maximum_consecutive_gap", "evaluated_at",
+)  # fmt: skip
+"""What a company's measures and their row name alike."""
+_QUALITY_ROW: Final = ", ".join((*_QUALITY_COLUMNS[:-1], "reasons_json", "evaluated_at"))
+"""The row `_quality_admission` reads."""
+
+
 def _quality_admission(row: tuple[Any, ...]) -> CurrentUniverseQualityAdmission:
     """Convert one stored qualification row into its admission record."""
     return CurrentUniverseQualityAdmission(
@@ -1578,26 +1580,6 @@ def ensure_market_schema(connection: duckdb.DuckDBPyConnection) -> None:
         )
         """
     )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS provider_adjusted_series_revision (
-            receipt_hash VARCHAR PRIMARY KEY,
-            listing_id VARCHAR NOT NULL,
-            provider VARCHAR NOT NULL,
-            prior_series_hash VARCHAR,
-            next_series_hash VARCHAR NOT NULL,
-            scope_start DATE NOT NULL,
-            scope_end DATE NOT NULL,
-            full_history BOOLEAN NOT NULL,
-            changed_value_count INTEGER NOT NULL,
-            changed_return_sessions_json VARCHAR NOT NULL,
-            session_set_changed BOOLEAN NOT NULL,
-            uniform_rescale BOOLEAN NOT NULL,
-            source_receipt_hash VARCHAR NOT NULL,
-            observed_at TIMESTAMP NOT NULL
-        )
-        """
-    )
     ensure_year_fact_schema(connection)
     # Old ignored playpen stores may contain a diagnostic column on
     # raw bars and an earlier receipt layout.  Keep them readable, but
@@ -1614,8 +1596,6 @@ def ensure_market_schema(connection: duckdb.DuckDBPyConnection) -> None:
         ADD COLUMN IF NOT EXISTS first_adjusted_close_mismatch_session DATE;
         ALTER TABLE action_audit_receipt
         ADD COLUMN IF NOT EXISTS diagnostic_policy_hash VARCHAR;
-        ALTER TABLE provider_adjusted_series_revision
-        ADD COLUMN IF NOT EXISTS disclosed_json VARCHAR;
         """
     )
     connection.execute(
@@ -1687,23 +1667,6 @@ def ensure_market_schema(connection: duckdb.DuckDBPyConnection) -> None:
             transport_policy_hash VARCHAR NOT NULL,
             created_at TIMESTAMP NOT NULL,
             resolved_at TIMESTAMP
-        )
-        """
-    )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS current_universe_quality_admission (
-            onboarding_id VARCHAR NOT NULL,
-            listing_id VARCHAR NOT NULL,
-            eligible BOOLEAN NOT NULL,
-            expected_sessions INTEGER NOT NULL,
-            observed_sessions INTEGER NOT NULL,
-            missing_sessions INTEGER NOT NULL,
-            missing_ratio DOUBLE NOT NULL,
-            maximum_consecutive_gap INTEGER NOT NULL,
-            reasons_json VARCHAR NOT NULL,
-            evaluated_at TIMESTAMP NOT NULL,
-            PRIMARY KEY (onboarding_id, listing_id)
         )
         """
     )
@@ -1861,114 +1824,6 @@ def ensure_market_schema(connection: duckdb.DuckDBPyConnection) -> None:
             work_status VARCHAR NOT NULL,
             coverage_summary_json VARCHAR NOT NULL,
             observed_at TIMESTAMP NOT NULL
-        )
-        """
-    )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS market_reference_current (
-            reference_id VARCHAR PRIMARY KEY,
-            listing_id VARCHAR NOT NULL,
-            provider VARCHAR NOT NULL,
-            symbol VARCHAR NOT NULL,
-            revision_hash VARCHAR NOT NULL,
-            action_audit_receipt_hash VARCHAR,
-            latest_session DATE,
-            updated_at TIMESTAMP NOT NULL
-        )
-        """
-    )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS sector_classification_current (
-            listing_id VARCHAR NOT NULL,
-            provider VARCHAR NOT NULL,
-            provider_symbol VARCHAR NOT NULL,
-            sector_name VARCHAR NOT NULL,
-            sector_key VARCHAR,
-            payload_hash VARCHAR NOT NULL,
-            evidence_hash VARCHAR NOT NULL,
-            sector_revision VARCHAR NOT NULL,
-            retrieved_at TIMESTAMP NOT NULL,
-            PRIMARY KEY (listing_id, provider)
-        )
-        """
-    )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS sector_classification_revision (
-            revision_id VARCHAR PRIMARY KEY,
-            listing_id VARCHAR NOT NULL,
-            provider VARCHAR NOT NULL,
-            prior_payload_hash VARCHAR,
-            next_payload_hash VARCHAR NOT NULL,
-            sector_revision VARCHAR NOT NULL,
-            revision_kind VARCHAR NOT NULL,
-            retrieved_at TIMESTAMP NOT NULL
-        )
-        """
-    )
-    # A reclassification's Sectors and the session it takes effect from; a row
-    # written before the forward rule keeps them NULL and stays in the backfill.
-    for definition in (
-        "prior_sector_name VARCHAR",
-        "sector_name VARCHAR",
-        "effective_session DATE",
-    ):
-        connection.execute(
-            f"ALTER TABLE sector_classification_revision ADD COLUMN IF NOT EXISTS {definition}"
-        )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS sector_reference_receipt (
-            receipt_hash VARCHAR PRIMARY KEY,
-            manifest_revision VARCHAR NOT NULL,
-            sector_revision VARCHAR NOT NULL,
-            listing_count INTEGER NOT NULL,
-            status VARCHAR NOT NULL,
-            cursor_listing_id VARCHAR,
-            observed_at TIMESTAMP NOT NULL
-        )
-        """
-    )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS sector_reference_progress (
-            manifest_revision VARCHAR PRIMARY KEY,
-            cursor_listing_id VARCHAR,
-            status VARCHAR NOT NULL,
-            deferred_retry_id VARCHAR,
-            retry_after_at TIMESTAMP,
-            failure_code VARCHAR,
-            observed_workers INTEGER,
-            next_workers INTEGER,
-            transport_policy_hash VARCHAR,
-            updated_at TIMESTAMP NOT NULL
-        )
-        """
-    )
-    for definition in (
-        "failure_code VARCHAR",
-        "observed_workers INTEGER",
-        "next_workers INTEGER",
-        "transport_policy_hash VARCHAR",
-    ):
-        connection.execute(
-            f"ALTER TABLE sector_reference_progress ADD COLUMN IF NOT EXISTS {definition}"
-        )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS sector_reference_staging (
-            manifest_revision VARCHAR NOT NULL,
-            listing_id VARCHAR NOT NULL,
-            provider VARCHAR NOT NULL,
-            provider_symbol VARCHAR NOT NULL,
-            sector_name VARCHAR NOT NULL,
-            sector_key VARCHAR,
-            payload_hash VARCHAR NOT NULL,
-            evidence_hash VARCHAR NOT NULL,
-            retrieved_at TIMESTAMP NOT NULL,
-            PRIMARY KEY (manifest_revision, listing_id)
         )
         """
     )
@@ -2223,7 +2078,7 @@ def ensure_market_schema(connection: duckdb.DuckDBPyConnection) -> None:
 
 def declare_market_store(connection: Any) -> None:
     """Declare every table a market store may hold, as a restored one needs them: those
-    `MarketDataRepository.bootstrap` makes, the version index, and three made at their first row.
+    `MarketDataRepository.bootstrap` makes, the version index, and two made at their first row.
 
     Args:
         connection: Writable connection to the store, which may be empty.
@@ -2233,7 +2088,6 @@ def declare_market_store(connection: Any) -> None:
     ensure_market_schema(connection)
     connection.execute(_SOURCE_OBSERVATION_TABLE)
     connection.execute(_WAITING_LIST_TABLE)
-    declare_rebases(connection)
 
 
 def market_format(connection: Any) -> str | None:
@@ -3996,15 +3850,13 @@ class MarketDataRepository(WorkspaceRepository):
                 """,
                 [run[0]],
             ).fetchnumpy()
-            quality_reason_rows = connection.execute(
-                """
-                SELECT reasons_json, count(*) AS listings
-                FROM current_universe_quality_admission
-                WHERE onboarding_id = ? AND eligible = FALSE
-                GROUP BY reasons_json ORDER BY min(listing_id)
-                """,
-                [run[0]],
-            ).fetchnumpy()
+            with own_records.placed(
+                connection, self.path, own_records.QUALITY, "onboarding_id = ?", [run[0]]
+            ) as measures:
+                quality_reason_rows = connection.execute(
+                    f"SELECT reasons_json, count(*) AS listings FROM {measures}"
+                    " WHERE NOT eligible GROUP BY reasons_json ORDER BY min(listing_id)"
+                ).fetchnumpy()
         finally:
             connection.close()
         state_counts = dict(
@@ -4262,6 +4114,7 @@ class MarketDataRepository(WorkspaceRepository):
             if result.rowcount != len(units):
                 raise ValueError("onboarding listing does not exist")
 
+    @market_update(lambda self: self)
     def record_current_universe_quality_admission(
         self,
         admissions: Sequence[CurrentUniverseQualityAdmission],
@@ -4282,42 +4135,20 @@ class MarketDataRepository(WorkspaceRepository):
         ):
             raise ValueError("quality admissions recorded together share an onboarding and time")
         observed = _utc_naive(evaluated_at)
-        listing_ids = [item.listing_id for item in admissions]
         ineligible = [item for item in admissions if not item.eligible]
         connection = self._connect()
         try:
             with storage.transaction(connection):
-                connection.execute(
-                    """
-                INSERT INTO current_universe_quality_admission
-                SELECT ?, unnest(?::VARCHAR[]), unnest(?::BOOLEAN[]), unnest(?::BIGINT[]),
-                       unnest(?::BIGINT[]), unnest(?::BIGINT[]), unnest(?::DOUBLE[]),
-                       unnest(?::BIGINT[]), unnest(?::VARCHAR[]), ?
-                ON CONFLICT (onboarding_id, listing_id) DO UPDATE SET
-                    eligible = excluded.eligible,
-                    expected_sessions = excluded.expected_sessions,
-                    observed_sessions = excluded.observed_sessions,
-                    missing_sessions = excluded.missing_sessions,
-                    missing_ratio = excluded.missing_ratio,
-                    maximum_consecutive_gap = excluded.maximum_consecutive_gap,
-                    reasons_json = excluded.reasons_json,
-                    evaluated_at = excluded.evaluated_at
-                """,
-                    [
-                        onboarding_id,
-                        listing_ids,
-                        [item.eligible for item in admissions],
-                        [item.expected_sessions for item in admissions],
-                        [item.observed_sessions for item in admissions],
-                        [item.missing_sessions for item in admissions],
-                        [item.missing_ratio for item in admissions],
-                        [item.maximum_consecutive_gap for item in admissions],
-                        [
-                            json.dumps(tuple(item.reasons), separators=(",", ":"))
-                            for item in admissions
-                        ],
-                        observed,
-                    ],
+                own_records.record(
+                    connection,
+                    own_records.QUALITY,
+                    (
+                        {
+                            **{name: getattr(item, name) for name in _QUALITY_COLUMNS},
+                            "reasons_json": json.dumps(tuple(item.reasons), separators=(",", ":")),
+                        }
+                        for item in admissions
+                    ),
                 )
                 units: dict[str, tuple[str, str, str | None, date | None]] = {
                     item.listing_id: (
@@ -4351,18 +4182,11 @@ class MarketDataRepository(WorkspaceRepository):
         connection = self._connect(read_only=True)
         try:
             with (
+                own_records.placed(
+                    connection, self.path, own_records.QUALITY, "onboarding_id = ?", [onboarding_id]
+                ) as measures,
                 closing(
-                    connection.sql(
-                        """
-                SELECT onboarding_id, listing_id, eligible, expected_sessions,
-                       observed_sessions, missing_sessions, missing_ratio,
-                       maximum_consecutive_gap, reasons_json, evaluated_at
-                FROM current_universe_quality_admission
-                WHERE onboarding_id = ?
-                ORDER BY listing_id
-                """,
-                        params=[onboarding_id],
-                    )
+                    connection.sql(f"SELECT {_QUALITY_ROW} FROM {measures} ORDER BY listing_id")
                 ) as relation,
                 relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
             ):
@@ -4397,19 +4221,15 @@ class MarketDataRepository(WorkspaceRepository):
         """Return the newest deterministic ten-year qualification for one listing."""
         connection = self._connect(read_only=True)
         try:
-            row = storage.first(
-                connection.execute(
-                    """
-                SELECT onboarding_id, listing_id, eligible, expected_sessions,
-                       observed_sessions, missing_sessions, missing_ratio,
-                       maximum_consecutive_gap, reasons_json, evaluated_at
-                FROM current_universe_quality_admission
-                WHERE listing_id = ?
-                ORDER BY evaluated_at DESC, onboarding_id DESC LIMIT 1
-                """,
-                    [listing_id],
+            with own_records.placed(
+                connection, self.path, own_records.QUALITY, "listing_id = ?", [listing_id]
+            ) as measures:
+                row = storage.first(
+                    connection.execute(
+                        f"SELECT {_QUALITY_ROW} FROM {measures}"
+                        " ORDER BY evaluated_at DESC, onboarding_id DESC LIMIT 1"
+                    )
                 )
-            )
         finally:
             connection.close()
         if row is None:
@@ -4439,25 +4259,22 @@ class MarketDataRepository(WorkspaceRepository):
         requested = tuple(sorted(listing_ids))
         connection = self._connect(read_only=True)
         try:
-            with _market_records(
-                connection,
-                """
-                SELECT onboarding_id, listing_id, eligible, expected_sessions,
-                       observed_sessions, missing_sessions, missing_ratio,
-                       maximum_consecutive_gap, reasons_json, evaluated_at
-                FROM (
-                    SELECT *, row_number() OVER (
-                        PARTITION BY listing_id
-                        ORDER BY evaluated_at DESC, onboarding_id DESC
-                    ) AS newest
-                    FROM current_universe_quality_admission
-                    WHERE listing_id IN (SELECT unnest(?)) AND epoch_us(evaluated_at) <= ?
-                )
-                WHERE newest = 1
-                """,
-                [requested, cutoff_us],
-                _quality_admission,
-            ) as records:
+            with (
+                own_records.placed(
+                    connection,
+                    self.path,
+                    own_records.QUALITY,
+                    "listing_id IN (SELECT unnest(?::VARCHAR[])) AND epoch_us(evaluated_at) <= ?",
+                    [list(requested), cutoff_us],
+                ) as measures,
+                _market_records(
+                    connection,
+                    f"SELECT {_QUALITY_ROW} FROM {measures} QUALIFY row_number() OVER ("
+                    "PARTITION BY listing_id ORDER BY evaluated_at DESC, onboarding_id DESC) = 1",
+                    [],
+                    _quality_admission,
+                ) as records,
+            ):
                 admissions = {admission.listing_id: admission for admission in records}
         finally:
             connection.close()
@@ -5872,6 +5689,7 @@ class MarketDataRepository(WorkspaceRepository):
                 if any(count["corrected"] for count in counts):
                     changed, parameters = unrebased(
                         connection,
+                        self.path,
                         f"""
                     SELECT
                         s.item, s.listing_id, s.provider, s.session_date,
@@ -6817,7 +6635,7 @@ class MarketDataRepository(WorkspaceRepository):
             epoch=epoch,
             values=renewed_by_scope,
         )
-        if record_series_revisions(connection, revisions, observed_at):
+        if record_series_revisions(connection, self.path, revisions, observed_at):
             _ensure_market_journal(connection)
             _record_input_revision(connection)
         return made_all
@@ -6944,17 +6762,17 @@ class MarketDataRepository(WorkspaceRepository):
         connection = _connection or self._connect(read_only=True)
         try:
             with (
+                own_records.placed(
+                    connection,
+                    self.path,
+                    own_records.SERIES,
+                    "source_receipt_hash IN (SELECT unnest(?::VARCHAR[]))",
+                    [wanted],
+                ) as revisions,
                 closing(
                     connection.sql(
-                        f"""
-                SELECT {_REVISION_COLUMNS}
-                FROM provider_adjusted_series_revision
-                WHERE source_receipt_hash IN (SELECT unnest(?::VARCHAR[]))
-                QUALIFY row_number() OVER (
-                    PARTITION BY source_receipt_hash ORDER BY observed_at DESC
-                ) = 1
-                """,
-                        params=[wanted],
+                        f"SELECT {_REVISION_COLUMNS} FROM {revisions} QUALIFY row_number() OVER ("
+                        "PARTITION BY source_receipt_hash ORDER BY observed_at DESC) = 1"
                     )
                 ) as relation,
                 relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
@@ -6967,25 +6785,6 @@ class MarketDataRepository(WorkspaceRepository):
             if _connection is None:
                 connection.close()
 
-    def provider_adjusted_semantic_ledger(
-        self,
-    ) -> tuple[ProviderAdjustedSeriesRevision, ...]:
-        """Return the monotonic semantic revision ledger for frozen-label preparation."""
-        with (
-            self._connect(read_only=True) as connection,
-            closing(
-                connection.sql(
-                    f"""
-                SELECT {_REVISION_COLUMNS}
-                FROM provider_adjusted_series_revision
-                ORDER BY observed_at, receipt_hash
-                """
-                )
-            ) as relation,
-            relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
-        ):
-            return tuple(_read_market_records(reader, ProviderAdjustedSeriesRevision.read))
-
     def provider_adjusted_semantic_deltas_since(
         self,
         manifest: UniverseManifest,
@@ -6995,24 +6794,26 @@ class MarketDataRepository(WorkspaceRepository):
     ) -> tuple[ProviderAdjustedSeriesRevision, ...]:
         """Return manifest-scoped adjusted-return revisions after a verified panel prefix."""
         columns = ", ".join("revision." + c.strip() for c in _REVISION_COLUMNS.split(","))
+        since = [manifest.profile.provider, _utc_naive(observed_after), through]
         with (
             self._connect(read_only=True) as connection,
+            own_records.placed(
+                connection,
+                self.path,
+                own_records.SERIES,
+                "provider = ? AND observed_at > ? AND scope_start <= ?",
+                since,
+            ) as revisions,
             closing(
                 connection.sql(
                     f"""
                     SELECT {columns}
-                    FROM provider_adjusted_series_revision AS revision
+                    FROM {revisions} AS revision
                     JOIN universe_manifest_listing AS member USING (listing_id)
-                    WHERE member.manifest_id = ? AND revision.provider = ?
-                      AND revision.observed_at > ? AND revision.scope_start <= ?
+                    WHERE member.manifest_id = ?
                     ORDER BY revision.observed_at, revision.receipt_hash
                     """,
-                    params=[
-                        manifest.manifest_id,
-                        manifest.profile.provider,
-                        _utc_naive(observed_after),
-                        through,
-                    ],
+                    params=[manifest.manifest_id],
                 )
             ) as relation,
             relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
@@ -7050,7 +6851,7 @@ class MarketDataRepository(WorkspaceRepository):
                 """,
                 [manifest.manifest_id, manifest.profile.provider, after, through],
             )
-            rebases = ex_date_deltas(connection, manifest, after, through)
+            rebases = ex_date_deltas(connection, self.path, manifest, after, through)
         finally:
             connection.close()
         by_listing: dict[str, list[tuple[object, ...]]] = {}
@@ -8778,7 +8579,7 @@ class MarketDataRepository(WorkspaceRepository):
                     [listing_ids, through],
                 )
             )
-            rebased = watermark(connection, listing_ids)
+            rebased = watermark(connection, self.path, listing_ids)
             reapplied = market_snapshots.source_reapplications(connection, listing_ids, through)
         values = {
             "manifest_revision": manifest.revision_sha256,
@@ -8972,12 +8773,14 @@ class MarketDataRepository(WorkspaceRepository):
 
     def market_reference_raw_range(self, reference_id: str) -> tuple[date, date] | None:
         """Return a reference's raw coverage without exposing its listing identity."""
-        return self._session_range(
-            self._listings(
-                "SELECT listing_id FROM market_reference_current WHERE reference_id = ?",
-                [reference_id],
-            )
-        )
+        with (
+            self._connect(read_only=True) as connection,
+            own_records.placed(
+                connection, self.path, own_records.REFERENCE, "reference_id = ?", [reference_id]
+            ) as readings,
+        ):
+            listings = connection.execute(f"SELECT listing_id FROM {readings}").fetchnumpy()
+        return self._session_range(listings["listing_id"].tolist())
 
     def actions(
         self,
@@ -9233,13 +9036,17 @@ class MarketDataRepository(WorkspaceRepository):
         )
         connection = self._connect(read_only=True)
         try:
-            adjusted = connection.execute(
-                "SELECT listing_id, count(*) AS revisions, max(observed_at) AS last_observed "
-                "FROM provider_adjusted_series_revision "
-                "WHERE listing_id IN (SELECT unnest(?)) "
-                "GROUP BY listing_id ORDER BY listing_id",
-                [listing_ids],
-            ).fetchnumpy()
+            with own_records.placed(
+                connection,
+                self.path,
+                own_records.SERIES,
+                "listing_id IN (SELECT unnest(?::VARCHAR[]))",
+                [list(listing_ids)],
+            ) as changes:
+                adjusted = connection.execute(
+                    "SELECT listing_id, count(*) AS revisions, max(observed_at) AS last_observed"
+                    f" FROM {changes} GROUP BY listing_id ORDER BY listing_id"
+                ).fetchnumpy()
             revisions = list(
                 zip(
                     adjusted["listing_id"],

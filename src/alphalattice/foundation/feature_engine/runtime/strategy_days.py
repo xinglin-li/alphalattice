@@ -33,18 +33,16 @@ from alphalattice.foundation.feature_engine.runtime.file_lists import NamedList,
 from alphalattice.foundation.feature_engine.runtime.past_rows import (
     Builds,
     ReadAt,
-    SectorsAt,
     Written,
     builds,
     built_by,
     holds_rows,
     past_rows,
     rows_held,
-    sectors_at,
     written_since,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
-from alphalattice.foundation.market_data_ops.storage import world_reads
+from alphalattice.foundation.market_data_ops.storage import company_sectors, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.market_moments import MarketAt, markets_at
 from alphalattice.kernel.identity import identity_blake3, tagged_blake3
@@ -290,9 +288,9 @@ def _read(
     )
     if held is None:
         raise _not_kept()
-    # The market's own tables stay unbound: this reads the features and the sector journal alone.
+    sectors = company_sectors.at(market.path, listings, moments)
+    # The market's own tables stay unbound: this reads the features alone.
     with market.database.read_transaction(bind_relations=False) as connection:
-        sectors = sectors_at(connection, listings, moments)
         held_rows = holds_rows(connection)
     ready = (
         _Ready.of(run, at, sectors[run.known_us], manifest, listings)
@@ -331,7 +329,7 @@ class _Ready:
         cls,
         run: _Run,
         market: MarketAt,
-        sectors: SectorsAt,
+        sectors: company_sectors.SectorsAt,
         manifest: UniverseManifest,
         listings: Sequence[str],
     ) -> _Ready:
@@ -362,7 +360,7 @@ class _Ready:
                 code="strategy_days.no_factor_values",
             )
         ((_, sector),) = self.sectors.slices((day,))
-        named = tuple(sector.get(listing) for listing in order)
+        named = tuple(sector.get(listing) or None for listing in order)
         members = self.run.members
         across = isinstance(members, NamedList) and members.across
         last = bisect_right(self.run.scheduled, day)
@@ -625,17 +623,14 @@ def industries(workspace: Path, session: date, *, known_us: int) -> dict[str, st
     members = _members(market, workspace_manifest(market), (session,), known_us)
     names = members.members_by_session((session,))[session]
     ((_, named),) = sectors_over(workspace, names, known_us=known_us).slices((session,))
-    return {listing: named.get(listing) for listing in names}
+    return {listing: named.get(listing) or None for listing in names}
 
 
 def sectors_over(workspace: Path, listings: Sequence[str], *, known_us: int) -> SectorHistory:
     """The sector of each of `listings` on every session, as known at the moment; one of none is
     left out."""
-    with MarketDataRepository(workspace).database.read_transaction(
-        bind_relations=False
-    ) as connection:
-        sectors = sectors_at(connection, listings, (known_us,))[known_us]
-    return sectors.history(frozenset(listings))
+    sectors = company_sectors.at(MarketDataRepository(workspace).path, listings, (known_us,))
+    return sectors[known_us].history(frozenset(listings))
 
 
 def open_returns(

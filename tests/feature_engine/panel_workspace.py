@@ -415,12 +415,14 @@ class PanelWorkspace:
 
 @pytest.fixture
 def panel_machine(tmp_path: Path) -> Iterator[None]:
-    """Scope the Data writer to a test that builds Panel artifacts."""
+    """Scope the Data writer to a test that builds Panel artifacts, in `workspace` beside it."""
+    from alphalattice.foundation.data_layer import history
     from tests._support.surfaces_0210 import surface_history
 
     workspace = tmp_path / "panel-machine"
     workspace.mkdir()
     with surface_history(workspace):
+        history.workspace_on_log(tmp_path / "workspace", "workspace")
         yield
 
 

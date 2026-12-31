@@ -12,7 +12,7 @@ from typing import Final
 from alphalattice.capabilities.domain_contracts.project_layout import tool_command
 from alphalattice.interface.local_application.cli_contract import join, shell
 from alphalattice.interface.local_application.message_catalog import catalog_words
-from alphalattice.kernel.config import AGENT_HOSTS, longest_wait
+from alphalattice.kernel.config import agent_app, longest_wait
 
 COMMAND: Final = join(list(tool_command()), shell())
 RULE_WORDS: Final = {
@@ -296,9 +296,9 @@ ROUTE_END: Final = (
 
 def member_start(host: object) -> str:
     """Use the call the PM's app declares to start each seat with its own bundle."""
-    app = AGENT_HOSTS.get(str(host))
-    if app is None:
+    if host is None:
         return MEMBER_START
+    app = agent_app(host)
     if app.start_member is None:
         return HOLD_EVERY_SEAT
     call = (
@@ -325,7 +325,7 @@ def opens_with(host: object) -> str:
 def floor_wait(host: object) -> tuple[str, str]:
     """The seconds one wait on the floor may take in this app, and its own words for a wait
     where the route's do not already serve it."""
-    app = AGENT_HOSTS.get(str(host))
-    if app is None or str(host) in {"codex", "claude-code"}:
+    app = agent_app(host)
+    if host is None or app.behavior.first_use_launch_message:
         return "540", ""
     return str(longest_wait(host, 540)), f" {app.follow[0].upper()}{app.follow[1:]}."

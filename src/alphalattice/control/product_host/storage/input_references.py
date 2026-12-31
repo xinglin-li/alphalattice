@@ -542,9 +542,8 @@ class ResearchInputStorage:
         for binding_hash in sorted(current):
             bundle = read_factor_bundle(self.workspace, binding_hash, verify=False)
             artifacts = factor_input_paths(self.workspace, binding_hash)[1]
-            manifests = artifacts / "feature-panel/manifests"
-            name = f"{blake3_filename(bundle.panel_snapshot_hash)}.json"
-            panel = json.loads((manifests / name).read_text(encoding="utf-8"))
+            resolver = ArtifactResolver(artifacts)
+            panel = json.loads(resolver.panel_manifest_bytes(bundle.panel_snapshot_hash))
             estimates.append(
                 storage_input_estimate(
                     active_listing_count=int(panel["active_listing_count"]),

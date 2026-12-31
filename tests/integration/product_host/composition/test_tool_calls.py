@@ -681,8 +681,9 @@ def test_a_statement_names_the_symbols_that_stand_nowhere_and_fetches_none(
         (note,) = found["notes"]
         assert "symbol RKLB," in note and "`alphalattice data fetch RKLB`" in note
     staged = tmp_path / "data" / "staging" / "from.parquet"
+    alone = "SELECT day FROM price WHERE symbol = 'RKLB'"
     with pytest.raises(DataError, match="`alphalattice data fetch RKLB`"):  # a table begins so
-        history.read_table(statement=asked, to=staged, at_most=1000)
+        history.read_table(statement=alone, to=staged, at_most=1000)
     held = history.read_sql(statement="SELECT day FROM price WHERE symbol = 'KO' AND close > 1")
     assert held is not None and held["notes"] == []
     request = PortfolioResearchOperationRequest(

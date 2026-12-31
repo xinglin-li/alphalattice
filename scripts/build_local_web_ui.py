@@ -38,6 +38,7 @@ from alphalattice.capabilities.domain_contracts.page_frame import (  # noqa: E40
     TITLE_OPEN,
 )
 from alphalattice.interface.local_application.message_catalog import catalog_words, workbench_words  # noqa: E402
+from alphalattice.kernel.config import AGENT_HOSTS  # noqa: E402
 
 ASSETS = ROOT / "src/alphalattice/interface/local_application/assets"
 REPLACE_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8)
@@ -264,13 +265,30 @@ def labels_js() -> str:
     return f"const LABELS = {json.dumps(labels, ensure_ascii=False, separators=(',', ':'))};\n"
 
 
+def app_words() -> dict[str, dict[str, str | bool | tuple[str, ...]]]:
+    """Project the app titles and the session behaviors the Workbench displays."""
+    return {
+        host: {
+            "name": app.display_message or app.title,
+            "title": app.title,
+            "nativeAnswers": app.behavior.native_answers,
+            "helperSessions": app.behavior.helper_sessions,
+            "wake": app.supports_wake,
+            "aliases": app.behavior.producer_aliases,
+        }
+        for host, app in AGENT_HOSTS.items()
+    }
+
+
 def messages_js() -> str:
     """Project the id catalog; legacy English-keyed catalogs remain immutable."""
     words = workbench_words()
     one = catalog_words("one")
+    apps = json.dumps(app_words(), ensure_ascii=False)
     return (
         f"const MESSAGE_WORDS = Object.freeze({json.dumps(words, ensure_ascii=False)});\n"
         f"const MESSAGE_ONE = Object.freeze({json.dumps(one, ensure_ascii=False)});\n"
+        f"const AGENT_APPS = Object.freeze(Object.assign(Object.create(null), {apps}));\n"
     )
 
 

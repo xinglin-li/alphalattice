@@ -29,6 +29,7 @@ from alphalattice.foundation.feature_engine.producers.factors.session_liquidity 
 from alphalattice.foundation.feature_engine.producers.factors.session_observation import (
     session_observation_factor_specs,
 )
+from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.investment.alpha_research.experiments.development_contracts import (
     seal_current_contract,
@@ -277,12 +278,13 @@ def test_an_old_value_correction_rebuilds_what_it_touched_even_without_a_revisio
                 [OBSERVED_AT.replace(tzinfo=None), ids[3], previous.formation_sessions[-2]],
             )
         elif correction == "sector":
-            connection.execute(
-                "UPDATE sector_classification_current SET sector_name = "
-                "CASE WHEN sector_name = 'Energy' THEN 'Technology' ELSE 'Energy' END "
-                "WHERE listing_id = ?",
-                [ids[1]],
-            )
+            for table in ("sector_classification_current", "sector_classification_revision"):
+                connection.execute(
+                    f"UPDATE {table} SET sector_name = "
+                    "CASE WHEN sector_name = 'Energy' THEN 'Technology' ELSE 'Energy' END "
+                    "WHERE listing_id = ?",
+                    [ids[1]],
+                )
     # Each edit but the inserted action leaves the source identity as it was (no revision).
     assert (workspace_score_source_identity(daily_workspace) == old_identity) != (
         correction == "action"
@@ -533,10 +535,12 @@ def test_a_reference_adjusted_series_restated_keeps_the_kept_history_warm(daily_
     store = AlphaCurrentArtifactStore(daily_workspace / "artifacts")
     previous = _publish(store, _capture(daily_workspace, FIRST, WIDE[:1]))
     market = MarketDataRepository(daily_workspace)
+    feature_state = FeatureStateRepository(market.database, market_data=market)
     with market.database.transaction() as connection:
         connection.execute(
             "UPDATE provider_adjusted_close_current SET adjusted_close = adjusted_close * 1.001 "
-            "WHERE listing_id IN (SELECT listing_id FROM market_reference_current)"
+            "WHERE listing_id = ?",
+            [feature_state.market_reference()["listing_id"]],
         )
     history = store.load_workspace_observation_history(HISTORY_SCOPE)
     appended = _capture(daily_workspace, LAST, WIDE[:1], history)
@@ -701,7 +705,7 @@ def test_a_split_reaches_the_kept_history_the_frozen_read_and_the_next_day_as_st
         if noise:
             assert market.revision_count(listing) == revisions  # zero noisy-day bar revisions
         with market.database.read_transaction() as connection:
-            receipts = recorded(connection, (listing,))
+            receipts = recorded(connection, market.path, (listing,))
         assert len(receipts) == (1 if step < 3 else 2)
         with market.database.retain(read_only=True):
             history = store.load_workspace_observation_history(HISTORY_SCOPE)

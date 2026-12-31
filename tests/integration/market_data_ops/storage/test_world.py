@@ -42,7 +42,7 @@ from alphalattice.control.workspace_runtime.verified_facts import full_content_p
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.backup import relocate_catalog
 from alphalattice.foundation.data_layer.chain import digest as text_digest
-from alphalattice.foundation.data_layer.store import KNOWN
+from alphalattice.foundation.data_layer.store import KNOWN, stage
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
@@ -54,6 +54,7 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
 from alphalattice.foundation.market_data_ops.storage import (
+    company_sectors,
     coverage,
     market_snapshots,
     world,
@@ -887,13 +888,7 @@ def _workspaces_admitted_at_once_take_turns(store: MarketDataRepository, databas
     """A writer's attached rows have one name on the store's one connection: two workspaces'
     writers, each at its market tables and its sectors, wait for one another. Each runs inside a
     Task, which fails on a cursor or a statement it leaves open."""
-    with store.database.transaction() as connection:
-        for symbol in SYMBOLS:
-            digests = [fixture_digest(name) for name in "abc"]
-            connection.execute(
-                "INSERT INTO sector_classification_current VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [f"listing-{symbol.lower()}", "fixture", symbol, "Technology", None, *digests, NOW],
-            )
+    said = company_sectors.Answer("listing-aapl", "Technology", None, "AAPL", "payload", "evidence")
     release_workspace_database(database)
     second = database.parent.parent / "second"
     second.mkdir()
@@ -907,19 +902,19 @@ def _workspaces_admitted_at_once_take_turns(store: MarketDataRepository, databas
         with use_resource_lease(lease), task_resource_lifetime(strict=True):
             together.wait()
             market = world.admit(files[workspace_id], workspace_id)
-            sectors = world.admit_sectors(files[workspace_id], workspace_id)
-            read = world.sector_map(
-                ("listing-aapl",), session=DAYS[-1], cutoff_us=world_reads.LATEST
+            named = company_sectors.tell(
+                files[workspace_id], "fixture", [said], said_at=NOW, from_session={}
             )
+            read = company_sectors.at(files[workspace_id], [said.listing_id], [world_reads.LATEST])
             finish_task_resources(succeeded=True)
-        assert read == {"listing-aapl": "Technology"}
-        return market, sectors
+        assert read[world_reads.LATEST].current == {"listing-aapl": "Technology"}
+        return market, named
 
     with ThreadPoolExecutor(len(files)) as writers:
         done = dict(zip(files, writers.map(admit, files), strict=True))
     taken = [market["rows"].get("raw_bar", 0) for market, _ in done.values()]
     assert sorted(taken) == [0, len(DAYS) * len(SYMBOLS)]  # the same rows, held once
-    assert all(sectors is not None for _, sectors in done.values())
+    assert len({str(named) for _, named in done.values()}) == 1  # one answer, held once
 
 
 @pytest.mark.proves("market_data_ops.world_holds_the_workspace_market_tables")
@@ -1302,7 +1297,7 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
     seen = [lake.execute(read, (cutoff, aapl)).fetchone()[0] for cutoff in (known - 1, known)]
     assert first == {
         "rows": {"session": 14, "listing": 2, "provider_symbol": 6, "raw_bar": 8}
-        | {"corporate_action": 1}
+        | {"corporate_action": 1, "series_revision": 1}
     }
     assert again == {"rows": {}}
     assert differ == {"raw_bar": (0, 0, 8), "corporate_action": (0, 0, 1)} | {
@@ -1483,231 +1478,11 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
         == 2
     )
 
-    # Legacy sector classifications use the same listing ids and lag rule. A changed
-    # classification is visible only after its own admission, and a repeat adds nothing.
-    connection = store._connect()
-    try:
-        connection.execute(
-            "INSERT INTO sector_classification_current VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-                "listing-aapl",
-                "fixture",
-                "AAPL",
-                "Technology",
-                None,
-                fixture_digest("a"),
-                fixture_digest("b"),
-                fixture_digest("c"),
-                NOW,
-            ],
-        )
-        connection.execute(
-            "INSERT INTO sector_classification_current VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-                "listing-msft",
-                "fixture",
-                "MSFT",
-                "Technology",
-                None,
-                fixture_digest("a"),
-                fixture_digest("b"),
-                fixture_digest("c"),
-                NOW,
-            ],
-        )
-    finally:
-        connection.close()
-    sector = world.admit_sectors(database, "w1")
-    summary = _provider_summary("sector", ["fixture"])
-    assert summary["rows"] == sector["rows"]
-    assert world.admit_sectors(database, "w1") is None
-    if focus == "identity":
-        with store.database.transaction() as connection:
-            connection.execute(
-                "UPDATE sector_classification_current SET retrieved_at = ?",
-                [NOW + timedelta(hours=1)],
-            )
-        assert world.admit_sectors(database, "w1") == {"rows": {"sector": 0}}
-        [(marked,)] = history.store().log.read(
-            "SELECT json_extract(attrs, '$.marks') FROM event WHERE type = 'admission'"
-            " AND subject_id = 'w1' AND json_extract(attrs, '$.dataset') = 'sector'"
-            " ORDER BY seq DESC LIMIT 1"
-        )
-        observed = json.loads(marked)
-        assert observed["current"] != summary["marks"]["current"]
-        assert observed["revision"] == summary["marks"]["revision"]
-        assert world.admit_sectors(database, "w1") is None
-    from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-    from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
-        PanelClosureArtifactStore,
-    )
-    from alphalattice.foundation.feature_engine.panels.closure_contracts import durable_payload
-    from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
-        sector_history_as_of,
-    )
-    from tests.integration.feature_engine.test_sector_forward_rule import _map
-
-    artifacts = PanelClosureArtifactStore(ArtifactResolver(database.parent / "artifacts"))
-    old_map = _map(fixture_digest("1"), {"listing-aapl": "Technology"})
-    artifacts.publish_json(
-        category="sector-maps", content_hash=old_map.map_hash, payload=durable_payload(old_map)
-    )
-    connection = store._connect()
-    try:
-        connection.execute(
-            "UPDATE sector_classification_current SET sector_revision = ?", [fixture_digest("d")]
-        )
-        connection.execute(
-            "UPDATE sector_classification_current SET sector_name = ? WHERE listing_id = ?",
-            ["Energy", "listing-aapl"],
-        )
-    finally:
-        connection.close()
-    world.admit_sectors(database, "w1")
-    known = history.store().log.read(
-        "SELECT known_us FROM admission WHERE dataset = 'sector' ORDER BY admission_seq DESC"
-    )[0][0]
-    read = "SELECT sector_code FROM sector_asof(?) WHERE listing_id = ?"
-    assert [lake.execute(read, (cutoff, aapl)).fetchone()[0] for cutoff in (known - 1, known)] == [
-        "Technology",
-        "Energy",
-    ]
-    assert world.sector_map(("listing-aapl",), session=DAYS[1], cutoff_us=known - 1) == {
-        "listing-aapl": "Technology"
-    }
-    assert world.sector_map(("listing-aapl",), session=DAYS[1], cutoff_us=known) == {
-        "listing-aapl": "Energy"
-    }
-    from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
-
-    feature = FeatureStateRepository(store.database, market_data=store)
-    assert [
-        feature.sector_classifications(("listing-aapl",), cutoff_us=cutoff)
-        for cutoff in (known - 1, known)
-    ] == [{"listing-aapl": "Technology"}, {"listing-aapl": "Energy"}]
-    state = feature.current_sector_state(manifest, cutoff_us=known - 1)
-    assert state is not None and state.sector_revision == fixture_digest("d")
-    if focus == "identity":
-        assert state.sector_by_listing_id["listing-aapl"] == "Energy"
-    from alphalattice.foundation.feature_engine.panels.closure_source import (
-        PanelClosureSourceRepository,
-    )
-
-    source = PanelClosureSourceRepository(
-        database_path=database, resolver=ArtifactResolver(database.parent / "artifacts")
-    )
-    rows = source.read_sector_rows(listing_ids=("listing-aapl",), cutoff_us=known - 1)
-    if focus == "identity":
-        assert rows[0]["sector_name"] == "Energy" and rows[0]["sector_revision"] == fixture_digest(
-            "d"
-        )
-    assert dict(sector_history_as_of(artifacts, old_map.sector_revision)) == {
-        "listing-aapl": "Technology"
-    }
-    connection = store._connect()
-    try:
-        connection.execute(
-            "INSERT INTO sector_classification_revision (revision_id, listing_id, provider,"
-            " prior_payload_hash, next_payload_hash, sector_revision, revision_kind, retrieved_at,"
-            " prior_sector_name, sector_name, effective_session)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-                fixture_digest("d"),
-                "listing-aapl",
-                "fixture",
-                fixture_digest("a"),
-                fixture_digest("e"),
-                fixture_digest("f"),
-                "CORRECTED",
-                NOW + timedelta(days=1),
-                "Energy",
-                "Health Care",
-                DAYS[3],
-            ],
-        )
-        connection.execute(
-            "UPDATE sector_classification_current SET sector_name = ?", ["Health Care"]
-        )
-    finally:
-        connection.close()
-    world.admit_sectors(database, "w1")
-    cutoff = history.store().log.clock()
-    assert [world.sector_map(("listing-aapl",), session=day, cutoff_us=cutoff) for day in DAYS] == [
-        {"listing-aapl": "Energy"},
-        {"listing-aapl": "Energy"},
-        {"listing-aapl": "Energy"},
-        {"listing-aapl": "Health Care"},
-    ]
-    seen_world = []
-    real_map = world.sector_map
-
-    def tracked(*args, **kwargs):
-        seen_world.append(True)
-        return real_map(*args, **kwargs)
-
-    monkeypatch.setattr(world, "sector_map", tracked)
-    assert feature.sector_classifications(("listing-aapl",)) == {"listing-aapl": "Health Care"}
-    assert seen_world
-    connection = store._connect()
-    try:
-        connection.execute("CHECKPOINT")
-    finally:
-        connection.close()
-    other = database.parent.parent / "other"
-    other.mkdir()
-    shutil.copy2(database, other / database.name)
-    other_store = MarketDataRepository(other)
-    connection = other_store._connect()
-    try:
-        connection.execute(
-            "UPDATE sector_classification_current SET sector_name = ? WHERE listing_id = ?",
-            ["Energy", "listing-aapl"],
-        )
-        connection.execute(
-            "UPDATE sector_classification_revision SET sector_name = ? WHERE listing_id = ?",
-            ["Energy", "listing-aapl"],
-        )
-    finally:
-        connection.close()
-    history.workspace_on_log(other, "other", "w2", root=history.store().root)
-    world.admit_sectors(other_store.path, "w2")
-    assert real_map(("listing-aapl",), session=date.max, cutoff_us=world_reads.LATEST) == {
-        "listing-aapl": "Energy"
-    }
-    seen_world.clear()
-    if focus == "workspace":
-        # Another workspace's later classification is world's, which every read outside a
-        # writing stage takes.
-        assert feature.sector_classifications(("listing-aapl",)) == real_map(
-            ("listing-aapl",), session=date.max, cutoff_us=world_reads.LATEST
-        )
-        assert seen_world
-        with world_reads.reading(database) as served:
-            assert served is not None
-    connection = store._connect()
-    try:
-        connection.execute(
-            "UPDATE sector_classification_current SET sector_name = ?", ["Utilities"]
-        )
-    finally:
-        connection.close()
     port = history.store()
-    commit = port.commit
-    with monkeypatch.context() as dropped:
-        dropped.setattr(
-            port, "commit", lambda batch: commit(batch)._replace(dropped={"equal_time": 1})
-        )
-        world.admit_sectors(database, "w1")
-    seen_world.clear()
-    # every read outside a writing stage is world's, whatever its last sector admission dropped
-    assert feature.sector_classifications(("listing-aapl",)) == real_map(
-        ("listing-aapl",), session=date.max, cutoff_us=world_reads.LATEST
-    )
-    assert seen_world
     if focus == "identity":
         # Later world aliases cannot alter the old manifest's frozen listing facts.
         for provider, symbol in ((world.DISPLAY_ALIAS, "AAPL-NEW"), ("fixture", "AAPL.NEW")):
-            with world.stage(
+            with stage(
                 port.root,
                 "provider_symbol",
                 port.log.require_lineage("provider", provider),
@@ -1724,7 +1499,6 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
         import pyarrow as pa
 
         from alphalattice.foundation.data_layer.log import uuid7
-        from alphalattice.foundation.data_layer.store import stage
 
         calendar = port.log.require_lineage("provider", world.CALENDARS)
         market = lake.execute(
@@ -1834,7 +1608,8 @@ def _a_task_that_reads_the_store_leaves_no_cursor_open(manifest: UniverseManifes
     lease = ResourceLease(uuid.uuid4(), ResourceAmounts(cpu=1))
     with use_resource_lease(lease), task_resource_lifetime(strict=True):
         read = world.load_universe_manifest_revision(revision, latest, workspace_id="w1")
-        world.sector_map(("listing-aapl",), session=DAYS[1], cutoff_us=latest)
+        database = MarketDataRepository(history.store().root.parent / "workspace").path
+        company_sectors.at(database, ("listing-aapl",), [latest])
         finish_task_resources(succeeded=True)
     assert read.revision_sha256 == revision
 

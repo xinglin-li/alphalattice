@@ -51,10 +51,6 @@ from alphalattice.foundation.feature_engine.panels.closure_contracts import (
 from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
     sector_history_as_of,
 )
-from alphalattice.foundation.feature_engine.panels.sector_classification import (
-    classified,
-    named,
-)
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     WORKSPACE_DEFAULT_STRATEGY_PACKAGE_ID,
     OwnerCoverage,
@@ -583,15 +579,11 @@ def _execution_authority(
 ) -> tuple[CausalExecutionOutcomeDevelopmentReader, str, CausalExecutionOutcomeManifest]:
 
     reader = CausalExecutionOutcomeDevelopmentReader(artifact_root)
-    manifests: list[CausalExecutionOutcomeManifest] = []
-    root = artifact_root / "data-operations" / "execution-outcomes" / "manifests"
-    for path in sorted(root.glob("*.json")):
-        digest = blake3_from_filename(path.stem)
-        if digest is None:
-            raise ValueError("identity.blake3_digest_invalid")
-        value = reader.load_manifest(digest)
-        if set(listings).issubset(value.listing_ids):
-            manifests.append(value)
+    manifests = [
+        value
+        for value in reader.artifacts.documents("manifests", CausalExecutionOutcomeManifest)
+        if set(listings).issubset(value.listing_ids)
+    ]
     if not manifests:
         raise PortfolioResearchCompositionError(
             "portfolio_application.execution_outcome_authority_absent"
@@ -617,7 +609,7 @@ def _sector_lanes(
 
     if history.reclassifications:
         return sector_exposure_lanes(history, listings=listings, sessions=sessions)
-    entries = {value.listing_id: value for value in classified(classification)}
+    entries = {value.listing_id: value for value in classification.entries}
     return sector_exposure_lanes(
         {value: entries[value].sector_key or entries[value].sector_name for value in listings},
         listings=listings,
@@ -770,7 +762,7 @@ class SharedPortfolioInputResolver:
             )
         )
         risk_sessions = CausalRiskReturnReader(artifact_root).available_sessions(risk_surface)
-        classification = named(  # the risk producer's Sectors, through world
+        classification = (
             _sector_map(
                 artifact_root, manifest_revision=risk_surface.epoch.universe_manifest_revision
             )

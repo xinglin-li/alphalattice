@@ -24,7 +24,14 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     restored_and_unopened,
 )
 from alphalattice.kernel import storage
-from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare, override
+from alphalattice.kernel.config import (
+    DATA_ROOT_ENV,
+    Change,
+    agent_app,
+    data_root,
+    declare,
+    override,
+)
 from alphalattice.kernel.config import current as process_config
 
 if TYPE_CHECKING:
@@ -377,7 +384,7 @@ def _bind_workspace_data_root(
         )
 
         session = agent_session(environ)
-        if session is not None and session[0] == "codex":
+        if session is not None and agent_app(session[0]).behavior.workspace_binding:
             local = project_data_root(workspace, Path.cwd())
             if local is not None:
                 original = copied_from(local)
@@ -547,7 +554,7 @@ def _run(argv: list[str] | None, *, example: bool) -> int:
                             "install",
                             "--python",
                             sys.executable,
-                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.3.2",
+                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.3.3",
                         ]
                     ),
                     "interpreter": sys.executable

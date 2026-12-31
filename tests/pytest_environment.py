@@ -16,7 +16,7 @@ import time
 import traceback
 import types
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from shutil import copyfile
 from typing import TYPE_CHECKING, Any, TextIO
@@ -86,6 +86,29 @@ def owning(*roots: Path) -> Iterator[None]:
     finally:
         for root in roots:
             OWNED_ROOTS.remove(root)
+
+
+_REPLACED: list[tuple[Any, str, Any, Any]] = []
+
+
+def replace_for_good(owner: Any, name: str, kept: Any) -> None:
+    """From now on `owner.name` is `kept` for every test of this process but a unit test."""
+    if getattr(owner, name) is not kept:
+        _REPLACED.append((owner, name, getattr(owner, name), kept))
+        setattr(owner, name, kept)
+
+
+@contextmanager
+def as_shipped() -> Iterator[None]:
+    """The product as it is while a unit test runs, whichever tests ran here before it."""
+    aside = [*_REPLACED]
+    for owner, name, shipped, _ in reversed(aside):
+        setattr(owner, name, shipped)
+    try:
+        yield
+    finally:
+        for owner, name, _, kept in aside:
+            setattr(owner, name, kept)
 
 
 def _owned(path: Path, roots: list[Path]) -> bool:
@@ -433,6 +456,7 @@ def serve_apart(workspace: Path) -> Path:
         carry_knowledge_snapshots,
         carry_research_inputs,
     )
+    from tests._support.sector_tables import bring_apart
     from tests.workspace_maintenance.registries import carry_list_updates
 
     workspace.mkdir(parents=True, exist_ok=True)
@@ -441,6 +465,7 @@ def serve_apart(workspace: Path) -> Path:
     carry_arrays(workspace, workspace)
     carry_research_inputs(workspace, workspace)
     carry_knowledge_snapshots(workspace, workspace)
+    bring_apart(workspace, served_root(workspace))
     return served_root(workspace)
 
 
@@ -570,17 +595,22 @@ def carry_served_copy(workspace: Path, copy: Path) -> None:
 
 def _with_its_market_selections(copy: Path, source: Path, target: Path) -> None:
     """`copy` moved from `source` to `target` as a Host serving it there needs: the workspace
-    re-admitted (`world.carry_workspace`) and each binding it carries keeping its versions, carried
-    into `target`'s catalog (`world.carry_selection`)."""
+    re-admitted (`world.carry_workspace`), its sectors and own records with it, and each binding it
+    carries keeping its versions, carried into `target`'s catalog (`world.carry_selection`)."""
     from alphalattice.control.product_host.composition.research_workspace import (
         named_workspace_id,  # lazy: a golden copy's only
     )
     from alphalattice.foundation.data_layer import history
     from alphalattice.foundation.data_layer.inputs import CARRIED
     from alphalattice.foundation.market_data_ops.storage import world
+    from tests._support.sector_tables import bring_apart, write_back
 
-    if (copy / "market-data.duckdb").is_file():
-        world.carry_workspace(source, copy / "market-data.duckdb")
+    whose, database = str(named_workspace_id(copy)), copy / "market-data.duckdb"
+    if database.is_file():
+        with history.own_root(source):
+            write_back(database, whose)
+        world.carry_workspace(source, database)
+        bring_apart(copy, target)
     carried = copy / CARRIED
     bindings = [
         carried / digest.partition(":")[2]
@@ -591,10 +621,10 @@ def _with_its_market_selections(copy: Path, source: Path, target: Path) -> None:
     if not bindings:
         return
     with history.own_root(target):
-        history.open_history(str(named_workspace_id(copy)), copy.name, copy.resolve())
+        history.open_history(whose, copy.name, copy.resolve())
         try:
-            for database in bindings:
-                world.carry_selection(source, database)
+            for bound in bindings:
+                world.carry_selection(source, bound)
         finally:
             history.close_history()
 
@@ -768,6 +798,26 @@ def closure_on_log(workspace: Path) -> Path:
     return workspace
 
 
+def documents_on_log(workspace: Path, workspace_id: str) -> None:
+    """The documents of the Panels and outcomes a workspace's builders wrote in its folder, outside
+    a Host, put on the log this process holds as a start puts them: the Host then opens with no
+    upgrade to run."""
+    from alphalattice.control.product_host.upgrades.proof_documents_move import FOLDERS, MOVED
+    from alphalattice.foundation.data_layer import history
+    from alphalattice.foundation.data_layer.store_move import Moving
+
+    documents = [path for name in FOLDERS for path in (workspace / name).glob("*.json")]
+    if not documents:
+        return
+    store: Any = types.SimpleNamespace(root=history.data_root(), log=history.held())
+    with tempfile.TemporaryDirectory(dir=workspace) as laid:
+        moving = Moving(workspace_id, Path(laid), lambda: store, nullcontext, home=workspace)
+        MOVED.carry(moving)
+        MOVED.take(moving)
+    for path in documents:
+        path.unlink()
+
+
 _UNBUILT = pytest.StashKey[dict[str, str]]()
 
 
@@ -795,7 +845,7 @@ def _refuse_unbuilt(fixture: str, request: Any) -> None:
 def admitted(workspace: Path) -> Path:
     """`workspace`, a plain copy of a folder a Host served, admitted as a Host's open admits it
     (`history.move_carried`): what it carries goes onto this test's log, so a read outside a Host
-    sees the closure that Host kept."""
+    sees the closure and the Panel's documents that Host kept."""
     from alphalattice.control.product_host.composition.research_workspace import (
         named_workspace_id,
     )

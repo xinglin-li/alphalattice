@@ -238,7 +238,8 @@
     "src/alphalattice/control/product_host/storage/inventory.py": "COMPOSITION",
     "src/alphalattice/control/product_host/storage/plan_previews.py": "COMPOSITION",
     "src/alphalattice/control/product_host/storage/retention.py": "COMPOSITION",
-    "src/alphalattice/control/product_host/serving.py": {"kind": "COMPOSITION", "description": "Owns Serve policy and the Local Web Host process lifetime."}
+    "src/alphalattice/control/product_host/serving.py": {"kind": "COMPOSITION", "description": "Owns Serve policy and the Local Web Host process lifetime."},
+    "src/alphalattice/control/product_host/upgrades/proof_documents_move.py": {"kind": "COMPOSITION", "description": "Names the stores whose documents prove a workspace's Panels and outcomes, which go together from its folder onto the log."}
   },
   "note": "G2 (LAWS.md OW6): the Host's modules. DOMAIN ones the owner map moves to their owners and only go; a new module is registered here as COMPOSITION, or goes to its owner.",
   "schema": "alphalattice.playpen.registry.host-modules"

@@ -3255,13 +3255,13 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     assert enhanced.panel_parts == bundle.panel_parts
     assert not any("feature-panel/chunks" in path.as_posix() for path in staged_names)
     view = factor_input_paths(workspace, binding.binding_hash)[0]
-    kept = next((view / "artifacts/feature-panel/manifests").glob("*.json"))
+    kept = view / "artifacts/feature-panel/snapshot-lifecycle.json"
     twin = source / kept.relative_to(view)
     shared = twin.is_file() and twin.samefile(kept)
-    refusal = "feature panel manifest payload hash is invalid" if shared else "input_file_tampered"
+    refusal = "lifecycle projection hash is invalid" if shared else "input_file_tampered"
     poisoned = kept.read_bytes()
     changed = json.loads(poisoned)
-    changed["safe_summary"] = {}
+    changed["snapshots"] = []
     kept.write_text(json.dumps(changed), encoding="utf-8")
     try:
         # A body rewritten in place keeps its file's identity: the verification center's full
@@ -3587,11 +3587,7 @@ def test_a_capacity_block_reopens_the_same_study_only_after_capacity_is_restored
         # Restored capacity cannot authorize a changed input. The same confirmed
         # Task remains blocked until the exact input bytes are restored too.
         source = factor_input_paths(inputs, controls["input_binding_hash"])[0]
-        held = next(
-            p
-            for p in source.rglob("*.json")
-            if p.parent.name == "manifests" and p.parent.parent.name == "feature-panel"
-        )
+        held = source / "artifacts/feature-panel/snapshot-lifecycle.json"
         saved = held.read_bytes()
         try:
             # Rewritten in place, the input keeps its file's identity: the verification center's

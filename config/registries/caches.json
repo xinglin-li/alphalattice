@@ -78,6 +78,26 @@
       },
       "description": "Holds the installed entry points and each selected host's verified record."
     },
+    "src/alphalattice/foundation/data_layer/named_files.py::_named_by": {
+      "owner": "alphalattice.foundation.data_layer",
+      "defined_by": [
+        "src/alphalattice/foundation/data_layer/named_files.py::_named_by"
+      ],
+      "definition_line": 259,
+      "key": "The binding document's path, its write time and its size",
+      "dependency_coverage": "Yes: a document written again has another write time or size",
+      "invalidation_rule": "none needed: a binding's document is written once and never changed",
+      "size_bound": "32 entries, one a binding document",
+      "bound_scope": "per process",
+      "eviction": "LRU at capacity",
+      "safe_to_drop": "Yes: the document is read again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _named_by in its module"
+      },
+      "source_commit": "9d927cddb4ced7219a342fdbc99dd3bd836a0b9f",
+      "description": "Keeps which files a frozen input names, by their digests, so that each of its documents is found without reading the binding again."
+    },
     "src/alphalattice/foundation/data_layer/risk_history.py::<module>._covariance_orders::risk-covariance-order": {
       "owner": "alphalattice.foundation.data_layer",
       "defined_by": [
@@ -4107,25 +4127,43 @@
       "source_commit": "848bf761c2e46b31fc3b82e97490879e936083c5",
       "description": "Caches a comparison only for the recorded checksum and the same stamped launcher file."
     },
-    "src/alphalattice/foundation/feature_engine/panels/sector_classification.py::_names::world-sector-names-at-cutoff": {
-      "owner": "alphalattice.foundation.feature_engine",
+    "src/alphalattice/foundation/market_data_ops/storage/company_sectors.py::<module>._AT_ONE::sectors-at-one-moment": {
+      "owner": "alphalattice.foundation.market_data_ops",
       "defined_by": [
-        "src/alphalattice/foundation/feature_engine/panels/sector_classification.py::_names"
+        "src/alphalattice/foundation/market_data_ops/storage/company_sectors.py::_AT_ONE"
       ],
-      "definition_line": 92,
-      "key": "data root, listings tuple and known-time cutoff",
-      "dependency_coverage": "A known-time cut of world's Sector catalog never changes, so the cutoff and root decide it",
-      "invalidation_rule": "none; a known-time cut is immutable; LRU eviction at the bound",
-      "size_bound": "64 entries",
-      "bound_scope": "process entries",
-      "eviction": "LRU",
-      "safe_to_drop": "Yes: read world's Sector catalog again",
+      "definition_line": 274,
+      "key": "when the workspace's store and the machine's catalog were last written, the moment and the companies asked",
+      "dependency_coverage": "Yes: every table and event an answer is read from moves one part of the key",
+      "invalidation_rule": "another writing has another key; process end",
+      "size_bound": "8 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the sectors are read again",
       "location": {
         "scope": "process",
-        "path_expression": "In-memory _names in its module, instance, or call namespace"
+        "path_expression": "In-memory _AT_ONE in its module, instance, or call namespace"
       },
-      "source_commit": "31e9a25724876c3d7d0824970cb89203beb39bac",
-      "description": "Caches world's Sector names of a listings tuple as known at a cutoff, for the panels that classify by sector."
+      "description": "Keeps the sectors a page asked for as of one moment, so the next question on the same companies reads no store."
+    },
+    "src/alphalattice/foundation/market_data_ops/storage/sector_readings.py::<module>._IN_USE::sectors-in-use": {
+      "owner": "alphalattice.foundation.market_data_ops",
+      "defined_by": [
+        "src/alphalattice/foundation/market_data_ops/storage/sector_readings.py::_IN_USE"
+      ],
+      "definition_line": 182,
+      "key": "when the workspace's store and the machine's catalog were last written, the workspace's newest event of a list's sectors, and the companies asked",
+      "dependency_coverage": "Yes: every table and event an answer is read from moves one part of the key",
+      "invalidation_rule": "another writing has another key; process end",
+      "size_bound": "8 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the sectors are read again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _IN_USE in its module, instance, or call namespace"
+      },
+      "description": "Keeps the answer in use of each company of a list, so a page that names their sectors reads no store."
     },
     "src/alphalattice/interface/local_application/message_catalog.py::catalog_words::installed-message-words": {
       "owner": "alphalattice.interface.local_application",
@@ -4549,6 +4587,25 @@
         "path_expression": "In-memory lru_cache of kept_line"
       },
       "description": "Keeps, of each scorecard, the few figures a list of tries shows, since a list reads every try of the workspace at each visit."
+    },
+    "src/alphalattice/control/product_host/composition/company_name_display.py::<module>._NAMED::company-names": {
+      "owner": "alphalattice.control.product_host.composition",
+      "defined_by": [
+        "src/alphalattice/control/product_host/composition/company_name_display.py::_NAMED"
+      ],
+      "definition_line": 112,
+      "key": "workspace folder, when its stores and the machine's catalog were last written, and the hash of the register of issuers",
+      "dependency_coverage": "Yes: a list, a price or a name another workspace wrote moves the written times, and a new register its hash",
+      "invalidation_rule": "another writing or register has another key; process end",
+      "size_bound": "4 entries",
+      "bound_scope": "process",
+      "eviction": "LRU at the bound",
+      "safe_to_drop": "Yes: the names are read again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _NAMED in its module, instance, or call namespace"
+      },
+      "description": "Keeps what each company of a workspace is called, so a page names its companies from memory."
     },
     "src/alphalattice/control/product_host/composition/company_days.py::<module>._HELD::opened-company-days": {
       "owner": "alphalattice.control.product_host.composition",

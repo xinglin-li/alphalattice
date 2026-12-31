@@ -6,11 +6,7 @@ from collections.abc import Sequence
 from datetime import date
 from typing import TYPE_CHECKING
 
-from alphalattice.control.workspace_runtime.database import store_fingerprint
-from alphalattice.foundation.data_layer import history
-from alphalattice.kernel import storage
-
-from . import listing_quality, market_snapshots, world_reads
+from . import listing_quality, market_snapshots, own_records, world_reads
 
 if TYPE_CHECKING:
     from alphalattice.foundation.market_data_ops.sources.manifest import (
@@ -54,13 +50,8 @@ def written_names(
 
 
 def written(market: MarketDataRepository) -> tuple[object, ...]:
-    """What the market store and the Host's catalogue under it stand at, reading no row of either:
-    the same until one of them is written."""
-    if (port := history.store()) is None:
-        return str(store_fingerprint(market.path)), None
-    with storage.cursor(port.lake) as lake:  # pages ask at once, and one connection serves one call
-        newest = storage.first(lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()"))[0]
-    return str(store_fingerprint(market.path)), newest
+    """What the market store and the Host's catalogue under it stand at (`world_reads.written`)."""
+    return world_reads.written(market.path)
 
 
 def unqualified(
@@ -76,23 +67,24 @@ def unqualified(
             if market_snapshots.enabled(connection)
             else "SELECT NULL AS listing_id WHERE false"
         )
-        rows = connection.execute(
-            f"""
-            SELECT l.listing_id, l.display_symbol, l.listing_id IN (
-                {priced} UNION SELECT listing_id FROM {pending}
-            ) AS priced, (
-                SELECT arg_max(a.observed_sessions, a.evaluated_at)
-                FROM current_universe_quality_admission a WHERE a.listing_id = l.listing_id
-            ) AS observed, (
-                SELECT arg_max(o.as_of_session, a.evaluated_at)
-                FROM current_universe_quality_admission a
-                JOIN current_universe_onboarding o USING (onboarding_id)
-                WHERE a.listing_id = l.listing_id
-            ) AS through
-            FROM listing l WHERE l.market_profile_id = ?
-            """,
-            [market_profile_id],
-        ).fetchnumpy()
+        with own_records.placed(connection, market.path, own_records.QUALITY) as measures:
+            rows = connection.execute(
+                f"""
+                SELECT l.listing_id, l.display_symbol, l.listing_id IN (
+                    {priced} UNION SELECT listing_id FROM {pending}
+                ) AS priced, (
+                    SELECT arg_max(a.observed_sessions, a.evaluated_at)
+                    FROM {measures} a WHERE a.listing_id = l.listing_id
+                ) AS observed, (
+                    SELECT arg_max(o.as_of_session, a.evaluated_at)
+                    FROM {measures} a
+                    JOIN current_universe_onboarding o USING (onboarding_id)
+                    WHERE a.listing_id = l.listing_id
+                ) AS through
+                FROM listing l WHERE l.market_profile_id = ?
+                """,
+                [market_profile_id],
+            ).fetchnumpy()
     through = rows.pop("through").astype("datetime64[D]").tolist()
     listings, symbols, priced_ones, observed = (column.tolist() for column in rows.values())
     workspace_id = world_reads.workspace(market.path)

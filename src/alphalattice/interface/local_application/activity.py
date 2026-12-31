@@ -558,7 +558,7 @@ class OperationObserver(Protocol):
         ...
 
     def wake_readiness(
-        self, path: str | None = None, *, thread: str | None = None
+        self, path: str | None = None, *, thread: str | None = None, host: str | None = None
     ) -> dict[str, object]:
         """Whether this Host can deliver a Codex queue wake."""
         ...

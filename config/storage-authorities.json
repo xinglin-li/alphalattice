@@ -2,7 +2,9 @@
   "schema": "alphalattice.playpen.storage-authority-registry",
   "groups": [
     {
-      "tables": ["knowledge_lexical_terms"],
+      "tables": [
+        "knowledge_lexical_terms"
+      ],
       "database": "log connection temp schema",
       "semantic_role": "normalized term and position stream used to rebuild the native lexical view",
       "generation_model": "OPERATIONAL_PROJECTION",
@@ -12,7 +14,9 @@
       "artifact_relationship": "OPERATIONAL_PROJECTION"
     },
     {
-      "tables": ["passage_text"],
+      "tables": [
+        "passage_text"
+      ],
       "database": "an in-memory connection of the asking process",
       "semantic_role": "the words of the product's own declared texts, searched by a sentence",
       "generation_model": "OPERATIONAL_PROJECTION",
@@ -22,7 +26,9 @@
       "artifact_relationship": "OPERATIONAL_PROJECTION"
     },
     {
-      "tables": ["decision"],
+      "tables": [
+        "decision"
+      ],
       "database": "decisions.sqlite3",
       "semantic_role": "workspace decision questions, scoped person answers, and one-use approvals",
       "generation_model": "OPERATIONAL_PROJECTION",
@@ -89,9 +95,7 @@
     {
       "tables": [
         "bar_revision",
-        "corporate_action_revision",
-        "provider_adjusted_series_revision",
-        "raw_bar_rebase"
+        "corporate_action_revision"
       ],
       "database": "workspace",
       "semantic_role": "append-only semantic revision evidence",
@@ -131,7 +135,6 @@
     },
     {
       "tables": [
-        "current_universe_quality_admission",
         "universe_waiting_list"
       ],
       "database": "workspace",
@@ -200,13 +203,8 @@
     },
     {
       "tables": [
-        "market_reference_current",
-        "sector_classification_current",
         "feature_daily_revision",
-        "sector_classification_revision",
         "sector_panel_rebuild_requirement",
-        "sector_reference_progress",
-        "sector_reference_staging",
         "workspace_token_bucket"
       ],
       "database": "workspace",
@@ -332,8 +330,7 @@
     },
     {
       "tables": [
-        "feature_materialization_receipt",
-        "sector_reference_receipt"
+        "feature_materialization_receipt"
       ],
       "database": "workspace",
       "semantic_role": "durable Feature computation and reference receipts",
@@ -427,7 +424,10 @@
       "artifact_relationship": "NONE"
     },
     {
-      "tables": ["goal_direction_pending", "goal_end_pending"],
+      "tables": [
+        "goal_direction_pending",
+        "goal_end_pending"
+      ],
       "database": "log",
       "semantic_role": "private direction answers and closing session facts for one candidate Goal revision before publication",
       "generation_model": "SINGLE_CURRENT",

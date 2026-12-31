@@ -15,6 +15,7 @@ from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
 from alphalattice.control.data_platform.readiness import latest_settled_us_session
 from alphalattice.control.product_host.composition.company_name_display import (
     company_names,
+    former_names,
     listed_companies,
 )
 from alphalattice.control.product_host.composition.local_web_query import _optional
@@ -166,9 +167,8 @@ def _companies(
     aside is not, though it stands in the list in use."""
     issues, review = operations.data_issues, operations.review
     used = {one.symbol for one in list_used.listings}
-    names = company_names(
-        operations.workspace_session.workspace, None if review is None else review.registry
-    )
+    asked = operations.workspace_session.workspace, None if review is None else review.registry
+    names, former = company_names(*asked), former_names(*asked)
     aside = set_aside(issues.market, issues.panel, names, issues.clock().date())
     unqualified = coverage.unqualified(issues.market, _PROFILE)
     shown = dict(listed_companies(issues.market, review, names, language).values())
@@ -188,5 +188,8 @@ def _companies(
         return {"why": "prices" if code else "history"}
 
     return [
-        {"ticker": one, "name": shown.get(one, names[one]), **why(one)} for one in sorted(names)
+        {"ticker": one, "name": shown.get(one, names[one])}
+        | ({"former": former[one]} if one in former else {})
+        | why(one)
+        for one in sorted(names)
     ]

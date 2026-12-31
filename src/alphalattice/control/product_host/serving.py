@@ -99,7 +99,9 @@ from alphalattice.interface.local_application.web import (
 from alphalattice.kernel.config import (
     AGENT_HOSTS,
     DATA_ROOT_ENV,
+    TERMINAL_SETUP_APP,
     Change,
+    agent_app,
     consume_secret,
     data_root,
     declare,
@@ -531,13 +533,13 @@ def _sandboxed_start(
     if os.name != "nt":
         return None
     session = agent_session(process_config().public)
-    codex = session is not None and session[0] == "codex"
+    server_message = agent_app(session[0] if session else None).behavior.windows_server_start
     # Every Windows start reads its own token, whatever a launch key or the held marker says;
     # a Codex session's own start is refused even with a token that reads clean.
-    if not spawn.sandboxed_token() and (not codex or held or serving):
+    if not spawn.sandboxed_token() and (not server_message or held or serving):
         return None
     workspace, root = str(arguments.workspace.resolve()), str(data_root().resolve())
-    if not codex and not held:  # only Codex's own server starts a held Host
+    if not server_message and not held:
         return _refusal(
             HOST_IN_AGENT_SANDBOX,
             str(worded("host.start.agent_sandbox")),
@@ -559,7 +561,7 @@ def _sandboxed_start(
         tool_arguments["resident"] = True
     if arguments.no_resident:
         tool_arguments["no_resident"] = True
-    message_id = "host.start.codex_mcp"
+    message_id = server_message or agent_app(TERMINAL_SETUP_APP).behavior.windows_server_start
     return _refusal(
         HOST_IN_AGENT_SANDBOX,
         str(worded(message_id)),

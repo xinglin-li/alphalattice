@@ -64,6 +64,7 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
     operation_schema,
+    wake_vendor,
 )
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
@@ -521,12 +522,17 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
             # The Task's journal holds the wake after the client's turn ends.
             assert request.task_id is not None
             assert request.wake_thread is not None and request.wake_read is not None
+            try:
+                vendor = wake_vendor(REQUEST_PROVENANCE.get(), request.wake_thread)
+            except ValueError:
+                return refused("local_client.codex_queue_unavailable")
             return register_wake(
                 self.workspace_session.task_control_registry,
                 (request.task_id, request.wake_thread, request.wake_read),
                 observed_at=self.dispatcher.clock(),
                 observer=self.observer,
                 codex_path=request.wake_codex_path,
+                vendor=vendor,
                 awaited_request=request.awaited_request,
             )
         if operation not in {"ACTIVITY_LIST", "ACTIVITY_RECENT", "EVENT_DECLARE"}:

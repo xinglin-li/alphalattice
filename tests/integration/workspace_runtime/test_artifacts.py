@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import pyarrow as pa
@@ -15,8 +18,14 @@ from alphalattice.control.workspace_runtime.artifacts import (
     ArtifactDescriptor,
     ArtifactResolver,
     artifact_metadata_hash,
+    feature_panel_manifest_identity,
 )
-from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
+from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.named_files import MANIFEST
+from alphalattice.foundation.data_layer.panel_storage import (
+    PanelArtifactResolver,
+    panel_manifest_hashes,
+)
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.surfaces_0210 import keep_legacy_panel_part
@@ -195,3 +204,65 @@ def test_a_sealed_panel_method_follows_only_its_recorded_successors(
     else:
         assert resolver.load_panel_preprocessing_marker(HASH) == original
     assert path.read_bytes() == sealed
+
+
+def _workspace(folder: Path) -> Path:
+    """A registered workspace with nothing in it, whose documents therefore stand on the log."""
+    folder.mkdir()
+    (folder / MANIFEST).write_text("{}", encoding="utf-8")
+    place = {"folder": str(folder.resolve()), "name": folder.name}
+    history.held().record("workspace.created", ("workspace", folder.name), place)
+    return folder
+
+
+def _panel(artifacts: Path, label: str) -> str:
+    """One Panel's index and manifest, published as a build does, and its snapshot."""
+    resolver = PanelArtifactResolver(artifacts)
+    said = {"kind": "FeaturePanelManifest", "label": label, "chunks": []}
+    snapshot = feature_panel_manifest_identity(said, ensure_ascii=False)
+    index = {"panel_snapshot_hash": snapshot, "label": label}
+    identity = canonical_hash(index)
+    resolver.publish_feature_panel_semantic_index(
+        payload={**index, "index_hash": identity}, index_hash=identity
+    )
+    resolver.publish_feature_panel_manifest(
+        payload={**said, "snapshot_hash": snapshot}, snapshot_hash=snapshot
+    )
+    return snapshot
+
+
+def _labels(artifacts: Path, snapshot: str) -> tuple[object, ...]:
+    """What a study that opens the Panel reads of it, by its address and by its snapshot."""
+    resolver = PanelArtifactResolver(artifacts)
+    manifest = resolver.load_feature_panel_manifest(resolver.feature_panel_manifest_uri(snapshot))
+    index = resolver.find_feature_panel_semantic_index(panel_snapshot_hash=snapshot)
+    return manifest["label"], index and index[0]["label"]
+
+
+@pytest.mark.proves("workspace_runtime.a_panels_documents_stand_while_another_is_published")
+def test_a_study_reads_its_panel_the_same_while_an_update_publishes_others(tmp_path: Path) -> None:
+    """Two builds of one Panel and a build of another at once: each stands whole, what is the same
+    is kept once, and the Panel in use reads the same all the while and after."""
+    artifacts, over = _workspace(tmp_path / "one") / "artifacts", threading.Event()
+    used = _panel(artifacts, "in use")
+
+    def study() -> set[tuple[object, ...]]:
+        seen = {_labels(artifacts, used)}
+        while not over.is_set():
+            seen.add(_labels(artifacts, used))
+        return seen | {_labels(artifacts, used)}
+
+    with ThreadPoolExecutor(4) as pool:
+        reading = pool.submit(study)
+        try:
+            first, again, other = pool.map(partial(_panel, artifacts), ("next", "next", "other"))
+        finally:
+            over.set()
+        assert reading.result() == {("in use", "in use")}
+    assert first == again != other
+    assert [_labels(artifacts, one) for one in (first, other)] == [("next",) * 2, ("other",) * 2]
+    assert panel_manifest_hashes(PanelArtifactResolver(artifacts)) == {used, first, other}
+    ((kept, bodies),) = history.held().read(
+        "SELECT count(*), count(DISTINCT content_digest) FROM artifact"
+    )
+    assert kept == bodies == 6 and not (artifacts / "feature-panel").exists()

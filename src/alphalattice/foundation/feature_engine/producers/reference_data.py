@@ -558,24 +558,9 @@ class SectorRefreshStager:
             mutation_gate.run(
                 store.save_sector_progress,
                 manifest_revision=self.manifest.revision_sha256,
-                cursor_listing_id=(
-                    str(payload["cursor_listing_id"]) if payload.get("cursor_listing_id") else None
-                ),
                 status=outcome.status.upper(),
-                deferred_retry_id=outcome.deferred_retry_id,
                 retry_after_at=outcome.retry_after_at,
                 failure_code=outcome.failure_code,
-                observed_workers=(
-                    int(payload["observed_workers"])
-                    if payload.get("observed_workers") is not None
-                    else None
-                ),
-                next_workers=(
-                    int(payload["next_workers"])
-                    if payload.get("next_workers") is not None
-                    else None
-                ),
-                transport_policy_hash=self.transport_policy.policy_hash,
                 observed_at=observed_at,
             )
             return outcome

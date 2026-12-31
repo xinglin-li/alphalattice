@@ -42,7 +42,6 @@ from alphalattice.foundation.feature_engine.runtime.past_rows import (
     Builds,
     builds,
     rows_held,
-    sectors_at,
 )
 from alphalattice.foundation.feature_engine.runtime.prices_then import moved_since
 from alphalattice.foundation.feature_engine.runtime.strategy_day_export import export_days
@@ -626,46 +625,6 @@ def test_an_early_close_ends_its_session_at_its_own_hour() -> None:
 
     assert closed == [(), (day,), (day,)]
     assert closed_sessions(date(2025, 11, 29), date(2025, 11, 30), known_us=us(moments[-1])) == ()
-
-
-@pytest.mark.proves("feature_engine.a_past_day_reads_as_it_was_known")
-def test_a_sector_is_the_one_known_then_and_in_force_that_day() -> None:
-    """A change known by the moment starts on its own session; one learned later is undone, a
-    name first classified later has no sector, and a change that kept no earlier sector is
-    refused."""
-    known, later, us_known = datetime(2026, 5, 1), datetime(2026, 7, 1), 1_780_000_000_000_000
-    with duckdb.connect() as store:
-        store.execute(
-            "CREATE TABLE sector_classification_current AS SELECT * FROM (VALUES"
-            " ('a', 'Energy'), ('b', 'Health'), ('c', 'Health'), ('d', 'Health'))"
-            " t(listing_id, sector_name)"
-        )
-        store.execute(
-            "CREATE TABLE sector_classification_revision (listing_id VARCHAR,"
-            " retrieved_at TIMESTAMP, revision_kind VARCHAR, prior_sector_name VARCHAR,"
-            " sector_name VARCHAR, effective_session DATE)"
-        )
-        store.executemany(
-            "INSERT INTO sector_classification_revision VALUES (?, ?, ?, ?, ?, ?)",
-            [
-                ("a", known, "CORRECTED", "Health", "Energy", date(2026, 5, 4)),
-                ("b", later, "CORRECTED", "Energy", "Health", date(2026, 7, 2)),
-                ("c", later, "INSERTED", None, "Health", None),
-            ],
-        )
-        sectors = sectors_at(store, ("a", "b", "c", "d"), [us_known])[us_known].history("abcd")
-        store.execute(
-            "INSERT INTO sector_classification_revision VALUES ('d', ?, 'CORRECTED', NULL,"
-            " 'Health', NULL)",
-            [later],
-        )
-        with pytest.raises(DataError) as refused:
-            sectors_at(store, ("d",), [us_known])[us_known].history("d")
-
-    ((_, before), (_, since)) = sectors.slices((date(2026, 5, 1), date(2026, 5, 4)))
-    assert dict(before) == {"a": "Health", "b": "Energy", "d": "Health"}
-    assert dict(since) == {"a": "Energy", "b": "Energy", "d": "Health"}
-    assert refused.value.failure.code == "strategy_days.sector_not_kept"
 
 
 def aug(day: int, hour: int, minute: int = 0) -> int:

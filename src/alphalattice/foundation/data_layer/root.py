@@ -48,11 +48,14 @@ from alphalattice.kernel.identity import FileDigestTrust, Sealed, SealingOutput,
 from alphalattice.kernel.resources import cpu_width
 from alphalattice.markets import MARKETS, market
 
-SCHEMA_VERSION: Final = 17
+SCHEMA_VERSION: Final = 18
+"""`PRAGMA user_version` of the databases this code creates. A change to any schema file, or to how
+world derives the rows a root holds, takes the next number, so a root an earlier build made is
+refused by name."""
+UNMOVED: Final = 17
+"""The number of a root no workspace of which has moved its own tables here: this code reads it as
+its own, and the releases before the move read no other: they would find a moved workspace empty."""
 _SQLITE_HEADER_BYTES: Final = 100
-"""`PRAGMA user_version` of the databases this code creates; it refuses any other. A change to
-any schema file, or to how world derives the rows a root holds, takes the next number, so a root
-an earlier build made is refused by name."""
 FOLDERS: Final = ("machine", "data", "blobs", "staging", "extensions")
 CATALOG_DEFERRED: Final = "catalog: deferred (ducklake extension absent)"
 SPEC_FIELDS: Final = {
@@ -220,8 +223,9 @@ def require_log_schema(
 ) -> None:
     """Refuse another log format before a writable open or attachment.
 
-    The user version is committed in the main database before the log is published and never
-    changes. Refuse an older header without letting SQLite create WAL sidecars in that root.
+    The user version is committed in the main database before the log is published, and changes
+    once, when the first workspace of a root made before the move moves (`mark_moved`). Refuse an
+    older header without letting SQLite create WAL sidecars in that root.
     When a writer is about to open, a current header is enough for that first check. The
     writer must check its live SQLite version before publishing or writing on its connection.
     A header whose version is unreadable still needs a read-only check before a writable open.
@@ -233,21 +237,54 @@ def require_log_schema(
         if len(header) == _SQLITE_HEADER_BYTES and header.startswith(b"SQLite format 3\0")
         else None
     )
-    if before_writer and found == SCHEMA_VERSION:
+    if before_writer and found in (UNMOVED, SCHEMA_VERSION):
         return
-    if found in (None, SCHEMA_VERSION):
+    if found in (None, UNMOVED, SCHEMA_VERSION):
         if connection is None:
             uri = sqlite_read_only_uri(path.absolute())
             with closing(sqlite3.connect(uri, uri=True)) as reader:
                 found = reader.execute("PRAGMA user_version").fetchone()[0]
         else:
             found = connection.execute("PRAGMA user_version").fetchone()[0]
-    if found != SCHEMA_VERSION:
+    if found not in (UNMOVED, SCHEMA_VERSION):
         raise DataError(
-            f"{path} is schema version {found}. This product reads version {SCHEMA_VERSION}. "
-            "Open it with the original release, or start a fresh data root to use this version.",
+            f"{path} is schema version {found}{_moved_by(path, found)}. This product reads versions"
+            f" {UNMOVED} and {SCHEMA_VERSION}. Open it with the original release, or start a fresh"
+            " data root to use this version.",
             code="data_layer.schema_mismatch",
         )
+
+
+def mark_moved(connection: sqlite3.Connection) -> None:
+    """Give a root the number the releases before the move refuse, inside the open transaction that
+    records its first workspace's switch, so neither stands without the other."""
+    (number,) = next(connection.execute("PRAGMA user_version"))
+    if number == UNMOVED:
+        connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
+def _moved_by(path: Path, found: int) -> str:
+    """The release that moved a root this one is too old for, and the backup made before it, as its
+    log tells them; nothing where it does not."""
+    if found < SCHEMA_VERSION:
+        return ""
+    try:
+        uri = sqlite_read_only_uri(path.absolute())
+        if not path.with_name(path.name + "-wal").exists():
+            uri += "&immutable=1"  # no process has it open: no file is made beside it
+        with closing(sqlite3.connect(uri, uri=True)) as reader:
+            rows = reader.execute(
+                "SELECT s.attrs ->> '$.release', b.attrs ->> '$.backups.machine.generation'"
+                " FROM event s JOIN event b ON b.subject_id = s.subject_id AND b.type = s.type"
+                " AND b.attrs ->> '$.kind' = 'started' WHERE s.type = 'upgrade.progress'"
+                " AND s.attrs ->> '$.kind' = 'switched' ORDER BY s.seq DESC, b.seq DESC LIMIT 1"
+            )
+            release, backup = next(rows, (None, None))
+    except sqlite3.Error:
+        return ""
+    if release is None or backup is None:
+        return ""
+    return f", moved by AlphaLattice {release}, whose backup from before it is at {backup}"
 
 
 def last_opened_folder(root: Path, workspace_id: str) -> str | None:

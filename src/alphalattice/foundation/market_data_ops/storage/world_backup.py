@@ -69,18 +69,30 @@ MEMBERS: Final = Path("held-state") / "members-world"
 """Where it leaves those of the companies that have left a list, which no store selects."""
 _ADMITTED: Final = "-admitted"
 """After a folder's name: the same folder once world has the rows, while it is being removed."""
-OWN: Final = ("listing_quality",)
+OWN: Final = (
+    "listing_quality",
+    "quality_measure",
+    "series_revision",
+    "price_rebase",
+    "reference_reading",
+)
 """The tables whose rows are each one workspace's own and name it. One of them stands in a backup
 where the workspace has a row of it; an earlier backup has none."""
+LATER: Final = ("company_sector", *OWN)
+"""Those the catalog makes at their first row, and no earlier backup holds."""
 CARRIED: Final = (
     "session",
     "listing",
     "provider_symbol",
     "raw_bar",
     "corporate_action",
-    "sector",
+    "company_sector",
     "universe_member",
     "listing_quality",
+    "quality_measure",
+    "series_revision",
+    "price_rebase",
+    "reference_reading",
 )
 """World's tables a workspace's prices stand in, in the order they are written back. A market has
 no row of its own here: a listing and a session name it."""
@@ -90,9 +102,13 @@ DATED: Final = (
     "provider_symbol",
     "raw_bar",
     "corporate_action",
-    "sector",
+    "company_sector",
     "universe_member",
     "listing_quality",
+    "quality_measure",
+    "series_revision",
+    "price_rebase",
+    "reference_reading",
     "superseded",
     "rewritten",
     "admission",
@@ -318,7 +334,7 @@ def _select(
         chosen["provider_symbol"] += (
             f" OR p.name IN {_ALIASES} AND r.listing_id IN (SELECT listing_id FROM held_company)"
         )
-        chosen["listing"] = chosen["sector"] = of_company
+        chosen["listing"] = chosen["company_sector"] = of_company
         chosen["universe_member"] = (
             "JOIN held_name u ON u.id = r.universe_id AND u.family = 'universe'"
             f"{of_company} AND (starts_with(u.name, '{LIST}')"
@@ -341,12 +357,12 @@ def _select(
                     params=[_CATALOG, table],
                 )
             )
-            if not columns:  # the catalog makes a workspace's own table at its first row
-                assert table in OWN
+            if not columns:  # the catalog makes the table at its first row
+                assert table in LATER
                 make(
                     f"held_{table}",
                     "SELECT NULL::UUID AS version_id, NULL::VARCHAR AS admission_id,"
-                    " NULL::TIMESTAMPTZ AS known_asof WHERE false",
+                    " NULL::TIMESTAMPTZ AS known_asof, NULL::VARCHAR AS scheme_id WHERE false",
                 )
                 continue
             make(
@@ -453,12 +469,12 @@ def _define(connection: Any, log: Any) -> None:
             "SELECT 'provider' AS family, provider_id AS name FROM held_raw_bar"
             " UNION SELECT 'provider', provider_id FROM held_corporate_action"
             " UNION SELECT 'provider', provider_id FROM held_provider_symbol"
-            " UNION SELECT 'sector_scheme', scheme_id FROM held_sector"
+            " UNION SELECT 'sector_scheme', scheme_id FROM held_company_sector"
             " UNION SELECT 'universe', universe_id FROM held_universe_member"
             + "".join(
                 f" UNION SELECT 'lag_rule', lag_rule FROM held_{table} WHERE lag_rule IS NOT NULL"
                 for table in CARRIED
-                if table not in ("session", *OWN)
+                if table not in ("session", *LATER)
             )
             + " ORDER BY ALL"
         )
@@ -544,7 +560,7 @@ def _parts(connection: Any) -> Iterator[Part]:
             f" *{dropped} FROM {source} ORDER BY ALL NULLS FIRST"
         )
         for part in _months(table, ordered):
-            if part.rows.num_rows or table not in OWN:
+            if part.rows.num_rows or table not in LATER:
                 yield part
 
 
@@ -608,8 +624,8 @@ def _files(folder: Path, table: str) -> list[Path]:
 
 
 def _has(folders: Sequence[Path], table: str) -> bool:
-    """Whether a restore left a file of the table: it leaves none of a workspace's own table that
-    had no row, or that the backup's product did not keep."""
+    """Whether a restore left a file of the table: it leaves none of a later table that had no row,
+    or that the backup's product did not keep."""
     return any(_files(folder, table) for folder in folders)
 
 
@@ -630,7 +646,7 @@ def _load(connection: Any, *folders: Path) -> None:
 
 def _load_one(connection: Any, folders: Sequence[Path], table: str) -> None:
     if not _has(folders, table):  # made before it was kept, or empty
-        if table in OWN:
+        if table in LATER:
             return
         assert table == "admission"
         connection.execute(
@@ -706,7 +722,7 @@ def _refuse_conflicts(lake: Any, log: Any, *folders: Path) -> None:
         {
             table: (_by_this_log(_rows(folders, table), ids, kinds), kinds)
             for table, kinds in columns.items()
-            if kinds and (table not in OWN or _has(folders, table))
+            if kinds and (table not in LATER or _has(folders, table))
         },
     )
 
@@ -726,12 +742,12 @@ def admit(workspace: Path, workspace_id: str) -> int | None:
     if port is None or not left:
         return None
     started = port.log.clock()
-    lacking = {table for table in OWN if not _has(tuple(left.values()), table)}
+    lacking = {table for table in LATER if not _has(tuple(left.values()), table)}
     own = "starts_with(r.universe_id, '{}/')".format(workspace_id.replace("'", "''"))
     with port.writing() as lake:
         with port.log.reading() as log:
             _refuse_conflicts(lake, log, *left.values())  # before the first table is carried
-        for table in OWN:
+        for table in LATER:
             if table not in lacking:
                 port.stand(table)
         try:

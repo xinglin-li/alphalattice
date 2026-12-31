@@ -40,7 +40,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     market_store,
 )
-from alphalattice.foundation.market_data_ops.storage.world import world_listing
+from alphalattice.foundation.market_data_ops.storage.listing_ids import world_listing
 from alphalattice.interface.local_application.failure_codes import public_failure
 
 if TYPE_CHECKING:

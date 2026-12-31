@@ -1071,7 +1071,7 @@
         "experiment"
       ],
       "semantic_role": "Expose the original Panel manifest after the Data admission lands",
-      "authority_owner": "data_layer.panel_storage.publish_panel_manifest_file",
+      "authority_owner": "data_layer.PanelArtifactResolver",
       "retention_owner": "data_layer",
       "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
       "artifact_relationship": "WRITTEN_BY_ITS_OWNER",

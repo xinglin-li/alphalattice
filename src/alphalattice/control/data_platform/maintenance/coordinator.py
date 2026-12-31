@@ -475,7 +475,6 @@ class WorkspaceMaintenanceCoordinator:
     feature_input: FeatureInputGovernanceService | None = None
     quality_evaluator: FeatureInputQualityEvaluator | None = None
     diagnose: DataEngineerDiagnoser | None = None
-    publish_adjusted_return_revision: Callable[[], object] | None = None
     recorded_data_confirmation: Callable[..., bool] | None = None
     agent_budget: AgentExecutionBudget = field(default_factory=AgentExecutionBudget)
     historical_revision_detection: str = "EVIDENCE_TRIGGERED_NO_PROVIDER_CHANGE_FEED"
@@ -3650,20 +3649,6 @@ class WorkspaceMaintenanceCoordinator:
         failure_cause: Mapping[str, object] | None = None,
         transport_workers: int | None = None,
     ) -> WorkspaceMaintenanceOutcome:
-        if (
-            change_set is not None
-            and not change_set.empty
-            and status in {MaintenanceStatus.COMPLETED, MaintenanceStatus.NOOP}
-            and self.publish_adjusted_return_revision is not None
-        ):
-            try:
-                self.publish_adjusted_return_revision()
-            except Exception:
-                phase = MaintenancePhase.MARKET_DATA
-                status = MaintenanceStatus.BLOCKED
-                retry_after_at = None
-                failure_code = "workspace_maintenance.adjusted_return_revision_projection_failed"
-                failure_cause = None
         self.registry.update(
             cycle_id,
             phase=phase,

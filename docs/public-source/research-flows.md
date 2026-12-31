@@ -1,5 +1,5 @@
 # Research dependencies and results
-Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
+Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
 State the question you want answered. A prepared workspace or installed strategy starts from its strategy controls; new Factor, Alpha, Risk or Portfolio exploration follows the dependencies below. The [research-agent guide](../../AGENTS.md#choose-the-path-by-intent) owns the steps your agent takes from `workspace show` and each answer's offered requests.
 
@@ -8,16 +8,16 @@ To study a roughly monthly holding period, set `factor.prediction_horizon_sessio
 to `21` in the declaration from `alphalattice study controls`. The report uses that
 horizon, accounts for overlapping returns and adjusts for the full factor family.
 
-```mermaid
-flowchart LR
-  I[Research input] --> F[Factor]
-  F --> C[Curation and handoff]
-  C --> A[Alpha]
-  I --> R[Risk]
-  A --> P[Portfolio]
-  R -->|when allocation reads Risk| P
-  P --> E[Evidence and CRO]
-```
+The studies follow one another, and each reads what the one before it published:
+
+1. **Research input:** the prices, members and sectors of the list, fixed for the study.
+2. **Factor:** which signals predicted the returns that followed.
+3. **Curation and handoff:** which of them go on, and why.
+4. **Alpha:** a model of the factors kept.
+5. **Portfolio:** holdings from the model's scores.
+6. **Evidence and CRO:** the holdings against their companies' filings.
+
+**Risk** reads the same input beside them. Portfolio reads Risk where its allocation asks for it.
 
 ## Before writing a research script
 
@@ -32,7 +32,7 @@ your script compared before presenting a result for a formal verdict.
 
 ## Choose the research question
 
-Use the Nasdaq-100 workspace for strategy-file tests. To start a factor or model study, open a new research workspace and ask for the S&P 500.
+A first use on the Nasdaq-100 covers that list alone. A new research workspace covers the S&P 500, the Nasdaq-100 and the Dow (DJIA) together.
 
 Preparation and updates can publish immutable inputs. Each study retains its input, evaluated sessions, decision cutoff, method and execution bounds; newer data does not revise an earlier result. Controls show completed prerequisites, gaps and offered choices. An available study is not automatically the selected one.
 
@@ -53,7 +53,7 @@ evidence and leaves the candidate outside the positive and development-admissibl
 An earlier sealed assessment can show the same direction in the former positive
 class with the reason `DIRECTIONALLY_POSITIVE_NOT_HOLM_CONFIRMED`.
 
-An activated agent model can be qualified with its declared family. Its current refit seals the state produced by its own adapter and binds the numerical configuration and projection. For kinds other than `LINEAR` and `TREE`, stability compares training error and the current scores' mean, spread and coverage with the development folds. An agent-projected tree is refused as `ALPHA_CURRENT_REFIT_AGENT_TREE_UNSUPPORTED` because tree diagnostics read the installed family. The [model extension path](extending.md#alpha-model-extension) describes its contract, sandbox and activation requirements.
+An activated agent model can be qualified with its declared family. Its current refit seals the state produced by its own adapter and binds the numerical configuration and projection. For kinds other than `LINEAR` and `TREE`, stability compares training error and the current scores' mean, spread and coverage with the development folds. An agent-projected tree is refused as `ALPHA_CURRENT_REFIT_AGENT_TREE_UNSUPPORTED`. The [model extension path](extending.md#alpha-model-extension) describes its contract, sandbox and activation requirements.
 
 Risk can run in parallel on the same input. An allocation that reads Risk requires a compatible completed study in `portfolio.risk_task_id`; the equal-weight tranche rule refuses that field. A report-only Risk link can describe an equal-weight book without recalculating its weights or claiming covariance-based sizing. Compare books on compatible support and read metric units with values.
 
@@ -61,8 +61,8 @@ Risk can run in parallel on the same input. An allocation that reads Risk requir
 
 Tell your agent what you want of research from now on, as in "stay away from
 the very volatile ones" or "look at small companies more". It keeps the sentence
-in your own words and says so in one line. Every later research is handed the
-newest five before anything else, whichever agent does it, and says at its end
+in your own words and says so in one line. Every later research is handed up to the
+newest five of your directions before anything else, fewer when its answer has no room for all five, whichever agent does it, and says at its end
 which it followed, or why not. Say that one no longer holds and your agent takes
 it back.
 
@@ -125,8 +125,8 @@ A new research starts with what earlier ones found. As your agent opens it, the
 answer hands over up to three earlier works nearest its question, those you
 dropped first, with your sentence, then those that failed: what each asked, what
 it taught, what it came to and the next steps it left open. They are earlier conclusions, never a reason for a strategy
-to pass. A research also ends with what it taught: one to three lessons, each
-with the tries it rests on, or that there was nothing new and why. Work that
+to pass. A research also ends with what it taught: the product asks for one to three lessons, each
+with the tries it rests on, or for why there was nothing new. Work that
 ended without a review is not found this way, and the answer counts it.
 
 To search by another sentence, use `experience recall` in the
@@ -151,12 +151,11 @@ entry of what is known takes the two halves of its name (`trap/best-of-many` is
 the kind `trap`), and `lookup` tells it beside that entry. The answer then
 names up to three earlier lessons about the same; `experience about` corrects
 what a lesson is about. A later goal records what it
-found of an earlier lesson with `experience weigh`: `holds`, `fails`, or `same`
-as one of its own. That counts once the later work has ended with its result,
-and only from a session of that work; until then it is kept and changes nothing.
-Until a later goal bears it out, a lesson is unverified; a brief relies on
-verified lessons, offers at most one unverified to test, and leaves out a
-broken one. Find saved experiences in `experience list` alongside
+found of an earlier lesson with `experience weigh`: whether a later lesson says the same (`same`) or stands apart after all (`apart`), and whether the lesson holds (`holds`) or fails (`fails`).
+That counts once the later work has ended with its result, and only from a session of that work; until then it is kept and changes nothing.
+Until a later goal bears it out, a lesson is unverified; a
+brief relies on verified lessons, offers at most one unverified to test, and
+leaves out a broken one. Find saved experiences in `experience list` alongside
 trials and notes. The list shows the reviewed subject, verdict, lessons,
 facts and whether those facts still stand. A Goal's `experience brief`
 reads its experiences before those of other Goals of the same kind and
@@ -248,7 +247,7 @@ A symbol outside your index lists can be fetched on demand. A price question suc
 when the workspace allows it. The answer reports the dates covered and any missing
 data. A SELECT reads stored data. Its `notes` can name a missing symbol and give the
 command to fetch it. `data fetch` requests ten years of daily prices from Yahoo for up
-to 20 US-listed symbols, including shares and ETFs:
+to 20 companies or funds:
 
 ```
 alphalattice data fetch RKLB
@@ -261,11 +260,10 @@ Yahoo has no price of a symbol, the answer says so.
 It needs the workspace's network, and asks you once where nobody has turned it on. What
 is here already is not asked for again, and a later fetch brings the days that are
 missing. No list, strategy or daily update reads these companies. When one of your
-index lists takes such a company in, the prices you fetched stand until the list has a
-price of its own for it, and the answer says so.
+index lists takes such a company in, the prices you fetched stay in their own store, apart from the list's prices.
 
 A price is in today's shares and stands under today's symbol. `total_return` holds
-dividends. The `close` excludes them. Each return starts at `since`, the previous observed bar's day.
+dividends. The `close` excludes them. Each return counts from `since`'s day: from that day's close, or from the last close before it when the day has none; a basis that runs open to open counts from the first open after it.
 An index list is known from the day your copy first saw
 it, and the answer says so. A statement it cannot answer is told what to change.
 Questions are answered one at a time, each within 20 seconds, 1 GB and an answer of
@@ -359,7 +357,7 @@ a CSV or Parquet file of yours, by its full path.
 | `transform` | `new`: a name and its formula, in the language factor files use. `left`: what is left of a `column` once the columns `of` are taken out, a day at a time, called `new`; `size`, the money traded over 21 days, and `beta` are worked out where asked for. `groups`: a `column` in `count` groups, called `new`. `join`: `columns` of another `table`, each from the day it was known. `after`: a list of how many sessions ahead, with `"less": "market"` to take SPY out. `known`: for a file's own columns, how many sessions after its day each was public; until it is said of one, nothing of the file is a signal |
 | `describe` | `columns`: how each is spread, and for one share where its last value stands among those before |
 | `check` | `columns` names what the question uses, or all columns if omitted. `expected` takes the same list, symbols or dated roster as `describe`. It checks expected rows, price gaps, open data issues, suspicious prices and the columns' timing. It takes no look at returns ahead. |
-| `sort` | `by` one signal or two crossed, the `outcome`, and how many `groups`. `beyond_our_factors` also says what is left of the signal once the factors held here are taken out; over the whole list that takes half a minute |
+| `sort` | `by` one signal or two crossed, the `outcome`, and how many `groups`. `beyond_our_factors` also says what is left of the signal once the factors held here are taken out |
 | `regress` | `on` a numeric signal, `beside` the controls, and the forward `outcome`. It compares daily cross-sectional slopes with and without the controls on the same usable rows. Read the number of omitted days, the slope's uncertainty and its threshold. |
 | `test` | `when` a condition holds, such as `rank(past) < 0.1`, and the `outcome`. Of 2 to 29 shares, `moves_first` with `total_return` says whether one's day tells anything of another's next |
 
@@ -422,9 +420,8 @@ what its review came to, or that it was not reviewed. Your own sentence, which
 the Workbench shows on this computer as the question, and when you first opened a work there, go
 into no report that is handed on. What an earlier version did not keep reads as not known.
 
-Work done before this version is in the list too. For the first moments after an
-upgrade a goal may stand as still being read, until its own record has been
-opened.
+Work done before this version is in the list too. For a while after an upgrade, a goal from
+before this version may show as still being read, until AlphaLattice has read its record.
 
 ## Read an installed strategy's book and positions
 

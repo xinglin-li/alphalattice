@@ -218,7 +218,7 @@ const LiveTeam = (() => {
     if (direct) return direct;
     const candidates = [...s.participants.values()].map((pt) => {
       const paths = new Set(pt.hooks.filter((h) => h.hookEvent === 'SubagentStart'
-        && h.subject.native_host === 'codex' && h.subject.native_session_id === s.id
+        && AGENT_APPS[h.subject.native_host]?.helperSessions && h.subject.native_session_id === s.id
         && h.subject.native_agent_path_basis === 'CODEX_SESSION_META'
         && (!Object.hasOwn(h.subject, 'native_spawn_role') || h.subject.native_spawn_role === h.role))
         .map((h) => h.subject.native_agent_path).filter(Boolean));
@@ -347,12 +347,12 @@ const LiveTeam = (() => {
   const acceptedAnswer = (e) => e.kind === 'message' && e.messageKind === 'answer' && e.channel === 'PRODUCT_ACCEPTED_ANSWER';
   const acceptedArtifact = (s, e) => acceptedAnswer(e) && e.availability === 'AVAILABLE' && e.actor && e.subject.authorship_basis === 'HOOK' && e.subject.submitted_by === s.id && HASH.test(e.subject.answer_reference || '') && HASH.test(e.subject.bundle_reference || '') && ['TASK_ADMISSION', 'PRODUCT_ACCEPTED_AT'].includes(e.timeKind);
   // A default relay is a candidate; its correlated product receipt verifies it.
-  const acceptedRelay = (s, e) => acceptedAnswer(e) && e.availability === 'AVAILABLE' && e.subject.authorship_basis === 'NOT_OBSERVED' && e.actor === s.id && e.role === 'research_lead' && e.subject.submitted_by === s.id && ['codex', 'claude-code'].includes(e.subject.native_host) && ['ALPHA', 'ANALYST', 'CRO', 'DATA', 'FACTOR', 'PORTFOLIO', 'RISK'].includes(e.subject.bundle_role) && HASH.test(e.subject.answer_reference || '') && HASH.test(e.subject.bundle_reference || '') && UUID.test(e.reference || '') && ['TASK_ADMISSION', 'PRODUCT_ACCEPTED_AT'].includes(e.timeKind);
+  const acceptedRelay = (s, e) => acceptedAnswer(e) && e.availability === 'AVAILABLE' && e.subject.authorship_basis === 'NOT_OBSERVED' && e.actor === s.id && e.role === 'research_lead' && e.subject.submitted_by === s.id && AGENT_APPS[e.subject.native_host]?.nativeAnswers && ['ALPHA', 'ANALYST', 'CRO', 'DATA', 'FACTOR', 'PORTFOLIO', 'RISK'].includes(e.subject.bundle_role) && HASH.test(e.subject.answer_reference || '') && HASH.test(e.subject.bundle_reference || '') && UUID.test(e.reference || '') && ['TASK_ADMISSION', 'PRODUCT_ACCEPTED_AT'].includes(e.timeKind);
   /* Sealed contributions open independently of native credit; manufacture no author, statement or lifecycle. */
   function productAcceptedAnswer(s, f) {
     const item = f?.item, p = item?.payload, sub = p?.subject;
     // ActivityItem has no stored envelope version; the selected owner checks it before content.
-    return Boolean(s && item?.schema_kind === 'ProductOperationObserved' && (item.schema_version == null || item.schema_version === 1) && item.source_kind === 'PRODUCT_OPERATION' && /^local-web:[0-9a-f]{32}$/.test(item.source_id || '') && item.authority === 'OPERATIONAL_ASSERTION' && item.availability === 'AVAILABLE' && p?.operation === 'AGENT_ANSWER_SUBMIT' && p.phase === 'RETURNED' && ['ACCEPTED', 'DONE'].includes(p.status) && sub?.agent_session === s.id && ['codex', 'claude-code'].includes(sub.agent_vendor) && UUID.test(sub.task_id || '') && item.task_id === p.task_id && p.task_id === sub.task_id && HASH.test(sub.answer_reference || '') && HASH.test(sub.bundle_reference || ''));
+    return Boolean(s && item?.schema_kind === 'ProductOperationObserved' && (item.schema_version == null || item.schema_version === 1) && item.source_kind === 'PRODUCT_OPERATION' && /^local-web:[0-9a-f]{32}$/.test(item.source_id || '') && item.authority === 'OPERATIONAL_ASSERTION' && item.availability === 'AVAILABLE' && p?.operation === 'AGENT_ANSWER_SUBMIT' && p.phase === 'RETURNED' && ['ACCEPTED', 'DONE'].includes(p.status) && sub?.agent_session === s.id && AGENT_APPS[sub.agent_vendor]?.nativeAnswers && UUID.test(sub.task_id || '') && item.task_id === p.task_id && p.task_id === sub.task_id && HASH.test(sub.answer_reference || '') && HASH.test(sub.bundle_reference || ''));
   }
   const readableAnswer = (s, m) => m?.item ? productAcceptedAnswer(s, m) : m && (acceptedArtifact(s, m) || acceptedRelay(s, m));
   const answerObservation = (m) => m?.item?.observation_id || m?.id;

@@ -1336,9 +1336,9 @@ class CurrentUniverseMaintenance:
         A restart after the bars' commit so still discloses them.
         """
         if connection is not None:
-            return recorded(connection, listing_ids, f"{self.maintenance_id}:")
+            return recorded(connection, self.store.path, listing_ids, f"{self.maintenance_id}:")
         with self.store.database.read_transaction() as read:
-            return recorded(read, listing_ids, f"{self.maintenance_id}:")
+            return recorded(read, self.store.path, listing_ids, f"{self.maintenance_id}:")
 
     def _price_action_sentinel(self, batch: SanitizedBatch) -> PriceActionIntegritySentinelReport:
         """Run the sentinels against the authority the Host qualified.

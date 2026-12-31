@@ -46,10 +46,8 @@ from alphalattice.interface.local_application.failure_codes import (
     safe_failure_code,
 )
 from alphalattice.interface.local_application.native_usage import (
-    HOST_CLAUDE_CODE,
     HOST_CODEX,
     ModelUsage,
-    claude_profile,
     codex_thread_spawn,
     native_configuration,
     native_profile,
@@ -57,6 +55,9 @@ from alphalattice.interface.local_application.native_usage import (
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import (
     AGENT_HOSTS,
+    LEGACY_BINDING_APP,
+    PROJECT_BINDING_FOLDER,
+    agent_app,
     project_declared,
 )
 from alphalattice.kernel.config import (
@@ -118,11 +119,14 @@ def command_readiness(command: list[str], *, timeout: int = 30) -> dict[str, Any
 
 
 def codex_command(
-    path: str | None = None, *, transport: QueueTransport | None = None
+    path: str | None = None,
+    *,
+    transport: QueueTransport | None = None,
+    host: str = LEGACY_BINDING_APP,
 ) -> tuple[str | None, str]:
     """An admitted client executable, otherwise this process's PATH."""
     if transport is None:
-        transport = native_profile(HOST_CODEX).queue_transport
+        transport = native_profile(host).queue_transport
     offered = None if not path else Path(path)
     if (
         offered is not None
@@ -135,9 +139,11 @@ def codex_command(
     return (None if found is None else str(Path(found).absolute())), "HOST_PATH"
 
 
-def codex_queue_readiness(path: str | None = None) -> dict[str, Any]:
+def codex_queue_readiness(
+    path: str | None = None, *, host: str = LEGACY_BINDING_APP
+) -> dict[str, Any]:
     """Whether this process can start the background queue the Host must deliver through."""
-    transport = native_profile(HOST_CODEX).queue_transport
+    transport = native_profile(host).queue_transport
     command, source = codex_command(path, transport=transport)
     return {
         **command_readiness([command or transport.executable, transport.verb, "--help"], timeout=5),
@@ -160,10 +166,10 @@ def first_line(stream: bytes | str | None) -> str | None:
 
 
 def codex_queue_reach(
-    thread: str, path: str | None = None, *, scratch_root: Path
+    thread: str, path: str | None = None, *, scratch_root: Path, host: str = LEGACY_BINDING_APP
 ) -> dict[str, Any]:
     """Prove that Codex can read this exact thread in the Host's Codex home."""
-    profile = native_profile(HOST_CODEX)
+    profile = native_profile(host)
     command, source = codex_command(path, transport=profile.queue_transport)
     result: dict[str, Any] = {
         "present": False,
@@ -316,7 +322,7 @@ class NativeResearchBinding:
     session_id: str
     workspace: Path
     roles: tuple[str, ...]
-    host: str = "codex"
+    host: str = LEGACY_BINDING_APP
     usage: str = "READ"
     observation_started_at: datetime | None = None
 
@@ -328,7 +334,7 @@ class NativeResearchBinding:
             raise NativeBridgeError("native_bridge.binding_invalid")
         _text(session_id, CORRELATION_CHARACTERS)
         key = tagged_blake3(identity_blake3(f"{host}\0{session_id}".encode()))
-        return project / ".codex" / BINDING_DIRECTORY / f"{blake3_filename(key)}.json"
+        return project / PROJECT_BINDING_FOLDER / BINDING_DIRECTORY / f"{blake3_filename(key)}.json"
 
     @classmethod
     def _read_path(cls, project: Path, path: Path) -> NativeResearchBinding | None:
@@ -377,8 +383,8 @@ class NativeResearchBinding:
         Diagnostics retain the bounded record key and typed code, never a guessed Session.
         Native session files are not discovered or read by this collection.
         """
-        paths = [project / ".codex" / BINDING_NAME]
-        directory = project / ".codex" / BINDING_DIRECTORY
+        paths = [project / PROJECT_BINDING_FOLDER / BINDING_NAME]
+        directory = project / PROJECT_BINDING_FOLDER / BINDING_DIRECTORY
         if directory.is_symlink() or (os.name == "nt" and directory.is_junction()):
             raise NativeBridgeError("native_bridge.binding_path_invalid")
         if directory.exists():
@@ -451,7 +457,7 @@ class NativeResearchBinding:
             return bindings[0] if bindings else None
         binding = cls._read_path(project, cls.slot_path(project, session))
         try:
-            legacy = cls._read_path(project, project / ".codex" / BINDING_NAME)
+            legacy = cls._read_path(project, project / PROJECT_BINDING_FOLDER / BINDING_NAME)
         except NativeBridgeError:
             if binding is None:
                 raise
@@ -467,7 +473,7 @@ class NativeResearchBinding:
         slot_path = self.slot_path(project, (self.host, self.session_id))
         if self._read_path(project, slot_path) == self:
             return slot_path
-        legacy_path = project / ".codex" / BINDING_NAME
+        legacy_path = project / PROJECT_BINDING_FOLDER / BINDING_NAME
         if self._read_path(project, legacy_path) != self:
             raise NativeBridgeError("native_bridge.binding_invalid")
         return legacy_path
@@ -494,7 +500,7 @@ class NativeResearchBinding:
                 "roles",
             }:
                 raise ValueError
-            host = _text(value.get("host", "codex"))
+            host = _text(value.get("host", LEGACY_BINDING_APP))
             if host not in HOSTS:
                 raise ValueError
             usage = _text(value.get("usage", "READ"))
@@ -564,8 +570,8 @@ class NativeResearchBinding:
                 raise NativeBridgeError("native_bridge.project_mismatch")
         folders = (configured,) if configured is not None else (start, *start.parents)
         for folder in folders:
-            path = folder / ".codex" / BINDING_NAME
-            directory = folder / ".codex" / BINDING_DIRECTORY
+            path = folder / PROJECT_BINDING_FOLDER / BINDING_NAME
+            directory = folder / PROJECT_BINDING_FOLDER / BINDING_DIRECTORY
             if path.is_symlink() or path.exists() or directory.is_symlink() or directory.exists():
                 binding = cls.read(folder, session=session)
                 if binding is not None:
@@ -603,10 +609,10 @@ class NativeResearchBinding:
             return False
         if thread == self.session_id:
             return True
-        if vendor != "codex" or self.usage == "OFF":
+        if not agent_app(vendor).behavior.helper_sessions or self.usage == "OFF":
             return False
         for _hop in range(SPAWN_HOPS):
-            spawn = codex_thread_spawn(thread)
+            spawn = codex_thread_spawn(thread, host=vendor)
             if spawn is None:
                 return False
             if spawn.parent_thread_id == self.session_id:
@@ -715,7 +721,7 @@ def _usage_content(
         subject["specialist_verified"] = str(usage["specialist_verified"]).lower()
         if usage["role"] and not usage["specialist_verified"]:
             subject["observed_role"] = usage["role"]
-        if usage["host"] == HOST_CODEX and usage["role"] in {None, "default"}:
+        if agent_app(usage["host"]).behavior.helper_sessions and usage["role"] in {None, "default"}:
             subject["spawned"] = "PLAIN_AGENT"  # its bundle's key names its role (`joined_members`)
     if usage["pin_differs"]:
         subject["pin_differs"] = ",".join(usage["pin_differs"])
@@ -1383,13 +1389,10 @@ def readiness(
     Returns:
         ``READY``, or ``REFUSED`` naming what is missing; research never waits on it.
     """
-    host = binding.host if binding is not None else host or "codex"
+    host = binding.host if binding is not None else agent_app(host).host_id
     missing: list[str] = []
     failure: str | None = None
-    profile = None
     try:
-        if host == HOST_CLAUDE_CODE:
-            profile = claude_profile()
         declared = session_project(project, host)
         if declared.resolve() != project.resolve():
             raise ValueError("native_bridge.project_mismatch")
@@ -1400,15 +1403,10 @@ def readiness(
             if isinstance(error, ValueError)
             else "native_bridge.configuration_path_invalid"
         )
-    declaration = failure is None
     if binding is None:
         missing.append("native_session_binding")
         failure = failure or "native_bridge.not_bound"
-    ready = (
-        profile.probe_ready(declaration=declaration, session_bound=binding is not None)
-        if profile is not None
-        else not missing
-    )
+    ready = not missing
     return {
         "status": "READY" if ready else "REFUSED",
         "failure_code": failure,
@@ -1831,7 +1829,10 @@ def setup_reading(
         return answer
     if session_binding(None, workspace, session):
         notice = binding_notice("BOUND_IN_WORKSPACE")
-    elif session[0] == "codex" and failure == "native_bridge.project_declaration_missing":
+    elif (
+        agent_app(session[0]).behavior.workspace_binding
+        and failure == "native_bridge.project_declaration_missing"
+    ):
         notice = first_request_binding()
     else:
         return answer

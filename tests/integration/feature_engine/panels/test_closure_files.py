@@ -13,14 +13,13 @@ import pytest
 from alphalattice.capabilities.domain_contracts import bounded_memo
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.data_layer import arrays, history, panel_storage
+from alphalattice.foundation.data_layer.named_files import FolderFiles, KeptFiles
 from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
 )
 from alphalattice.foundation.feature_engine.panels.closure_files import (
     CLOSURE,
-    FolderFiles,
-    KeptFiles,
     closure_upgrade_family,
 )
 from alphalattice.kernel.identity import blake3_filename, tagged_blake3

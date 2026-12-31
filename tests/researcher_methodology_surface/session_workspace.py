@@ -43,6 +43,7 @@ from devtools.evaluation.golden_workspaces import (
     verified_payload,
 )
 from tests import pytest_environment as environment
+from tests._support.sector_tables import bring_at_open, write_back
 from tests.pytest_environment import RUNNING_TEST, golden_runtime
 from tests.workspace_maintenance.registries import carry_list_updates, read_kept_workspaces
 
@@ -425,6 +426,7 @@ def carry_market(workspace: Path, root: Path) -> None:
 
     database = workspace / "market-data.duckdb"
     if database.is_file():
+        write_back(database)
         world.carry_workspace(root, database)
 
 
@@ -516,6 +518,7 @@ def copy_workspace(
     carry_arrays(Path(source), target)  # and its lanes
     carry_research_inputs(Path(source), target)
     carry_list_updates(Path(source), target)
+    bring_at_open()
     return target
 
 

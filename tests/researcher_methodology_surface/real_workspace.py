@@ -106,7 +106,7 @@ from devtools.architecture.structural import (
     kept_facts,
 )
 from devtools.evaluation.golden_workspaces import remove_tree
-from tests._support import development_universe, sufficient_universe
+from tests._support import development_universe, sector_tables, sufficient_universe
 from tests._support.surfaces_0210 import keep_legacy_panel_part, keep_risk_return, surface_history
 from tests.researcher_methodology_surface.golden_variants import (
     DEVELOPMENT_SYMBOLS,
@@ -502,6 +502,7 @@ def build_real_risk_workspace(
         )
         if not linked:
             shutil.copytree(golden / "workspace", workspace)
+            sector_tables.bring_at_open()
         (golden / "golden.json").touch()
     if linked:
         from tests.researcher_methodology_surface.session_workspace import (
@@ -529,6 +530,7 @@ def build_real_risk_workspace(
                     ),
                 )
                 shutil.copytree(golden / "workspace", target)
+                sector_tables.bring_at_open()
                 return current
 
         generation = hashlib.sha256(json.dumps(sidecar, sort_keys=True).encode()).hexdigest()
@@ -561,7 +563,8 @@ def session_fresh_seed(factory, symbols=SYMBOLS):
     from tests.researcher_methodology_surface.session_workspace import session_workspace
 
     def build(root: Path) -> dict:
-        record = build_real_risk_workspace(root, fresh=True, symbols=symbols)
+        with sector_tables.earlier_release():  # a copy is another folder, so another workspace
+            record = build_real_risk_workspace(root, fresh=True, symbols=symbols)
         key = _golden_key(record.feature_catalog, record.feature_kernels, symbols)
         return _sidecar(record, symbols, key)
 
@@ -693,7 +696,11 @@ _GOLDEN_ROOT = ROOT / "tmp" / "golden-workspaces"
 _GOLDEN_FORMAT = 2
 _GOLDEN_WAIT_SECONDS = 900.0
 _GOLDEN_KEEP_DAYS = 3
-_BUILDER_MODULES = (Path(__file__), Path(__file__).with_name("external_factor_method.py"))
+_BUILDER_MODULES = (
+    Path(__file__),
+    Path(__file__).with_name("external_factor_method.py"),
+    Path(sector_tables.__file__),
+)
 
 
 class GoldenWorkspaceError(RuntimeError):
@@ -1251,6 +1258,7 @@ def _materialize_golden(
         with (
             _checked_build_sources(),
             owning(building),
+            sector_tables.earlier_release(),  # as it is with no Host to keep them
             patch.object(
                 PanelArtifactResolver, "publish_feature_panel_chunk", keep_legacy_panel_part
             ),

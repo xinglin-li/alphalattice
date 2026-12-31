@@ -12,11 +12,12 @@ once its upgrade family has moved them; the files it wrote before stay where the
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
 import alphalattice.foundation.data_layer.arrays as arrays
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer.array_uses import DOCUMENT
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog
@@ -53,6 +54,14 @@ def read(root: Path, query: Read, workspace_id: str, name: str) -> bytes | None:
     kept file is a small document its reader decodes, and JSON decodes only bytes."""
     digest = digest_of(query, workspace_id, name)
     if digest is None:
+        return None
+    return arrays.read_packed(root, query, digest, packed_only=True).tobytes()
+
+
+def document(root: Path, query: Read, digest: str) -> bytes | None:
+    """The document its own digest names, proved, or None when the log never kept it: one that was
+    let go is refused by what it was (`array_uses.let_go`)."""
+    if arrays.profile(query, digest) is None:
         return None
     return arrays.read_packed(root, query, digest, packed_only=True).tobytes()
 
@@ -124,16 +133,32 @@ def keep(
     *,
     durable: bool = True,
     rewrite: bool = False,
+    also: Collection[str] = (),
 ) -> str:
-    """Keep `data` as the file `name`: its body once per digest, then its event, unless its newest
-    event already names these bytes. Returns the digest. Not `durable`, the caller flushes;
-    `rewrite` records the event even then, so this write is the file's newest (a move that
-    keeps a store's write order)."""
-    digest: str = arrays.keep_packed(
-        root, log, data, use=DOCUMENT, workspace=workspace_id, durable=durable
+    """Keep `data` as the file `name`, and under each name in `also`: its body once per digest and
+    the events that name it in one unit of the log, no event where a name's newest already is these
+    bytes. Returns the digest. Not `durable`, the caller flushes; `rewrite` records the events even
+    then, so this write is the file's newest (a move that keeps a store's write order)."""
+
+    def named(digest: str) -> None:
+        for one in (name, *also):
+            index(log, workspace_id, one, digest, rewrite=rewrite)
+
+    kept: str = arrays.keep_packed(
+        root, log, data, use=DOCUMENT, workspace=workspace_id, durable=durable, named=named
     )
-    index(log, workspace_id, name, digest, rewrite=rewrite)
-    return digest
+    return kept
+
+
+def adopt(log: HostLog, workspace_id: str, names: Collection[str], digest: str) -> None:
+    """Give a body the log keeps already, which nobody may hold yet, these names in the workspace,
+    which holds it from then on. The caller's unit makes them one."""
+    known = arrays.profile(log.read, digest)
+    if known is None or known["body_state"] != "present":
+        raise DataError(f"the document {digest} is not kept", code="data_layer.kept_file_missing")
+    arrays._hold(log, known["artifact_id"], workspace_id)
+    for name in names:
+        index(log, workspace_id, name, digest)
 
 
 def keep_set(

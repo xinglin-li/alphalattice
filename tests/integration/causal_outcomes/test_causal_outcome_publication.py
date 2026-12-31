@@ -32,6 +32,17 @@ import pytest
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.foundation.causal_outcomes.execution.artifacts import (
+    METHOD_BINDING_CATEGORY,
+    METHOD_SEAL_MARKER_CATEGORY,
+)
+from alphalattice.foundation.causal_outcomes.execution.contracts import (
+    CausalExecutionOutcomeReceipt,
+)
+from alphalattice.foundation.causal_outcomes.execution.methods import (
+    ExecutionOutcomeMethodBinding,
+    ExecutionOutcomeMethodSealMarker,
+)
 from alphalattice.foundation.causal_outcomes.execution.publication import (
     CausalExecutionOutcomePublisher,
     PublishedCausalExecutionOutcome,
@@ -314,8 +325,12 @@ def test_a_re_derived_snapshot_keeps_its_one_seal_and_reuses_exactly_afterwards(
     assert second.method_seal_marker == first.method_seal_marker
 
     reader = CausalExecutionOutcomeDevelopmentReader(workspace.artifact_root)
-    bindings = [b for b in reader.artifacts.method_bindings() if b.snapshot_hash == snapshot_hash]
-    seals = [s for s in reader.artifacts.method_seal_markers() if s.snapshot_hash == snapshot_hash]
+    documents = reader.artifacts.documents
+    held = documents(METHOD_BINDING_CATEGORY, ExecutionOutcomeMethodBinding)
+    bindings = [b for b in held if b.snapshot_hash == snapshot_hash]
+    seals = documents(
+        METHOD_SEAL_MARKER_CATEGORY, ExecutionOutcomeMethodSealMarker, about=snapshot_hash
+    )
     assert [b.binding_hash for b in bindings] == [first.method_binding.binding_hash]
     assert [s.seal_marker_hash for s in seals] == [first.method_seal_marker.seal_marker_hash]
     resolved = reader.resolve_method_seal(snapshot_hash)
@@ -324,7 +339,7 @@ def test_a_re_derived_snapshot_keeps_its_one_seal_and_reuses_exactly_afterwards(
     assert resolved.binding.binding_hash == first.method_binding.binding_hash
     receipts = sorted(
         (r.source_watermark_hash, r.action)
-        for r in reader.artifacts.receipts()
+        for r in documents("receipts", CausalExecutionOutcomeReceipt)
         if r.snapshot_hash == snapshot_hash
     )
     assert receipts == sorted(

@@ -1,5 +1,5 @@
 # Use the CLI
-Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
+Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
 Use `alphalattice <noun> <verb>`. Global `--workspace`, `--view`,
 `--goal` and `--lang` options work before the noun or after the action. Most
@@ -18,8 +18,7 @@ precedence. Other unbound Windows launches with a redirected sandbox profile ask
 for an explicit root and offer the ordinary user location if it can be identified.
 On Windows Codex, an explicit or implicit start is refused before launch and
 names the MCP tool `serve_workspace` and its arguments, described below. Once its
-Host is ready, retry the operation that triggered an implicit start. For an explicit `serve`, the readiness result completes
-startup. Offered commands use your safe launch prefix.
+Host is ready, retry the operation that triggered an implicit start. Offered commands use your safe launch prefix.
 A uvx line that carries a
 credential, such as a signed package URL, is never repeated: its offers name
 the environment's `alphalattice` instead. [Getting started](getting-started.md) covers installation;
@@ -37,8 +36,7 @@ permission. `--lang zh` changes detail wording with English fallback; codes,
 fields and authority stay unchanged.
 
 The [Command reference](commands.md) lists the commands from the operation table
-by help group. The CLI's top-level help also lists commands that select a
-workspace before contacting its Host.
+by help group. The CLI's top-level help also lists the common path and every help group.
 
 A research goal can declare its strategy search in the file passed to
 `goal open`. Set `search.versions` to the number of versions you intend to try,
@@ -60,7 +58,7 @@ Task available through `recovery show`. When `recovery run` hands the Task back
 to its worker, `previous_stop` gives the earlier failure code and its cause.
 
 If reading back an already published activation runs out of memory, its reply
-stays `ACTIVATED` and the first update answers separately. The
+stays `ACTIVATED`. The
 `manifest_readback` or `date_readback` field names the allocation refusal.
 
 ## Ask the product in a sentence
@@ -127,12 +125,12 @@ pass on. The strategy's own line is daily. A list that was cut says how much of 
 
 `alphalattice demo show` prints the example's research whole: what was asked, each version
 tried and why it was left, the conclusion and the lesson. An agent reads it as a model
-before a workspace's first research. It is never evidence.
+before a workspace's first research. It is no evidence for your own research.
 
 ## Background Host residency
 
 Since 0.2.10, a detached Host stops after 15 idle minutes when it has no work due.
-A person who clicks, types or scrolls in the Workbench keeps it. A page left open after
+An action in the Workbench that changes the workspace keeps it; a page that only reads does not. A page left open after
 its Host has stopped keeps what it showed, and says how to open the Workbench again.
 To keep a Host resident for one launch, run:
 
@@ -158,14 +156,13 @@ A start-capable command reuses the Host already serving this workspace on the
 current build. If a previous build's Host refuses to stop, the command reports
 the refusal. During shutdown, a command waits for the Host's writer lease even
 after discovery disappears. If the lease is still held at the deadline, the
-refusal says to retry after the Host releases it. If another workspace holds the
-data root, the command reports that Host and leaves it serving. Doctor,
-discovery, and Task follow only read an existing Host.
+refusal says to retry after the Host finishes stopping. If another workspace holds the
+data root, the command reports that Host and leaves it serving. A command that does not start a Host only reads an existing one.
 
 A resident Host releases its workspace database connections and workspace
 writer lease after two idle minutes and reopens them on the next request. It
 keeps its data-root lease while it serves. After thirty idle minutes
-or under memory pressure it also unloads models, retires extra workers, and
+or under memory pressure it also retires idle workers, and
 releases the history reader, verified-content cache and Evidence review runtime.
 They reopen or refill on their next use.
 Terminal-attached Hosts also trim by default and continue serving.
@@ -189,7 +186,6 @@ never what you typed there; the service keeps it in memory and writes it to no f
 strategy by its ID, or a strategy by its name, and add `--company NVDA` for a company it holds.
 The browser's Back button returns to where you were. While you are typing or a dialog is open, the
 page offers the record in one line at the top instead.
-
 ## MCP over stdio
 
 Configure your MCP client to launch the installed `alphalattice-mcp` command with
@@ -202,13 +198,12 @@ alphalattice-mcp --workspace /path/to/workspace
 
 The AlphaLattice plugin starts this server through uv, with nothing installed first. The
 server is connected at once: it lists its tools, and downloads and installs the release
-behind that answer. A call made meanwhile waits up to 45 seconds. If the release is still
+behind that answer. A call that gives no deadline and is made meanwhile waits up to 45 seconds. If the release is still
 on its way, the answer says how many MB have arrived and asks for the same call again. A
 download that fails is tried again while the session is open. A later session starts from
 uv's cache and needs no network. AlphaLattice's specialist subagents always send their
 routes through the CLI: a subagent working in the background cannot ask you to approve
-an MCP tool, so its call would be refused. One case differs: in a Codex session that may
-only read, a review's specialist hands its answer to `bundle_submit`, which needs no approval,
+an MCP tool, so its call would be refused. One case differs: in a Codex session, a review's specialist hands its answer to `bundle_submit`, which needs no approval,
 and the Host writes the answer file. In every app, the lead's own next steps of an open first
 use go through `wait_task`: `first-use prepare` run again, `strategy-book controls`,
 `strategy-book review` and `review continue`. That Codex session needs no approval for them.
@@ -218,7 +213,7 @@ local. A yes that only you can give, to the network, a data decision, a strategy
 a clearing of storage, is still yours: AlphaLattice refuses each from an agent that does not
 send your own words with it, by a tool as by a command.
 The Host takes them only from the session that leads the first use, for that first use's own
-review, until it closes or 24 hours pass; otherwise the answer gives the command, as a `run`.
+review.
 
 The server offers every app the same fifteen tools:
 
@@ -240,7 +235,7 @@ sends, and is refused what the line is refused. The next steps of an answer are 
 A call that names a `workspace` runs, waits and reads its answer back there. Each wait
 and request it makes ends within its `deadline_seconds`.
 What needs a terminal is refused with the line to type: setup, the Host's start outside Codex on
-Windows, `demo`, `script run`, `backup restore`, `plugin library`, `problem report`, a file the
+Windows, `demo`, `script run`, `backup restore`, `plugin library`, `problem report`, `tryout run`, a file the
 line reads or writes, and a wait of more than 540 seconds. The tools an earlier release listed,
 one for each command of a first use, are still answered.
 A question for the person is still
@@ -266,16 +261,14 @@ that first use is unfinished, starting a new workspace, here or with `serve`, st
 recorded one instead; the answer's `first_use` gives its date and the commands that resume
 it. Once it has completed, a start naming another is refused with the recorded workspace's
 start. `serve --new-research` starts separate research either way. `serve --use-this-copy`
-makes a copied folder the workspace in place of the one it was copied from, only on the
-person's yes. A release folder's
-declaration names the sha256 of its wheel and two runtime files: the server starts with
-the session, before any install, only from verified copies of those files, and its first
-start downloads their locked set behind its first answers, as the plugin's does. With a
-changed or missing file nothing is started, and each call is answered with the reason.
+makes a copied folder the workspace in place of the one it was copied from. Use it only when
+the person says yes. A release folder's declaration names its two runtime files and their
+sha256. Its first start downloads their locked set behind its first answers, as the plugin's does.
 First use from a release folder checks the release's own launcher. If the check fails,
 the reply names the launcher and the reason. The project's Codex settings make the first
 turn wait for the server. If Codex still lists no `serve_workspace`, it has not started
-the server: open a new session in the folder and send the request there. The plugin's server
+the server: open a new session in the folder and send the request there.
+The plugin's server
 needs no trust; one set up by the project's own configuration starts only in a trusted folder.
 If you have done both, the server could not start: check the network, then open another session.
 
@@ -289,7 +282,7 @@ To run Portfolio research through ordinary MCP tools:
    progress token receive progress as the Host starts and verifies work.
 3. After a timeout or disconnect, `read` the command `task show` with the same ID to see
    the retained Task. `run` the command `task cancel` to request cancellation explicitly.
-   If the Host is stopped, read `task show` to attach before retrying `wait_task`.
+   If the Host has stopped, read `task show` to see the Task before retrying `wait_task`.
 
 Use the command `issue list` to find a blocked preparation's exact remediation
 choices. `resolve_data_issue` returns `PENDING_APPROVAL` with the person's
@@ -307,8 +300,8 @@ and adds the workspace the server found in this project.
 
 Large tool replies have a summary of up to 8 KiB and a `resource_uri`. Read the
 URI with `resources/read` in the workspace that received it. The resource is
-the original saved JSON answer, including its UTF-8 bytes. A `step` prints what its
-command prints and always gives its whole answer this way. In an app that reads no
+the original saved JSON answer, including its UTF-8 bytes. A `step` that runs prints what its
+command prints and gives its whole answer this way. In an app that reads no
 resource, `read` gives one part: the command `answer show`, with the `resource_uri` as
 `file` and a path that `omitted_sections` names as `section`. The stdio session
 keeps its eight newest result resources, which expire when that session ends.
@@ -372,7 +365,7 @@ owner's value in one thing: where an exported report or a completed goal holds a
 the answer says `{"file": "<path>"}`, and the page is the file beside it. `--view full`
 prints the same, and `--from` reads such an answer as any other. A page that cannot be
 written is refused by name.
-Compact output leads with `status`, `next_action` and `task_id`; the original
+Compact output leads with `status`, `next_action` and `next_command`; the original
 fields remain in `data` and in the saved answer.
 `--save-declaration` writes an editable declaration. Compact view names omitted
 paths in `omitted_sections`; `--section <dotted-path>` selects one for display,
@@ -386,9 +379,9 @@ Stdout remains one answer envelope.
 Piped Chinese answers use literal UTF-8 on macOS, Linux, Git Bash and Windows
 with console output code page 65001. Other Windows pipes use JSON escapes.
 The compact limit counts the bytes the CLI writes.
-The compact update readback keeps the positive-position count, five largest
-holdings, dates and current review standing. Raw publications, history, HTML,
-labels and full position rows are named in `omitted_sections` for `--section`.
+When an update has a publication, the compact update readback keeps its `summary`: the count of
+positive-weight positions and up to five top holdings. Other parts are named in `omitted_sections`
+for `--section`.
 A refusal's `error_info` keeps its category, reason and words in either bounded
 view; when its field violations do not all fit, the leading ones show whole and
 `field_violations_left` counts the rest and names their `--section` path.
@@ -417,7 +410,8 @@ For live continuation, `--from answer.json` repeats a saved read with its whole
 selection, including a day or page. An explicit non-target selection flag wins;
 a different Task or goal is refused. For a next operation, it takes the offered
 request, draft's plan or named Task. Explicit values fill open choices while
-bound fields stay fixed. `--list-next` lists actions; `--choices choices.yaml`
+bound fields stay fixed.
+`--list-next` lists actions; `--choices choices.yaml`
 supplies missing values. A printed template quotes each placeholder as one
 argument. Fill the named choices before running it, keeping each value as
 one argument. For a partly filled object, keep the fields shown and add the
@@ -434,8 +428,7 @@ through stdin to `request --file -`.
 When `goal submit` returns `INCOMPLETE`, read `missing` for the items to correct.
 If the outcome conflicts with the criteria, use the outcome the recorded answers
 require, or correct the criterion answers and cite why a criterion was unmet.
-The offered resubmission keeps the Goal and the evidence it already names. For a
-research of judged strategy files it cites that research's own tries, so one in
+For a research of judged strategy files, the goal cites that research's own tries, so one in
 which nothing passed can also be completed, with its criteria `NOT_MET`.
 `goal show` returns the outcome recorded in the sealed submission. An unresolved
 Goal with no conclusion reports `QUESTION_OPEN`.
@@ -449,18 +442,17 @@ Use `goal profile <goal>` to read a goal's recorded timings and coverage.
 
 A Goal's profile reports recorded requests, Task stages, interval overlap and
 coverage gaps. Follow the Goal's profile read and use `--output` for the complete
-profile. Missing observations stay unobserved; unattributed elapsed time is not
-agent time, and incomplete clocks do not establish a critical path. The
+profile. Missing observations stay unobserved, and unattributed elapsed time is not agent time.
+A profile gives no critical path, because the causal links between steps are not recorded. The
 [0.2.3 release notes](release-notes.md#023) describe the scope of these diagnostics.
 Reads accept `summary`, `compact` and `full`. In the bounded views, `summary` and `compact`, a
 command's whole print, its progress lines and its envelope together, stays within 29,000 bytes
 (the answer within 12,000 for `strategy-book controls`). The commands an agent acts on
 print within 4,000, progress included, their first 1,500 for where the work stands, what
 you are asked, the next command and a few facts. They are `first-use prepare`, `road run`,
-`review continue`, `research-update show`, `plan` and `run`, `goal submit` and `show`,
-`committee open` and `wait` (whose messages print whole, up to 12,000 more; the wait it offers
-reads the words of one longer than that), `activity wait`
-and `task show`. Of these, `goal submit` and `first-use prepare` give an answer no command
+`review continue`, `research-update show`, `research-update plan`, `research-update run`,
+`goal submit`, `goal show`, `committee open`, `committee wait` (whose messages print whole, up to 12,000
+more; the wait it offers reads the words of one longer than that), `activity wait` and `task show`. Of these, `goal submit` and `first-use prepare` give an answer no command
 reads again: without `--output`, its one file under the workspace's `output/answers` keeps
 the latest.
 Progress past its share is reported in one `WITHHELD` line. First use counts omitted
@@ -477,7 +469,7 @@ deprecated in favour of the summary and a saved answer
 `alphalattice task show <task> --section storage` shows the data root's
 allocated bytes by category and how many bytes the current workspace can
 reclaim. It also reports which Task scratch directories the Host removed at
-startup and which it kept because it could not prove their ownership or removal. With
+startup, and which it kept: those a live process still holds, and those whose ownership or removal it could not prove. With
 `--wait`, storage is read from the answering Host when the follow ends within its
 wait budget. If the wait reaches its cap or loses the Host, read the storage
 section separately when the Host is available.
@@ -518,7 +510,7 @@ marked as not in time and never counts in the forward record.
 
 The same command takes a judged strategy file by its name, as in `strategy deploy my-idea` for
 `strategies/my-idea.py`: [Put it to work](extending.md#put-it-to-work) says what its question adds,
-the year kept from the judge among it, which is run before the file's first day.
+the year the judge kept back among it: the prices after the days it was judged on. That year opens on your yes, before the file takes over from the strategy it replaces.
 
 A workspace that runs two strategies keeps both. The question then asks which one goes; a relayed
 answer names it with `--in-place-of`. For a strategy file the answer may be `--beside` instead, and
@@ -599,7 +591,7 @@ changes the setting or raises it; relay a no given in the conversation with
 
 While the Workbench is open, the answer that asks also offers
 `alphalattice decision wait --decision <id>`. It returns at the person's answer from
-either place, or after two minutes. An agent whose turn has ended runs it again when the person
+either place, or after 110 seconds. An agent whose turn has ended runs it again when the person
 says to go on. With the Workbench closed it returns at once, and the question is asked in the
 conversation.
 
@@ -736,7 +728,9 @@ Start `strategy-book review` with a new or empty bundle directory. A call for a 
 
 `strategy-book review` starts the Host's evidence-review road: the Host runs the book, the Evidence preparation, the Analysts' bundles, the filing of their answers, the CRO's bundle and the publication itself, and the call answers at the road's next checkpoint. A first use on the Nasdaq-100 starts a strategy file, which has no historical book: its road starts on the date's update and briefs every holding. On the large list a first use's road, which the Host starts on the activated book at its activation and hands the date's update once admitted, prepares the book's Evidence while the update runs or is held. Once the date's positions and Evidence are ready, the road offers the book and dated Analyst bundles together. It carries readings into the dated review where the same listings and filings are covered, and briefs any readings still needed before the CRO judges the dated positions. It reads only the book the strategy's activation names (`road.subject_not_activated` otherwise), and an issuer the date holds by a listing the book did not hold, or with a new filing, is read again whole, never carried in part. At `JUDGEMENT`, follow `checkpoint.next_action`. For `DISPATCH_ANALYSTS`, start one fresh Analyst per pack in `checkpoint.analyst_packs`, in order and with at most three active. Start the next Analyst as one finishes. Each reads its pack's bundles one after another, each whole, and submits each bundle's own answer. For `READ_EACH_BUNDLE_HERE`, read each whole bundle in this session and submit its answer by its route. For `DISPATCH_CRO`, start the CRO with `checkpoint.cro_bundle`. `PERSON_DECISION` gives the person a question. `ENDED` gives the published review with its `next_action` and `next_requests`, except an `ENDED` whose `outcome` is `REFUSED_AT_START`, which published nothing and offers only `replan` (below), or `REFUSED`, which published nothing and offers `review`, the start that goes on: the preparation it was given was made for a day that a later day of the same update replaced. An update that made several days' positions is reviewed on its newest, and the road's first answer names that day and those it replaced. When Evidence stops a book review, the command surfaces the owner's `status`, `failure_code` and any offered next step. The generic `road run` reports `REFUSED` and includes the owner's answer in `checkpoint`. A Task the road waits on that blocks, such as an Evidence install with no network, answers `REFUSED` at once with its `failure_code`; its `next_requests` name the step owed first, `network` to read how the person allows it, then the run, which tries the step once more. A Task the Host handed the road that was refused at its start for good, such as a first use's update whose plan the workspace moved past before it could start (`research_update.binding_changed`), ends the road `REFUSED_AT_START` with that `failure_code`: its `next_requests` offer only `replan`, which plans the update again, and the new update's review is a road of its own. Each reader's answer reaches the road as its route accepts it, so a `JUDGEMENT` answer's `next_requests` name its run request, `alphalattice road run --road-id <road> --road-checkpoint <n>`, which answers at the next checkpoint once the held question is settled or those answers are in. A road call waits only while the Host moves the road next; a run that names a checkpoint still waiting on the caller's own step answers `REFUSED` `road.caller_step_owed` with only the steps owed, each answer still missing as `answer_<n>`, sent from its folder. `strategy-book review --cro-dir`, on the call that starts the road or one that joins it, names the CRO's bundle folder until the road takes it at its analyses step; otherwise it goes beside the road's own bundle folder, the `--dir` of the call that started it, and once taken the road refuses another folder (`road.input_used`, whose `checkpoint` names the one used). An Analyst reading question advances after the offered relay is accepted. For other checkpoints, `--decision @<file>` records the decision supplied by the caller. The run reads in bounded requests through a Host restart up to `--max-wait`, and answers `STILL_RUNNING` only there. `alphalattice road propose` lists a road's steps, and `alphalattice road cancel <road>` ends a road and asks its running Task to stop at its safe point; finished steps stay for a later road. `review continue` sends the answers still owed from a road's folder, then continues the road. For a standalone collection in the selected workspace, it submits and follows the answers to their next step. Its `remaining_bundles` field counts Analyst bundles still offered. Before opening an answer, the CLI checks the selected workspace's sealed bundle binding or asks its Host to confirm the folder.
 
-When you move or copy a workspace with an open review, select that workspace and use the review folder at its new location. Preparing the same bundle again keeps its original reference. If the Host has already received the answer from one copy, it refuses a later submission from another copy and directs you to the first receipt.
+If `review continue` says an accepted first-use answer never reached its review and is no longer in its folder, follow its `cancel` request before its `review` request. The new review uses the data already saved in the workspace.
+
+When you move or copy a workspace with an open review, select that workspace and use the review folder at its new location. Preparing the same bundle again keeps its original reference. For an Analyst or CRO bundle, once the Host has received the answer from one copy, it refuses a later submission from another copy (`agent_bundle.answer_settled`) and tells you to return your receipt to your lead.
 
 When an open road holds an update, `review continue` from an earlier review folder
 or a standalone bundle for that update offers the open road. With no holding road,
@@ -750,8 +744,8 @@ In-session reading fits up to 300,000 combined bytes. If the person chose it and
 their first-use review exceeds that size, give them the reason for the stop and
 keep their choice. A standalone review that needs a reading decision gives the
 bundle size and estimated minutes in `ask_now` (code `review.analyst_reads`).
-Above 300,000 bytes, such a review offers subagents.
-Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), and `--question-code review.analyst_reads`. In `--person-said`, relay only the person's words that answer that question. If the person has not answered that question, leave it open and ask it again. Keep the offered `--question-id` and the exact question from the relay. When a summary reply accepts subagent consent for a review road, it gives the Analyst packs, their bundle list and the native invocation. Start the Analysts from that reply. If the dispatch list exceeds the summary bound, use `alphalattice answer show --file "<workspace>/output/<session>/answer.json" --section checkpoint.analyst_packs`. Replace the quoted example path with the actual path in `full_answer.file`. For in-session reading or a full reply, follow the road?s offered `road run` command or use `review continue` in the bundle directory. While a standalone choice is pending, the road keeps its question and relay command. Subagent consent covers the same review while both the bundle count and estimated reading time fit the issued limits. A different review or a change outside either limit comes with a new question that names what changed. `alphalattice analyst-reads show` reads the standing setting.
+Above 300,000 bytes, such a review offers subagents, except in an app that starts no helpers, where the same agent reads the bundles itself at any size.
+Use the offered `alphalattice analyst-reads set` command with the chosen `--mode`, the shown `--bundles` count and question (`--asked`), and `--question-code review.analyst_reads`. In `--person-said`, relay only the person's words that answer that question. If the person has not answered that question, leave it open and ask it again. Keep the offered `--question-id` and the exact question from the relay. When a summary reply accepts subagent consent for a review road, it gives the Analyst packs, their bundle list and the native invocation. Start the Analysts from that reply. If the dispatch list exceeds the summary bound, use `alphalattice answer show --file "<workspace>/output/<session>/answer.json" --section checkpoint.analyst_packs`. Replace the quoted example path with the actual path in `full_answer.file`. For in-session reading or a full reply, follow the road's offered `road run` command or use `review continue` in the bundle directory. While a standalone choice is pending, the road keeps its question and relay command. Subagent consent covers the same review while both the bundle count and estimated reading time fit the issued limits. A different review or a change outside either limit comes with a new question that names what changed. `alphalattice analyst-reads show` reads the standing setting.
 
 ## Waits, document limits and units
 
@@ -786,14 +780,14 @@ workspace's network, gives the default SEC budget and starts the prices: a sente
 asks for the trial delegates those downloads to the agent, in that workspace alone, until the
 trial ends or a day has passed. What it opened then closes. If you turned that network off
 before, it stays off. Any other sentence, such as a
-question about the trial, opens nothing, and the agent asks you.
+question about the trial, opens no network and starts no download; the trial goal is still recorded, and the agent asks you.
 An unreadable rule answers `tryout.rule_unreadable`. If the prices are not there,
 `tryout.prices_not_ready` offers the preparation plan.
 The `evidence` request beside the ranking reviews its eight highest-ranked stocks. In a new
 trial it first answers `product_host.evidence_task_adapter_absent` with one `install`
 request that names those eight. Send it as it stands, then send `evidence` again.
 
-`first-use prepare` starts on the Nasdaq-100; `--list large` starts on about 500 companies with two trained models, and a first use taken up again keeps its list.
+`first-use prepare` starts on the Nasdaq-100; `--list large` starts on the S&P 500, the Nasdaq-100 and the Dow together, after a quality filter, with trained models, and a first use taken up again keeps its list.
 Without `--dir`, the road continues and prepares the review in `output/first-use/review`.
 On the large list nothing can be called better: its past days are read on [today's companies](extending.md#a-strategy-of-your-own), so a result that would have passed reads Undetermined. Model and factor studies read today's members on both lists.
 After the first positions on the Nasdaq-100, the Host reads the list's earlier prices as one Task,
@@ -825,8 +819,7 @@ If registration answers `local_client.codex_thread_not_found` or
 `local_client.codex_unreachable`, run `activity wait` in the foreground or start the
 Host from the thread's Codex home and register again. A delivery failure appears in
 Task activity and in `wake_delivery` on the thread's next request, with a Task read.
-Under an active Codex goal, wait inside the turn because the goal's next turn starts
-before a queued notice is taken.
+Under an active Codex goal, wait inside the turn rather than use `--notify codex-queue`. Codex can start the goal's next turn before a queued notice is taken; the Host cannot control that Codex behaviour.
 A `strategy build` continuation carries one `--study` for each study the build
 started. That field belongs to the continuation, never a choice to make. When the
 allowance ends after the build's result, the answer keeps the result and lists the

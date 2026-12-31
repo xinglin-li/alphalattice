@@ -768,7 +768,7 @@ class FeaturePanelSnapshotPublisher:
                 raise ValueError("feature panel manifest revision is stale")
             if history_start < active["history_start"] or as_of_session > active["as_of_session"]:
                 raise ValueError("snapshot request is outside the active panel range")
-            sector = self.feature_state.current_sector_state(manifest, _connection=connection)
+            sector = self.feature_state.current_sector_state(manifest)
             if sector is None or sector.sector_revision != active["sector_revision"]:
                 raise ValueError("active sector revision does not match the feature panel")
             temporal_boundary = TemporalKnowledgeBoundary(

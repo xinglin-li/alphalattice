@@ -13,7 +13,8 @@ import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any
+from pathlib import Path
+from typing import Any, Final
 
 import numpy as np
 import pyarrow as pa
@@ -28,7 +29,8 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     ProviderAdjustedClosePoint,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
-from alphalattice.kernel import storage
+
+from . import own_records
 
 PRECISION_KEPT = "adjusted_precision_kept"
 """The largest relative difference from the provider's re-sent closes that a refresh kept."""
@@ -395,54 +397,43 @@ def adjusted_stage(
 
 
 def record_series_revisions(
-    connection: Any, revisions: Sequence[Any], observed_at: datetime
+    connection: Any, database: Path, revisions: Sequence[Any], observed_at: datetime
 ) -> bool:
-    """Append each adjusted-series receipt once and report whether any rows were added."""
-    if not revisions:
+    """Journal each adjusted-series receipt once and report whether any was new."""
+    given = {revision.receipt_hash: revision for revision in revisions}
+    if not given:
         return False
-    columns = list(
-        zip(
-            *(
-                (
-                    revision.receipt_hash,
-                    revision.listing_id,
-                    revision.provider,
-                    revision.prior_series_hash,
-                    revision.next_series_hash,
-                    revision.scope_start,
-                    revision.scope_end,
-                    revision.full_history,
-                    revision.changed_value_count,
-                    json.dumps(
-                        [item.isoformat() for item in revision.changed_return_sessions],
-                        separators=(",", ":"),
-                    ),
-                    revision.session_set_changed,
-                    revision.uniform_rescale,
-                    revision.source_receipt_hash,
-                    observed_at,
-                    json.dumps(revision.disclosed, sort_keys=True) if revision.disclosed else None,
-                )
-                for revision in revisions
-            ),
-            strict=True,
-        )
+    named = "receipt_hash IN (SELECT unnest(?::VARCHAR[]))"
+    with own_records.placed(connection, database, own_records.SERIES, named, [list(given)]) as held:
+        known = connection.execute(f"SELECT receipt_hash FROM {held}").fetchnumpy()["receipt_hash"]
+    new = [given[receipt] for receipt in given.keys() - set(known.tolist())]
+    own_records.record(
+        connection,
+        own_records.SERIES,
+        (
+            {
+                **{name: getattr(revision, name) for name in _SERIES_COLUMNS},
+                "changed_return_sessions_json": json.dumps(
+                    [item.isoformat() for item in revision.changed_return_sessions],
+                    separators=(",", ":"),
+                ),
+                "observed_at": observed_at,
+                "disclosed_json": json.dumps(revision.disclosed, sort_keys=True)
+                if revision.disclosed
+                else None,
+            }
+            for revision in sorted(new, key=lambda one: one.receipt_hash)
+        ),
     )
-    result = storage.first(
-        connection.execute(
-            """
-        INSERT INTO provider_adjusted_series_revision
-        SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), unnest(?::VARCHAR[]),
-               unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), unnest(?::DATE[]), unnest(?::DATE[]),
-               unnest(?::BOOLEAN[]), unnest(?::BIGINT[]), unnest(?::VARCHAR[]),
-               unnest(?::BOOLEAN[]), unnest(?::BOOLEAN[]), unnest(?::VARCHAR[]),
-               unnest(?::TIMESTAMP[]), unnest(?::VARCHAR[])
-        ON CONFLICT (receipt_hash) DO NOTHING
-        """,
-            [list(column) for column in columns],
-        )
-    )
-    return bool(result[0])
+    return bool(new)
+
+
+_SERIES_COLUMNS: Final = (
+    "receipt_hash", "listing_id", "provider", "prior_series_hash", "next_series_hash",
+    "scope_start", "scope_end", "full_history", "changed_value_count", "session_set_changed",
+    "uniform_rescale", "source_receipt_hash",
+)  # fmt: skip
+"""What a receipt and its row name alike."""
 
 
 def closed_years(digests: Mapping[int, str], scope_end: date) -> dict[int, str]:

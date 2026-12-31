@@ -21,16 +21,17 @@ import numpy as np
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.task_control.file_list import LEAST_NAMES, FileList, Form
-from alphalattice.foundation.feature_engine.runtime.past_rows import ReadAt, sectors_at
+from alphalattice.foundation.feature_engine.runtime.past_rows import ReadAt
 from alphalattice.foundation.market_data_ops.sources.membership import MembershipEpoch
 from alphalattice.foundation.market_data_ops.storage import (
+    company_sectors,
     coverage,
     world_companies,
     world_reads,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.listing_ids import world_listing
 from alphalattice.foundation.market_data_ops.storage.market_moments import markets_at
-from alphalattice.foundation.market_data_ops.storage.world import world_listing
 from alphalattice.foundation.market_data_ops.storage.world_companies import IndexDays, Unlisted
 
 if TYPE_CHECKING:
@@ -295,8 +296,7 @@ def industries_on(
 ) -> dict[date, Mapping[str, str]]:
     """Each name's industry on each day, as known at its moment."""
     listings = sorted({name for names in own.values() for name in names})
-    with market.database.read_transaction(bind_relations=False) as connection:
-        held = sectors_at(connection, listings, sorted({known[day] for day in own}))
+    held = company_sectors.at(market.path, listings, sorted({known[day] for day in own}))
     found: dict[date, Mapping[str, str]] = {}
     for known_us, alike in groupby(own, key=known.__getitem__):
         days = tuple(alike)

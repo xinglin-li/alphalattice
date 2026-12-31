@@ -44,6 +44,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     market_store,
 )
 from alphalattice.foundation.market_data_ops.storage.listing_markets import listing_market
+from alphalattice.foundation.market_data_ops.storage.world_companies import price_basis
 from alphalattice.foundation.market_data_ops.storage.world_reads import cutoff
 from alphalattice.interface.local_application.limit_words import entered_under
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
@@ -621,14 +622,15 @@ def project_held_prices(
 ) -> dict[str, ProjectedColumns]:
     """Project the requested window from listing bars already held or read on demand."""
     with closing(open_workspace_database(market.path, read_only=True)) as store:
-        (basis,) = storage.first(  # as every manifest of the profile reads it
+        profile = storage.first(
             store.execute(
-                "SELECT daily_price_basis FROM market_profile"
+                "SELECT provider FROM market_profile"
                 " WHERE market_profile_id = 'us-current-index-research'"
             )
-        ) or (None,)
-    if basis is None:
+        )
+    if profile is None:
         return {}
+    basis = price_basis(market.path, str(profile[0]))
     held, found = read(), {}
     for listing, bars in held.bars.items():
         if not bars.num_rows:

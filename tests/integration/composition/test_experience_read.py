@@ -189,7 +189,7 @@ def test_a_question_readies_a_new_process_alone_and_commits_the_log_once(
     after it for the read's own span; only a process just started is asked whether its views are
     open."""
     done: list[str] = []
-    flush, send, told = HostLog.flush, spawn.InteractiveSession.send, data_question.admit_companies
+    flush, send, told = HostLog.flush, spawn.InteractiveSession.send, data_question.tell_names
 
     def flushed(log: HostLog) -> None:
         done.append("commit")
@@ -213,7 +213,7 @@ def test_a_question_readies_a_new_process_alone_and_commits_the_log_once(
         question = SimpleNamespace(request=asked, operations=host, caller=None)
         monkeypatch.setattr(HostLog, "flush", flushed)
         monkeypatch.setattr(spawn.InteractiveSession, "send", sent)
-        monkeypatch.setattr(data_question, "admit_companies", tells)
+        monkeypatch.setattr(data_question, "tell_names", tells)
         monkeypatch.setattr(data_question, "market_store", lambda _: object())  # it has prices
         for asks in (["ready", "statement"], ["statement"]):
             done.clear()

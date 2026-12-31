@@ -53,6 +53,7 @@ from alphalattice.foundation.data_layer.panel_catalog import (
     publish_panel_part,
     read_panel_part,
 )
+from alphalattice.foundation.data_layer.register_asked import quoted
 from alphalattice.foundation.data_layer.result_receipts import (
     RESULT_RECEIPT_TABLES,
     RESULT_RECEIPT_VERSION,
@@ -77,17 +78,21 @@ from alphalattice.foundation.data_layer.root import (
 from alphalattice.foundation.data_layer.telemetry import usage
 from alphalattice.foundation.data_layer.world_tables import (
     ADMISSION_RULES,
+    MARKETS,
     WORLD,
     Declared,
     WorldTable,
     added,
     creation,
+    current_rows,
+    first_close,
     raised,
     registered,
     views,
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.config import AGENT_HOSTS
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import interruptible
 from alphalattice.kernel.identity import BLAKE3_TAG, FileDigestTrust
@@ -283,6 +288,32 @@ def fresh_rows(target: str, part: str, rows: str, digests: int) -> str:
     return fresh + f" AND h.part = {part})"
 
 
+def _agent_telemetry_view() -> str:
+    """The kept vendor and event names, projected through the declared counting conventions."""
+    apps = tuple(AGENT_HOSTS.values())
+    cached = _sql_names(app.host_id for app in apps if app.behavior.cached_input_in_total)
+    inference = _sql_names(event for app in apps for event in app.behavior.usage_request_events)
+    completed = _sql_names(event for app in apps for event in app.behavior.usage_completion_events)
+    return (
+        "CREATE VIEW agent_telemetry AS SELECT *,"
+        f" CASE WHEN vendor IN ({cached}) THEN CASE WHEN input_tokens >="
+        " coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0)"
+        " THEN input_tokens"
+        " - coalesce(cache_read_tokens, 0) - coalesce(cache_write_tokens, 0) END"
+        " ELSE input_tokens END AS uncached_input_tokens,"
+        " conversation_id IS NULL AND session_id IS NULL AS unplaced"
+        f", CASE WHEN name IN ({inference}) THEN 'gen_ai.client.inference'"
+        f" WHEN name IN ({completed}) THEN 'gen_ai.agent.completed'"
+        " ELSE name END AS event_name"
+        " FROM lake.telemetry.event"
+    )
+
+
+def _sql_names(values: Iterable[str]) -> str:
+    """A list of quoted declaration values; the empty set matches no stored name."""
+    return ", ".join(f"'{quoted(value)}'" for value in sorted(set(values))) or "NULL"
+
+
 class StorePort:
     """The Host's one writer of the catalog; open it with `StorePort.open`."""
 
@@ -334,7 +365,7 @@ class StorePort:
             port = cls(root, log, lake)
             port.bound = bound
             ids = {name: at.identity for name, at in port.known.items()}
-            for sql in chain(view_statements(ids), views(port.known, held, market=False)):
+            for sql in chain(view_statements(ids), views(port.known, held)):
                 if "log." not in sql:
                     lake.execute(sql).complete()
             port.started = start(root, log, lake)
@@ -343,19 +374,7 @@ class StorePort:
                     port._stand(table)()  # no other thread holds this port yet
             for sql in statements(schema_text("telemetry.sql")):
                 lake.execute(sql).complete()
-            lake.execute(
-                "CREATE VIEW agent_telemetry AS SELECT *,"
-                " CASE WHEN vendor = 'codex' THEN CASE WHEN input_tokens >="
-                " coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0)"
-                " THEN input_tokens"
-                " - coalesce(cache_read_tokens, 0) - coalesce(cache_write_tokens, 0) END"
-                " ELSE input_tokens END AS uncached_input_tokens,"
-                " conversation_id IS NULL AND session_id IS NULL AS unplaced"
-                ", CASE WHEN name IN ('claude_code.api_request', 'codex.api_request')"
-                " THEN 'gen_ai.client.inference' WHEN name = 'claude_code.subagent_completed'"
-                " THEN 'gen_ai.agent.completed' ELSE name END AS event_name"
-                " FROM lake.telemetry.event"
-            ).complete()
+            lake.execute(_agent_telemetry_view()).complete()
             port._held_catalog = wal
         except BaseException as error:
             try:
@@ -556,9 +575,13 @@ class StorePort:
             publish()
 
     def newest_snapshot(self) -> int:
-        """The catalog's newest snapshot, which holds every admission committed so far."""
-        found = self.lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()")
-        return int(storage.first(found)[0])
+        """The catalog's newest snapshot, which holds every admission committed so far, by its own
+        table: another number once a row is written."""
+        with storage.cursor(self.lake) as lake:  # a caller's own: one connection serves one call
+            found = lake.execute(
+                f"SELECT max(snapshot_id) FROM {_CATALOG_METADATA}.ducklake_snapshot"
+            )
+            return int(storage.first(found)[0])
 
     @contextmanager
     def committing_for(self, run: str) -> Iterator[None]:
@@ -772,7 +795,7 @@ class StorePort:
 
         with self._writer:
             held = self.lake.execute(
-                f"SELECT DISTINCT CAST(market_id AS VARCHAR) FROM {_current('market')}"
+                f"SELECT DISTINCT CAST(market_id AS VARCHAR) FROM {current_rows('market')}"
                 " WHERE mic = ?",
                 [mic],
             ).fetchall()
@@ -1742,7 +1765,7 @@ class StorePort:
             (open_now,) = storage.first(
                 session.execute("SELECT list(database_name) FROM duckdb_databases()")
             )
-            bound = ";\n".join((ids, *views(self.known, held, market=False)))
+            bound = ";\n".join((ids, *views(self.known, held)))
             session.execute(
                 ";\n".join(
                     f"USE {views_in};\n" + bound.replace("lake.", f"{catalog}.")
@@ -2278,13 +2301,20 @@ class StorePort:
         day and its lag. A value that changes with no later day of its own was not known before
         this admission, and is known from it."""
         name, order = table.name, declared.judged_by
+        at = f"make_timestamptz({known}::BIGINT)"
+        day, joined = f"CAST(b.{declared.known} AS TIMESTAMPTZ)", ""
+        if declared.market_close:
+            markets, sessions = self._lookup("listing_market"), self._lookup("session_current")
+            joined = first_close("b", f"b.{declared.known}", markets=markets, sessions=sessions)
+            day = "a.close_utc"
+            # where the listing has no market here yet, its admission is the moment it was known by
+            day = f"coalesce({day}, {at})"
         if self.known[name].version > declared.version:
             raise DataError(
                 f"{name} was widened by a newer version of the product, which alone may add rows"
                 " to it; its rows stay readable here. Admit them with that version",
                 code="data_layer.table_of_newer_version",
             )
-        at = f"make_timestamptz({known}::BIGINT)"
         kinds = self._declared(name, columns)
         conformed = ", ".join(
             f"CAST({column} AS {kind}) AS {column}"
@@ -2307,10 +2337,9 @@ class StorePort:
         current = newest(name, self._id(name))
         return f"""
             WITH brought AS (
-                SELECT *, row({said}) AS _said,
-                       CAST({declared.known} AS TIMESTAMPTZ) + to_seconds({declared.lag_seconds})
-                       AS _from, CASE{refused} END AS _refused
-                FROM (SELECT {conformed} FROM {source})
+                SELECT b.*, {day} + to_seconds({declared.lag_seconds}) AS _from
+                FROM (SELECT *, row({said}) AS _said, CASE{refused} END AS _refused
+                      FROM (SELECT {conformed} FROM {source})) b{joined}
             ), placed AS (
                 SELECT n.*, h._said IS NOT DISTINCT FROM n._said AND h.version_id IS NOT NULL
                        AS _held_there
@@ -2340,7 +2369,7 @@ class StorePort:
                 FROM told
             )
             SELECT {", ".join(kinds)}, version_id, {at} AS known_at,
-                   CASE WHEN bool_and(_later) OVER so_far THEN _from
+                   CASE WHEN _from IS NULL THEN NULL WHEN bool_and(_later) OVER so_far THEN _from
                         ELSE greatest({at}, _since, max(_from) OVER so_far) END AS known_asof,
                    coalesce(lag(version_id) OVER line, _newest) AS _held, fate, false AS _opening
             FROM dated WINDOW line AS (PARTITION BY {keys}, fate ORDER BY {order}),
@@ -2390,7 +2419,7 @@ class StorePort:
 
     def _parts(self, table: str, rows: str) -> tuple[list[dict[str, Any]], int]:
         """Each part the rows fall in, with the range of their known_asof there, and how many rows
-        there are; refused by name when a legacy row found no session to count its lag from."""
+        there are; refused by name when a row found no session to count its lag from."""
         column = WORLD[table].part
         part = f"CAST(year(CAST({column} AS DATE)) AS VARCHAR)" if column else "'all'"
         clock = "epoch_us(known_asof)"
@@ -2408,7 +2437,7 @@ class StorePort:
         unknown = count - sum(row[3] for row in found)
         if unknown:
             raise DataError(
-                f"{unknown} legacy {table} rows have no session close to count from: their listing"
+                f"{unknown} {table} rows have no session close to count from: their listing"
                 " is not in world.listing, or has had more than one market so its market then is"
                 " unknown, or that market has no session on or after their valid date",
                 code="data_layer.legacy_anchor_missing",
@@ -2719,7 +2748,8 @@ def _varying_key(key: tuple[str, ...]) -> tuple[str, ...]:
 def _check_repeated(table: str, data: Any, key: tuple[str, ...], provider_id: str | None) -> None:
     varying = _varying_key(key)
     if table in WORLD and (declared := WORLD[table].declared) is not None:
-        key = varying = (*key, declared.judged_by)  # several versions of a key, in their order
+        # several versions of a key, in their order, unless the key says the order itself
+        key = varying = tuple(dict.fromkeys((*key, declared.judged_by)))
     repeated = _repeated(data, varying)
     if repeated is not None:
         values = (provider_id, *repeated) if varying is not key else repeated
@@ -3084,34 +3114,23 @@ def _family(table: str) -> str:
     return "feature_set_" if table.startswith("feature_set_") else table
 
 
-def _current(table: str) -> str:
-    """A world table's current versions, as a subquery: those not withdrawn and not replaced."""
-    return (
-        f"(SELECT * FROM lake.world.{table} x WHERE NOT x.retracted AND NOT EXISTS (SELECT 1"
-        f" FROM lake.world.superseded s WHERE s.table_id = world_table_id('{table}')"
-        " AND s.version_id = x.version_id))"
-    )
-
-
 LOOKUPS: Final = {
-    # a listing that changed market has no market for a date before the change
     "listing_market": (
         "listing",
-        "SELECT listing_id, any_value(market_id) AS market_id FROM lake.world.listing"
-        " WHERE NOT retracted GROUP BY listing_id HAVING count(DISTINCT market_id) = 1",
+        MARKETS,
         "CREATE OR REPLACE TEMP TABLE listing_market AS ",
         "DROP TABLE IF EXISTS temp.listing_market",
     ),
     "session_current": (
         "session",
-        f"SELECT * FROM {_current('session')}",
+        f"SELECT * FROM {current_rows('session')}",
         "CREATE OR REPLACE TEMP TABLE session_current AS ",
         "DROP TABLE IF EXISTS temp.session_current",
     ),
 }
-"""The world lookups a legacy row's known_asof is derived from, by name: the world table whose
-writes change it, its query, and the statements that hold it in a temp table and drop it. Every
-legacy judging of an admitting block reads the same ones, so the block holds each read
+"""The world lookups that count a row's known_asof from a market's close, by name: the world table
+whose writes change it, its query, and the statements that hold it in a temp table and drop it.
+Every such judging of an admitting block reads the same ones, so the block holds each read
 (`StorePort._lookup`)."""
 
 

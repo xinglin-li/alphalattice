@@ -373,7 +373,8 @@ const PRODUCT_ACTIONS = {
     'export-json': () => Data.exportStudy('json'),
     'export-series': () => Data.exportStudy('json'),
     'compare-export': () => Data.exportComparison(),
-    codex: () => copyText(JSON.stringify(currentContext(), null, 2) + '\n' + location.href),
+    'portfolio-reports-refresh': () => Data.refreshRiskLinks(Data.subject()?.task_id),
+    'portfolio-risk-export': (hash) => LiveStudy.riskExport(hash, Data.subject()?.task_id),
 };
 // Only an addressed choice pauses the observer; automatic owner navigation stays independent.
 const NAVIGATION_ACTIONS = new Set([

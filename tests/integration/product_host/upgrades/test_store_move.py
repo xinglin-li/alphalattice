@@ -30,13 +30,15 @@ from alphalattice.control.workspace_runtime.database import (
 )
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.data_layer import carried_record, carried_tables, history, told_move
+from alphalattice.foundation.data_layer import upgrade as data_upgrade
 from alphalattice.foundation.data_layer.backup import (
     backup_data_root,
     relocate_catalog,
     restore_data_root,
 )
+from alphalattice.foundation.data_layer.log import attach
 from alphalattice.foundation.data_layer.project import LATER_TABLES
-from alphalattice.foundation.data_layer.root import schema_text
+from alphalattice.foundation.data_layer.root import SCHEMA_VERSION, UNMOVED, schema_text
 from alphalattice.foundation.data_layer.upgrade import Family
 from alphalattice.foundation.market_data_ops.storage import (
     listing_quality,
@@ -56,13 +58,24 @@ class Cut(BaseException):
     """The process ending: nothing after it runs, no refusal is written."""
 
 
+LOG = "machine/log.sqlite"
+
+
+def number(root: Path) -> int:
+    """What a release reads before it opens a data root. Those before the move open 17 alone."""
+    with closing(attach(root)) as log:
+        ((found,),) = log.execute("PRAGMA user_version").fetchall()
+    return int(found)
+
+
 @pytest.fixture
 def old(tmp_path: Path) -> Iterator[tuple[MarketDataRepository, str]]:
     """A workspace of an earlier release, on a log that release made."""
     made = old_workspace(tmp_path / "workspace")
-    path = history.data_root() / "machine" / "log.sqlite"
+    path = history.data_root() / LOG
     history.close_history()
     with closing(sqlite3.connect(path)) as log:
+        log.execute(f"PRAGMA user_version = {UNMOVED}")
         for table in LATER_TABLES:
             log.execute(f"DROP TABLE {table}")
     yield made
@@ -177,9 +190,10 @@ STEPS = {
     "ready": (store_move, "switch:ready"),
     "switch": (store_move, "switch:take"),
     "settle": (StoreMove, "settle"),
+    "mark": (data_upgrade, "mark_moved"),
 }
-"""What a run does in turn. The record that switches stands between `ready` and `switch`; every
-family is taken in one snapshot, which `switch` ends."""
+"""What a run does in turn. The record that switches stands between `ready` and `switch`, in one
+transaction with the `mark`; every family is taken in one snapshot, which `switch` ends."""
 
 
 def cut_in_turn(
@@ -203,6 +217,8 @@ def cut_in_turn(
         taken = switched or (step, when) == ("switch", "after")
         between = step == "told" and ("switch", "before", start) in cuts[:place]
         assert moved(workspace_id) == (WHOLE if taken or between else {}), (step, when)
+        marked = between or step in {"switch", "settle"}
+        assert number(history.data_root()) == (SCHEMA_VERSION if marked else UNMOVED), (step, when)
         assert listed(workspace_id) == (TOLD if taken else {}), (step, when)
         history.close_history()
 
@@ -235,6 +251,8 @@ def test_a_move_cut_at_every_step_once_begun_goes_on_by_itself_and_is_whole(
         ("take", "after", start),
         ("told", "after", start),
         ("ready", "after", start),
+        ("mark", "before", start),
+        ("mark", "after", start),
         ("switch", "before", start),
         ("told", "after", start),
         ("switch", "after", start),
@@ -523,6 +541,43 @@ def test_a_data_root_that_is_a_copy_or_was_moved_ends_the_run_it_brings_by_name(
     assert not copy.plan.recorded and copy.view()["next_requests"]
     asked(store).run()
     assert moved(workspace_id) == WHOLE and start(store) is None
+
+
+def test_a_data_root_a_workspace_has_moved_in_is_refused_by_the_releases_before_the_move(
+    old: tuple[MarketDataRepository, str], tmp_path: Path
+) -> None:
+    """The first of two workspaces to move marks the root for both, and both open here. The backup
+    the move took is a root of before it; a later release's refusal names it and who moved it."""
+    store, workspace_id = old
+    other, _ = old_workspace(tmp_path / "other")
+    history.close_history()
+    root = history.data_root()
+    move = asked(store)
+    assert move.plan is not None and number(root) == UNMOVED
+    assert "earlier releases refuse it" in str(move.view()["first_start"])
+    move.run()
+    begun = (
+        "SELECT attrs ->> '$.backups.machine.generation' FROM event WHERE attrs ->> '$.kind' = ?"
+    )
+    ((taken,),) = history.held().read(begun, ("started",))
+    kept = Path(taken)
+    assert number(root) == SCHEMA_VERSION and moved(workspace_id) == WHOLE
+    history.close_history()
+
+    waits = start(other)
+    assert waits is not None and waits.state == "PENDING" and old_table(other) == len(QUALITY)
+    history.close_history()
+    assert start(store) is None
+    history.close_history()
+
+    restore_data_root(kept, tmp_path / "before")
+    assert number(tmp_path / "before") == UNMOVED
+    with closing(sqlite3.connect(root / LOG, isolation_level=None)) as log:
+        log.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
+    with pytest.raises(DataError, match="moved by AlphaLattice") as refused:
+        attach(root)
+    assert refused.value.failure.code == "data_layer.schema_mismatch"
+    assert str(kept) in refused.value.failure.message
 
 
 def test_a_store_of_before_the_lake_is_refused_for_good_with_the_two_ways_on(

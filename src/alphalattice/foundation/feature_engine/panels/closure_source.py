@@ -22,6 +22,7 @@ from alphalattice.control.workspace_runtime.database import (
 from alphalattice.foundation.data_layer.panel_storage import (
     PanelArtifactResolver,
     open_panel_manifest_part,
+    panel_manifest_hashes,
 )
 from alphalattice.foundation.feature_engine.contracts import (
     PANEL_ROW_IDENTITY_BY_BINDING,
@@ -35,10 +36,9 @@ from alphalattice.foundation.feature_engine.panels.identity import (
     PANEL_IDENTITY_COLUMNS,
     panel_chunk_order,
 )
-from alphalattice.foundation.market_data_ops.storage import world, world_reads
+from alphalattice.foundation.market_data_ops.storage import sector_readings
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel import storage
-from alphalattice.kernel.identity import blake3_from_filename
 
 
 @dataclass(frozen=True)
@@ -109,16 +109,12 @@ class PanelClosureSourceRepository:
 
     def inventory_snapshots(self) -> tuple[PanelSnapshotSource, ...]:
         """List admitted Panel snapshots and their durable manifests."""
-        manifest_root = Path(self._resolver.root) / "feature-panel" / "manifests"
         lifecycle = {
             str(item["snapshot_hash"]): item
             for item in self._resolver.feature_panel_snapshot_lifecycles()
         }
         snapshots: list[PanelSnapshotSource] = []
-        for path in sorted(manifest_root.glob("*.json")):
-            snapshot_hash = blake3_from_filename(path.stem)
-            if snapshot_hash is None:
-                raise ValueError("artifact content hash must be tagged BLAKE3")
+        for snapshot_hash in sorted(panel_manifest_hashes(self._resolver)):
             if self._snapshot_hashes is not None and snapshot_hash not in self._snapshot_hashes:
                 continue
             state = lifecycle.get(snapshot_hash, {})
@@ -333,59 +329,21 @@ class PanelClosureSourceRepository:
             connection.close()
         return table
 
-    def read_sector_rows(
-        self, *, listing_ids: tuple[str, ...], cutoff_us: int | None = None
-    ) -> tuple[dict[str, object], ...]:
-        """Read sector revision rows for the selected listings."""
-        marks = ", ".join("?" for _ in listing_ids)
-        connection = open_workspace_database(self._database_path, read_only=True)
-        try:
-            result = connection.execute(
-                f"""
-                SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
-                       payload_hash, evidence_hash, sector_revision
-                FROM sector_classification_current
-                WHERE listing_id IN ({marks})
-                ORDER BY listing_id
-                """,
-                list(listing_ids),
-            )
-            names = [str(column[0]) for column in result.description]
-            rows = tuple(dict(zip(names, row, strict=True)) for row in result.fetchall())
-        finally:
-            connection.close()
-        if len(rows) != len(listing_ids):
+    def read_sector_rows(self, *, listing_ids: tuple[str, ...]) -> tuple[dict[str, object], ...]:
+        """The sector each listing has in use, with what its source said, by listing."""
+        held = sector_readings.taken(self._database_path, listing_ids)
+        if len(held) != len(listing_ids):
             raise ValueError("sector revision map source is incomplete")
-        with world_reads.reading(self._database_path) as cursor:
-            if cursor is not None:
-                names = world.sector_map(
-                    listing_ids,
-                    session=date.max,
-                    cutoff_us=world_reads.LATEST if cutoff_us is None else cutoff_us,
-                    cursor=cursor,
-                )
-                if names == {str(row["listing_id"]): str(row["sector_name"]) for row in rows}:
-                    rows = tuple(
-                        row | {"sector_name": names[str(row["listing_id"])]} for row in rows
-                    )
-        return rows
+        return tuple(
+            one.observation(listing) | {"sector_revision": one.sector_revision}
+            for listing, one in held.items()
+        )
 
     def sector_revision_ledger_counts(self) -> tuple[int, int]:
-        """Count sector revision and membership rows in the source ledger."""
-        connection = open_workspace_database(self._database_path, read_only=True)
-        try:
-            row = storage.first(
-                connection.execute(
-                    """
-                SELECT count(*), count(*) FILTER (WHERE revision_kind <> 'INSERTED')
-                FROM sector_classification_revision
-                """
-                )
-            )
-        finally:
-            connection.close()
-        assert row is not None
-        return int(row[0]), int(row[1])
+        """How often a source said something new of a sector, and how often not for the first
+        time."""
+        counts: tuple[int, int] = sector_readings.times_told(self._database_path)
+        return counts
 
     def read_availability(self, *, snapshot: PanelSnapshotSource) -> pa.Table:
         """The snapshot's availability rows, under the key its rows were computed with."""

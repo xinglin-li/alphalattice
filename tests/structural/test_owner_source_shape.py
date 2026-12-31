@@ -1372,18 +1372,18 @@ def test_only_the_foundation_writes_its_rebuild_requirement() -> None:
 def test_panel_readback_carries_proof_and_compatibility_writes_are_sealed(owner: str) -> None:
     """One admitted Panel read carries its digest, and each writer uses its seal owner."""
     from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-    from alphalattice.foundation.data_layer import panel_storage
+    from alphalattice.foundation.data_layer import named_files, panel_storage
 
     functions = {
         "marker-load": ArtifactResolver.load_panel_preprocessing_marker,
         "marker-read": ArtifactResolver.publish_panel_preprocessing_marker,
         "manifest-read": panel_storage.PanelArtifactResolver.publish_feature_panel_manifest,
         "feature-input-write": panel_storage.publish_feature_input_file,
-        "closure-write": panel_storage.place_panel_closure_file,
+        "closure-write": named_files.place_file,
     }
     required = {
-        "marker-load": {"read_text", "_verify_panel_preprocessing_marker"},
-        "marker-read": {"verified_bytes", "write_sealed_file"},
+        "marker-load": {"read", "_verify_panel_preprocessing_marker"},
+        "marker-read": {"read", "write_sealed"},
         "manifest-read": {"_admitted_panel_manifest"},
         "feature-input-write": {"write_parquet_file"},
         "closure-write": {"write_sealed_file"},
@@ -1569,7 +1569,6 @@ _MINT_OWNERS = (
     "control/product_host/data_preparation/research_strategy.py",
     "control/product_host/research_authoring/panel_methodology_sources.py",
     "foundation/factor_research/publication/artifacts.py",
-    "foundation/research_foundation/runtime/delta_service.py",
     "investment/alpha_research/calibration/stock_returns.py",
     "investment/alpha_research/experiments/campaign.py",
     "investment/alpha_research/experiments/fit_plan.py",

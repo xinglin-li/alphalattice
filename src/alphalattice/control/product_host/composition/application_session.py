@@ -775,7 +775,6 @@ class WorkspaceApplicationSession:
                     ASKED_NAMES_DATABASE_FILENAME,
                 ):
                     world.publish_pending(root / store, workspace_id)
-                world.admit_sectors(root / "market-data.duckdb", workspace_id)
                 # after the prices, or each table would read as older than its own market
                 carried_tables.admit(root, workspace_id)
                 evidence_world.admit(

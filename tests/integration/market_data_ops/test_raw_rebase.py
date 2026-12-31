@@ -156,7 +156,7 @@ def test_a_split_rebases_the_stored_bars_once_and_discloses_it(
     (delta,) = store.raw_bar_semantic_deltas_since(manifest, observed_after=NOW, through=days[-2])
     assert delta.sessions == (ex_date,)
     with store.database.read_transaction() as connection:
-        (rebase,) = recorded(connection, ("listing-aapl",))
+        (rebase,) = recorded(connection, store.path, ("listing-aapl",))
         change = json.loads(
             connection.execute(
                 "SELECT change_json FROM current_universe_maintenance_listing"

@@ -23,7 +23,6 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     read_research_workspace_document,
 )
 from alphalattice.capabilities.quant.factor_contracts import FactorSpec
-from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.kernel.identity import (
     BLAKE3_PATTERN,
@@ -187,7 +186,11 @@ def panel_feature_catalog(workspace: Path, panel_snapshot_hash: str) -> FeatureC
         The catalog its lineage names, resolved by `feature_catalog_for`, else the shipped one
         (whose owner then refuses a Panel it does not describe, as before).
     """
-    resolver = ArtifactResolver(workspace / "artifacts")
+    from alphalattice.foundation.data_layer.panel_storage import (  # lazy: on a Panel's read
+        PanelArtifactResolver,
+    )
+
+    resolver = PanelArtifactResolver(workspace / "artifacts")
     try:
         panel = resolver.load_feature_panel_manifest(
             resolver.feature_panel_manifest_uri(panel_snapshot_hash)

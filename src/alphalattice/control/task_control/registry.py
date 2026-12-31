@@ -2341,6 +2341,7 @@ class DuckDbTaskControlRegistry:
         *,
         observed_at: datetime,
         codex_path: str | None = None,
+        vendor: str | None = None,
         awaited_request: str | None = None,
     ) -> dict[str, Any]:
         """Hold one wake; update a pending command/path/awaited request, reuse a settled one.
@@ -2352,7 +2353,11 @@ class DuckDbTaskControlRegistry:
         def operation(connection):  # type: ignore[no-untyped-def]
             task = self._task_row(connection, task_id)
             registration_id = uuid7()
-            held = [w for w in self._wakes_from(connection, task_id) if w["thread_id"] == thread_id]
+            held = [
+                w
+                for w in self._wakes_from(connection, task_id)
+                if (w.get("agent_vendor"), w["thread_id"]) == (vendor, thread_id)
+            ]
             awaited = {"awaited_request": awaited_request} if awaited_request else {}
             if held:
                 last = held[-1]
@@ -2379,6 +2384,7 @@ class DuckDbTaskControlRegistry:
                     "thread_id": thread_id,
                     "read_command": read_command,
                     "codex_path": codex_path,
+                    **({"agent_vendor": vendor} if vendor is not None else {}),
                     "lifecycle": task.lifecycle.value,
                     **awaited,
                 },
@@ -2396,7 +2402,9 @@ class DuckDbTaskControlRegistry:
         """Every Codex wake's current receipt, or one Task's."""
         return self._read(lambda connection: self._wakes_from(connection, task_id))
 
-    def wake_delivery_failure(self, thread_id: str) -> tuple[str, str] | None:
+    def wake_delivery_failure(
+        self, thread_id: str, vendor: str | None = None
+    ) -> tuple[str, str] | None:
         """Read one exact thread's latest undelivered wake from this workspace's journal."""
         rows = held().read(
             """
@@ -2411,11 +2419,12 @@ class DuckDbTaskControlRegistry:
                 AND json_extract(registered.details_json, '$.registration_id')
                     = json_extract(e.details_json, '$.registration_id')
                 AND json_extract(registered.details_json, '$.thread_id') = ?
+                AND json_extract(registered.details_json, '$.agent_vendor') IS ?
             )
             ORDER BY e.recorded_us DESC, e.event_id DESC
             LIMIT 1
             """,
-            (self.workspace_id, thread_id),
+            (self.workspace_id, thread_id, vendor),
         )
         if not rows:
             return None
@@ -2478,6 +2487,7 @@ class DuckDbTaskControlRegistry:
         *,
         reason: str,
         observed_at: datetime,
+        vendor: str | None = None,
     ) -> None:
         """Settle a session's pending wake on a Task, in one write, once nobody needs it.
 
@@ -2488,7 +2498,12 @@ class DuckDbTaskControlRegistry:
         self._db_time(observed_at)
 
         def pending(wakes: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
-            waits = (w for w in wakes if w["state"] == "PENDING" and w["thread_id"] == thread_id)
+            waits = (
+                w
+                for w in wakes
+                if w["state"] == "PENDING"
+                and (w.get("agent_vendor"), w["thread_id"]) == (vendor, thread_id)
+            )
             return next(waits, None)
 
         def operation(connection: sqlite3.Connection) -> None:

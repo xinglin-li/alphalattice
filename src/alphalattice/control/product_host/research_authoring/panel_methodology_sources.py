@@ -58,6 +58,7 @@ from alphalattice.foundation.causal_outcomes.execution.methods import (
 from alphalattice.foundation.causal_outcomes.execution.readers import (
     CausalExecutionOutcomeDevelopmentReader,
 )
+from alphalattice.foundation.data_layer.panel_storage import panel_manifest_hashes
 from alphalattice.foundation.factor_research.experiments.campaign import (
     CuratedFactorCheckpoint,
 )
@@ -2117,12 +2118,8 @@ def resolve_failed_baseline_panel_snapshot_hash(*, roots: PanelMethodologySource
 def resolve_corrected_panel_snapshot_hash(*, roots: PanelMethodologySourceRoots) -> str:
     """Resolve the unique installed Panel carrying a complete derivation closure."""
     resolver = ArtifactResolver(roots.panel_artifact_root.resolve())
-    manifest_root = roots.panel_artifact_root.resolve() / "feature-panel" / "manifests"
     matches: list[str] = []
-    for path in sorted(manifest_root.glob("*.json")):
-        snapshot_hash = blake3_from_filename(path.stem)
-        if snapshot_hash is None:
-            continue
+    for snapshot_hash in sorted(panel_manifest_hashes(resolver)):
         try:
             recipe, _store = _corrected_panel_recipe(resolver=resolver, snapshot_hash=snapshot_hash)
             manifest = resolver.load_feature_panel_manifest(

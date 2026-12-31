@@ -2294,10 +2294,10 @@ def test_input_tamper_refuses_a_replay_without_losing_historical_readback(
         # The binding names its Panel parts by proof; the first part's body is the one Data
         # resolves for the input's manifest, so the tamper reaches what the replay reads.
         view = factor_input_paths(inputs, binding.binding_hash)[0] / "artifacts"
-        manifest = next((view / "feature-panel/manifests").glob("*.json"))
-        first = json.loads(manifest.read_text(encoding="utf-8"))["chunks"][0]
+        panels = PanelArtifactResolver(view)
+        first = json.loads(panels.panel_manifest_bytes(bundle.panel_snapshot_hash))["chunks"][0]
         assert bundle.panel_parts and bundle.panel_parts[0][0] == first["chunk_hash"]
-        chunk = open_panel_manifest_part(PanelArtifactResolver(view), first).path
+        chunk = open_panel_manifest_part(panels, first).path
         original = chunk.read_bytes()
         try:
             chunk.write_bytes(original + b"tampered")

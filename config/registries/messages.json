@@ -2,6 +2,51 @@
   "schema": "alphalattice.message-catalog",
   "version": 1,
   "entries": {
+    "workbench.app.codex": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Codex",
+        "zh-CN": "Codex"
+      }
+    },
+    "workbench.app.claude_code": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Claude Code",
+        "zh-CN": "Claude Code"
+      }
+    },
+    "first_use.launch_terminal": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "On Claude Code, run the command in the foreground with --max-wait 540 and the Bash call's timeout at 600000, and act on its printed answer; an answer at its cap offers the same command again. On Codex, start it with exec_command's yield_time_ms at 30000 and read its session with one write_stdin (chars empty, yield_time_ms 300000) at a time; in code mode, wait on a running cell once with yield_time_ms 600000. For first-use prepare without an active Codex goal, use --notify codex-queue so the Host wakes you; where it cannot, the command goes on in the turn.",
+        "zh-CN": "在 Claude Code 中以前台方式运行命令，使用 `--max-wait 540`，并将 Bash 调用的超时设为 600000 毫秒。按命令输出继续。若等待到达上限，使用输出所列的续接命令。在 Codex 中，按当前目标状态使用前台续接或登记队列唤醒。请完整读取命令结果。"
+      }
+    },
+    "native_setup.read_task_again": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Read the Task again by its id: the work goes on without a wait.",
+        "zh-CN": "使用任务编号重新读取任务。无需保持等待，任务会继续执行。"
+      }
+    },
+    "native_setup.background_bash_notice": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Use background Bash completion notices, without another CLI.",
+        "zh-CN": "通过 Bash 的后台完成通知继续处理，无需另开命令行。"
+      }
+    },
     "feature.build.stopped": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -457,6 +502,10 @@
     "road.briefs_holder_ended": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "This date's review reads book findings a road briefed to its Analysts, and that road is no longer open, so they will never be filed. Ask the person whether to start the update's review again, which briefs them anew.", "zh-CN": "该日期的审阅读取了某条路线交给分析员的账簿发现，但那条路线已不再开放，这些发现永远不会被归档。请询问用户是否重新开始该更新的审阅，这会重新下发它们。"}
+    },
+    "road.review_restart_required": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "The member’s answer was accepted but never reached the review and is no longer in its folder, so cancel this review and restart it using the data already saved.", "zh-CN": "审阅流程未收到已获接受的答复，文件夹中也已无原答复，请取消本次审阅并使用已保存的数据重新开始，无需重新获取数据。"}
     },
     "road.accepted_answer_unkept": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
@@ -1889,6 +1938,7 @@
     "workbench.page.data_why_history": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Incomplete price history", "zh-CN": "价格记录不完整"}},
     "workbench.page.data_why_sector": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Sector unknown", "zh-CN": "行业未知"}},
     "workbench.page.data_sessions_held": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Trading days", "zh-CN": "交易日数"}},
+    "workbench.page.data_former": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["name"], "words": {"en": "Formerly {name}", "zh-CN": "曾用名 {name}"}},
     "workbench.page.data_ranked_from": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Can be ranked from", "zh-CN": "可排名日期"}},
     "workbench.page.data_years_held": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Years", "zh-CN": "年数"}},
     "local_web.service_ended": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The service has ended. Ask your agent to open the Workbench again.", "zh-CN": "服务已结束。请让你的智能体重新打开工作台。"}},
@@ -5288,7 +5338,7 @@
     "workbench.page.step_publish_portfolio_review": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "publishing the review", "zh-CN": "发布复核"}},
     "workbench.page.step_activate": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "activating the strategy", "zh-CN": "启用策略"}},
     "workbench.page.step_first_update": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "computing the first portfolio", "zh-CN": "计算首个组合"}},
-    "upgrade.first_start.lede": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This version moves each workspace's old data to its new store once. Nothing moves until you acknowledge this plan; the Host then writes each backup named here and runs it.", "zh-CN": "此版本会将每个工作区的旧数据一次性迁移到新存储。在你确认此计划之前不会迁移任何内容；确认后，主机会写入此处列出的每份备份，然后执行迁移。"}},
+    "upgrade.first_start.lede": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This version moves each workspace's old data to its new store once. Nothing moves until you acknowledge this plan; the Host then writes each backup named here and runs it. Afterwards earlier versions refuse this data root; to return to one, restore the backup.", "zh-CN": "此版本会将每个工作区的旧数据一次性迁移到新存储。在你确认此计划之前不会迁移任何内容；确认后，主机会写入此处列出的每份备份，然后执行迁移。迁移后，早期版本会拒绝打开此数据根目录；如需退回，请恢复备份。"}},
     "goal.session_work.title": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["work"], "words": {"en": "Session work: {work}", "zh-CN": "会话工作：{work}"}},
     "goal.session_work.objective": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["work"], "words": {"en": "The work an agent session began with: {work}. The Host opened this goal at the session's first research request.", "zh-CN": "代理会话开始时的工作：{work}。主机在该会话的第一个研究请求时打开了这个目标。"}},
     "upgrade.first_start.workspaces": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Workspaces", "zh-CN": "工作区"}},
@@ -5309,8 +5359,12 @@
     "upgrade.first_start.family.research_inputs": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Research inputs", "zh-CN": "研究输入"}},
     "upgrade.first_start.family.research_input_copies": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Old copies of research inputs", "zh-CN": "研究输入的旧副本"}},
     "upgrade.first_start.family.listing_quality": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Which companies' prices may be used", "zh-CN": "各公司价格是否可用"}},
+    "upgrade.first_start.family.company_sectors": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Companies' sectors", "zh-CN": "公司所属行业"}},
+    "upgrade.first_start.family.list_sectors": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The sector each list uses", "zh-CN": "各名单采用的行业"}},
+    "upgrade.first_start.family.own_records": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Price checks and adjustments", "zh-CN": "价格检查与调整记录"}},
     "upgrade.first_start.family.list_updates": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "What each data update did", "zh-CN": "历次数据更新记录"}},
     "upgrade.first_start.family.list_decisions": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Decisions on data issues", "zh-CN": "数据问题的处理决定"}},
+    "upgrade.first_start.family.proof_documents": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Proofs of feature panels and outcomes", "zh-CN": "特征面板与执行结果的证明文件"}},
     "upgrade.first_start.time": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Time it takes", "zh-CN": "所需时间"}},
     "upgrade.first_start.time_about": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["time"], "words": {"en": "About {time}", "zh-CN": "约 {time}"}},
     "upgrade.first_start.room": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["drive"], "words": {"en": "Space on {drive}", "zh-CN": "{drive} 所需空间"}},
@@ -9715,6 +9769,7 @@
     "report.company.peers.quarter": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "3 months", "zh-CN": "近 3 月"}},
     "report.company.peers.year": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "1 year", "zh-CN": "近 1 年"}},
     "report.company.fact.ticker": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Ticker", "zh-CN": "代码"}},
+    "report.company.fact.former": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Former name", "zh-CN": "曾用名"}},
     "report.company.fact.sector": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Industry", "zh-CN": "行业"}},
     "report.company.fact.picked": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Selected on", "zh-CN": "选股日"}},
     "report.company.fact.entered": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Entered on", "zh-CN": "建仓日"}},

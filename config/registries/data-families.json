@@ -98,7 +98,6 @@
         "product_host.research_authoring.portfolio_handoff",
         "product_host.research_authoring.risk_handoff",
         "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.returns"
       ]
     },
@@ -163,7 +162,6 @@
         "product_host.research_authoring.portfolio_handoff",
         "product_host.research_authoring.risk_handoff",
         "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.returns"
       ]
     },
@@ -228,7 +226,6 @@
         "product_host.research_authoring.portfolio_handoff",
         "product_host.research_authoring.risk_handoff",
         "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.returns"
       ],
       "persistence_owner": "market_data_ops.storage.duckdb:MarketDataRepository"
@@ -294,20 +291,19 @@
         "product_host.research_authoring.portfolio_handoff",
         "product_host.research_authoring.risk_handoff",
         "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.returns"
       ],
       "persistence_owner": "market_data_ops.storage.duckdb:MarketDataRepository"
     },
-    "market-quality-admission": {
-      "summary": "current data-quality and universe-quality admission state",
+    "universe-waiting-list": {
+      "summary": "the changed list a workspace has not been asked about yet",
       "class": "derived",
       "tier": 3,
       "home": "log measure, read through the log view admission",
       "location": "workspace-database",
       "bytes": 786432,
       "covers": [
-        "table:current_universe_quality_admission"
+        "table:universe_waiting_list"
       ],
       "authority_owners": [
         "market_data_ops.storage.MarketDataRepository"
@@ -360,7 +356,6 @@
         "product_host.research_authoring.portfolio_handoff",
         "product_host.research_authoring.risk_handoff",
         "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.returns"
       ]
     },
@@ -425,7 +420,6 @@
         "product_host.research_authoring.portfolio_handoff",
         "product_host.research_authoring.risk_handoff",
         "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.returns"
       ]
     },
@@ -490,7 +484,6 @@
         "product_host.research_authoring.portfolio_handoff",
         "product_host.research_authoring.risk_handoff",
         "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.returns"
       ]
     },
@@ -531,19 +524,18 @@
       "writers": [],
       "readers": [
         "data_platform.candidate_requalification",
-        "data_platform.readiness",
-        "research_foundation.runtime.delta_service"
+        "data_platform.readiness"
       ]
     },
     "feature-input-state": {
-      "summary": "Feature input, eligibility, reference and sector state and their revisions",
+      "summary": "Feature input and eligibility state and its revisions",
       "class": "derived",
       "tier": 3,
-      "home": "catalog world.sector for sector classifications; the rest as derived cache validity in log cache_entry",
+      "home": "derived cache validity in log cache_entry",
       "location": "workspace-database",
       "bytes": 2359296,
       "covers": [
-        "table:market_reference_current"
+        "table:feature_daily_revision"
       ],
       "authority_owners": [
         "feature_engine.storage.FeatureStateRepository"
@@ -581,8 +573,7 @@
         "product_host.research_authoring.factor_inputs",
         "product_host.research_authoring.feature_materialization",
         "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
+        "product_host.storage.input_references"
       ]
     },
     "panel-availability": {
@@ -634,8 +625,7 @@
         "product_host.research_authoring.factor_inputs",
         "product_host.research_authoring.feature_materialization",
         "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
+        "product_host.storage.input_references"
       ]
     },
     "feature-values-current": {
@@ -684,8 +674,7 @@
         "product_host.research_authoring.factor_inputs",
         "product_host.research_authoring.feature_materialization",
         "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
+        "product_host.storage.input_references"
       ]
     },
     "feature-input-cutoffs": {
@@ -734,8 +723,7 @@
         "product_host.research_authoring.factor_inputs",
         "product_host.research_authoring.feature_materialization",
         "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
+        "product_host.storage.input_references"
       ]
     },
     "verified-year-facts": {
@@ -800,8 +788,7 @@
         "product_host.research_authoring.factor_inputs",
         "product_host.research_authoring.feature_materialization",
         "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
+        "product_host.storage.input_references"
       ]
     },
     "market-audit-receipts": {
@@ -865,7 +852,6 @@
         "product_host.research_authoring.portfolio_handoff",
         "product_host.research_authoring.risk_handoff",
         "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.returns"
       ]
     },
@@ -915,8 +901,7 @@
         "product_host.research_authoring.factor_inputs",
         "product_host.research_authoring.feature_materialization",
         "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
+        "product_host.storage.input_references"
       ]
     },
     "panel-receipts": {
@@ -965,8 +950,7 @@
         "product_host.research_authoring.factor_inputs",
         "product_host.research_authoring.feature_materialization",
         "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
+        "product_host.storage.input_references"
       ]
     },
     "panel-active-pointer": {
@@ -1015,8 +999,7 @@
         "product_host.research_authoring.factor_inputs",
         "product_host.research_authoring.feature_materialization",
         "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
+        "product_host.storage.input_references"
       ]
     },
     "panel-snapshots": {
@@ -1065,8 +1048,7 @@
         "product_host.research_authoring.factor_inputs",
         "product_host.research_authoring.feature_materialization",
         "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
+        "product_host.storage.input_references"
       ]
     },
     "observation-ledger": {
@@ -1723,8 +1705,7 @@
         "product_host.maintenance.data_update",
         "product_host.research_authoring.panel_methodology_sources",
         "research_foundation.mandate.foundation",
-        "research_foundation.publication.sponsorship",
-        "research_foundation.runtime.delta_service"
+        "research_foundation.publication.sponsorship"
       ],
       "home": "log artifact for migration receipts until the existing 0.2.8 retirement"
     },
@@ -1929,7 +1910,6 @@
         "product_host.research_authoring.timing",
         "product_host.storage.input_references",
         "research_foundation.mandate.foundation",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.artifacts",
         "risk_research.surfaces.returns",
         "sector_research.experiments.resolution",
@@ -2130,8 +2110,7 @@
         "product_host.maintenance.data_update",
         "product_host.research_authoring.panel_methodology_sources",
         "research_foundation.mandate.foundation",
-        "research_foundation.publication.sponsorship",
-        "research_foundation.runtime.delta_service"
+        "research_foundation.publication.sponsorship"
       ]
     },
     "feature-overlay": {
@@ -2642,8 +2621,7 @@
       ],
       "readers": [
         "product_host.data_preparation.host",
-        "product_host.storage.input_references",
-        "research_foundation.runtime.delta_service"
+        "product_host.storage.input_references"
       ],
       "store_step": "pre-research head log store",
       "placement_reason": "The current head and its pending transition are an authority reference and event consumed by research input binding; preserve log live_ref and event."
@@ -2718,9 +2696,8 @@
         "data_layer.panel_catalog:_write_seal_batch",
         "data_layer.panel_storage:encode_panel_closure",
         "data_layer.panel_storage:place_feature_input_file",
-        "data_layer.panel_storage:place_panel_closure_file",
+        "data_layer.named_files:place_file",
         "data_layer.panel_storage:publish_feature_input_file",
-        "data_layer.panel_storage:publish_panel_manifest_file",
         "data_layer.panel_storage:replayed_panel_body"
       ],
       "readers": [
@@ -2804,7 +2781,6 @@
         "product_host.research_authoring.timing",
         "product_host.storage.input_references",
         "research_foundation.mandate.foundation",
-        "research_foundation.runtime.delta_service",
         "risk_research.surfaces.artifacts",
         "risk_research.surfaces.returns",
         "sector_research.experiments.resolution",
@@ -2834,7 +2810,6 @@
         "product_host.research_authoring.factor_inputs:_record_input_publication",
         "product_host.research_authoring.factor_inputs:_seal_factor_inputs",
         "product_host.research_authoring.factor_inputs:_share_bound_artifacts",
-        "product_host.research_authoring.factor_inputs:_stage_panel_document",
         "product_host.research_authoring.input_revisions:ResearchInputRevisions"
       ],
       "readers": [
@@ -3391,7 +3366,6 @@
         "product_host.maintenance.data_update",
         "product_host.research_authoring.factor_inputs",
         "product_host.storage.backup",
-        "research_foundation.runtime.delta_service",
         "workspace_runtime.core"
       ]
     },
@@ -4188,6 +4162,7 @@
     "data_layer.history_runtime:held": "opens the data root through HostLog.open, whose class is the data-root family's writer",
     "data_layer.history_runtime:store": "opens the Host's catalog through StorePort.open, whose class is the data-root family's writer",
     "data_layer.log:attach": "opens log.sqlite read-only (mode=ro), so SQLite refuses its writes",
+    "data_layer.root:_moved_by": "reads two upgrade events of log.sqlite for a refusal's words with mode=ro, or immutable=1 when no process has it open; SQLite refuses writes and makes no file beside it",
     "data_layer.root:last_opened_folder": "reads one workspace row of log.sqlite with mode=ro, or immutable=1 when no process has it open; SQLite refuses writes and makes no file beside it",
     "data_layer.root:require_log_schema": "reads the log schema version through SQLite in mode=ro before any writer opens",
     "data_layer.root:hold_catalog": "keeps catalog.sqlite open idle for StorePort, holding no transaction and writing no row; its close only checkpoints what the writer committed"

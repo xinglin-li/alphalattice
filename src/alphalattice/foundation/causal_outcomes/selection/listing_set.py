@@ -10,10 +10,12 @@ no part of the Alpha array closure that package's modules all join.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from pathlib import Path
 
+from alphalattice.foundation.causal_outcomes.execution.artifacts import (
+    DEVELOPMENT_ONLY_MANIFEST_CATEGORY,
+)
 from alphalattice.foundation.causal_outcomes.execution.contracts import (
     CausalExecutionOutcomeManifest,
     DevelopmentOnlyExecutionOutcomeManifest,
@@ -74,17 +76,10 @@ def eligible_published_execution_outcomes(
     Returns:
         The matching manifests, in hash order; none when nothing is published.
     """
-    manifests = Path(artifact_root) / "data-operations" / "execution-outcomes" / "manifests"
-    if not manifests.is_dir():
-        return ()
-    matched = []
-    for path in sorted(manifests.glob("*.json")):
-        manifest = CausalExecutionOutcomeManifest.model_validate(
-            json.loads(path.read_text(encoding="utf-8"))
-        )
-        if manifest.listing_set_hash == listing_set_hash:
-            matched.append(manifest)
-    return tuple(matched)
+    reader = CausalExecutionOutcomeDevelopmentReader(Path(artifact_root))
+    return reader.artifacts.documents(
+        "manifests", CausalExecutionOutcomeManifest, about=listing_set_hash
+    )
 
 
 def _resolve_execution_outcome[
@@ -166,12 +161,10 @@ def eligible_development_only_execution_outcomes(
         The matching manifests; none when nothing is published.
     """
     reader = DevelopmentOnlyExecutionOutcomeReader(Path(artifact_root))
-    try:
-        published = reader.artifacts.development_only_manifests()
-    except FileNotFoundError:
-        return ()
-    return tuple(
-        manifest for manifest in published if manifest.listing_set_hash == listing_set_hash
+    return reader.artifacts.documents(
+        DEVELOPMENT_ONLY_MANIFEST_CATEGORY,
+        DevelopmentOnlyExecutionOutcomeManifest,
+        about=listing_set_hash,
     )
 
 

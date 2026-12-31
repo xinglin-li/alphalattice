@@ -1492,10 +1492,6 @@
       "count": 1,
       "reason": "the upgrade reads an older heartbeat store once to carry its rows"
     },
-    "src/alphalattice/control/workspace_runtime/artifacts.py::ArtifactResolver.publish_adjusted_return_semantic_revision::unrecorded-seal": {
-      "count": 1,
-      "reason": "the moving cursor names a sealed adjusted-return revision and has no reader of a raw cursor digest"
-    },
     "src/alphalattice/foundation/causal_outcomes/execution/artifacts.py::_ExecutionOutcomeArtifactStore._read_local_qa_table::file-verification": {
       "count": 2,
       "reason": "a stored file proved against its recorded digest outside the trust door, which holds no stamp record for this store"

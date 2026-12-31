@@ -18,6 +18,7 @@ from alphalattice.control.data_platform.readiness import latest_settled_us_sessi
 from alphalattice.control.product_host.composition.company_name_display import (
     company_names,
     name_words,
+    tell_names,
     written_name,
 )
 from alphalattice.control.product_host.composition.company_reports import Company, bring_reports
@@ -46,8 +47,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     market_store,
 )
-from alphalattice.foundation.market_data_ops.storage.world import asked_listing, world_listing
-from alphalattice.foundation.market_data_ops.storage.world_companies import admit_companies
+from alphalattice.foundation.market_data_ops.storage.listing_ids import asked_listing, world_listing
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     entry,
@@ -174,11 +174,7 @@ def names_told(operations: QuestionHost) -> str | None:
     workspace = operations.workspace_session.workspace
     if opened is None or market_store(MarketDataRepository(workspace)) is None:
         return None
-    known = admit_companies(
-        MarketDataRepository(workspace).path,
-        opened[1],
-        company_names(workspace, None if review is None else review.registry),
-    )
+    known = tell_names(workspace, opened[1], None if review is None else review.registry)
     if known is None or "waits_since" not in known:
         return None
     if (since := known["waits_since"]) is None:

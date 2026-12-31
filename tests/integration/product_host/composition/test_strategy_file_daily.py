@@ -1303,14 +1303,14 @@ def test_a_file_is_asked_with_its_table_made_for_each_day(
     said = {"tables": {name: {"without": {}} for name in ("Moves", "Halted")}}
     verdict = SimpleNamespace(scorecard=strategy_documents.publish(here.workspace, said))
     monkeypatch.setattr(kept_tables, "file_result", lambda *_: verdict)
-    admit = data_question.admit_companies
+    admit = data_question.tell_names
 
     def without_lists(*of: Any) -> Any:  # the fixture's name no day they are of
         with monkeypatch.context() as listless:
             listless.setattr(WorkspaceReadinessRepository, "load", lambda *_: None)
             return admit(*of)
 
-    monkeypatch.setattr(data_question, "admit_companies", without_lists)
+    monkeypatch.setattr(data_question, "tell_names", without_lists)
     with _host(here) as session:
         for name, of in (("Moves", ""), ("Halted", f" WHERE day < DATE '{THURSDAY}'")):
             rows = agent_tables.rows_of(host, MOVES + of)

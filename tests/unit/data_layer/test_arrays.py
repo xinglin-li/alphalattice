@@ -591,6 +591,7 @@ def test_published_array_keeps_its_writer_proof_until_the_body_changes(
 
     class Log:
         row: tuple[str, str, str] | None = None
+        unit = staticmethod(nullcontext)
 
         def read(self, sql: str, _args: tuple[Any, ...]) -> list[Any]:
             if "FROM definition_current" in sql:

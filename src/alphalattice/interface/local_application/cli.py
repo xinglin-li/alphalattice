@@ -145,6 +145,7 @@ from alphalattice.interface.local_application.thin_cli import (
     opens_example,
     workspace_absent,
 )
+from alphalattice.kernel.config import TERMINAL_REVIEW_APP, agent_app
 
 if TYPE_CHECKING:
     from alphalattice.interface.local_application import client
@@ -2846,7 +2847,7 @@ def _exporters(args: argparse.Namespace, started: float) -> int:
     try:
         connection = client.LocalResearchConnection.read(args.workspace)
         project = (
-            session_project(args.workspace, "claude-code")
+            session_project(args.workspace, TERMINAL_REVIEW_APP)
             if args.configure_claude
             else args.workspace
         )
@@ -3025,7 +3026,10 @@ def _bind(args: argparse.Namespace, started: float) -> int:
         try:
             project = session_project(cli_invocation.cwd(), host)
         except NativeBridgeError as error:
-            if host != "codex" or str(error) != "native_bridge.project_declaration_missing":
+            if (
+                not agent_app(host).behavior.workspace_binding
+                or str(error) != "native_bridge.project_declaration_missing"
+            ):
                 raise
             # Its sandbox protects `.codex`: the Host keeps this bind, and its usage choice, in
             # the workspace's own folder, where its first research request would bind it.
@@ -3743,16 +3747,16 @@ def _read_lead(
             }
         ]
     session = agent_session(cli_invocation.environment())
-    host = session[0] if session else None
+    app = agent_app(session[0] if session else None)
     for receipt in receipts:
         if receipt.get("status") in {"DELIVERED", "SKIPPED"}:
             continue
         code = safe_failure_code(receipt.get("reason"))
-        if host == "claude-code" and code is None:
+        if app.behavior.usage_notice_form == "answer" and code is None:
             code = safe_failure_code(receipt.get("failure_code"))
         reason = code or "native_bridge.lead_usage_read_failed"
         if (
-            host == "codex"
+            app.behavior.skip_unobserved_goal_usage
             and operation == "GOAL_SUBMIT"
             and reason == "native_bridge.lead_usage_not_observed"
         ):
@@ -3767,7 +3771,7 @@ def _read_lead(
                 **words,
             }
         }
-        if host == "claude-code":
+        if app.behavior.usage_notice_form == "answer":
             return observation
         print(json.dumps(observation), file=sys.stderr)  # noqa: TID251
     return None

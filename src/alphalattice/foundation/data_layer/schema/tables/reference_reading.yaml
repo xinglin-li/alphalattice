@@ -1,0 +1,81 @@
+# The market reference a workspace measures its companies against, at each update. An Open Data Contract Standard file;
+# `customProperties` holds what the standard has no word for (world_tables.py).
+apiVersion: v3.2.0
+kind: DataContract
+id: reference_reading
+version: "1"
+status: active
+schema:
+  - name: reference_reading
+    physicalType: table
+    dataGranularityDescription: One reading of the reference's prices.
+    description: >-
+      A factor of the market is measured against one fund's prices. Each update that read them again says what
+      they hash to, through which session, and which check they passed.
+    properties:
+      - name: workspace_id
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 1
+        required: true
+        description: The workspace whose update wrote it.
+        customProperties:
+          - {property: identity, value: link}
+      - name: reference_id
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 2
+        required: true
+        description: The reference, by its symbol.
+        customProperties:
+          - {property: identity, value: "value: the reference's symbol"}
+      - name: listing_id
+        logicalType: string
+        physicalType: UUID
+        required: true
+        description: The company's listing.
+      - name: known_as
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: The name the workspace gives that listing in its own records and hashes.
+      - name: provider
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: The price source, by its registered name.
+      - name: symbol
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: What the source calls it.
+      - name: revision_hash
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: What its prices hash to.
+      - name: action_audit_receipt_hash
+        logicalType: string
+        physicalType: VARCHAR
+        description: The check of its distributions, where one was made.
+      - name: latest_session
+        logicalType: date
+        physicalType: DATE
+        description: The last session read.
+      - name: observed_at
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        required: true
+        description: When it was read; of two readings the later stands.
+        customProperties:
+          - {property: compared, value: false}
+    customProperties:
+      - {property: knownFrom, value: observed_at}
+      - {property: knownLagSeconds, value: 0}
+      - {property: marketClose, value: false}
+      - {property: judgedBy, value: observed_at}
+      - {property: source, value: workspace-updates}
+slaProperties:
+  - {property: retention, value: forever}

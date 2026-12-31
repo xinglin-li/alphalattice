@@ -1335,7 +1335,7 @@ def publication_revision(
 
     def rebases(listing_ids: tuple[str, ...]) -> tuple[RawBarRebase, ...]:
         with market.database.read_transaction() as read:
-            found: tuple[RawBarRebase, ...] = recorded_rebases(read, listing_ids)
+            found: tuple[RawBarRebase, ...] = recorded_rebases(read, market.path, listing_ids)
         return found
 
     return source_revision_impact(

@@ -294,10 +294,10 @@ def _published_body(facts, target: Path) -> Path:
 
 
 def _panel_manifest(facts, target: Path) -> Path:
-    from alphalattice.foundation.data_layer.panel_storage import publish_panel_manifest_file
+    from alphalattice.foundation.data_layer.named_files import FolderFiles
 
     manifest = target.with_suffix(".json")
-    publish_panel_manifest_file(manifest, b'{"chunks":[]}', workspace=target.parent.parent)
+    FolderFiles(manifest.parent).write_sealed(manifest.name, b'{"chunks":[]}')
     return manifest
 
 

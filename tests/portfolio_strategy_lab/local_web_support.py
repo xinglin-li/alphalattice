@@ -87,6 +87,7 @@ from tests._support.workspace_reporting import report_workspace
 from tests.portfolio_strategy_lab.cli_support import cli_environment
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.node_runner import run_node
+from tests.pytest_environment import documents_on_log
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/run_alphalattice.py"
 
@@ -676,11 +677,13 @@ def _manifest(workspace_id: str, **fields: Any) -> ResearchWorkspaceManifest:
 
 
 def admit_market_fixture(workspace: Path, workspace_id: str) -> None:
-    """Give a freshly seeded workspace its market admission before testing the ordinary Host."""
+    """Give a freshly seeded workspace its market admission, its sectors with it, before testing
+    the ordinary Host, in this process or in another."""
     from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
     from alphalattice.foundation.data_layer import history
     from alphalattice.foundation.market_data_ops.storage import world
     from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+    from tests._support import sector_tables
 
     lease = WorkspaceWriterLease.acquire(workspace)
     try:
@@ -688,6 +691,8 @@ def admit_market_fixture(workspace: Path, workspace_id: str) -> None:
         try:
             repository = MarketDataRepository(workspace)
             world.admit(repository.path, workspace_id)
+            documents_on_log(workspace, workspace_id)
+            sector_tables.bring(repository.path, workspace_id)
         finally:
             history.close_history()
     finally:

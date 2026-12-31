@@ -9,11 +9,17 @@ from collections.abc import Iterable, Iterator, Mapping
 from pathlib import PurePosixPath
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, Field, JsonValue, TypeAdapter, ValidationError
+from pydantic import AfterValidator, BeforeValidator, Field, JsonValue, TypeAdapter, ValidationError
 from pydantic_core import ErrorDetails
 
 from alphalattice.capabilities.domain_contracts.domain.base import DomainModel, ShortString
-from alphalattice.kernel.config import AgentHost
+from alphalattice.kernel.config import (
+    AgentHost,
+    AppBehavior,
+    agent_app,
+    app_behavior,
+    app_declaration_problems,
+)
 from alphalattice.protocols.plugin_contract.contracts import JsonObject
 
 
@@ -388,6 +394,7 @@ class HostProfile(DomainModel):
 
     host_id: ShortString
     title: ShortString
+    display_message: ShortString | None = None
     session_variable: VariableName
     follow: Annotated[str, Field(min_length=1, max_length=600)]
     configuration: RelativePath
@@ -421,6 +428,9 @@ class HostProfile(DomainModel):
     rollout: RolloutFormat | None = None
     queue_reach: QueueReach | None = None
     toml: TomlSetup | None = None
+    behavior: Annotated[
+        AppBehavior, BeforeValidator(lambda value: app_behavior(value, agent_app(None).behavior))
+    ] = Field(default_factory=lambda: agent_app(None).behavior)
 
     @property
     def keeps_settings(self) -> bool:
@@ -561,14 +571,8 @@ def app_file_problems(name: str, body: bytes, others: Iterable[AgentHost]) -> li
         app = HostProfile.model_validate_json(body)
     except ValidationError as error:
         return [_field_problem(item) for item in error.errors(include_url=False)]
-    folder = PurePosixPath(app.configuration).parent
-    problems = []
-    if not re.fullmatch(r"[a-z][a-z0-9-]*", app.host_id):
-        problems.append(("host_id", "takes small letters, digits and hyphens, a letter first"))
-    elif app.host_id != name:
-        problems.append(("host_id", f"is not the file's name, {name}"))
-    if folder == PurePosixPath():
-        problems.append(("configuration", "names a file in the app's own folder of the project"))
+    bootstrap = AgentHost(**{field: getattr(app, field) for field in AgentHost._fields})
+    problems = app_declaration_problems(name, bootstrap, others)
     if app.role_tools is not None:
         if app.roles == CARD_FOLDER:
             problem = "names the folder where the app reads the cards of its own form"
@@ -585,11 +589,6 @@ def app_file_problems(name: str, body: bytes, others: Iterable[AgentHost]) -> li
         for field, ours in (("role_model", "model"), ("role_effort", "effort")):
             if getattr(app, field) not in (ours, None):
                 problems.append((field, f"is {ours} as our cards say it, or null to leave it out"))
-    for other in others:
-        if other.session_variable == app.session_variable:
-            problems.append(("session_variable", f"already names the sessions of {other.title}"))
-        if PurePosixPath(other.configuration).parent == folder:
-            problems.append(("configuration", f"is in the folder that marks {other.title}"))
     return [{"field": field, "problem": problem} for field, problem in problems]
 
 

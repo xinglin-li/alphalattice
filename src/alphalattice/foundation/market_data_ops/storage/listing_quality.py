@@ -19,7 +19,7 @@ from alphalattice.foundation.data_layer.log import define_in
 from alphalattice.foundation.data_layer.store import StorePort, stage
 from alphalattice.kernel import storage
 
-from .world import world_listing
+from .listing_ids import world_listing
 
 TABLE: Final = "listing_quality"
 SOURCE: Final = "workspace-checks"

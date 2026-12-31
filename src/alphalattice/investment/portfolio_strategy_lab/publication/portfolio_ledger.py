@@ -27,6 +27,7 @@ from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAM
 from alphalattice.foundation.data_layer import arrays, history
 from alphalattice.foundation.data_layer.array_uses import PORTFOLIO_STUDY
 from alphalattice.foundation.data_layer.root import link_body
+from alphalattice.foundation.market_data_ops.storage.listing_ids import world_listing
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     PortfolioBenchmarkComparison,
     PortfolioDeclaredPathReport,
@@ -1089,10 +1090,6 @@ class PortfolioLedgerStore(ObservationStore):
         """Admit the report's dated holdings and retain its other evidence as a descriptor."""
         import pyarrow as pa  # lazy: only catalog result admission needs the data extra
 
-        from alphalattice.foundation.market_data_ops.storage.world import (  # lazy: holdings
-            world_listing,
-        )
-
         descriptor = value.model_dump(mode="json")
         for position in descriptor["window_end_book"]["positions"]:
             del position["weight"]
@@ -1450,10 +1447,6 @@ class PortfolioLedgerStore(ObservationStore):
     def _load_report_catalog(
         self, report_hash: str, data: tuple[dict[str, Any], Any] | None = None
     ) -> PortfolioDeclaredPathReport:
-        from alphalattice.foundation.market_data_ops.storage.world import (  # lazy: holdings
-            world_listing,
-        )
-
         try:
             profile, table = data or history.read_portfolio_result(
                 "portfolio_report_holding", report_hash, result_table="holding"

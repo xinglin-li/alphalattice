@@ -31,6 +31,7 @@ from typing import Any, Final
 import duckdb
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.control.product_host.composition import first_start_plan as _planning
 from alphalattice.control.product_host.composition.first_start import (
     FirstStart,
@@ -46,6 +47,7 @@ from alphalattice.control.workspace_runtime.database import (
     ASKED_NAMES_DATABASE_FILENAME,
     WorkspaceDatabase,
 )
+from alphalattice.control.workspace_runtime.named_files import holds_documents
 from alphalattice.control.workspace_runtime.storage.capacity import FREE_FLOOR_BYTES
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.data_layer import history
@@ -54,7 +56,13 @@ from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from alphalattice.foundation.data_layer.root import local_identity
 from alphalattice.foundation.data_layer.store import StorePort
-from alphalattice.foundation.data_layer.store_move import MovedFamily, Moving, families, switch
+from alphalattice.foundation.data_layer.store_move import (
+    MovedFamily,
+    Moving,
+    documents,
+    families,
+    switch,
+)
 from alphalattice.foundation.data_layer.upgrade import PROGRESS, UpgradeEnded, UpgradeRunner
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.market_snapshots import pending_table
@@ -95,7 +103,8 @@ class Road:
 
     families: tuple[Declared, ...]
     known: frozenset[str]
-    """Every table an earlier release made in a workspace's market store."""
+    """Every table an earlier release made in a workspace's market store, and every folder of
+    documents in the workspace."""
     backup_bytes_per_second: Mapping[str, int]
     """By whose backup it is: the data root's copies files, a workspace's writes most anew."""
     measured_on: str
@@ -109,7 +118,7 @@ def _declared() -> Road:
         tuple(
             Declared(**{**row, "tables": tuple(row["tables"])}) for _, row in sorted(rows.items())
         ),
-        frozenset(name for names in road["tables"].values() for name in names),
+        frozenset(name for names in (*road["tables"].values(), road["folders"]) for name in names),
         road["backup_bytes_per_second"],
         road["measured_on"],
     )
@@ -228,12 +237,21 @@ class StoreMove(OwedUpgrade):
         return plan if refusal else replace(plan, refusal=self._short(plan))
 
     def _tables(self) -> frozenset[str]:
-        """The tables of either store."""
-        return _tables_of(self._market) | _tables_of(self._asked)
+        """The tables of either store, and the folders of documents still to be moved."""
+        folders = (name for one in ROAD.families for name in one.tables if "/" in name)
+        held = (name for name in folders if holds_documents(self.workspace / name))
+        return _tables_of(self._market) | _tables_of(self._asked) | frozenset(held)
 
     def _read(self, standing: frozenset[str]) -> str | None:
         """Count every table and read each once; why the store cannot move, if it cannot."""
         self._rows.clear()
+        folders = {name for name in standing if "/" in name}
+        try:
+            for name in folders:
+                self._rows[name] = sum(1 for _ in documents(self.workspace, name))
+        except (OSError, ValueError) as error:
+            return _unreadable(str(error))
+        standing -= folders
         market, asked = _counted(self._market), _counted(self._asked)
         if damaged := [one for one in (market, asked) if isinstance(one, str)]:
             return _unreadable(damaged[0])
@@ -311,8 +329,22 @@ class StoreMove(OwedUpgrade):
         return {
             "seconds": round(moved + backup, 1),
             "measured_on": ROAD.measured_on,
+            "afterwards": self._afterwards(),
             "room": self._room(self.plan, frozenset()),
         }
+
+    def _afterwards(self) -> str:
+        """Which releases open this data root once a workspace of it has moved, and the way back."""
+        assert self.plan is not None
+        ((_, release),) = package_versions(("alphalattice",))
+        machine = next((row for row in self.plan.backups if row["kind"] == "machine"), None)
+        if machine is None:  # a store that is refused for good moves nothing
+            return ""
+        kept = machine["generation"] or f"the generation written under {machine['repository']}"
+        return (
+            f"Once a workspace has moved, AlphaLattice {release} and later open this data root and"
+            f" earlier releases refuse it. To return to one, restore the backup: {kept}."
+        )
 
     # -- the run ----------------------------------------------------------
 
@@ -339,7 +371,8 @@ class StoreMove(OwedUpgrade):
                 run_folder.mkdir(parents=True, exist_ok=True)
                 sources = tuple(partial(_reading, one) for one in (self._market, self._asked))
                 asked = sources[1] if self._asked.path.is_file() else None
-                moving = Moving(str(self._id), run_folder, _port, sources[0], asked)
+                whose = str(self._id)
+                moving = Moving(whose, run_folder, _port, sources[0], asked, self.workspace)
                 moved = tuple(
                     self._once(one.open()) for one in ROAD.families if one.name in plan.families
                 )
@@ -381,9 +414,8 @@ class StoreMove(OwedUpgrade):
                 taking = switch(moved, moving, self.settle)
 
                 def take(runner: UpgradeRunner) -> Mapping[str, object]:
-                    """Take them in a commit that names this run, or say of the one that stands."""
-                    with _port().committing_for(plan.subject):
-                        said = taking.take(runner)
+                    """Take them, or say of the commit of this run that stands."""
+                    said = taking.take(runner)
                     return said if self._landed is None else {**said, "snapshot": self._landed}
 
                 runner = UpgradeRunner(
@@ -440,10 +472,14 @@ class StoreMove(OwedUpgrade):
         self.plan = replace(self.plan, backups=backups)
 
     def settle(self, tables: tuple[str, ...]) -> None:
-        """Drop the moved tables from the stores, which stay in use for the others, and the run's
-        own folder."""
-        _drop(self._market, tables)
-        _drop(self._asked, tables)
+        """Drop the moved tables from the stores, which stay in use for the others, the files of
+        the folders that moved, and the run's own folder."""
+        named = tuple(name for name in tables if "/" not in name)
+        _drop(self._market, named)
+        _drop(self._asked, named)
+        for name in set(tables) - set(named):
+            for path, _body in documents(self.workspace, name):
+                path.unlink()
         if (folder := self.workspace / FOLDER).is_dir():
             shutil.rmtree(folder)
 
@@ -512,7 +548,7 @@ def _tables_of(store: MarketDataRepository) -> frozenset[str]:
 
 def _drop(store: MarketDataRepository, tables: tuple[str, ...]) -> None:
     """Drop the tables from a store of the workspace, where it has one."""
-    if store.path.is_file():
+    if tables and store.path.is_file():
         with store.database.transaction() as connection:
             connection.execute(";".join(f'DROP TABLE IF EXISTS "{name}"' for name in tables))
 

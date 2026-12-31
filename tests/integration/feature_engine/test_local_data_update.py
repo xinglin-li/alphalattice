@@ -46,6 +46,7 @@ from tests.portfolio_strategy_lab.local_web_support import (
     _Resolver,
     admit_market_fixture,
 )
+from tests.pytest_environment import admitted
 from tests.researcher_methodology_surface.real_workspace import (
     HISTORY_START,
     SYMBOLS,
@@ -736,6 +737,7 @@ def test_a_stopped_update_that_holds_the_stock_list_offers_its_cancel(
     workspace = tmp_path / "stopped-recheck"
     copy_workspace(entrant_seed, workspace)
     binding = bind_existing_data_workspace(workspace)
+    admit_market_fixture(workspace, binding.workspace_id)
     members = development_universe.MAINTENANCE_LISTINGS
     if holds:  # its zero-volume days set it aside again every day; without them it is let in
         set_aside = ("NEW", "SP500", "Technology", ("zero-volume",) * (holds == "a-list"))
@@ -1377,7 +1379,7 @@ def test_an_excluded_new_candidate_keeps_every_current_member_and_its_audit(
     from tests.workspace_maintenance.local_data_provider import RecordingProvider
 
     restore_seed(current_member_seed)  # its market rows live in the machine it was built on
-    workspace = copy_workspace(current_member_seed, tmp_path / "excluded-candidate")
+    workspace = admitted(copy_workspace(current_member_seed, tmp_path / "excluded-candidate"))
     workspace_on_log(workspace, workspace.name, named_workspace_id(workspace))
     binding = bind_existing_data_workspace(workspace)
     admit_market_fixture(workspace, binding.workspace_id)
@@ -1607,7 +1609,7 @@ def test_an_unknown_accumulated_listing_is_still_refused(current_member_seed, tm
     from alphalattice.control.product_host.composition.workspace import WorkspaceRuntime
 
     restore_seed(current_member_seed)  # its market rows live in the machine it was built on
-    workspace = copy_workspace(current_member_seed, tmp_path / "unknown-source")
+    workspace = admitted(copy_workspace(current_member_seed, tmp_path / "unknown-source"))
     workspace_on_log(workspace, workspace.name, named_workspace_id(workspace))
     binding = bind_existing_data_workspace(workspace).data_update
     assert binding is not None

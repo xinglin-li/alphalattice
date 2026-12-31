@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -70,9 +70,11 @@ def keep_research_input(
     files: Iterable[tuple[str, Path]],
     *,
     sealed_files: Mapping[Path, Sealed] | None = None,
+    documents: Collection[str] = (),
 ) -> None:
-    """Keep a bound input's files at their paths under `research-inputs/` through the Host's log
-    (data_layer.inputs.keep_binding), held by the Host's workspace."""
+    """Keep a bound input's files at their paths under `research-inputs/`, and those `documents`
+    names by their digests alone, through the Host's log (data_layer.inputs.keep_binding), held
+    by the Host's workspace."""
     import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3
 
     open_first()
@@ -88,6 +90,7 @@ def keep_research_input(
             workspace=workspace,
             legacy_panel_path=partial(_legacy_panel_path, root, log.read),
             sealed_files=sealed_files,
+            documents=documents,
         )
 
 

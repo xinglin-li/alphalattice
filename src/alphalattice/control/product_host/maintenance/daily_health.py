@@ -14,7 +14,7 @@ from alphalattice.foundation.data_layer.market_health import (
     unavailable_market_health,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.foundation.market_data_ops.storage.world import world_listing
+from alphalattice.foundation.market_data_ops.storage.listing_ids import world_listing
 
 _PROFILE: Final = "us-current-index-research"
 

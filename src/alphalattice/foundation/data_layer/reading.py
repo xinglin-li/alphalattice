@@ -43,7 +43,12 @@ from alphalattice.foundation.data_layer.root import (
     sql_path,
     view_statements,
 )
-from alphalattice.foundation.data_layer.world_tables import Registered, registered, views
+from alphalattice.foundation.data_layer.world_tables import (
+    Registered,
+    market_views,
+    registered,
+    views,
+)
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import ThreadWork, child_process, execution_port, interruptible
 from alphalattice.kernel.resources import cpu_width
@@ -127,10 +132,12 @@ def _configure_reading(
     if cutoff_us is not None:
         world = "as_known.world."
         connection.execute(";".join(_as_known(held, f"{alias}.world.", cutoff_us))).complete()
-    market = _market(connection, cutoff_us) if lake and log else ()
+    declared = views(known, held)
+    market = itertools.chain(_market(connection, cutoff_us), market_views())
     table_ids = {name: at.identity for name, at in known.items()}
-    declared = views(known, held, market=lake and log)
-    for statement in itertools.chain(view_statements(table_ids), market, declared):
+    for statement in itertools.chain(
+        view_statements(table_ids), declared, market if lake and log else ()
+    ):
         if (lake or "lake." not in statement) and (log or "log." not in statement):
             bound = statement.replace("lake.world.", world).replace("lake.", f"{alias}.")
             connection.execute(bound).complete()

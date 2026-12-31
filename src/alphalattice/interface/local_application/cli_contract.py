@@ -92,7 +92,7 @@ from alphalattice.interface.local_application.thin_cli import (
 from alphalattice.interface.local_application.thin_cli import (
     WORKSPACE_HEADER as WORKSPACE_HEADER,
 )
-from alphalattice.kernel.config import AGENT_HOSTS, data_root
+from alphalattice.kernel.config import AGENT_HOSTS, LEGACY_BINDING_APP, agent_app, data_root
 from alphalattice.kernel.door import (
     SCHEMA_VERSION as SCHEMA_VERSION,
 )
@@ -366,6 +366,15 @@ class RequestProvenance:
             )
             if value is not None
         }
+
+
+def wake_vendor(caller: RequestProvenance | None, thread: str) -> str | None:
+    """Bind a new app's wake to the requesting session. App-less records use the legacy queue."""
+    if caller is None or caller.vendor in (None, LEGACY_BINDING_APP):
+        return None
+    if caller.session != thread or not agent_app(caller.vendor).supports_wake:
+        raise ValueError("local_client.codex_queue_unavailable")
+    return caller.vendor
 
 
 def request_provenance(headers: Mapping[str, str]) -> RequestProvenance | None:
@@ -2230,7 +2239,8 @@ def _no_host_recovery(
     requests: dict[str, Any] = {}
     facts: dict[str, Any] = {"next_requests": requests}
     commands: dict[str, str] = {}
-    if os.name == "nt" and session is not None and session[0] == "codex":
+    server_message = agent_app(session[0] if session else None).behavior.windows_server_start
+    if os.name == "nt" and server_message:
         project = project if project is not None else cli_invocation.cwd().resolve()
         if _held_start_uses_root(checked, project, root):
             action = "SERVE_WITH_THE_MCP_TOOL"
@@ -2241,7 +2251,7 @@ def _no_host_recovery(
                     "arguments": {"workspace": str(checked)},
                 }
             }
-            detail = str(worded("host.start.codex_mcp"))
+            detail = str(worded(server_message))
         else:
             action = "RUN_TERMINAL_COMMAND_FROM_ANOTHER_TERMINAL"
             facts["terminal_command"] = argv

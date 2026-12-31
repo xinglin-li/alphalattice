@@ -64,7 +64,7 @@ dialog{color:var(--txt);background:var(--panel);border:1px solid var(--line2);bo
 @media(max-width:820px){.rail-tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:15px 0 20px}.rail-tabs a{padding:5px 8px}.rail-tabs a.on{background:var(--soft);color:var(--ink);border-radius:6px}}
 @media(max-width:1180px){.side{display:none}.shell{grid-template-columns:248px minmax(0,1fr)}}
 @media(max-width:820px){.top{padding:0 18px;gap:13px}#hamb{display:flex;color:var(--ink)}.leftlinks,.utility #gh{display:none}.shell{display:block}.rail{display:none}.showmenu .rail{display:block;position:fixed;inset:var(--head) auto 0 0;width:min(304px,86vw);background:var(--page);z-index:8;padding-bottom:60px}.showmenu #navmask{display:block;position:fixed;inset:0;background:#0008;z-index:7}main{padding:18px 18px 60px}main h1{font-size:30px}main .lede,:lang(zh-CN) main .lede{font-size:16.5px;margin-bottom:22px}.utility{gap:15px}}
-@media(max-width:820px){main :is(p,li,td) code:not(pre *){overflow-wrap:anywhere}main td:first-child:has(code){min-width:9.5em}}
+@media(max-width:820px){main :is(p,li,td) code:not(pre *){overflow-wrap:anywhere}main td:first-child:has(code){min-width:9.5em}main table:has(th:nth-child(4)):not(.reference-index *){display:block;overflow-x:auto}main table:has(th:nth-child(4)):not(.reference-index *) :is(td,th){min-width:9.5em}}
 @media(max-width:600px){.grid ul,.cards ul{grid-template-columns:1fr;gap:26px}.cards ul{gap:12px}.graph{height:210px}.interactive{padding:16px}main h2{margin-top:44px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 @media print{header,.rail,.side,.pagecopy,.nextcards{display:none!important}.shell{display:block}main{max-width:none}}

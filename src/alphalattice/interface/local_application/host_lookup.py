@@ -32,6 +32,7 @@ from alphalattice.interface.local_application.thin_cli import (
     HostContact,
     connect_current_host,
 )
+from alphalattice.kernel.config import agent_app
 
 LATE_HOST_PROBE_SECONDS: Final = 3.0
 """Bound one listener check after an answer misses its deadline."""
@@ -261,14 +262,14 @@ def failure_with_hosts(
     no_host = code == "local_client.service_not_running"
     if no_host and os.name == "nt":
         session = agent_session(cli_invocation.environment())
-        if session is not None and session[0] == "codex":
+        if session is not None and agent_app(session[0]).behavior.workspace_binding:
             from alphalattice.interface.local_application.native_bridge import (  # lazy: Windows
                 NativeBridgeError,
                 session_project,
             )
 
             with suppress(NativeBridgeError):
-                project = session_project(cwd.resolve(), "codex")
+                project = session_project(cwd.resolve(), session[0])
     refusal, facts = client_failure(
         code,
         document,

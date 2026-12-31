@@ -29,7 +29,7 @@ from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.store import StorePort, as_columns, stage
 from alphalattice.kernel import storage
-from tests._support.declared_tables import BACKWARDS, CHOSEN, RAISED, TIDES, WIDER, changed
+from tests._support.declared_tables import BACKWARDS, CHOSEN, CLOSES, RAISED, TIDES, WIDER, changed
 from tests._support.history_fixtures import open_store_fixture
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/world_tables.py"
@@ -376,6 +376,39 @@ def test_a_row_is_judged_from_the_first_close_that_knew_it_as_it_reads(
     assert done, told
     assert {one["name"] for one in told["columns"] if one["known"] is None} == {"height", "twice"}
     assert seen["rows"] == [[4.0, "2026-03-02"], [6.0, "2026-03-03"]]
+
+
+@pytest.mark.proves("data_layer.a_table_is_made_from_its_file_alone")
+@pytest.mark.parametrize("tides", [CLOSES], indirect=True, ids=["its market's close"])
+def test_a_row_begins_at_the_close_of_its_listings_own_market(root: Path, tides: Any) -> None:
+    """Two markets close at two hours, and one keeps a holiday: a row of that day counts from its
+    next session there. A value changed since is known from its admission, and so is a row whose
+    listing the world does not name, which has no close to count from."""
+    markets, listings = ([str(uuid.UUID(int=n)) for n in ids] for ids in ((1, 2), (11, 12)))
+    hours, days = (21, 8), ((2, 3), (3,))
+    with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
+        for market, listing, hour, open_on in zip(markets, listings, hours, days, strict=True):
+            row = {"market_id": market}
+            admit(port, "market", row | {"mic": f"X{hour}", "valid_from": _at(1).date()})
+            admit(port, "listing", row | {"listing_id": listing})
+            closes = [{"session_date": _at(d).date(), "close_utc": _at(d, hour)} for d in open_on]
+            admit(port, "session", *(row | {"half_day": False} | one for one in closes))
+
+        def at(listing: str, height: float) -> dict[str, Any]:
+            day = _at(2).date()
+            return {"listing_id": listing, "day": day, "height": height, "printed_on": day}
+
+        admit(port, "tide", *(at(one, 4.0) for one in listings), source="HARBOUR")
+        found = "SELECT known_asof, known_at FROM tide_latest ORDER BY listing_id"
+        with storage.cursor(port.lake) as cursor:
+            first = [row[0] for row in cursor.execute(found).fetchall()]
+            admit(port, "tide", at(ISSUER, 4.0), source="HARBOUR")
+            (nowhere,) = cursor.execute(
+                f"SELECT known_asof = known_at FROM tide_latest WHERE listing_id = '{ISSUER}'"
+            ).fetchall()
+    ((_, seen),) = asked(root, ("sql", {"statement": "SELECT known_day FROM tides ORDER BY ALL"}))
+    assert first == [_at(2, 21), _at(3, 8)] and nowhere == (True,)
+    assert seen["rows"][:2] == [["2026-03-02"], ["2026-03-03"]]
 
 
 @pytest.mark.proves("data_layer.a_table_is_made_from_its_file_alone")

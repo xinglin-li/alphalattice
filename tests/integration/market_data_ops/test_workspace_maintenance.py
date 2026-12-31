@@ -116,7 +116,11 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
 from alphalattice.foundation.market_data_ops.sources.sanitization import (
     sanitize_payload,
 )
-from alphalattice.foundation.market_data_ops.storage import market_snapshots
+from alphalattice.foundation.market_data_ops.storage import (
+    company_sectors,
+    market_snapshots,
+    own_records,
+)
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     ActionAuditScopeInsufficient,
     FeatureSourceDelta,
@@ -134,6 +138,7 @@ from alphalattice.kernel.execution import (
 )
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.stepped_clocks import stepped_walls, writer_wall
+from tests.feature_engine.panel_workspace import panel_machine as panel_machine
 from tests.workspace_maintenance.acquisition_manifest import (
     NOW,
     acquisition_manifest,
@@ -866,60 +871,6 @@ def test_snapshot_publication_clock_cannot_precede_active_panel_cutoff(
     assert publisher.observed_at == active_cutoff
 
 
-def test_blocked_partial_maintenance_does_not_publish_adjusted_revision(
-    tmp_path: Path,
-) -> None:
-    """Control: Blocked partial maintenance never publish adjusted revision."""
-    manifest, market_data, feature_state, panel_state = _maintenance_workspace(
-        tmp_path, eligible_listing_ids=("listing-aapl", "listing-msft")
-    )
-    mutation_gate = WorkspaceMutationGate()
-    registry = registry_of(market_data.path)
-    request = _request()
-    cycle = registry.admit(request, observed_at=NOW)
-    publish_calls = 0
-
-    def publish_adjusted_return_revision() -> None:
-        nonlocal publish_calls
-        publish_calls += 1
-
-    coordinator = WorkspaceMaintenanceCoordinator(
-        market_data=market_data,
-        feature_state=feature_state,
-        panel_state=panel_state,
-        manifest=manifest,
-        provider=SimpleNamespace(name="fixture"),
-        mutation_gate=mutation_gate,
-        readiness_gate=SimpleNamespace(),
-        feature_foundation=SimpleNamespace(catalog=FeatureCatalog.load()),
-        registry=registry,
-        publish_adjusted_return_revision=publish_adjusted_return_revision,
-    )
-    change_set = MarketDataChangeSet(
-        listing_changes=(
-            ListingMarketDataChange(
-                listing_id="listing-aapl",
-                adjusted_return_change_sessions=(date(2026, 7, 31),),
-            ),
-        )
-    )
-
-    outcome = coordinator._finish(
-        cycle.cycle_id,
-        phase=MaintenancePhase.MARKET_DATA,
-        status=MaintenanceStatus.BLOCKED,
-        observed_at=NOW,
-        change_set=change_set,
-        failure_code="data.full_history_audit_approval_required",
-    )
-
-    assert outcome.status is MaintenanceStatus.BLOCKED
-    assert publish_calls == 0
-    persisted = registry.cycle(cycle.cycle_id)
-    assert persisted.market_data_change_set == change_set
-    assert persisted.failure_code == "data.full_history_audit_approval_required"
-
-
 def test_deferred_market_change_prefix_is_merged_without_losing_sessions() -> None:
     prior = MarketDataChangeSet(
         listing_changes=(
@@ -1254,6 +1205,7 @@ def test_feature_source_appends_require_raw_and_adjusted_authority(tmp_path: Pat
     assert closes == [{date(2026, 7, 31): 100.0, NOW.date(): 101.0}, {date(2026, 7, 31): 100.0}]
 
 
+@pytest.mark.usefixtures("panel_machine")
 def test_child_sector_binding_preserves_evidence_time_and_is_idempotent(
     tmp_path: Path,
 ) -> None:
@@ -1284,13 +1236,8 @@ def test_child_sector_binding_preserves_evidence_time_and_is_idempotent(
         ),
         observed_at=source_observed_at,
     )
-    connection = feature_state._connect(read_only=True)
-    try:
-        revision_count_before = connection.execute(
-            "SELECT count(*) FROM sector_classification_revision"
-        ).fetchone()[0]
-    finally:
-        connection.close()
+    listings = [listing.listing_id for listing in parent.listings]
+    held_before = company_sectors.count(market_data.path, listings)
 
     first = feature_state.bind_current_sector_evidence_to_manifest(child)
     second = feature_state.bind_current_sector_evidence_to_manifest(child)
@@ -1301,24 +1248,10 @@ def test_child_sector_binding_preserves_evidence_time_and_is_idempotent(
     assert state is not None
     assert state.sector_observed_at == source_observed_at
     assert not feature_state.sector_revision_refresh_due(child, observed_at=NOW, every_days=30)
-    connection = feature_state._connect(read_only=True)
-    try:
-        receipt = connection.execute(
-            """
-            SELECT observed_at FROM sector_reference_receipt
-            WHERE manifest_revision = ? AND receipt_hash = ?
-            """,
-            [child.revision_sha256, first[1]],
-        ).fetchone()
-        revision_count_after = connection.execute(
-            "SELECT count(*) FROM sector_classification_revision"
-        ).fetchone()[0]
-    finally:
-        connection.close()
-    assert receipt[0].replace(tzinfo=UTC) == source_observed_at
-    assert revision_count_after == revision_count_before
+    assert company_sectors.count(market_data.path, listings) == held_before
 
 
+@pytest.mark.usefixtures("panel_machine")
 def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_subset(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1799,6 +1732,7 @@ def _baseline_request(manifest: UniverseManifest, *, knowledge_cutoff_at: dateti
     )
 
 
+@pytest.mark.usefixtures("panel_machine")
 def test_baseline_qualification_is_sealed_at_the_assessment_instant(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1826,6 +1760,7 @@ def test_baseline_qualification_is_sealed_at_the_assessment_instant(
     assert "boundary" not in seen
 
 
+@pytest.mark.usefixtures("panel_machine")
 def test_baseline_qualification_keeps_an_explicit_cutoff_and_refuses_future_sources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -3919,7 +3854,6 @@ _MAINTENANCE_TABLES = (
     "provider_attempt",
     "action_audit_receipt",
     "provider_adjusted_close_current",
-    "provider_adjusted_series_revision",
     "current_universe_maintenance_listing",
 )
 
@@ -3927,10 +3861,12 @@ _MAINTENANCE_TABLES = (
 def _maintenance_rows(market_data: MarketDataRepository) -> dict[str, list[tuple[object, ...]]]:
     connection = market_data.database.connect(read_only=True)
     try:
-        return {
-            table: sorted(connection.execute(f"SELECT * FROM {table}").fetchall(), key=repr)
-            for table in _MAINTENANCE_TABLES
-        }
+        series = own_records.SERIES
+        with own_records.placed(connection, market_data.path, series) as revisions:
+            return {
+                table: sorted(connection.execute(f"SELECT * FROM {rows}").fetchall(), key=repr)
+                for table, rows in ((series, revisions), *((t, t) for t in _MAINTENANCE_TABLES))
+            }
     finally:
         connection.close()
 

@@ -79,5 +79,24 @@
     "metrics": [
       "claude_code.token.usage"
     ]
+  },
+  "display_message": "workbench.app.claude_code",
+  "behavior": {
+    "windows_shell_precedence": true,
+    "native_answers": true,
+    "question_form": "described_choices",
+    "first_use_launch_message": "first_use.launch_terminal",
+    "background_notice": "native_setup.background_bash_notice",
+    "usage_notice_form": "answer",
+    "usage_request_events": [
+      "claude_code.api_request"
+    ],
+    "usage_completion_events": [
+      "claude_code.subagent_completed"
+    ],
+    "producer_aliases": [
+      "claude_code",
+      "claude"
+    ]
   }
 }

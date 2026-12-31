@@ -2185,7 +2185,6 @@
           "src/alphalattice/foundation/market_data_ops/storage/duckdb.py:6517",
           "src/alphalattice/foundation/market_data_ops/storage/duckdb.py:742",
           "src/alphalattice/foundation/research_foundation/runtime/delta.py:797",
-          "src/alphalattice/foundation/research_foundation/runtime/delta_service.py:105",
           "src/alphalattice/interface/local_application/answers.json:3195",
           "src/alphalattice/interface/local_application/answers.json:3198",
           "src/alphalattice/interface/local_application/answers.json:3415",

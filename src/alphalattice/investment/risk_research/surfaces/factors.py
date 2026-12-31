@@ -14,7 +14,7 @@ from numpy.typing import NDArray
 from alphalattice.foundation.data_layer import history, project, risk_history
 from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
 from alphalattice.foundation.data_layer.root import data_root
-from alphalattice.foundation.market_data_ops.storage.world import world_listing
+from alphalattice.foundation.market_data_ops.storage.listing_ids import world_listing
 
 from .decomposition import FactorIdiosyncraticRiskSurface, RiskDecompositionError, _frozen
 

@@ -56,7 +56,7 @@ class _Reports:
         self.host: Any = SimpleNamespace(
             workspace_session=live.session,
             dispatcher=dispatcher,
-            review=SimpleNamespace(registry=SimpleNamespace(entries=entries)),
+            review=SimpleNamespace(registry=SimpleNamespace(entries=entries, registry_hash="r1")),
         )
         stamp = live.session.task_control_registry.turn_stamp
         patch.setattr(

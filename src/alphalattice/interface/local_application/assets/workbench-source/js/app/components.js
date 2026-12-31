@@ -2156,13 +2156,6 @@ const CODE_WORDS = {
   "INSUFFICIENT": "Insufficient",
   "OPEN": "state|Open",
   "REJECTED": "Rejected",
-  "claude-code": "Claude Code",
-  "cursor": "workbench.app.cursor",
-  "deepseek-harness": "workbench.app.deepseek_harness",
-  "opencode": "workbench.app.opencode",
-  "vs-code": "workbench.app.vs_code",
-  "agent": "Agent",
-  "codex": "Codex",
   "model": "Model",
   "assignment": "Assignment",
   "question": "Question",
@@ -2431,7 +2424,7 @@ const explainCode = (message) => { const s = String(message || ''); const code =
 /* LABELS from labels.json owns installed titles and their Chinese form; ids stay in code cell tips/copy. */
 const labelOf = (id) => (typeof LABELS !== 'undefined' && id !== null && id !== undefined && Object.prototype.hasOwnProperty.call(LABELS, String(id)) ? LABELS[String(id)] : null);
 const labelWords = (label) => (typeof I18N !== 'undefined' && I18N.locale === 'zh-CN' ? label.title_zh : label.title);
-const declaredCodeWord = (code) => CODE_WORDS[code] || (typeof TOOL_WORDS === 'object' && TOOL_WORDS[code]) || STATES[String(code ?? '').toLowerCase()]?.word || (typeof MESSAGE_KINDS === 'object' && MESSAGE_KINDS[code]?.[0]) || stageWord(code)?.word || catalogWord(code);
+const declaredCodeWord = (code) => CODE_WORDS[code] || AGENT_APPS[code]?.name || (typeof TOOL_WORDS === 'object' && TOOL_WORDS[code]) || STATES[String(code ?? '').toLowerCase()]?.word || (typeof MESSAGE_KINDS === 'object' && MESSAGE_KINDS[code]?.[0]) || stageWord(code)?.word || catalogWord(code);
 const codeWords = (code) => {
   if (code === null || code === undefined || code === '') return '';
   if (labelOf(code)) return labelWords(labelOf(code));
@@ -2451,7 +2444,8 @@ const featureList = (ids, n = 3) => { const list = ids || []; return html`${list
  * the agent through the automation API is the agent; a hook's producer names the host session
  * (Codex, Claude Code); a subagent keeps its retained name. */
 const ACTORS = {HOST_FALLBACK: 'Host', HUMAN: 'You', EXTERNAL_AUTOMATION: 'Agent · API', INSTALLED_AGENT: 'Installed Agent', SERVICE_AUTOMATION: 'Service', EXTERNAL_CLIENT: 'External client', TASK_CONTROL: 'Task Control'};
-const PRODUCERS = {codex: 'Codex', 'codex-cli': 'Codex', 'openai-codex': 'Codex', 'claude-code': 'Claude Code', claude_code: 'Claude Code', claude: 'Claude Code'};
+const PRODUCERS = Object.fromEntries(Object.entries(AGENT_APPS).flatMap(([host, app]) =>
+  app.nativeAnswers ? [host, ...app.aliases].map(name => [name, app.title]) : []));
 /* an owner's attribution sentence (`Assessed by HUMAN: local-web-human.`) reads as the role;
  * the id stays on hover, and beside the words where the reader asked for facts (`o.facts`). */
 const ATTRIBUTION_ROLES = {HUMAN: 'a human reviewer', EXTERNAL_AUTOMATION: 'an external automation', INSTALLED_AGENT: 'the installed Agent', SERVICE_AUTOMATION: 'the service'};

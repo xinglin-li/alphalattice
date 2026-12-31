@@ -61,6 +61,7 @@ from alphalattice.kernel.config import (
     data_root,
     declare,
     project_declared,
+    windows_shell_app,
 )
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.door import (
@@ -822,8 +823,8 @@ def _connect(record: Mapping[str, str], timeout: float) -> http.client.HTTPConne
         exchange.close()
         if sys.platform == "win32" and getattr(error, "winerror", None) == 10013:
             sessions = agent_session_values(process_config().public)
-            if sessions["codex"].strip() and not sessions["claude-code"].strip():
-                raise ValueError("local_client.codex_loopback_denied") from error
+            if failure := windows_shell_app(sessions).behavior.windows_loopback_failure:
+                raise ValueError(failure) from error
         return None
     return exchange
 
@@ -941,8 +942,8 @@ def start_host(workspace: Path) -> HostStartOutcome:
     ]
     config = process_config()
     sessions = agent_session_values(config.public)
-    report_refusal = (
-        os.name == "nt" and bool(sessions["codex"].strip()) and not sessions["claude-code"].strip()
+    report_refusal = os.name == "nt" and bool(
+        windows_shell_app(sessions).behavior.windows_server_start
     )
     environment = config.child_environment()
     environment[HOST_START_REPLY_VARIABLE] = "1"

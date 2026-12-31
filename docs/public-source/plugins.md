@@ -1,5 +1,5 @@
 # Write and verify a plugin
-Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
+Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
 
 AlphaLattice supports workspace factor plugins, workspace sources of data and
 installed Evidence source plugins. A provider whose answers need code of your
@@ -76,6 +76,11 @@ try for the file. Read the saved reports with `model show --trial ID` or
 (`TRIES` in the starter).
 
 ## The custom-factor slot
+
+AlphaLattice does not pick up a factor because its folder is there. It runs only the names you list in the
+workspace's `plugins.toml`, each with the fingerprint that Verify returned: see
+[Enable and approve](#enable-and-approve). A factor that is a formula needs no plugin, only a
+[formula](formula-factors.md).
 
 Research refers to this factor with `formula_ref` set to
 `factor.plugin.my-factor`. It runs once over the build's whole session and
@@ -331,8 +336,7 @@ def fetch(ask, get):
     return candles(ask, get, "kraken", at_once=300)
 ```
 
-An exchange may hold its latest days alone. A day it does not answer has no
-row.
+A pair the exchange does not have, or a day it does not answer, has no row.
 
 ```powershell
 alphalattice --workspace "<dir>" plugin library my-prices
@@ -340,9 +344,10 @@ alphalattice --workspace "<dir>" plugin library my-prices
 
 This asks PyPI what the library takes and installs nothing. It answers with the
 question for the person: which packages, how large, and which hosts will be
-asked. After their yes, the same command with `--confirm` installs them at
-exactly those versions, into an environment under the data root and never into
-AlphaLattice's own. Sources that declare the same packages share it.
+asked. After their yes, the same command with `--confirm PLAN` (the plan the
+command printed), `--person-said` and `--asked` installs them at exactly those
+versions, into an environment under the data root and never into AlphaLattice's
+own. Sources that declare the same packages share it.
 
 The library runs in a process of its own. That process reaches only the hosts
 in `reach`, through a gate that counts its connections, bytes and seconds
@@ -512,7 +517,7 @@ worked out from the rows stays, and so do the source's declaration and code.
 | `may_change` | `never`, or `versions` where the provider revises a value. |
 | `columns` | Which of the source's columns is which of ours, ours first. |
 | `file` | Your own CSV, by its whole path, in place of `reach`, `pace` and `terms`. |
-| `unit`, `currency` | For a series: what its values count, where no column named `unit` or `currency` says so. One of `count`, `people`, `thousand_people`, `hours`, `percent`, `percentage_points`, `basis_points`, `ratio`, `index_points`, `currency`, `currency_thousands`, `currency_millions` or `currency_billions`. Money also names its currency. A series that says no unit is kept in its own columns. |
+| `unit`, `currency` | For a series: what its values count, where no column named `unit` or `currency` says so. `unit` is a name of 2 to 32 characters, in lower-case letters and underscores, such as `count`, `percent` or `index_points`; any name of that form is accepted. Money also names its currency. A series that says no unit is kept in its own columns. |
 | `zone` | For a series: the time zone of its `public` days and times, such as `America/New_York`. With none, a day is public once it has ended everywhere, and a time with no zone of its own is refused. |
 | `reach` | The exact hosts that are asked, over HTTPS. No pattern. |
 | `pace` | The most requests a second, from 0.01 to 50. Where several sources ask one host at once, the slowest pace holds for all of them. |
@@ -532,12 +537,12 @@ and `split` and `dividend` where they come with the price. Rows of a series have
 adds when each row was public.
 
 What a run brings is kept with the workspace, under the source's name and
-fingerprint, one table for each kind of row, and the answer shows its first rows
+fingerprint, one file for each kind of row, and the answer shows its first rows
 and the SELECT that reads them. When the source changes or goes, its rows stay.
 `plugin list` says that they are not kept up, the last day the source brought any
 and, where the change is on record, since which day. **Data** in the Workbench
-lists each kind with whose it is and the day it goes to. Rows kept by an earlier
-version stand in `source_row` until the source is run again. No factor, model or
+lists each kind with whose it is and the day it goes to. Rows kept before their
+kind was recorded stand in `source_row`. No factor, model or
 strategy reads any of them.
 
 ### When a source is refused
@@ -554,13 +559,13 @@ strategy reads any of them.
 | `task_control.source_network_closed` | The person opens the workspace's network; `network show` says who decides. |
 | `task_control.source_key_absent` | The person sets the variable it names to their key for that host, of at least 8 characters, where AlphaLattice starts. |
 | `task_control.source_unreachable` | Run it again. Nothing is asked again by itself. |
-| `task_control.source_library_absent` | The library a source is read by is not installed here. Make its environment first. |
+| `task_control.source_library_absent` | The library a source is read by is not installed here. Run `plugin library`: it says what the library takes from PyPI, and installs it on the person's yes. |
 | `task_control.source_library_replanned` | The plan has changed since the question was asked. Run `plugin library` again and ask about the plan it gives now. |
 | `task_control.source_library_unmade` | uv could not find or install the packages, and its last words are in the answer. Correct `library.packages`, or run it again. |
 | `task_control.source_library_failed` | The library a source is read by says what went wrong. Correct what is asked, or the key, or run it again later. |
-| `task_control.source_not_recorded` | Run `plugin record`, then verify. A `recorded.json` that is a link is removed first. |
+| `task_control.source_not_recorded` | Run `plugin record` again, then verify. Where `recorded.json` is a link, remove it yourself first. |
 | `task_control.source_row_not_asked` | Return only the names and days in `ask`. |
-| `task_control.source_rows_invalid` | Return each row with every column it must have, once a name and day, and correct what it says is wrong. |
+| `task_control.source_rows_invalid` | Return each row with the columns it must have, once for each name and day. Correct what the answer names, or which column `columns` says is which. |
 | `task_control.source_file_unread` | Name in `file` a CSV that stands here, by its whole path. |
 | `task_control.source_database_file` | Give `database.file` the full path to a readable local SQLite file. |
 | `task_control.source_database_format` | Point the declaration to a valid, standalone SQLite database. |

@@ -1,0 +1,23 @@
+{
+  "name": "proof-documents",
+  "factory": "alphalattice.control.product_host.upgrades.proof_documents_move:moved_family",
+  "tables": [
+    "artifacts/feature-panel/manifests",
+    "artifacts/feature-panel/semantic-index",
+    "artifacts/feature-panel/preprocessing-bindings",
+    "artifacts/feature-panel/clipping-evidence",
+    "artifacts/feature-panel/clip-observations",
+    "artifacts/feature-panel/preprocessing-markers",
+    "artifacts/data-operations/execution-outcomes/manifests",
+    "artifacts/data-operations/execution-outcomes/development-only-manifests",
+    "artifacts/data-operations/execution-outcomes/markers",
+    "artifacts/data-operations/execution-outcomes/development-only-markers",
+    "artifacts/data-operations/execution-outcomes/method-seal-markers",
+    "artifacts/data-operations/execution-outcomes/receipts",
+    "artifacts/data-operations/execution-outcomes/method-bindings",
+    "artifacts/data-operations/execution-outcomes/policy-holdout-releases",
+    "artifacts/data-operations/execution-outcomes/policy-holdout-releases/by-claim"
+  ],
+  "bytes_per_row": 165000,
+  "seconds_per_million_rows": 16000
+}

@@ -438,9 +438,7 @@ def seed(*, source: Path, output: Path) -> dict[str, object]:
             SELECT table_name, estimated_size FROM duckdb_tables()
             WHERE table_name IN (
                 'raw_daily_bar_current', 'provider_adjusted_close_current',
-                'corporate_action_current', 'sector_classification_current',
-                'market_reference_current', 'universe_manifest',
-                'current_universe_quality_admission'
+                'corporate_action_current', 'universe_manifest'
             ) ORDER BY table_name
             """
         ).fetchnumpy()
@@ -570,9 +568,7 @@ def build(*, output: Path, history_start: date, as_of: date | None) -> dict[str,
             watermark = connection.execute(
                 "SELECT max(session_date) FROM raw_daily_bar_current"
             ).fetchone()
-            spy = connection.execute(
-                "SELECT revision_hash FROM market_reference_current LIMIT 1"
-            ).fetchone()
+        spy = runtime.feature_state.market_reference()
         if watermark is None or spy is None:
             raise ValueError("SUCCESSOR_PANEL_SOURCE_STATE_INCOMPLETE")
         as_of_session = as_of or watermark[0]
@@ -588,7 +584,7 @@ def build(*, output: Path, history_start: date, as_of: date | None) -> dict[str,
         request = FeatureBuildRequest.create(
             manifest_revision=manifest.revision_sha256,
             catalog=catalog.binding,
-            spy_revision=str(spy[0]),
+            spy_revision=str(spy["revision_hash"]),
             history_start=history_start,
             as_of_session=as_of_session,
         )

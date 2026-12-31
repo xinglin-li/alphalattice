@@ -1666,6 +1666,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "config.agent_identities_stay_with_their_declarations": {
+      "description": "Keep executable app identity tests in the declaration reader so a caller follows each installed app's own capabilities.",
+      "owner": "alphalattice.kernel.config",
+      "layer": "contract",
+      "seconds": 5,
+      "lower_layer": "The guard reads the product source tree and its shipped app declarations."
+    },
     "config.cache_root_is_set_or_the_platform_cache_folder": {
       "description": "The user's cache folder is ALPHALATTICE_CACHE_ROOT when set, else the platform's cache folder outside the default data root.",
       "owner": "alphalattice.kernel.config",
@@ -1893,6 +1900,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.a_document_of_an_input_is_the_logs_one_body": {
+      "description": "An input would be held by its workspace without its proofs, or a copy of it would open without them.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The hold, the copy and its admission are rows and bodies of a data root's own log."
+    },
     "data_layer.a_file_entry_out_of_form_is_refused": {
       "description": "If a strategy file's entry lacked its idea, its list or a real chance, or ran past its limits, the ledger would hold a try nobody could read back; it is refused naming the field.",
       "owner": "alphalattice.foundation.data_layer",
@@ -2092,6 +2106,13 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
+    },
+    "data_layer.a_named_file_is_a_body_and_its_names": {
+      "description": "A proof kept on the log could be held for ever with nobody able to ask for it, or be found only by opening every other one.",
+      "lower_layer": "A body, its name and its hold are three rows that one commit of a real log writes.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 10
     },
     "data_layer.a_note_closes_what_it_reviews": {
       "description": "If a review's note did not close its trial or task with its run's aggregates in one unit, a reader could see a verdict without the usage and cost it rests on.",
@@ -2394,6 +2415,12 @@
       "layer": "integration",
       "seconds": 10
     },
+    "data_layer.a_store_lists_its_whole_files_alone": {
+      "description": "A store that listed a file still being written, or a file's second name among its first ones, would read a proof cut short or twice.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_stuck_log_reader_is_ended": {
       "description": "A reading views process that does not answer within its bound is ended, reaped and refused by name, so the history it serves is never held.",
       "owner": "alphalattice.foundation.data_layer",
@@ -2630,6 +2657,12 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 10
+    },
+    "data_layer.an_input_names_a_document_by_its_digest": {
+      "description": "A frozen input that lost its second copies would open without its proofs, or with a later one of the same name.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
     },
     "data_layer.an_observation_stands_only_in_its_kinds_form": {
       "description": "If a form took a row that breaks one of its rules, or refused one without its place and the columns the rule read, the person could neither trust a source's rows nor mend them.",
@@ -3146,6 +3179,12 @@
     },
     "data_layer.model_head_tensors_read_as_float32": {
       "description": "The reranker's head files read as named float32 tensors with their shapes, and a tensor of another dtype is refused by name.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.moved_documents_are_proved_against_their_folder": {
+      "description": "A document that was left out or changed on its way to the log would be found out only once its file is gone.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
@@ -4987,6 +5026,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "feature_engine.a_lists_sectors_keep_their_revision": {
+      "description": "If the same sectors of a list came to another revision than an earlier release gave them, every Panel bound to that revision would be built again and its history lost.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
+    },
     "feature_engine.a_lived_day_is_known_when_its_first_book_was_made": {
       "description": "If a lived day were read at a later book's moment, or at one made after its entry opened, it would hold what the strategy could not have known.",
       "owner": "alphalattice.foundation.feature_engine",
@@ -5279,14 +5324,16 @@
       "description": "A sector map's entries take world's Sector names with their provenance kept, and a listing world does not classify is refused by name.",
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "unit",
-      "seconds": 1
+      "seconds": 1,
+      "retired": "2026-12-28: a sealed sector map reads its own entries, and what the sources said of a company is read from the one table of sectors; market_data_ops.each_answer_of_a_sector_is_kept proves that"
     },
     "feature_engine.sector_maps_read_their_names_through_world": {
       "description": "A sector map's first Host read selects it when world holds exactly its names; its readers then take world's names at that cutoff, else the map's own entries.",
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "integration",
       "seconds": 3,
-      "lower_layer": "The selection and world's names are the Host's log and catalog, which the unit layer cannot open."
+      "lower_layer": "The selection and world's names are the Host's log and catalog, which the unit layer cannot open.",
+      "retired": "2026-12-28: a sealed sector map reads its own entries, and what the sources said of a company is read from the one table of sectors; market_data_ops.each_answer_of_a_sector_is_kept proves that"
     },
     "feature_engine.source_prefix_proof_tells_changed_rows_apart": {
       "description": "If materialization identity blurred null, NaN, signed zero or absent rows, or kept a sealed year after a write, stale Feature stores would pass as current.",
@@ -6887,12 +6934,25 @@
       "layer": "unit",
       "seconds": 1
     },
+    "market_data_ops.a_company_is_called_by_one_name": {
+      "description": "If each page worked out a company's name for itself, two pages could call one company by two names, and one that was renamed would seem to have gone.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "The name is written through the lake's one writer and read back from its versions; no unit test holds both."
+    },
     "market_data_ops.a_companys_quality_is_a_version_of_its_row": {
       "description": "If a company the checks refused were shown as usable, stayed refused after its prices passed, or cost a row at each daily update, the page would be wrong or the store would grow for nothing.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "integration",
       "lower_layer": "A refusal and its end are two versions of one row, which only the real store tells apart.",
       "seconds": 10
+    },
+    "market_data_ops.a_companys_sector_is_the_one_said_by_then": {
+      "description": "If a sector said later, or one an earlier release did not keep, were read into a day before it, a past day would be judged on what nobody knew then.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
     },
     "market_data_ops.a_held_companys_older_prices_stand_beside_the_workspaces": {
       "description": "If the prices from before a workspace's first session were written among its own, or kept on another basis after a split, a past day or a judged strategy would be wrong.",
@@ -7148,11 +7208,31 @@
       "seconds": 7,
       "lower_layer": "Its proof is the onboarding runner's audited batch against the real store and world's published reads, which no unit test of one function holds."
     },
+    "market_data_ops.an_ended_table_is_made_no_more": {
+      "description": "If a new store made a table whose facts had moved to the lake, two places would hold one fact and a reader could take the older.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "Which tables a store makes is what the real engine holds after it was opened, filled and restored."
+    },
     "market_data_ops.an_instance_attaches_the_catalog_only_to_read_it": {
       "description": "If each fresh workspace instance attached the market catalog before its first market read, a Host would load the catalog's extensions again for every instance, even one whose selection it had already read.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "unit",
       "seconds": 1
+    },
+    "market_data_ops.an_own_record_is_laid_down_as_it_was_written": {
+      "description": "If a workspace's receipt were laid down under the other place a company has, in the computer's own zone, or without a column an earlier release kept, it would speak of prices that are not its own.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "market_data_ops.an_own_record_reads_in_the_earlier_words": {
+      "description": "If a row came back from the lake under another name, zone or listing than the workspace wrote it with, a receipt would no longer hash to its own name.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The reading is a query, whose types and zones only the real engine gives."
     },
     "market_data_ops.an_unfinished_download_says_when_it_goes_on": {
       "description": "If a download that a provider's limit cut short ended the daily update with an error instead of the time it goes on, the person's day would stop for good at the first busy provider.",
@@ -7160,6 +7240,13 @@
       "layer": "integration",
       "seconds": 12,
       "lower_layer": "Its proof is the coordinator's own cycle over the real registry and store, which no unit test of one function holds."
+    },
+    "market_data_ops.an_updates_own_records_stand_with_its_prices": {
+      "description": "If the receipt of a split stood apart from the prices it speaks of, a stop between the two would leave prices rescaled with no word of it, or a word of a change that never came.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "A receipt is journaled in the store's own transaction and published through the lake's one writer; no unit test of either holds both."
     },
     "market_data_ops.bars_are_admitted_in_whole_years_under_a_bound": {
       "description": "A provider's bars are admitted as consecutive whole years while their count fits a bound, a year over it alone.",
@@ -7184,6 +7271,13 @@
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "contract",
       "seconds": 20
+    },
+    "market_data_ops.each_answer_of_a_sector_is_kept": {
+      "description": "If a later answer replaced an earlier one in place, a past day would be judged by a sector nobody had said yet, and its books would no longer be the ones chosen then.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "An answer is written through the lake's one writer beside the Host's log, and an earlier release's tables come to both by the product's own move."
     },
     "market_data_ops.failures_record_once_and_review_by_the_last": {
       "description": "Failures written as one relation keep each distinct attempt once and review each listing by its last failure, as one write at a time does.",
@@ -7300,6 +7394,13 @@
       "seconds": 10,
       "lower_layer": "Its proof is the maintenance runner, the action audit and the store's adjusted series together over a stored history, which no unit test of one function holds."
     },
+    "market_data_ops.prices_are_read_on_their_providers_basis": {
+      "description": "If a workspace's own copy said on what basis its prices come, two workspaces of one provider could read one stored price as two returns.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The basis is a definition of the machine's log, told at a store's publish; no unit test opens both."
+    },
     "market_data_ops.projection_preserves_action_order_and_cash_refusals": {
       "description": "Columnar market projection preserves the original floating-point action order and refuses ambiguous split and cash legs.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -7397,7 +7498,8 @@
       "description": "The World sector change mark preserves every occurrence of a typed row and is independent of the source row order and batch boundaries.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "unit",
-      "seconds": 1
+      "seconds": 1,
+      "retired": "2026-12-28: an answer is told once by its own two clocks, so no mark is taken of a workspace's sectors; market_data_ops.each_answer_of_a_sector_is_kept proves that"
     },
     "market_data_ops.sector_provider_conformance": {
       "description": "Every current-sector provider names itself and the symbol asked, gives a stripped sector and a 64-hex payload hash, answers alike twice, and refuses an unknown symbol with a typed provider failure.",
@@ -9920,6 +10022,13 @@
       "lower_layer": "What a stop leaves is what the store, the lake and the log say together at the next start.",
       "seconds": 30
     },
+    "product_host.an_old_workspaces_documents_move_whole": {
+      "description": "An old workspace whose proofs moved in part, or were chosen in silence between two of one name, could no longer check its Panels.",
+      "lower_layer": "The move is a run of the upgrade on a real store, log and lake.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30
+    },
     "product_host.an_opened_try_or_factor_names_its_companies": {
       "description": "An opened factor counts no company it has no value for, and an opened try says each company it held by its name.",
       "owner": "alphalattice.control.product_host",
@@ -12074,6 +12183,19 @@
         "decided": "2026-11-15: the excess is the coverage of the second file-system rule; keep every check"
       }
     },
+    "workspace_runtime.a_panels_document_is_written_once_under_its_identity": {
+      "description": "A damaged or another Panel's document would be written over, or taken, under an identity that is not its own.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "workspace_runtime.a_panels_documents_stand_while_another_is_published": {
+      "description": "A study would open its Panel with another's documents, or with none, while an update publishes the next one, and two builds of one Panel would leave two.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The builds and the reader meet on the Host's own log, from threads of their own."
+    },
     "workspace_runtime.a_published_body_is_proved_once_per_scope": {
       "description": "If each link or reread of a body published moments ago hashed it again, a stage naming one chunk in many listings would hash it once per name.",
       "owner": "alphalattice.control.workspace_runtime",
@@ -12121,7 +12243,8 @@
       "owner": "alphalattice.control.workspace_runtime",
       "layer": "integration",
       "seconds": 1,
-      "lower_layer": "Publishing successive named files and verifying the former file from a fresh resolver needs the filesystem."
+      "lower_layer": "Publishing successive named files and verifying the former file from a fresh resolver needs the filesystem.",
+      "retired": "2026-12-28: nothing read the chain of what an adjusted return meant, so none is written; the receipt of each change stands in one table, which market_data_ops.an_updates_own_records_stand_with_its_prices proves"
     },
     "workspace_runtime.an_equal_held_file_is_named_once": {
       "description": "If the content store wrote again a body another owner holds with equal bytes, each such content would be stored twice; one with other bytes must never be linked.",

@@ -10,5 +10,6 @@
   "role_effort": null,
   "home_variable": "DSH_HOME",
   "default_home": ".dsh",
-  "provider": "deepseek"
+  "provider": "deepseek",
+  "display_message": "workbench.app.deepseek_harness"
 }

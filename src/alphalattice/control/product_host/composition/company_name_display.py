@@ -6,10 +6,19 @@ import re
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, cast
 
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.evidence.alternative_evidence.contracts import SecIssuerRegistrySnapshot
+from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.market_data_ops.storage import coverage, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.world_companies import (
+    Called,
+    admit_companies,
+    called,
+    held_as,
+)
 from alphalattice.interface.local_application.cli_contract import BROWSER_LANGUAGE
 from alphalattice.interface.local_application.company_names import company_name
 from alphalattice.oversight.chief_risk_officer.portfolio_evidence.coverage.issuer_mapping import (
@@ -44,25 +53,108 @@ _COMMON_WORDS: Final = frozenset(
 """What many companies' names hold: sharing one says nothing of who they are."""
 
 
-def company_names(workspace: Path, registry: SecIssuerRegistrySnapshot | None) -> dict[str, str]:
-    """Each symbol's company name, from what is stored alone: the first source of the workspace's
-    active universe labels it, and the registry of issuers its reviews read names it as it files.
-    The label stands while it is the same company's; an old one gives way to the filing's name."""
+class Written(NamedTuple):
+    """The name a company is to be written under."""
+
+    name: str
+    filed: bool
+    """Whether it is the one it files under, in place of its list's."""
+
+
+def _labels(workspace: Path) -> dict[str, str]:
+    """What the workspace's list calls each of its companies, by symbol."""
     record = MarketDataRepository(workspace).readiness.load("us-current-index-research")
     document = record.active_candidate_manifest_document if record else None
     candidates = cast(list[dict[str, Any]], document["candidates"] if document else [])
+    return {
+        # a source writes "Alphabet(Class A)"
+        str(item["symbol"]): re.sub(
+            r"(?<=\w)\(", " (", str(item["source_memberships"][0]["company_name"])
+        )
+        for item in candidates
+        if item["source_memberships"]
+    }
+
+
+def names_to_write(
+    workspace: Path, registry: SecIssuerRegistrySnapshot | None
+) -> dict[str, Written]:
+    """Each symbol's company name as the machine's catalog is to hold it, decided here and nowhere
+    else: the list's own label stands while it is the same company's; an old one gives way to the
+    name the issuer files under."""
     filed = {} if registry is None else {one.ticker: one.legal_name for one in registry.entries}
     names = {}
-    for item in candidates:
-        if not item["source_memberships"]:
-            continue
-        symbol, label = str(item["symbol"]), str(item["source_memberships"][0]["company_name"])
-        label = re.sub(r"(?<=\w)\(", " (", label)  # a source writes "Alphabet(Class A)"
+    for symbol, label in _labels(workspace).items():
         # The registry writes a share class behind a hyphen, the universe behind a full stop.
         filing = filed.get(symbol) or filed.get(symbol.replace(".", "-"))
         stands = filing is None or same_company(label, filing)
-        names[symbol] = label if filing is None or stands else written_name(filing)
+        names[symbol] = Written(
+            label if filing is None or stands else written_name(filing), not stands
+        )
     return names
+
+
+def tell_names(
+    workspace: Path, workspace_id: str, registry: SecIssuerRegistrySnapshot | None
+) -> dict[str, Any] | None:
+    """Write to the machine's catalog what the workspace alone knows of its companies, where it
+    changed (`admit_companies`)."""
+    names = names_to_write(workspace, registry)
+    admitted: dict[str, Any] | None = admit_companies(
+        MarketDataRepository(workspace).path,
+        workspace_id,
+        {symbol: one.name for symbol, one in names.items()},
+        None if registry is None else [symbol for symbol, one in names.items() if one.filed],
+    )
+    return admitted
+
+
+_NAMED: BoundedMemo[tuple[object, ...], dict[str, Called]] = BoundedMemo(
+    capacity=4, cache_id="product_host.company_names"
+)
+"""What each company of a workspace is called, by symbol, by all that can change one."""
+
+
+def company_names(workspace: Path, registry: SecIssuerRegistrySnapshot | None) -> dict[str, str]:
+    """Each symbol's company name, for every company of the workspace's list, as the machine's
+    catalog holds it; one it has no price of yet goes by its list's label. In the Host that serves
+    the workspace a list or a register of issuers that changed is written first."""
+    return {symbol: one.name for symbol, one in _named(workspace, registry).items()}
+
+
+def former_names(workspace: Path, registry: SecIssuerRegistrySnapshot | None) -> dict[str, str]:
+    """The name each company that was renamed went by before, by symbol. Two lists' labels
+    of one company are no renaming."""
+    return {
+        symbol: one.former
+        for symbol, one in _named(workspace, registry).items()
+        if one.former is not None
+        and not (same_company(one.former, one.name) or same_company(one.name, one.former))
+    }
+
+
+def _named(workspace: Path, registry: SecIssuerRegistrySnapshot | None) -> Mapping[str, Called]:
+    market = MarketDataRepository(workspace)
+    revision = None if registry is None else registry.registry_hash
+
+    def standing() -> tuple[object, ...]:
+        return str(market.path), *coverage.written(market), revision
+
+    known: Mapping[str, Called] | None = _NAMED.get(standing())
+    if known is not None:
+        return known
+    opened, waits = history.opened_log(), False
+    if registry is not None and opened is not None and world_reads.writes_to_world(market.path):
+        waits = "waits_since" in (tell_names(workspace, opened[1], registry) or {})
+    stands, held = standing(), held_as(market.path)
+    names = called(list(held.values()))
+    said = {
+        symbol: names.get(held.get(symbol, ""), Called(label, None))
+        for symbol, label in _labels(workspace).items()
+    }
+    if not waits:  # another writer had the catalog: the next read tells them
+        _NAMED[stands] = said
+    return said
 
 
 def same_company(label: str, filing: str) -> bool:

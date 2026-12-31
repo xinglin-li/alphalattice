@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pyarrow as pa
@@ -26,7 +27,7 @@ from tests._support.history_fixtures import open_store_fixture
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/store_move.py"
 ROOT = Path(__file__).parents[3]
-RUNNER: Any = None
+RUNNER: Any = SimpleNamespace(subject="this run")
 
 
 @pytest.fixture
@@ -168,11 +169,11 @@ from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.store import StorePort
 from alphalattice.kernel import storage
 from tests._support.history_fixtures import open_store_fixture
-from tests.integration.data_layer.test_store_move import moving
+from tests.integration.data_layer.test_store_move import RUNNER, moving
 storage.install_driver(reader_threads.DRIVER)  # this process's entry installs its DuckDB driver
 root, ends, step = Path(sys.argv[1]), *sys.argv[2:]
 with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
     if ends == "killed between the two":  # the log's part is taken back, the lake's is not
         StorePort._taken_back = lambda *_: os._exit(9)
-    getattr(moving(port, ends), step)(None)
+    getattr(moving(port, ends), step)(RUNNER)
 """

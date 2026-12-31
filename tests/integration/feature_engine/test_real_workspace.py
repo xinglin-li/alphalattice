@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-from alphalattice.foundation.data_layer import panel_storage
+from alphalattice.foundation.data_layer import named_files
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
 )
@@ -111,14 +111,17 @@ def test_panel_manifest_resolves_through_the_same_resolver_production_uses(
     staging = panel_root / "composition-staging"
     manifests = panel_root / "manifests"
 
-    def interrupted(directory: Path) -> None:
-        assert directory == panel_root
-        assert len(list(manifests.glob("*.json"))) == 1
-        raise OSError("simulated manifest directory sync failure")
+    place = named_files.place_file
+
+    def interrupted(target: Path, body: bytes, *, sealed: bool = False) -> str | None:
+        placed = place(target, body, sealed=sealed)
+        if target.parent == manifests:
+            raise OSError("simulated stop after the manifest's write")
+        return placed
 
     with monkeypatch.context() as scoped:
-        scoped.setattr(panel_storage, "fsync_directory", interrupted)
-        with pytest.raises(OSError, match="simulated manifest directory sync failure"):
+        scoped.setattr(named_files, "place_file", interrupted)
+        with pytest.raises(OSError, match="simulated stop after the manifest's write"):
             build_and_publish(
                 workspace, manifest, spy=spy, as_of=as_of, observed_at=NOW, refresh_sector=True
             )

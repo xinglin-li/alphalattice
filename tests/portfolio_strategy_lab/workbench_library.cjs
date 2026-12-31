@@ -7,6 +7,19 @@ const path = require('node:path');
 const vm = require('node:vm');
 const catalog = '../../src/alphalattice/interface/local_application/message_catalog.cjs';
 const messages = fs.existsSync(path.join(__dirname, catalog)) ? require(catalog) : () => ({});
+let appWords;
+function declaredAppWords() {
+  if (appWords) return appWords;
+  const supplied = process.env.ALPHALATTICE_TEST_APP_WORDS;
+  if (supplied) return appWords = JSON.parse(supplied);
+  const project = path.resolve(__dirname, '..', '..');
+  const local = path.join(project, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+  const python = fs.existsSync(local) ? local : (process.env.PYTHON || 'python');
+  const printed = require('node:child_process').execFileSync(python, ['-B', '-c',
+    'import json; from scripts.build_local_web_ui import app_words; print(json.dumps(app_words()))'],
+    {cwd: project, encoding: 'utf8', timeout: 10000});
+  return appWords = JSON.parse(printed);
+}
 
 // Create each harness context in one place; only an explicit app directory adds library defaults.
 library.context = function(c, appDir) {
@@ -60,7 +73,7 @@ function library(appDir) {
   library.context(context);
   vm.runInContext(text.slice(from, to) + ';globalThis.out={SHORT,short,LIST_PAGE,LEGEND,LOBBY,param};', context);
   // Formal overlays on pre-bridge source retain the legacy-only context; retire with that base.
-  return {...context.out, BREAKPOINTS, PARAMETER_VALUES, LABELS, MESSAGE_WORDS: messages(), MESSAGE_ONE: messages('one')};
+  return {...context.out, BREAKPOINTS, PARAMETER_VALUES, LABELS, MESSAGE_WORDS: messages(), MESSAGE_ONE: messages('one'), AGENT_APPS: declaredAppWords()};
 }
 // the Evidence library's builders: the marked section of components.js evaluated inside the
 // harness's own context, so each builder composes that harness's stubs (html, btnAttrs, panel ...)

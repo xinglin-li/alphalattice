@@ -116,7 +116,7 @@ from alphalattice.interface.local_application.native_usage import (
     native_host_scope,
 )
 from alphalattice.interface.local_application.shown_pages import PAGE_HEADER, PAGE_SAYS
-from alphalattice.kernel.config import AGENT_HOSTS, consume_secret
+from alphalattice.kernel.config import AGENT_HOSTS, agent_app, consume_secret
 from alphalattice.kernel.door import (
     CLI_OPERATION,
     OPERATIONS_PATH,
@@ -494,15 +494,15 @@ class LocalWebApplication:
         default=nullcontext, repr=False
     )
     native_hosts: NativeHostProfileReader | None = field(default=None, repr=False)
-    wake_delivery: Callable[[str], dict[str, object] | None] | None = field(
+    wake_delivery: Callable[[str, str | None], dict[str, object] | None] | None = field(
         default=None, repr=False
     )
-    session_asking: Callable[[str], AbstractContextManager[None]] | None = field(
+    session_asking: Callable[[str, str | None], AbstractContextManager[None]] | None = field(
         default=None, repr=False
     )
     """Held around each request of a Codex session until its answer is sent."""
-    session_told: Callable[[str, dict[str, Any]], Callable[[], None] | None] | None = field(
-        default=None, repr=False
+    session_told: Callable[[str, dict[str, Any], str | None], Callable[[], None] | None] | None = (
+        field(default=None, repr=False)
     )
     """What an answer tells the Codex session that asked, to settle once it is sent."""
     person_words: (
@@ -1008,19 +1008,21 @@ class LocalWebApplication:
                 self.ingress.release()
 
     @staticmethod
-    def _codex_session(admitted: AdmittedRequest) -> str | None:
+    def _tracked_session(admitted: AdmittedRequest) -> tuple[str, str] | None:
         """The Codex session whose own request this is; its telemetry and call records are not."""
         route, who = admitted.route, admitted.provenance
         if route is None or route.path == CALL_PATH or route.otlp or who is None:
             return None
-        return who.session if who.vendor == "codex" else None
+        if who.vendor and who.session and agent_app(who.vendor).behavior.track_session_requests:
+            return who.session, who.vendor
+        return None
 
     def asking(self, admitted: AdmittedRequest) -> AbstractContextManager[None]:
         """The session's request, from its arrival until its answer is sent."""
-        session = self._codex_session(admitted)
+        session = self._tracked_session(admitted)
         if session is None or self.session_asking is None:
             return nullcontext()
-        return self.session_asking(session)
+        return self.session_asking(*session)
 
     def _dispatch_route(
         self, admitted: AdmittedRequest, route: Route, payload: dict[str, Any], operation: Any
@@ -1045,11 +1047,11 @@ class LocalWebApplication:
                 not reflection_read
                 and self.wake_delivery is not None
                 and who is not None
-                and who.vendor == "codex"
+                and agent_app(who.vendor).behavior.track_session_requests
                 and who.session is not None
                 and route.path != CALL_PATH
                 and not route.otlp
-                and (delivery := self.wake_delivery(who.session)) is not None
+                and (delivery := self.wake_delivery(who.session, who.vendor)) is not None
             ):
                 wake_fields["wake_delivery"] = delivery
             action = partial(route.handler, admitted.query, payload)
@@ -1152,9 +1154,9 @@ class LocalWebApplication:
             )
 
             answer = {**answer, "yaml": rewrite_in_declaration_dialect(answer["yaml"])}
-        session, settled = self._codex_session(admitted), None
+        session, settled = self._tracked_session(admitted), None
         if session is not None and self.session_told is not None and isinstance(answer, dict):
-            settled = self.session_told(session, answer)
+            settled = self.session_told(session[0], answer, session[1])
         steps = [step for step in (settled, recorded) if step is not None]
         return LocalWebResponse(
             HTTPStatus.OK,

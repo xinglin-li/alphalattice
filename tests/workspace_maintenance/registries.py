@@ -35,6 +35,7 @@ from alphalattice.foundation.data_layer.log import HostLog, read_committed_log
 from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from tests.pytest_environment import replace_for_good
 
 KINDS = LIST_EVENTS.keys() | INPUT_EVENTS.keys()
 """The kinds of event a kept workspace brings with it: what its own tables held once."""
@@ -119,7 +120,8 @@ def _left(record: Path) -> list[dict[str, Any]]:
 def read_kept_workspaces() -> None:
     """From now on a kept workspace's record is taken in by whoever reads or opens it here first;
     whatever hands one out in this process says so."""
-    world_reads.decisions, carried_record._left = _decisions, _left
+    replace_for_good(world_reads, "decisions", _decisions)
+    replace_for_good(carried_record, "_left", _left)
 
 
 def carry_list_updates(source: Path, copy: Path, *, root: Path | None = None) -> None:

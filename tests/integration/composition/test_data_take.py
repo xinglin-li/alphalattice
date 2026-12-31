@@ -88,7 +88,7 @@ def test_a_table_asked_by_names_is_told_once_and_says_what_it_lacks(
         return
     done: list[str] = []
     monkeypatch.setattr(data_question, "market_store", lambda _: object())  # it has prices
-    monkeypatch.setattr(data_question, "admit_companies", lambda *_: done.append("told"))
+    monkeypatch.setattr(data_question, "tell_names", lambda *_: done.append("told"))
 
     answer = _take(host, table_names="SPLT, OLDN, HELD", table_fields="close")
 

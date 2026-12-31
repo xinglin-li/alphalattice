@@ -4469,7 +4469,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         ),
     )
     artifacts = AlternativeEvidenceArtifactStore(tmp_path)
-    issuers = SimpleNamespace(entries=())
+    issuers = SimpleNamespace(entries=(), registry_hash="issuers")
     app.review = SimpleNamespace(clock=lambda: now[0], artifacts=artifacts, registry=issuers)
     read_view = (review_export, None, (analysis,))
     with (

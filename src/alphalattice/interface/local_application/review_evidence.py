@@ -12,7 +12,7 @@ from alphalattice.interface.local_application.cli_contract import (
     refusal_words,
 )
 from alphalattice.interface.local_application.failure_codes import LocalResearchClientError
-from alphalattice.kernel.config import AGENT_HOSTS
+from alphalattice.kernel.config import TERMINAL_REVIEW_APP, agent_app
 
 
 def select_preparation(
@@ -139,7 +139,7 @@ REVIEW_DETAIL = {
 def analyst_dispatch_invocation(vendor: str | None) -> str | None:
     """The app's own call to make for each pack, within the review's existing limit; none where it
     declares no such call, and its one agent reads each pack itself."""
-    call = AGENT_HOSTS[vendor or "claude-code"].start_member
+    call = agent_app(vendor or TERMINAL_REVIEW_APP).start_member
     return call and call.replace("{role}", "alphalattice_evidence_analyst")
 
 

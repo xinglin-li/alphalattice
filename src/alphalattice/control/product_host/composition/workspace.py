@@ -71,17 +71,11 @@ from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
 )
-from alphalattice.foundation.market_data_ops.returns.semantic_revisions import (
-    AdjustedReturnSemanticRevisionPublisher,
-)
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 from alphalattice.foundation.market_data_ops.sources.providers import (
     MarketDataProvider,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.foundation.research_foundation.runtime.delta_service import (
-    PreResearchDeltaService,
-)
 from alphalattice.kernel.clock import utc_now
 
 
@@ -310,10 +304,6 @@ class WorkspaceRuntime:
             mutation_gate=self.mutation_gate,
             gateway=FeatureInputGateway(),
         )
-        adjusted_return_revisions = AdjustedReturnSemanticRevisionPublisher(
-            store=self.market_data,
-            resolver=self.artifact_resolver,
-        )
         return WorkspaceMaintenanceCoordinator(
             market_data=self.market_data,
             feature_state=self.feature_state,
@@ -328,7 +318,6 @@ class WorkspaceRuntime:
             snapshot_publisher=self.panel_snapshot_publisher(),
             diagnose=diagnose,
             recorded_data_confirmation=recorded_data_confirmation,
-            publish_adjusted_return_revision=adjusted_return_revisions.refresh,
             clock=clock,
             agent_budget=agent_budget or AgentExecutionBudget(),
         )
@@ -351,19 +340,6 @@ class WorkspaceRuntime:
             ),
             catalog=self.feature_catalog,
             kernel_registry=self.feature_kernels,
-        )
-
-    def pre_research_delta_service(self, *, profile_path: Path) -> PreResearchDeltaService:
-        """Return the startup delta adapter under this runtime's writer authority."""
-        return PreResearchDeltaService(
-            market_data=self.market_data,
-            feature_state=self.feature_state,
-            panel_state=self.panel_state,
-            profile_path=profile_path,
-            artifact_root=self.artifact_resolver.root,
-            mutation_gate=self.mutation_gate,
-            writer_lease=self.writer_lease,
-            progress_publisher=self.progress_publisher,
         )
 
     def close(self) -> None:

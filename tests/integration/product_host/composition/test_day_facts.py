@@ -27,8 +27,16 @@ from alphalattice.investment.portfolio_strategy_lab.application.file_book import
 )
 from alphalattice.markets import market
 from alphalattice.protocols.plugin_contract.readers import NotHeld
+from tests.portfolio_strategy_lab.local_web_support import admit_market_fixture
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/day_facts.py"
+
+
+@pytest.fixture
+def told(qualified):
+    """The workspace once a Host opened it, which told on what basis its prices come."""
+    admit_market_fixture(qualified, "data-update-qa")
+    return qualified
 
 
 def _index_opens(workspace):
@@ -56,15 +64,15 @@ def _settled(sessions, returns):
 
 
 @pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
-def test_our_result_stands_against_the_index_over_the_same_settled_days(qualified):
+def test_our_result_stands_against_the_index_over_the_same_settled_days(told):
     """Both start at the first open held and are compounded to the last open settled, each day's
     under the day it was held, as Record names it. A day the index holds no closing open for
     counts for neither."""
-    opens = _index_opens(qualified)
+    opens = _index_opens(told)
     days = list(opens)
     unpriced = days[-1] + timedelta(days=40)
     settled = _settled([*days, unpriced], (0.01, -0.02, 0.03, 0.5))
-    said = result_beside_index(settled, index_returns(qualified, settled))
+    said = result_beside_index(settled, index_returns(told, settled))
     index = [opens[day] / opens[days[1]] - 1 for day in days[1:]]
     ours = [0.0, 0.01, 1.01 * 0.98 - 1, 1.01 * 0.98 * 1.03 - 1]
     assert [point["date"] for point in said["line"]] == [day.isoformat() for day in days[:-1]]
@@ -73,15 +81,13 @@ def test_our_result_stands_against_the_index_over_the_same_settled_days(qualifie
 
 
 @pytest.mark.proves("product_host.todays_first_read_loads_only_what_it_shows")
-def test_the_index_is_read_from_its_own_prices_alone(qualified, monkeypatch):
+def test_the_index_is_read_from_its_own_prices_alone(told, monkeypatch):
     """A page asks one fund's prices and no more: no feature input, whose read loads the
     catalogue, no manifest of every company, and no evidence hashed. Its figures are the sealed
     benchmark's own, to the bit."""
-    sessions = day_facts.index_sessions(qualified)[-12:]
+    sessions = day_facts.index_sessions(told)[-12:]
     settled = _settled(sessions, [0.0] * 10)
-    sealed = build_portfolio_benchmark_surface(
-        workspace=qualified, formation_sessions=sessions[:10]
-    )
+    sealed = build_portfolio_benchmark_surface(workspace=told, formation_sessions=sessions[:10])
     asked = []
     for owner, name in (
         (FeatureStateRepository, "feature_source_inputs"),
@@ -92,7 +98,7 @@ def test_the_index_is_read_from_its_own_prices_alone(qualified, monkeypatch):
         monkeypatch.setattr(
             owner, name, lambda *a, _r=real, _n=name, **k: asked.append(_n) or _r(*a, **k)
         )
-    index = index_returns(qualified, settled)
+    index = index_returns(told, settled)
     assert list(index.values()) == list(sealed.simple_returns)
     assert list(index) == [day.isoformat() for day in sessions[:10]]
     assert asked == []

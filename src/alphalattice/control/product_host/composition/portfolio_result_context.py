@@ -54,7 +54,6 @@ from alphalattice.foundation.feature_engine.panels.feature_closure_contracts imp
 from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
     sector_history_as_of,
 )
-from alphalattice.foundation.feature_engine.panels.sector_classification import classified, named
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
     closed_sessions,
@@ -598,7 +597,7 @@ def _sectors_on(
         matches=lambda one: one.effective_session is not None and one.effective_session > session,
     ):
         return sector_history_as_of(store, sector.sector_revision).at(session)
-    return {entry.listing_id: entry.sector_name for entry in classified(sector)}
+    return {entry.listing_id: entry.sector_name for entry in sector.entries}
 
 
 def portfolio_report_context(
@@ -1172,10 +1171,8 @@ def _dated_book(
     reader = CausalRiskReturnReader(root)
     closure = PanelClosureArtifactStore(ArtifactResolver(root))
     sessions = reader.available_sessions(surface)
-    classification = named(  # the risk producer's Sectors, through world
-        closure.load_model(
-            category="sector-maps", content_hash=authority.sector_map_hash, model=SectorRevisionMap
-        )
+    classification = closure.load_model(
+        category="sector-maps", content_hash=authority.sector_map_hash, model=SectorRevisionMap
     )
     classified = {entry.listing_id for entry in classification.entries}
     listings = tuple(v for v in surface.epoch.ordered_listing_ids if v in classified)
@@ -1262,12 +1259,11 @@ def _listed_book(
         raise ValueError("feature_closure.sector_map_capture_failed")
     closure = PanelClosureArtifactStore(ArtifactResolver(workspace / "artifacts"))
     history = sector_history_as_of(closure, state.sector_revision)  # refuses all but one map
-    [kept] = closure.find_models(
+    [classification] = closure.find_models(
         category="sector-maps",
         model=SectorRevisionMap,
         matches=lambda one: one.sector_revision == state.sector_revision,
     )
-    classification = named(kept)
     held = {k: w for k, w in zip(readback["listing_labels"], positions.weights, strict=True) if w}
     members = listed(workspace, (day,), now_us=known_us, lived={day: known_us})[day]
     known = {entry.listing_id for entry in classification.entries}

@@ -33,7 +33,7 @@ import os
 import secrets
 import sqlite3
 import threading
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -999,6 +999,24 @@ def read_kept_file(workspace_id: str, name: str) -> bytes | None:
     return found
 
 
+def read_document(digest: str) -> bytes | None:
+    """The kept document a digest names, whichever workspace named it (`kept_files.document`)."""
+    import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
+
+    with _array_reader() as (root, read):
+        found: bytes | None = kept_files.document(root, read, digest)
+    return found
+
+
+def document_kept(digest: str) -> bool:
+    """Whether the log keeps the document a digest names, its body unread."""
+    import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
+
+    with _array_reader() as (_root, read):
+        known = arrays.profile(read, digest)
+    return known is not None and known["body_state"] == "present"
+
+
 def kept_file_digest(workspace_id: str, name: str) -> str | None:
     """The digest of the workspace's kept file `name`, or None when it is not kept."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
@@ -1034,15 +1052,23 @@ def keep_workspace_file(
     *,
     durable: bool = True,
     rewrite: bool = False,
+    also: Collection[str] = (),
 ) -> str:
     """Keep `data` as the workspace's file `name` on the log this process holds, the one its kept
     files are read from (`_array_reader`): a Host's, else its data root's, opened (`held`).
-    Returns its digest. `rewrite`: `kept_files.keep`'s."""
+    Returns its digest. `rewrite` and `also`: `kept_files.keep`'s."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
 
     log = _kept_file_log()
     digest: str = kept_files.keep(
-        Path(_open["root"]), log, workspace_id, name, data, durable=durable, rewrite=rewrite
+        Path(_open["root"]),
+        log,
+        workspace_id,
+        name,
+        data,
+        durable=durable,
+        rewrite=rewrite,
+        also=also,
     )
     return digest
 

@@ -39,6 +39,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     restored_and_unopened,
     workspace_in_project,
 )
+from alphalattice.kernel.config import TERMINAL_SETUP_APP, mcp_client_app
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import ThreadWork, execution_port
 
@@ -88,7 +89,7 @@ from .client import (
 from .failure_codes import LocalResearchClientError, client_recovery_fields, host_contact_error
 from .host_lookup import LATE_HOST_PROBE_SECONDS, serving_answer, workspace_absence_recovery
 from .lead_steps import NOT_COVERED, STEP_SCHEMA, STEPS, take
-from .native_usage import HOST_CODEX, native_profile
+from .native_usage import native_profile
 from .portfolio_research import request_document_schema
 from .thin_cli import (
     DEFAULT_HTTP_WAIT_SECONDS,
@@ -568,13 +569,13 @@ def _read_workspace(
         return _workspace(recorded, directory)[0], True
 
 
-def _session_settings(thread: str | None) -> dict[str, str]:
+def _session_settings(thread: str | None, host: str) -> dict[str, str]:
     """The settings of the calling session alone, whichever one this server was started in."""
     settings = caller_settings()
     if thread is None:
         return settings
     named = {native_profile(v).session_variable: "" for v in agent_session_values(settings)}
-    return {**settings, **named, native_profile(HOST_CODEX).session_variable: thread}
+    return {**settings, **named, native_profile(host).session_variable: thread}
 
 
 def _refusal(code: str, **facts: Any) -> dict[str, Any]:
@@ -614,6 +615,7 @@ def _command_call(
     thread: str | None,
     served: Path | None,
     arrived: float,
+    host: str = TERMINAL_SETUP_APP,
     resources: _Resources | None = None,
 ) -> _OwnerReply:
     """Run the command a `read` or a `run` names as the calling session's own line, or answer with
@@ -675,7 +677,7 @@ def _command_call(
         try:
             with nullcontext() if workspace is None else bind(workspace):
                 answer, whole = tool_lines.run_line(
-                    typed, _session_settings(thread), line, deadline=deadline, arrived=arrived
+                    typed, _session_settings(thread, host), line, deadline=deadline, arrived=arrived
                 )
                 key = None if workspace is None else workspace_connection_key(workspace)
         except WorkspaceDataRootRefusal as error:
@@ -693,6 +695,7 @@ def _lead_step(
     thread: str | None,
     served: Path | None,
     arrived: float,
+    host: str = TERMINAL_SETUP_APP,
 ) -> _OwnerReply:
     """Run a next step of several requests in this server as the calling session's own command."""
     step = arguments["step"]
@@ -707,6 +710,7 @@ def _lead_step(
             line=line,
             thread=thread,
             served=served,
+            host=host,
             arrived=arrived,
         )
     document = {"operation": "GOAL_SHOW"}
@@ -723,7 +727,7 @@ def _lead_step(
                     step,
                     workspace,
                     float(arguments["deadline_seconds"]),
-                    _session_settings(thread),
+                    _session_settings(thread, host),
                     arrived=arrived,
                     read=LocalResearchClient(workspace, require_current_build=True).request,
                     run=line,
@@ -1167,7 +1171,9 @@ def served_answer(workspace: Path, status: int, printed: str) -> dict[str, Any]:
     }
 
 
-def serve_workspace(arguments: dict[str, Any], *, cwd: Path) -> dict[str, Any]:
+def serve_workspace(
+    arguments: dict[str, Any], *, cwd: Path, host: str = TERMINAL_SETUP_APP
+) -> dict[str, Any]:
     """Start or reuse the named workspace's Host as this server's own (`serve_target`) and
     answer with what its launch printed (`served_answer`). The serve's own checks, the daily
     road among them, are the CLI's."""
@@ -1188,7 +1194,7 @@ def serve_workspace(arguments: dict[str, Any], *, cwd: Path) -> dict[str, Any]:
         return answer
     from .goals import first_use_begins  # lazy: a project's first start
 
-    begins = first_use_begins(project, workspace, host="codex")  # its one client
+    begins = first_use_begins(project, workspace, host=host)
     return {**answer, **begins, "detail": f"{begins['detail']} {answer['detail']}"}
 
 
@@ -1213,7 +1219,7 @@ INSTALLATION_INSIDE_PROJECT: Final = "local_client.installation_inside_project"
 def serves_from_here(client: str | None) -> bool:
     """Whether this server offers `serve_workspace`: on Windows, to a Codex client, whose turns
     run in a sandbox the Host must not share. Elsewhere a turn starts the Host itself."""
-    return os.name == "nt" and client is not None and client.lower().startswith("codex")
+    return os.name == "nt" and bool(mcp_client_app(client).behavior.windows_server_start)
 
 
 def member_session(
@@ -1224,7 +1230,8 @@ def member_session(
     thread = (metadata or {}).get("threadId")
     if not {"committee_key", "step", "command"} & arguments.keys() or not isinstance(thread, str):
         return None
-    return ("codex", thread) if (client or "").lower().startswith("codex") else None
+    app = mcp_client_app(client)
+    return (app.host_id, thread) if app.behavior.mcp_session_tools else None
 
 
 def _looked_up(
@@ -1405,18 +1412,17 @@ def tool_list() -> list[types.Tool]:
 
 
 def tools_for(client: str | None) -> list[types.Tool]:
-    """The tools a client is offered: the same for every app, with the hints that admit an answer
-    to a review or to a committee, and `run`, unasked for Codex alone.
+    """Offer the same tools to every app and the declared hints for noninteractive clients.
 
-    Codex refuses each call it would ask about where nobody may be asked, though it runs the same
-    command by its line there. What needs the person's yes (the network, a decision, a strategy
-    put to work, a clearing of storage) the Host asks for itself, whoever calls."""
+    The Host still asks the person before using the network, making a decision, putting a strategy
+    to work or clearing storage.
+    """
     listed = tool_list()
-    codex = (client or "").lower().startswith("codex")
+    noninteractive = mcp_client_app(client).behavior.noninteractive_mcp_hints
     for tool in listed:
-        if tool.name in ANSWERS and not codex:
+        if tool.name in ANSWERS and not noninteractive:
             tool.annotations = None
-        elif tool.name == "run" and codex:
+        elif tool.name == "run" and noninteractive:
             tool.annotations = _ANNOTATIONS["serve_workspace"]
     return listed
 
@@ -1520,6 +1526,7 @@ def _server(
     ) -> types.CallToolResult:
         nonlocal served
         name, arguments = params.name, params.arguments or {}
+        app = mcp_client_app(client(context))
         can_serve = serves_from_here(client(context))
         document = tool_request(name, arguments)
 
@@ -1546,7 +1553,7 @@ def _server(
             program = _program(arguments.get("workspace"))
             return await result(_for_a_terminal(why, [*program, "serve"]))
         if name == "serve_workspace":
-            answer = await grant.run(serve_workspace, arguments, cwd=Path.cwd())
+            answer = await grant.run(serve_workspace, arguments, cwd=Path.cwd(), host=app.host_id)
             if answer.get("status") in _SERVING and isinstance(answer.get("workspace"), str):
                 served = Path(answer["workspace"])  # the unbound wait's fallback, never a choice
             return await result(_OwnerReply(answer))
@@ -1559,17 +1566,19 @@ def _server(
             shown = await grant.run(_shown_to, named, bind, served=served, control=True)
             return await result(shown)
         if name in ("read", "run") or "step" in document:
-            codex = member_session(client(context), context.meta, arguments)
-            thread = codex[1] if codex else None
+            sender = member_session(client(context), context.meta, arguments)
+            thread = sender[1] if sender else None
             if "step" in document:
-                if thread is None and (client(context) or "").lower().startswith("codex"):
+                if thread is None and app.behavior.mcp_session_tools:
                     raise MCPError(types.INVALID_PARAMS, "Unknown tool or invalid arguments")
                 call = partial(_lead_step, named, bind, arguments)
             else:
                 call = partial(_command_call, name, arguments, named, bind, resources=resources)
             stops = "step" not in document and tool_lines.stops(_command_words(arguments))
             call = partial(call, arrived=monotonic())  # its wait for a place is of its deadline
-            ran = await grant.run(call, control=stops, line=line, thread=thread, served=served)
+            ran = await grant.run(
+                call, control=stops, line=line, thread=thread, served=served, host=app.host_id
+            )
             return await result(ran)
         control = document["operation"] in CONTROL_OPERATIONS
         deadline = None

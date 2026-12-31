@@ -1,15 +1,77 @@
 # 外部软件与数据来源
 
-## 哪些操作需要联网 {#network-and-installation}
+AlphaLattice 采用 Apache-2.0 许可证。软件、模型和数据各自保留其条款。[NOTICE](https://github.com/xinglin-li/alphalattice/blob/main/NOTICE) 列出所含的材料，以及单独安装的模型许可证。
 
-下载安装包和可选资源、获取每日数据、读取本地数据是不同的操作。开始前，列出所需的数据来源，逐项核对联网权限。
+## 网络与安装 {#network-and-installation}
 
-## 行情、股票池和公告 {#market-and-filings}
+[智能体指南](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md)规定首次使用的授权，以及[由你决定的事项](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides)。
 
-行情、指数成分股和 SEC EDGAR 公告的来源、日期和覆盖范围各不相同。先核对来源标记和生效日期。来源未返回的内容不能视为已核实。遇到限流时，按返回的时间继续请求。
+- 取数默认关闭。设置 `ALPHALATTICE_NETWORK_DISABLED=1` 会强制离线。
+- 计算始终不联网。
+- 安装时的 `--network` 同意与工作区的授权彼此独立，上述覆盖设置仍会使下载保持离线。
+- 本地导入只接受已持有且固定版本的文件。
 
-Yahoo Finance 提供已纳入股票池的日行情和公司行动。也可按代码请求其他在美国上市的标的；工作区须允许联网，且该数据源须有相应记录。
+每个对外请求都有超时时间，并有针对各数据源的 HTTPS 主机清单。请求经过重定向时，连接前会先检查新的目的地。该清单涵盖现有的 Yahoo Finance、Wikipedia、SEC EDGAR 和 Hugging Face 数据源，包括 Hub 的文件分发主机。对外网络关闭时，产品的本地服务（Host）仍可访问。
 
-## 使用限制 {#cost-and-scope}
+## 本地检索模型 {#local-retrieval-models}
 
-内置取数和检索不使用付费数据源或托管模型服务，产品本身没有收费环节。使用 Claude Code 或 Codex 的费用取决于各自的服务方案。查看工作区的用量记录，见[隐私和用量](privacy.md)。
+证据检索运行在服务的检索存储之上。它使用两个模型包：一个静态编码器，和一个英文重排序器。
+
+安装命令（`--install retrieval-store`）会从 `https://huggingface.co/<repository>/resolve/<revision>/<file>` 下载两个模型包的固定版本文件，并核对哈希值。安装只针对检索存储，早先配方的名称会被拒绝。
+
+| 仓库 | 固定版本 | 预计字节数 | 许可证 |
+| --- | --- | ---: | --- |
+| `hotchpotch/bekko-static-embedding-v1` | `c18167b8f244c1bc6de21ce9b710bac8a29c4615` | 108,305,839 | MIT |
+| `cross-encoder/ettin-reranker-17m-v1` | `9e4aa35321a6dd1a43ca313f500c4b4f7cfb5cc6` | 20,976,635 | Apache-2.0 |
+
+- 已通过验证的模型包会被复用。中断的安装会从已暂存的文件继续。
+- 在 Windows 上，默认存储位置为 `%LOCALAPPDATA%/AlphaLattice/models`。`ALPHALATTICE_MODEL_STORE` 或 `--store` 可以改变这个位置。
+- 模型包安装到哪个存储，会记在数据根目录的 `model-store.json` 中。任何由服务提供的会话都可以写这个文件，因此之后的运行无需环境变量也能找到它。
+- 较早版本写在用户主目录中的指针（`~/.alphalattice/model-store.json`），以及更早的平台存储指针，在数据根目录没有记录时仍会被读取。
+
+工作区共享已链接的模型包文件。锁定版本的 Python 软件包在安装时装入，并保留各自的许可证。
+
+## Yahoo Finance {#yahoo-finance}
+
+美股配置使用 `yfinance`、美元（USD）、`XNYS_XNAS` 日历，以及日线价格（连同其公司行动），用于当前股票池的研究。
+
+| 取得的内容 | 提供方调用 | 时机 |
+| --- | --- | --- |
+| 为准入的上市证券取得日线 OHLCV、复权收盘价观测值和公司行动。当该提供方持有其他美股上市代码的数据时，同一提供方也会响应对这些代码的请求。 | `yfinance.Ticker(...).history(...)` 提供观测值和复权历史。 | 服务在准备和维护期间取数，或在被请求某个缺少价格的代码时取数。工作区必须允许联网。 |
+| SPY 的价格和复权历史提供市场基准。 | 市场基准的维护程序使用同一提供方。 | 在维护中刷新 SPY 基准时才取数。 |
+| 当前板块标签使用 `sector` 和 `sectorKey`。 | `yfinance.Ticker(...).get_info()` 提供这些标签。 | 板块参考缺失或到了刷新时间时才取数。 |
+
+数据适用 Yahoo 自己的条款。观测值保存在你的工作区中。
+
+板块标签是当前的观测值，而不是历史的 GICS。当前的成员名单和历史回补，都不能构成无幸存者偏差、按当时可知（point in time）的股票池。
+
+## Wikipedia membership {#wikipedia-membership}
+
+准备和到期的维护，会使用 `httpx` 获取三张当前表格的并集。就绪检查只读取，不获取任何内容。
+
+| 指数 | 来源 |
+| --- | --- |
+| S&P 500 | [List of S&P 500 companies](https://en.wikipedia.org/wiki/List_of_S%26P_500_companies) |
+| NASDAQ-100 | [List of NASDAQ-100 companies](https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies) |
+| DJIA | [List of Dow Jones Industrial Average companies](https://en.wikipedia.org/wiki/List_of_Dow_Jones_Industrial_Average_companies) |
+
+五分钟试用不获取任何成员名单。它的名单随发行版附带：完整的 Nasdaq-100 成分，即 [Invesco QQQ Trust 2026-09-30 的 Form NPORT-P](https://www.sec.gov/Archives/edgar/data/1067839/000106783926000035/0001067839-26-000035-index.html) 中列明的每一笔普通股持仓。该文件于 2026-11-30 起公开。文件中的证券不含代码，因此代码按证券名称和类别匹配。
+
+记录保存 URL、获取时间、响应哈希值和成员资格证据。维基百科的文字采用 CC BY-SA 4.0 与 GFDL 许可。再利用时，须以来源链接向作者署名。所获取的成员名单及其 URL 仅保留在本地，不再分发。
+
+## SEC EDGAR filings {#sec-edgar-filings}
+
+已准入的实时证据使用 `httpx` 读取以下地址：`https://www.sec.gov/files/company_tickers.json`，`https://data.sec.gov/submissions/CIK<10-digit-CIK>.json`，以及 `https://www.sec.gov/Archives/edgar/data/` 下选定的正文。
+
+- 公告检索（`evidence search`）读取 SEC 自己的全文检索 `https://efts.sec.gov/LATEST/search-index`。地址中含有你问题的短语、日期和公司编号，并读取每份找到的公告的标题部分。`evidence quote` 最多读取其中 25 份。
+- 明确的 XBRL 请求使用 `https://data.sec.gov/api/xbrl/companyfacts/CIK<10-digit-CIK>.json`。
+
+请求使用[项目声明的 SEC 联系方式](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/evidence/alternative_evidence/sources/sec-contact.json)。需要不同联系方式的运维人员，可将 `SEC_USER_AGENT` 设为含 `@` 的联系方式。
+
+向 SEC 的请求每秒最多发起五次，两次发起之间至少间隔 0.2 秒；该限速按每个主机计算，同一进程中的所有客户端共用。另外适用响应与尝试次数的上限、对 429 及服务器错误的延迟重试，以及允许路径的检查。
+
+实时准入需要数据源的同意和工作区的网络授权。否则，Evidence 离线使用其已记录的包。复用的公告无需重新获取。一次审查采用在读取截止日之前已被 SEC 接受的公告。AlphaLattice 不向用户提供的官方文件授予任何许可。
+
+## 费用与范围 {#cost-and-scope}
+
+内置的取数和检索不使用付费数据源或托管模型服务。产品的各条路径都没有计费环节。访问 Claude Code 或 Codex 与此无关，另行处理。[管理数据与工作区](data-and-care.md)说明存储与恢复。

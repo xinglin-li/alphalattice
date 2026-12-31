@@ -12,6 +12,7 @@ takes them again, and what is there already is known by its keys. A stop goes on
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
@@ -22,6 +23,7 @@ import pyarrow as pa
 from pyarrow import parquet
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.workspace_runtime.paths import is_link_like
 from alphalattice.foundation.data_layer.arrays import write_parquet_file
 from alphalattice.foundation.data_layer.upgrade import (
     Family,
@@ -50,6 +52,8 @@ class Moving:
     """The workspace's store of its lists, read only and as it stands."""
     asked: Callable[[], AbstractContextManager[Any]] | None = None
     """Its store of the companies asked about, which has the same tables; None where none was."""
+    home: Path = Path()
+    """The workspace's own folder, for what it keeps there in files."""
 
     def keep(self, table: str, rows: pa.Table) -> None:
         """Lay down what the lake's `table` is to take, in place of what an earlier try left."""
@@ -61,11 +65,12 @@ class Moving:
 
 
 class MovedFamily(NamedTuple):
-    """Tables that move together."""
+    """Tables that move together, or folders of documents."""
 
     name: str
     tables: tuple[str, ...]
-    """The workspace's tables it carries over, which are dropped once the new home is in use."""
+    """The workspace's tables it carries over, which are dropped once the new home is in use. One
+    with a slash is a folder of the workspace, by its path there, and its rows are `documents`."""
     carry: Callable[[Moving], None]
     """Write their rows into the folder. Made again from the start after a stop."""
     proof: Callable[[Moving], Iterable[tuple[Digest, Digest]]]
@@ -75,6 +80,25 @@ class MovedFamily(NamedTuple):
     nothing. A ValueError says which it does not take."""
     on_log: bool = False
     """Whether they become events of the log, which are told once the lake has committed."""
+
+
+def documents(home: Path, folder: str) -> Iterator[tuple[Path, bytes]]:
+    """The JSON documents that lie directly in a folder of a workspace, by name, with their bytes.
+    One that is a link is refused by name, since its bytes are not the workspace's, and so is one
+    that does not read."""
+    where = home / folder
+    inside = sorted(p for p in where.iterdir() if p.suffix == ".json") if where.is_dir() else []
+    for path in (where, *inside) if inside else ():
+        if is_link_like(path):
+            raise ValueError(f"{path.relative_to(home).as_posix()} is a link")
+        if path != where:
+            body = path.read_bytes()
+            try:
+                json.loads(body)
+            except ValueError as error:
+                name = path.relative_to(home).as_posix()
+                raise ValueError(f"{name} is no JSON document") from error
+            yield path, body
 
 
 @contextmanager
@@ -152,10 +176,11 @@ def switch(
                 code="upgrade.refused",
             ) from error
 
-    def take(_runner: UpgradeRunner) -> Mapping[str, object]:
-        lie_whole()
+    def take(runner: UpgradeRunner) -> Mapping[str, object]:
+        """Take them in a commit that names this run: a later start knows it by that."""
+        lie_whole()  # before the lake's writer is held, since a family may write bodies here
         port = moving.port()
-        with port.admitting(whole=True):
+        with port.committing_for(runner.subject), port.admitting(whole=True):
             for family in kept:
                 if not family.on_log:
                     family.take(moving)
@@ -172,4 +197,13 @@ def switch(
     )
 
 
-__all__ = ["Digest", "MovedFamily", "Moving", "beside", "digest", "families", "switch"]
+__all__ = [
+    "Digest",
+    "MovedFamily",
+    "Moving",
+    "beside",
+    "digest",
+    "documents",
+    "families",
+    "switch",
+]

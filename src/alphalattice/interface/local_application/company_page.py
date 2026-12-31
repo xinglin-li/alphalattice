@@ -113,6 +113,8 @@ class Market:
     after: tuple[float | None, float | None, int] | None = None
     """What it and the index came to since the close before a filing's day, as fractions, and over
     how many sessions; None where no filing's day was asked for."""
+    former: str = ""
+    """The name it went by before; empty for one that kept its name."""
 
 
 def company_page(one: Company, market: Market, language: Language) -> dict[str, Any]:
@@ -565,6 +567,7 @@ def _facts(one: Company, market: Market, language: Language) -> list[dict[str, s
     traded = None if market.traded is None else market.traded / (1e8 if language == "zh" else 1e6)
     told = {
         "ticker": one.ticker,
+        "former": market.former,
         "sector": sector_word(market.sector, language),
         "picked": one.picked,
         "entered": one.entered,

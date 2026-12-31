@@ -279,10 +279,10 @@ def test_a_carried_binding_takes_its_selection_only_from_its_own_files(tmp_path:
     ):
         document.write_text(json.dumps(body), encoding="utf-8")
         if refusal is None:
-            assert inputs._sealed_selection(held, files) is None
+            assert inputs._sealed_selection(tmp_path, None, held, files) is None
             continue
         with pytest.raises(DataError, match=refusal) as refused:
-            inputs._sealed_selection(held, files)
+            inputs._sealed_selection(tmp_path, None, held, files)
         assert refused.value.failure.code == "data_layer.input_invalid"
 
 

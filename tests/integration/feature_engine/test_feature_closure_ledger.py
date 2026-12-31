@@ -15,6 +15,7 @@ import pytest
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.named_files import FolderFiles
 from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.inputs.closure_source import (
@@ -34,7 +35,6 @@ from alphalattice.foundation.feature_engine.panels.closure_contracts import (
     SectorRevisionEntry,
     SectorRevisionMap,
 )
-from alphalattice.foundation.feature_engine.panels.closure_files import FolderFiles
 from alphalattice.foundation.feature_engine.panels.feature_closure_contracts import (
     SectorRevisionMapActivationReceipt,
 )

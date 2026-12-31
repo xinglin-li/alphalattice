@@ -41,5 +41,6 @@
       "type": "local",
       "codemode": false
     }
-  }
+  },
+  "display_message": "workbench.app.opencode"
 }

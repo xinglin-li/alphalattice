@@ -61,7 +61,7 @@ def _host(workspace: Path, provider: object | None) -> SimpleNamespace:
     return SimpleNamespace(
         workspace_session=SimpleNamespace(workspace=workspace),
         goals=SimpleNamespace(clock=lambda: NOW),
-        review=SimpleNamespace(registry=SimpleNamespace(entries=entries)),
+        review=SimpleNamespace(registry=SimpleNamespace(entries=entries, registry_hash="r1")),
         data_update=SimpleNamespace(provider=provider),
     )
 
@@ -89,7 +89,8 @@ def test_a_questions_companies_are_told_each_by_itself(
     brought or says why not, and none is sent for again."""
     manifest = _list_of(("KO",))
     _hydrated(MarketDataRepository(workspace), manifest)
-    approved = {"candidates": [{"symbol": one, "source_memberships": []} for one in ("KO", "LATE")]}
+    listed = [{"symbol": one, "source_memberships": []} for one in ("KO", "LATE")]
+    approved = {"candidates": listed, "sources": []}
     monkeypatch.setattr(
         WorkspaceReadinessRepository,
         "load",

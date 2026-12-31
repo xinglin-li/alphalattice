@@ -120,10 +120,20 @@
 "count": 1,
 "description": "The hour in New York from which the SEC shows a day's filings: EDGAR runs from 06:00 to 22:00."
 },
+"src/alphalattice/foundation/data_layer/named_files.py::maxsize::32": {
+"class": "LIMIT",
+"count": 1,
+"description": "Keep the file lines of the few frozen inputs one process reads together, while bounding what a long-lived Host retains."
+},
 "src/alphalattice/foundation/data_layer/carried_tables.py::MOST_BYTES::512000000": {
 "class": "LIMIT",
 "count": 1,
 "description": "The bytes the rows of the kept tables strategies stand on may take together in one backup; a table past it is left out by name."
+},
+"src/alphalattice/foundation/data_layer/document_move.py::TOGETHER::64": {
+"class": "LIMIT",
+"count": 1,
+"description": "Bound the document bodies that stand side by side in memory while a move is compared with its folder."
 },
 "src/alphalattice/foundation/data_layer/governance.py::TABLES_CAP_BYTES::2000000000": {
 "class": "LIMIT",
@@ -159,6 +169,11 @@
 "class": "LIMIT",
 "count": 1,
 "description": "Hold at most two MiB of original wires per Task stage, and per call, to reuse a digest by comparing the same bytes."
+},
+"src/alphalattice/foundation/data_layer/root.py::UNMOVED::17": {
+"class": "METHOD",
+"count": 1,
+"description": "The PRAGMA user_version of a data root no workspace has moved in, which this code reads beside its own."
 },
 "src/alphalattice/foundation/market_data_ops/storage/world_backup.py::PART_AT_MOST::4096": {
 "class": "LIMIT",
@@ -639,6 +654,16 @@
 "class": "EXECUTION",
 "count": 1,
 "description": "The most threads one table's columns are hashed on within the holder's grant; every column's digest is the same bytes whatever thread takes it."
+},
+"src/alphalattice/foundation/market_data_ops/storage/company_sectors.py::capacity::8": {
+"class": "LIMIT",
+"count": 1,
+"description": "How many questions of sectors at one moment a process keeps answered: the pages open at once, each with its list."
+},
+"src/alphalattice/foundation/market_data_ops/storage/sector_readings.py::capacity::8": {
+"class": "LIMIT",
+"count": 1,
+"description": "How many questions of the sectors in use a process keeps answered: the pages open at once, each with its list."
 },
 "src/alphalattice/foundation/market_data_ops/storage/market_snapshots.py::capacity::4": {
 "class": "LIMIT",
@@ -5584,34 +5609,6 @@
 "src/alphalattice/foundation/research_foundation/runtime/delta.py::timeout_seconds::30.0": {
 "class": "LIMIT",
 "count": 2
-},
-"src/alphalattice/foundation/research_foundation/runtime/delta_service.py::PRE_RESEARCH_DELTA_POLICY_HASHES::1e-12": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/research_foundation/runtime/delta_service.py::assess::2": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/research_foundation/runtime/delta_service.py::assess::3": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/research_foundation/runtime/delta_service.py::precedence::2": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/research_foundation/runtime/delta_service.py::precedence::3": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/research_foundation/runtime/delta_service.py::precedence::4": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/research_foundation/runtime/delta_service.py::total_units::3": {
-"class": "METHOD",
-"count": 1
 },
 "src/alphalattice/foundation/research_foundation/storage/repository.py::fulfill_feature_universe_rebuild::64": {
 "class": "METHOD",
@@ -14566,10 +14563,10 @@
 "count": 1,
 "description": "The arguments of the SQL function that names a goal's kind."
 },
-"src/alphalattice/foundation/data_layer/root.py::SCHEMA_VERSION::17": {
+"src/alphalattice/foundation/data_layer/root.py::SCHEMA_VERSION::18": {
 "class": "METHOD",
 "count": 1,
-"description": "The PRAGMA user_version of databases this code creates, and the version it refuses any other database for."
+"description": "The PRAGMA user_version of databases this code creates, and the newest it reads."
 },
 "src/alphalattice/foundation/data_layer/root.py::build_log::2": {
 "class": "METHOD",

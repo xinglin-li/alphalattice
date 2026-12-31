@@ -74,6 +74,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
+from alphalattice.kernel.config import agent_app
 from alphalattice.kernel.execution import TIMERS, Timers
 from alphalattice.protocols.actor_execution.bundles import moment_text
 
@@ -2015,7 +2016,7 @@ def _wake_codex(host: _Host, goal_id: UUID, task: str) -> None:
     for session in sessions_of(host.goals.store.attributed(goal_id)):
         # A wake not registered leaves the admitted update to its offered status read.
         with suppress(ValueError, OSError):
-            if session["vendor"] == "codex":
+            if agent_app(session["vendor"]).supports_wake:
                 host.workspace_session.task_control_registry.register_wake(
                     UUID(task),
                     session["session_id"],

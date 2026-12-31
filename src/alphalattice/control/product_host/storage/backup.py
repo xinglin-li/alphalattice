@@ -179,8 +179,6 @@ MARKET_TABLES: Final[tuple[str, ...]] = (
     # The revision journals.
     "bar_revision",
     "corporate_action_revision",
-    "provider_adjusted_series_revision",
-    "raw_bar_rebase",
     # The universe history.
     "universe_manifest",
     "universe_manifest_listing",
@@ -194,7 +192,6 @@ MARKET_TABLES: Final[tuple[str, ...]] = (
     "action_audit_receipt",
     "remediation_execution",
     # The admission table.
-    "current_universe_quality_admission",
     # The workspace's names of its companies, and what it wrote that world has not published.
     "market_profile",
     "listing",
@@ -211,10 +208,6 @@ MARKET_TABLES: Final[tuple[str, ...]] = (
     "current_universe_maintenance_listing",
     "manifest_transition",
     "universe_waiting_list",
-    "market_reference_current",
-    "sector_classification_current",
-    "sector_classification_revision",
-    "sector_reference_receipt",
     "workspace_readiness",
     # What each factor build read, which proves a past day's factors once they are built again.
     "feature_materialization_receipt",
@@ -224,6 +217,13 @@ MARKET_TABLES: Final[tuple[str, ...]] = (
 machine's catalog, and a generation holds them beside these (`world_backup`)."""
 MOVED_TABLES: Final = (
     "data_quality",
+    "sector_classification_current",
+    "sector_classification_revision",
+    "sector_reference_receipt",
+    "provider_adjusted_series_revision",
+    "raw_bar_rebase",
+    "current_universe_quality_admission",
+    "market_reference_current",
     "workspace_maintenance_cycle",
     "workspace_maintenance_event",
     "action_audit_chain_receipt",

@@ -41,6 +41,7 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
     confined,
     factor_input_paths,
     input_absent,
+    input_files_absent,
     read_factor_bundle,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle
@@ -682,5 +683,5 @@ class ResearchInputRevisions:
             "start": str(bundle.sessions[0]),
             "end": str(bundle.sessions[-1]),
             "lifecycle": lifecycle,
-            "available": all((source / name).is_file() for name, _digest in bundle.files),
+            "available": not input_files_absent(source, bundle),
         }

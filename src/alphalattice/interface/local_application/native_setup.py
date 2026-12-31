@@ -101,7 +101,6 @@ from alphalattice.interface.local_application.native_bridge import (
     tool_setup,
 )
 from alphalattice.interface.local_application.native_usage import (
-    HOST_CLAUDE_CODE,
     HOST_CODEX,
     claude_profile,
     codex_thread_spawn,
@@ -112,7 +111,14 @@ from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.read_views import emit_owner
 from alphalattice.interface.local_application.task_folder import goes_with_its_task
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.config import AGENT_APPS, AGENT_HOSTS, PROJECT_DECLARATION_NAME
+from alphalattice.kernel.config import (
+    AGENT_APPS,
+    AGENT_HOSTS,
+    PROJECT_BINDING_FOLDER,
+    PROJECT_DECLARATION_NAME,
+    TERMINAL_SETUP_APP,
+    agent_app,
+)
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.resources import bundled_openmp, logical_cpu_count, open_file_limit
 
@@ -852,9 +858,7 @@ def host_readiness(
     if not native_profile(host).supports_wake:
         guidance["background_notices"] = (
             "Continue after background work ends",
-            "Use background Bash completion notices, without another CLI."
-            if host == HOST_CLAUDE_CODE
-            else "Read the Task again by its id: the work goes on without a wait.",
+            str(worded(agent_app(host).behavior.background_notice)),
             "AGENT",
         )
     return [
@@ -938,7 +942,7 @@ def problem_report(
     except (NativeBridgeError, OSError):
         pass  # A broken binding must not prevent reporting it; doctor states its readiness.
     host = session[0] if session else getattr(binding, "host", None)
-    doctor = _report_readiness(project, host or "codex", binding)
+    doctor = _report_readiness(project, host or TERMINAL_SETUP_APP, binding)
     try:
         activity = LocalResearchClient(workspace, timeout=5).activity_recent(limit=8)
     except LocalResearchClientError as error:
@@ -1117,9 +1121,9 @@ def files_unavailable(
             safe_path = candidate
             category = (
                 "PROJECT_BINDING"
-                if candidate == project / ".codex" / BINDING_NAME
+                if candidate == project / PROJECT_BINDING_FOLDER / BINDING_NAME
                 else "HOST_DECLARATIONS"
-                if candidate.is_relative_to(project / ".codex")
+                if candidate.is_relative_to(project / PROJECT_BINDING_FOLDER)
                 or candidate.is_relative_to(project / Path(claude_profile().configuration).parent)
                 else "PROJECT_FILES"
             )
@@ -1799,8 +1803,8 @@ def strip_product_hooks(project: Path, host: str) -> int:
     if not path.is_file():
         return 0
     removed = 0
-    if host == HOST_CLAUDE_CODE:
-        rules = claude_profile().markdown_setup
+    if (profile := native_profile(host)).setup is not None:
+        rules = profile.markdown_setup
         document = json.loads(path.read_text(encoding="utf-8"))
         hooks = document.get(rules.hooks_key) if isinstance(document, dict) else None
         if not isinstance(hooks, dict):
@@ -1869,7 +1873,7 @@ def strip_product_hooks(project: Path, host: str) -> int:
     return removed
 
 
-def _roles(host: str = "codex", root: Path | None = None) -> list[str]:
+def _roles(host: str = TERMINAL_SETUP_APP, root: Path | None = None) -> list[str]:
     profile = native_profile(host)
     declarations = _declarations(profile) if root is None else root
     if profile.toml is None:
@@ -2005,14 +2009,14 @@ def bind_session(
         bindings, refusals = NativeResearchBinding.binding_entries(project)
         if len(bindings) + len(refusals) >= BINDING_RECORDS:
             raise NativeBridgeError("native_bridge.binding_limit_exceeded")
-        legacy = project / ".codex" / BINDING_NAME
+        legacy = project / PROJECT_BINDING_FOLDER / BINDING_NAME
         # The first binding retains the established compatibility path. A later
         # Session gets its own slot; nothing migrates, replaces or detaches the first.
         if not legacy.exists() and not legacy.is_symlink() and not bindings and not refusals:
-            name, directory = BINDING_NAME, ".codex"
+            name, directory = BINDING_NAME, PROJECT_BINDING_FOLDER
         else:
             name = NativeResearchBinding.slot_path(project, selected).name
-            directory = f".codex/{BINDING_DIRECTORY}"
+            directory = f"{PROJECT_BINDING_FOLDER}/{BINDING_DIRECTORY}"
         try:
             _create_or_match(name, document, project, directory=directory)
         except NativeBridgeError as error:
@@ -2029,7 +2033,7 @@ def bind_session(
                         NativeResearchBinding.slot_path(project, selected).name,
                         document,
                         project,
-                        directory=f".codex/{BINDING_DIRECTORY}",
+                        directory=f"{PROJECT_BINDING_FOLDER}/{BINDING_DIRECTORY}",
                     )
                 except NativeBridgeError as slot_error:
                     if str(slot_error) != "native_bridge.existing_configuration_differs":
@@ -2081,9 +2085,9 @@ def autobind_session(
         The binding folder and the Session bound.
     """
     lead = session_id
-    if host == "codex":
+    if agent_app(host).behavior.helper_sessions:
         for _ in range(SPAWN_HOPS):
-            spawn = codex_thread_spawn(lead)
+            spawn = codex_thread_spawn(lead, host=host)
             if spawn is None:
                 break
             lead = spawn.parent_thread_id
@@ -2121,7 +2125,7 @@ def _sandboxed_binding(error: OSError, project: Path) -> bool:
     if not isinstance(error, PermissionError) or not isinstance(error.filename, str):
         return False
     path = Path(error.filename).absolute()
-    folder = project / ".codex"
+    folder = project / PROJECT_BINDING_FOLDER
     return path == folder / BINDING_NAME or path.is_relative_to(folder / BINDING_DIRECTORY)
 
 
@@ -2197,6 +2201,14 @@ def bound_in_workspace(
     return workspace_binding(workspace, request, project=project)
 
 
+def workspace_binding_on_missing(host: str, error: NativeBridgeError) -> bool:
+    """Can this app bind in the workspace when its project has no declaration?"""
+    return (
+        agent_app(host).behavior.workspace_binding
+        and str(error) == "native_bridge.project_declaration_missing"
+    )
+
+
 def workspace_binding(
     workspace: Path, request: NativeSessionBindRequest, *, project: Path | None = None
 ) -> dict[str, Any]:
@@ -2240,7 +2252,7 @@ def workspace_binding(
     return {**bound, **words, "session_binding": notice}
 
 
-def _configuration(host: str = "codex", *, require_roles: bool = True) -> None:
+def _configuration(host: str = TERMINAL_SETUP_APP, *, require_roles: bool = True) -> None:
     python = (
         Path(sys.executable)
         if INSTALLED
@@ -2457,7 +2469,7 @@ def _create_or_match(
     document: dict[str, Any],
     project: Path | None = None,
     *,
-    directory: str = ".codex",
+    directory: str = PROJECT_BINDING_FOLDER,
 ) -> None:
     root = ROOT if project is None else project
     path = root / directory / name
@@ -2538,7 +2550,8 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
         host = "agent"
     check_app(AGENT_APPS / f"{host}.json")
     servers = {}
-    if generated and generated["servers"] and host not in {"codex", "opencode"}:
+    profile = native_profile(host)
+    if generated and generated["servers"] and profile.toml is None and profile.server is None:
         launch = _server_launch()
         for name in generated["servers"]:
             path, data, before = _generated_server(name, generated["files"][name], launch, app=app)
@@ -2546,9 +2559,9 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
     try:
         declare_project(ROOT, host)
     except PermissionError as error:
-        marker = ROOT / ".codex" / PROJECT_DECLARATION_NAME
+        marker = ROOT / Path(agent_app(host).configuration).parent / PROJECT_DECLARATION_NAME
         if (
-            host != "codex"
+            not agent_app(host).behavior.workspace_binding
             or not error.filename
             or Path(error.filename).absolute() != marker.absolute()
         ):
@@ -2630,7 +2643,7 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
             "retired_hook_groups_removed": removed,
             **(
                 {"workspace_directories_granted": grant_workspace_directories(ROOT, workspace)}
-                if host == "claude-code"
+                if native_profile(host).setup is not None
                 else {}
             ),
             "trust_changed": False,
@@ -2671,7 +2684,7 @@ def main() -> int:
     configure = commands.add_parser(
         "configure", help="Install role guidance and declare a project without product hooks."
     )
-    configure.add_argument("--host", default="codex", metavar="APP")
+    configure.add_argument("--host", default=TERMINAL_SETUP_APP, metavar="APP")
     configure.add_argument("--workspace", type=Path, help="A workspace to serve for first use.")
     check = commands.add_parser("check-app", help="Check the file that declares an agent app.")
     check.add_argument("file", type=Path)
@@ -2679,7 +2692,9 @@ def main() -> int:
     bind = commands.add_parser("bind", help="Bind this bridge to an explicit session/workspace.")
     bind.add_argument("--session-id", required=True)
     bind.add_argument("--workspace", required=True, type=Path)
-    bind.add_argument("--host", choices=HOSTS, default="codex", help="The foreground native host.")
+    bind.add_argument(
+        "--host", choices=HOSTS, default=TERMINAL_SETUP_APP, help="The foreground native host."
+    )
     bind.add_argument(
         "--usage",
         choices=[value.lower() for value in USAGE_READINGS],
@@ -2738,10 +2753,18 @@ def main() -> int:
             binding = NativeResearchBinding.read(ROOT, session=session)
             # An unbound session's declaration is its own host's, as the first use reads it.
             host = args.host or (
-                binding.host if binding is not None else session[0] if session else "codex"
+                binding.host
+                if binding is not None
+                else session[0]
+                if session
+                else TERMINAL_SETUP_APP
             )
             preflight = attachment_preflight(ROOT, binding, host)
-            if binding is None and session is not None and session[0] == "codex":
+            if (
+                binding is None
+                and session is not None
+                and agent_app(session[0]).behavior.workspace_binding
+            ):
                 preflight = codex_preflight(preflight)
             result = {
                 **preflight,

@@ -77,6 +77,23 @@
     "0.3.2": [],
     "0.3.3": []
   },
+  "folders": [
+    "artifacts/feature-panel/manifests",
+    "artifacts/feature-panel/semantic-index",
+    "artifacts/feature-panel/preprocessing-bindings",
+    "artifacts/feature-panel/clipping-evidence",
+    "artifacts/feature-panel/clip-observations",
+    "artifacts/feature-panel/preprocessing-markers",
+    "artifacts/data-operations/execution-outcomes/manifests",
+    "artifacts/data-operations/execution-outcomes/development-only-manifests",
+    "artifacts/data-operations/execution-outcomes/markers",
+    "artifacts/data-operations/execution-outcomes/development-only-markers",
+    "artifacts/data-operations/execution-outcomes/method-seal-markers",
+    "artifacts/data-operations/execution-outcomes/receipts",
+    "artifacts/data-operations/execution-outcomes/method-bindings",
+    "artifacts/data-operations/execution-outcomes/policy-holdout-releases",
+    "artifacts/data-operations/execution-outcomes/policy-holdout-releases/by-claim"
+  ],
   "backup_bytes_per_second": {
     "machine": 169000000,
     "workspace": 33000000

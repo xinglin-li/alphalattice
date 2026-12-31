@@ -15,8 +15,9 @@ from alphalattice.foundation.data_layer.store_move import MovedFamily, Moving, s
 from alphalattice.foundation.data_layer.upgrade import Switch, UpgradeEnded
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/store_move.py"
-RUNNER: Any = None
-TAKEN = ["block, kept: True, whole: True", "first", "second", "unit, on the disk: True", "log"]
+RUNNER: Any = SimpleNamespace(subject="this run")
+TAKEN = ["commit named this run", "block, kept: True, whole: True", "first", "second"]
+TAKEN += ["unit, on the disk: True", "log"]
 
 
 def told(
@@ -42,8 +43,16 @@ def told(
         if refusal is not None:
             raise refusal
 
+    @contextmanager
+    def committing_for(run: str) -> Iterator[None]:
+        said.append(f"commit named {run}")
+        yield
+
     port: Any = SimpleNamespace(
-        admitting=admitting, newest_snapshot=lambda: 7, log=SimpleNamespace(unit=unit)
+        admitting=admitting,
+        committing_for=committing_for,
+        newest_snapshot=lambda: 7,
+        log=SimpleNamespace(unit=unit),
     )
     moving = Moving("w1", Path(), lambda: port, lambda: pytest.fail("the store was read"))
     families = (
@@ -88,7 +97,7 @@ def test_rows_that_no_longer_lie_as_the_store_has_them_are_never_taken(
     mended = iter([False, True])
     asked, said = told(lies=lambda: next(mended))
     asked.take(RUNNER)
-    assert said == ["laid down again", *TAKEN]
+    assert said == ["laid down again", *TAKEN]  # before the writer is held
 
 
 @pytest.mark.proves("data_layer.a_switch_rehearses_every_family_first")

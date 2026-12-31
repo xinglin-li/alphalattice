@@ -213,6 +213,9 @@ src/alphalattice/control/product_host/composition/result_standing.py
 src/alphalattice/control/product_host/composition/research_prerequisites.py
 src/alphalattice/control/product_host/composition/pending_decisions.py
 src/alphalattice/control/workspace_runtime/content_store.py
+src/alphalattice/control/workspace_runtime/named_files.py
+src/alphalattice/foundation/data_layer/document_move.py
+src/alphalattice/foundation/data_layer/named_files.py
 src/alphalattice/control/workspace_runtime/verified_readbacks.py
 src/alphalattice/control/workspace_runtime/network_access.py
 src/alphalattice/control/task_control/timing.py

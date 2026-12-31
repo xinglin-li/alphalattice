@@ -528,6 +528,7 @@ def register_wake(
     observed_at: datetime,
     observer: OperationObserver | None = None,
     codex_path: str | None = None,
+    vendor: str | None = None,
     awaited_request: str | None = None,
 ) -> dict[str, object]:
     """Hold a lead's wake on a Task that still moves by itself (WAKE), and with
@@ -537,7 +538,9 @@ def register_wake(
     way on; an unknown Task is refused by name.
     """
     task_id, thread, read = wake
-    ready = {} if observer is None else observer.wake_readiness(codex_path, thread=thread)
+    ready = (
+        {} if observer is None else observer.wake_readiness(codex_path, thread=thread, host=vendor)
+    )
     if not ready.get("present"):
         reason = ready.get("reason")
         code = {
@@ -568,6 +571,7 @@ def register_wake(
             read,
             observed_at=observed_at,
             codex_path=codex_path,
+            vendor=vendor,
             awaited_request=awaited_request,
         )
     except TaskNotFoundError:

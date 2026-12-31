@@ -67,7 +67,7 @@ from alphalattice.interface.local_application.questions import (
     relayed_question,
 )
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.config import AGENT_HOSTS, declared_host
+from alphalattice.kernel.config import TERMINAL_SETUP_APP, agent_app, declared_host
 from alphalattice.kernel.identity import BLAKE3_PATTERN, identity_blake3, tagged_blake3
 from alphalattice.markets import market
 
@@ -577,23 +577,17 @@ def delegated_downloads(plan: dict[str, Any], goal: str) -> tuple[dict[str, Any]
     return (consent,) if "confirm" in (plan.get("next_requests") or {}) else ()
 
 
-FIRST_USE_LAUNCH: Final = (
-    "On Claude Code, run the command in the foreground with --max-wait 540 and the Bash call's "
-    "timeout at 600000, and act on its printed answer; an answer at its cap offers the same "
-    "command again. On Codex, start it with exec_command's yield_time_ms at 30000 and read its "
-    "session with one write_stdin (chars empty, yield_time_ms 300000) at a time; in code mode, "
-    "wait on a running cell once with yield_time_ms 600000. For first-use prepare without an "
-    "active Codex goal, use --notify codex-queue so the Host wakes you; where it cannot, the "
-    "command goes on in the turn."
-)
+FIRST_USE_LAUNCH: Final = catalog_words()["first_use.launch_terminal"]["en"]
 
 
 def first_use_launch(host: object = None) -> str:
     """How the agent's app runs a first use's command: by its own file where these words do not
     name it."""
-    app = AGENT_HOSTS.get(str(host))
-    if app is None or f"On {app.title}," in FIRST_USE_LAUNCH:
+    app = agent_app(host)
+    if host is None:
         return FIRST_USE_LAUNCH
+    if message := app.behavior.first_use_launch_message:
+        return str(worded(message))
     return f"{app.follow[0].upper()}{app.follow[1:]}."
 
 
@@ -629,7 +623,7 @@ def first_use_begins(
         host: The app of the session that reads it. A Codex one's review finishes in a folder it
             only reads.
     """
-    begins = "first_use.begins_here_codex" if host == "codex" else "first_use.begins_here"
+    begins = agent_app(host).behavior.first_use_message
     started = workspace or project / "workspaces" / "my-research"
     return {
         "detail": str(worded(begins)),
@@ -673,7 +667,7 @@ def _first_use_prompt(
     def prompt(i: int, words: str) -> dict[str, Any]:
         if folder is not None:
             words = f"{folder[('en', 'zh-CN')[i]]} {words}"
-        if vendor == "claude-code":
+        if agent_app(vendor).behavior.question_form == "described_choices":
             offered = [
                 {"label": label[i], "description": detail[i]}
                 for label, detail in zip(options, details, strict=True)
@@ -704,7 +698,7 @@ def first_use_asks(
     questions: Iterable[dict[str, Any]] = (),
     *,
     roles: Mapping[str, tuple[str, ...]] | None = None,
-    vendor: str = "codex",
+    vendor: str = TERMINAL_SETUP_APP,
     plain: bool = False,
     folder: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:

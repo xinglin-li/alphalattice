@@ -437,11 +437,11 @@ def test_sector_staging_is_resumable_and_commits_only_at_fan_in(
     """Requirement: the staging resumes by cursor and commits only at fan-in; regression
     it is JSON and binds no transport, so a staging deferred under two workers
     resumes under a one-worker policy, each chunk recording the workers that fetched it."""
+    request.getfixturevalue("panel_machine")
     if refresh_failure == "only-stale-asked":
         _check_only_stale_sectors_are_asked(tmp_path, monkeypatch)
         return
     if refresh_failure == "only-missing-asked-by-a-build":
-        request.getfixturevalue("panel_machine")
         _check_a_build_asks_only_for_missing_sectors(tmp_path, monkeypatch)
         return
     waits = _recorded_backoff(monkeypatch)

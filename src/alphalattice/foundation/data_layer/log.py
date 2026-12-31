@@ -75,6 +75,7 @@ from alphalattice.foundation.data_layer.project import (
 from alphalattice.foundation.data_layer.project import uuid7 as uuid7
 from alphalattice.foundation.data_layer.root import (
     SCHEMA_VERSION,
+    UNMOVED,
     add_later_tables,
     build_log,
     data_root,
@@ -1278,7 +1279,8 @@ def replay(source: sqlite3.Connection, path: Path) -> sqlite3.Connection:
                 text, body = event["text"], event["body"]
                 admit(row, text, _spec(con, row), _superseded(con), live=False, body=body)
                 _write(con, row, text, body, live=False, legacy_identity=legacy_identity)
-            con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            number = next(source.execute("PRAGMA user_version"))[0]
+            con.execute(f"PRAGMA user_version = {number if number == UNMOVED else SCHEMA_VERSION}")
     except BaseException:
         con.close()
         raise

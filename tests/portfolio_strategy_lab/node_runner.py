@@ -53,6 +53,10 @@ def run_node(
     if supplied is not None:
         environment.update(supplied)
     environment["TZ"] = "UTC"
+    if any("/workbench_" in name.replace("\\", "/") for name in arguments):
+        from scripts.build_local_web_ui import app_words
+
+        environment["ALPHALATTICE_TEST_APP_WORDS"] = json.dumps(app_words())
     if pinned_browser:
         root = Path(kwargs.get("cwd") or Path(__file__).resolve().parents[2])
         environment.update(

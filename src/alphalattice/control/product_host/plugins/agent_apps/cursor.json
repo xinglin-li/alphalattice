@@ -16,5 +16,6 @@
     "Bash": "Shell"
   },
   "role_model": null,
-  "role_effort": null
+  "role_effort": null,
+  "display_message": "workbench.app.cursor"
 }

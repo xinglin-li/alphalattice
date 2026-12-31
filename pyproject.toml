@@ -269,8 +269,8 @@ DEP002 = [
 DEP004 = ["inspect_ai", "pytest", "xdist", "pytest_socket", "_pytest", "packaging", "griffe"]
 
 [tool.alphalattice.dependency-uses]
-python-dotenv = { use = "Has no product runtime reader. Kept for the published 0.3.2 requirements pin until removal at the 0.3.4 cut." }
-sentencepiece = { use = "The installed encoder reads tokenizer.json through tokenizers. Kept for the published 0.3.2 requirements pin until removal at the 0.3.4 cut." }
+python-dotenv = { use = "Has no product runtime reader. Kept for the published 0.3.3 requirements pin until removal at the 0.3.4 cut." }
+sentencepiece = { use = "The installed encoder reads tokenizer.json through tokenizers. Kept for the published 0.3.3 requirements pin until removal at the 0.3.4 cut." }
 duckdb-extension-ducklake = { use = "Offline DuckLake binary loaded by ducklake_extensions in capabilities/domain_contracts/environment.py." }
 duckdb-extension-sqlite-scanner = { use = "Offline SQLite scanner binary loaded by ducklake_extensions in capabilities/domain_contracts/environment.py." }
 exchange-calendars = { use = "Market sessions loaded by name by the calendar owner.", loader = "src/alphalattice/capabilities/data/calendar.py", module = "exchange_calendars" }

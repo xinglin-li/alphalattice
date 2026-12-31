@@ -9,6 +9,7 @@ from contextlib import closing, nullcontext
 from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import duckdb
@@ -46,7 +47,7 @@ TEST_SOURCE = "src/alphalattice/control/data_platform/maintenance/list_updates_m
 pytestmark = pytest.mark.proves("data_platform.an_older_stores_updates_are_asked_for_as_before")
 NOW = datetime(2026, 7, 31, 21, 0, tzinfo=UTC)
 PROFILE = "us-current-index-research"
-RUNNER: Any = None
+RUNNER: Any = SimpleNamespace(subject="this run")
 
 
 def rolling(last: ActionAuditChainReceipt, day: int) -> ActionAuditChainReceipt:

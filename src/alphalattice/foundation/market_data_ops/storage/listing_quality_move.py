@@ -24,7 +24,7 @@ from alphalattice.foundation.data_layer.store_move import (
 from alphalattice.kernel import storage
 
 from . import listing_quality as quality
-from .world import asked_listing, world_listing
+from .listing_ids import asked_listing, world_listing
 
 _OLD: Final = (
     "SELECT listing_id, quality_state AS judgement, summary, updated_at AS observed_at"

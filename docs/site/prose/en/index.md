@@ -13,6 +13,7 @@ Your agent fetches the data, writes the strategy and backtests each version. Alp
 
 ## Start a study {#start}
 
+- [What AlphaLattice can do](guide/what-it-does.md) — Every function, how to ask for it, how far it goes, and what it cannot do yet.
 - [Test a strategy’s lead](guide/strategy-lead.md) — How do the number of tries and the length of the backtest affect the verdict?
 - [Measure what a strategy adds](guide/spanning.md) — Can a mix of earlier strategies explain the lead?
 - [Follow eight momentum trials](examples/momentum-trials.md) — Compare the versions and reproduce the final cutoff.

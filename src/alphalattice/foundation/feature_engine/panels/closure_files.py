@@ -13,167 +13,35 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any, Final, Protocol, cast
+from typing import Any, Final
 
 from alphalattice.foundation.data_layer import history
-from alphalattice.foundation.data_layer.panel_storage import (
-    place_panel_closure_file,
+from alphalattice.foundation.data_layer.named_files import (
+    NamedFiles,
+    moved_onto_the_log,
+    named_files,
+    staged,
 )
 from alphalattice.foundation.data_layer.upgrade import PROGRESS, Family, workspace_files
 
 CLOSURE: Final = Path("artifacts", "feature-panel", "closure")
 """A workspace's own closure root, under its folder."""
-MANIFEST: Final = "research-workspace.json"
-"""The file that marks a workspace's folder (the Host's RESEARCH_WORKSPACE_MANIFEST_NAME)."""
 MOVED: Final = CLOSURE.as_posix()
 """The closure root's own kept entry, kept after its last file: the durable cutover. No closure file
 has this name, since each lies under the root; a copy carries it with the files, and its event on
 the copy's log precedes any upgrade run there."""
 
 
-class ClosureFiles(Protocol):
-    """A closure root's files, by their names under it (`category/<hash>.json`)."""
-
-    def read(self, name: str) -> bytes | None:
-        """The file's bytes, or None when it does not exist."""
-        ...
-
-    def exists(self, name: str) -> bool:
-        """Whether the file exists, its bytes unread."""
-        ...
-
-    def write(self, name: str, data: bytes | memoryview) -> None:
-        """Write the file whole, replacing what it held."""
-        ...
-
-    def write_sealed(self, name: str, data: bytes | memoryview) -> str:
-        """Write the file whole and return the BLAKE3 of its bytes, taken once as it is kept."""
-        ...
-
-    def names(self, folder: str) -> list[str]:
-        """The names of the files directly in `folder`, sorted."""
-        ...
-
-    def written(self, folder: str) -> list[str]:
-        """The names of the files directly in `folder`, the one written last at the end."""
-        ...
-
-    def remove(self, name: str) -> None:
-        """Remove the file; nothing when it does not exist."""
-        ...
-
-
-class FolderFiles:
-    """A closure root's files in its folder."""
-
-    def __init__(self, root: Path) -> None:
-        """Read and write under `root`."""
-        self.root = root
-
-    def read(self, name: str) -> bytes | None:
-        """The file's bytes, or None when it does not exist."""
-        path = self.root / name
-        return path.read_bytes() if path.is_file() else None
-
-    def exists(self, name: str) -> bool:
-        """Whether the file exists."""
-        return (self.root / name).is_file()
-
-    def write(self, name: str, data: bytes | memoryview) -> None:
-        """Stage the bytes beside the file and replace it, outliving a momentary Windows sharing
-        violation within a bound; the staged file is removed even when the replace is refused."""
-        place_panel_closure_file(self.root / name, data)
-
-    def write_sealed(self, name: str, data: bytes | memoryview) -> str:
-        """Write the file as `write` does, hashed once as it is written and its digest recorded
-        for the file's later reads."""
-        return cast(str, place_panel_closure_file(self.root / name, data, sealed=True))
-
-    def names(self, folder: str) -> list[str]:
-        """The names of the files directly in `folder`, sorted; a staged file is none."""
-        where = self.root / folder
-        if not where.is_dir():
-            return []
-        return sorted(p.name for p in where.iterdir() if p.is_file() and not _staged(p.name))
-
-    def written(self, folder: str) -> list[str]:
-        """The names of the files directly in `folder`, by their last write's time."""
-        return sorted(
-            self.names(folder), key=lambda name: (self.root / folder / name).stat().st_mtime_ns
-        )
-
-    def remove(self, name: str) -> None:
-        """Remove the file; nothing when it does not exist."""
-        (self.root / name).unlink(missing_ok=True)
-
-
-class KeptFiles:
-    """A workspace closure root's files kept on the log, under their names in the workspace."""
-
-    def __init__(self, workspace_id: str, prefix: str) -> None:
-        """The workspace's kept files under `prefix`, the closure root's place in its folder."""
-        self.workspace_id, self.prefix = workspace_id, prefix
-
-    def read(self, name: str) -> bytes | None:
-        """The file's bytes, proved, or None when it is not kept."""
-        found: bytes | None = history.read_kept_file(self.workspace_id, f"{self.prefix}/{name}")
-        return found
-
-    def exists(self, name: str) -> bool:
-        """Whether the file is kept, its body unread."""
-        return history.kept_file_digest(self.workspace_id, f"{self.prefix}/{name}") is not None
-
-    def write(self, name: str, data: bytes | memoryview) -> None:
-        """Keep the bytes as the file on the log this process holds."""
-        history.keep_workspace_file(self.workspace_id, f"{self.prefix}/{name}", data)
-
-    def write_sealed(self, name: str, data: bytes | memoryview) -> str:
-        """Keep the bytes as `write` does and return the digest the log's array door took."""
-        digest: str = history.keep_workspace_file(self.workspace_id, f"{self.prefix}/{name}", data)
-        return digest
-
-    def names(self, folder: str) -> list[str]:
-        """The names of the kept files directly in `folder`, sorted."""
-        found: list[str] = history.kept_file_names(self.workspace_id, f"{self.prefix}/{folder}")
-        return found
-
-    def written(self, folder: str) -> list[str]:
-        """The names of the kept files directly in `folder`, by their newest write."""
-        name = f"{self.prefix}/{folder}"
-        found: list[str] = history.kept_file_names(self.workspace_id, name, by_write=True)
-        return found
-
-    def remove(self, name: str) -> None:
-        """Remove the file on the log this process holds."""
-        history.remove_workspace_file(self.workspace_id, f"{self.prefix}/{name}")
-
-
-def closure_files(root: Path) -> ClosureFiles:
+def closure_files(root: Path) -> NamedFiles:
     """The files of the closure root `root`: a workspace's own root reads its kept files, unless
     its folder holds a closure the upgrade has not moved yet (`MOVED`); every other root reads its
     folder. A new workspace, its folder empty, starts on the log."""
-    workspace = _workspace_of(root)
-    if workspace is None:
-        return FolderFiles(root)
-    held = history.kept_file_workspace(workspace)
-    if held is None:
-        return FolderFiles(root)
-    if not _moved(held) and _unmoved(workspace):
-        return FolderFiles(root)  # a 0.2.7 closure keeps its folder until the upgrade moves it
-    return KeptFiles(held, CLOSURE.as_posix())
-
-
-def _workspace_of(root: Path) -> Path | None:
-    """The workspace whose own closure root `root` is, or None for any other root."""
-    if root.parts[-len(CLOSURE.parts) :] != CLOSURE.parts:
-        return None
-    workspace = root.parents[len(CLOSURE.parts) - 1]
-    return workspace if (workspace / MANIFEST).is_file() else None
+    return named_files(root, CLOSURE, _unmoved)
 
 
 def _moved(held: str) -> bool:
     """Whether the workspace's closure was moved onto the log: its cutover is kept."""
-    return history.kept_file_digest(held, MOVED) is not None
+    return moved_onto_the_log(held, CLOSURE)
 
 
 def _moved_by(runner: Any, held: str) -> bool:
@@ -219,7 +87,7 @@ def _members(workspace: Path) -> Iterator[tuple[Path, Path]]:
         return
     inside = root.resolve()
     for path in workspace_files(root):
-        if _staged(path.name):
+        if staged(path.name):
             continue
         if path.is_symlink() or path.is_junction() or not path.resolve().is_relative_to(inside):
             raise ValueError(f"workspace closure file is an alias: {path}")
@@ -248,13 +116,9 @@ def _kept(held: str) -> dict[str, str]:
     return {n: d for n, d in history.kept_files_held(held).items() if n.startswith(inside)}
 
 
-def _staged(name: str) -> bool:
-    return name.startswith(".") and name.endswith(".tmp")
-
-
 def _in_order(folder: dict[str, Path], kept: dict[str, str]) -> bool:
     """Whether each closure folder lists its files in the same write order on the log as in the
-    workspace (`ClosureFiles.written`), so the newest file of a folder stays its newest."""
+    workspace (`NamedFiles.written`), so the newest file of a folder stays its newest."""
 
     def by_parent(names: list[str]) -> dict[str, list[str]]:
         found: dict[str, list[str]] = {}

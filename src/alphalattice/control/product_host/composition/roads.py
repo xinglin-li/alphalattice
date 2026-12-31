@@ -56,9 +56,9 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     command,
     reflection_offer,
+    wake_vendor,
     worded,
 )
-from alphalattice.interface.local_application.native_usage import HOST_CODEX
 from alphalattice.interface.local_application.review_evidence import (
     REVIEW_DETAIL,
     analyst_dispatch_invocation,
@@ -66,6 +66,7 @@ from alphalattice.interface.local_application.review_evidence import (
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
+from alphalattice.kernel.config import agent_app
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 from alphalattice.protocols.actor_execution.answers import answer_digest
 from alphalattice.protocols.actor_execution.bundles import answer_read
@@ -333,6 +334,8 @@ class RoadSpec:
     names_folder: str | None = None
     """The folder input the Host names when a start leaves it out, as every offer of the road
     does, so an offered start runs as it is printed."""
+    restart_admitted: Callable[[Any, Mapping[str, Any]], bool] | None = None
+    """Whether a restart may reuse an input the Host already handed the cancelled road."""
     shared_selector: str | None = None
     """A subject held by one open road across Sessions, regardless of the offered folder."""
 
@@ -1000,7 +1003,10 @@ class RoadLedger:
 
     def wake(self, road_id: str, state: str, wake: RoadWake | None = None) -> None:
         """Record a road's wake: HELD with the wake, then what became of it."""
-        self._record("road.wake", road_id, {"state": state}, wake and list(wake))
+        value = list(wake) if wake is not None else None
+        if value is not None and value[-1] is None:  # the legacy wake kept five fields
+            value.pop()
+        self._record("road.wake", road_id, {"state": state}, value)
 
     def held_wakes(self) -> dict[str, RoadWake]:
         """Each road's wake a stopped Host still held."""
@@ -1126,8 +1132,7 @@ class Roads:
             inputs, approved = ({}, None) if state is None else (dict(state.inputs), state.road_id)
             check = spec.folder_refusal
             if (
-                (state is None or state.ended is not None)
-                and check is not None
+                check is not None
                 and (refusal := check(self.operations, folder, state, bound, caller)) is not None
             ):
                 return {**refusal, **ownership}
@@ -1216,9 +1221,21 @@ class Roads:
                     if not str(error).startswith(FOLDER_OUTSIDE):
                         raise
                     return refused(FOLDER_OUTSIDE)
-                if handed := sorted(set(inputs) & set(spec.handed) & set(spec.late_of(inputs))):
-                    return refused(f"road.inputs_invalid:{handed[0]}")  # the Host's alone
                 joined = self.ledger.joined(spec, inputs, partial(self._keyed, spec))
+                held = {} if joined is None else self._keyed(spec, joined.inputs)
+                if (
+                    handed := [
+                        key
+                        for key in sorted(
+                            set(inputs) & set(spec.handed) & set(spec.late_of(inputs))
+                        )
+                        if held.get(key) != inputs[key]  # a request sent again claims nothing new
+                    ]
+                ) and (
+                    spec.restart_admitted is None
+                    or not spec.restart_admitted(self.operations, inputs)
+                ):
+                    return refused(f"road.inputs_invalid:{handed[0]}")  # the Host's alone
                 road_id = (
                     joined.road_id
                     if joined is not None
@@ -1665,9 +1682,11 @@ class Roads:
                 return False
         # The answer is a helper's; the session it works for waits for it in its own turn.
         if (observer := self.operations.observer) is not None and (
-            state.requester.get("agent_vendor") == HOST_CODEX
+            agent_app(state.requester.get("agent_vendor")).behavior.track_session_requests
         ):
-            observer.session_worked(state.requester["agent_session"])
+            observer.session_worked(
+                state.requester["agent_session"], state.requester.get("agent_vendor")
+            )
         self._queue_advance(road_id)  # a replay too: the road files what it holds once free
         return True
 
@@ -2154,7 +2173,9 @@ class Roads:
                     + f"Then try it again: alphalattice road run --road-id {state.road_id}"
                 )
         goal, checkpoint = state.requester.get("goal_id"), answer.get("checkpoint_seq")
-        wake = RoadWake(str(thread), line, checkpoint, goal)
+        wake = RoadWake(
+            str(thread), line, checkpoint, goal, vendor=(state.wake or {}).get("vendor")
+        )
         observer.queue_road_wake(state.road_id, wake)
 
     def _still_running(
@@ -2281,13 +2302,20 @@ def _resumes_at(spec: RoadSpec, held: tuple[int, str, str, dict[str, Any] | None
     return at if at < len(names) and spec.steps[at].kind == "answers" else None
 
 
-def folder_answer(folder: str) -> tuple[dict[str, Any], str] | None:
-    """The answer a bundle folder holds now, as `bundle submit` sends it, and its content
-    digest; None when it holds no readable answer."""
+def folder_answer(
+    folder: str, *, raise_unreadable: bool = False
+) -> tuple[dict[str, Any], str] | None:
+    """Read a bundle's answer and its digest, optionally distinguishing unreadable from absent."""
     try:
         document = json.loads((Path(folder) / "answer.json").read_bytes())
+        if raise_unreadable and not isinstance(document, dict):
+            raise ValueError("The bundle's answer is not an object.")
         held_answer, _read = answer_read(document)
+    except FileNotFoundError:
+        return None
     except (OSError, ValueError):
+        if raise_unreadable:
+            raise
         return None
     return document, answer_digest(held_answer)
 
@@ -2519,7 +2547,15 @@ def route(call: WorkspaceOperationCall[Any]) -> dict[str, object]:
                     caller=call.caller,
                 )
             case "ROAD_RUN":
-                wake = None if request.wake_thread is None else {"thread": request.wake_thread}
+                wake = None
+                if request.wake_thread is not None:
+                    try:
+                        vendor = wake_vendor(REQUEST_PROVENANCE.get(), request.wake_thread)
+                    except ValueError:
+                        return refused("local_client.codex_queue_unavailable")
+                    wake = {"thread": request.wake_thread}
+                    if vendor is not None:
+                        wake["vendor"] = vendor
                 answer = owner.run(
                     road=request.road,
                     given=request.road_inputs,

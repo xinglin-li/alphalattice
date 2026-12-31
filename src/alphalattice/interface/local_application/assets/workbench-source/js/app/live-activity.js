@@ -615,7 +615,7 @@ const LiveActivity = (() => {
   }
   function usageNote(session, host) {
     // Team reads this notice separately from the exact facts it can attribute to one Session.
-    const unnamed = [...S.groups.values()].some((g) => g.items.some((item) => item.schema_kind === 'ProductOperationObserved' && item.source_kind === 'PRODUCT_OPERATION' && item.authority === 'OPERATIONAL_ASSERTION' && item.availability === 'AVAILABLE' && item.payload?.caller === 'EXTERNAL_AUTOMATION' && !(['codex', 'claude-code'].includes(item.payload?.subject?.agent_vendor) && typeof item.payload?.subject?.agent_session === 'string' && item.payload.subject.agent_session)));
+    const unnamed = [...S.groups.values()].some((g) => g.items.some((item) => item.schema_kind === 'ProductOperationObserved' && item.source_kind === 'PRODUCT_OPERATION' && item.authority === 'OPERATIONAL_ASSERTION' && item.availability === 'AVAILABLE' && item.payload?.caller === 'EXTERNAL_AUTOMATION' && !(AGENT_APPS[item.payload?.subject?.agent_vendor]?.nativeAnswers && typeof item.payload?.subject?.agent_session === 'string' && item.payload.subject.agent_session)));
     const attribution = unnamed ? noteLine(t('Some sessions are unknown'), t('workbench.sessionless_requests_unassigned'), 'neutral') : '';
     const all = S.observer?.native_usage || null;
     const usage = usageOf(session, host);

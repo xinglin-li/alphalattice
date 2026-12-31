@@ -32,6 +32,7 @@ from alphalattice.capabilities.domain_contracts.waits import CEILING
 from alphalattice.capabilities.portfolio_backtesting.execution import drift_holdings
 from alphalattice.control.product_host.composition.company_name_display import (
     company_names,
+    former_names,
     page_companies,
 )
 from alphalattice.control.product_host.composition.company_prices import (
@@ -284,9 +285,11 @@ class BookDays:
             chosen=chosen["ranks"].get(ticker, {}) if chosen else None,
         )
 
-    def market(self, at: int, names: Mapping[str, str], filed: str | None = None) -> Market:
+    def market(
+        self, at: int, names: Mapping[str, str], filed: str | None = None, former: str = ""
+    ) -> Market:
         """What the prices say of one column, beside its industry and the index, and since a day a
-        filing of it came in."""
+        filing of it came in; `former` is the name it went by before."""
         prices, last = self.prices, self.prices.last(at)
         sector = self.sector(at)
         alike = [
@@ -312,6 +315,7 @@ class BookDays:
             closest=[names.get(one, one) for one in tickers],
             index=[known(value) for value in prices.index[-SPAN:]],
             after=after,
+            former=former,
         )
 
 
@@ -349,7 +353,7 @@ def read_workbench_company(
         said: dict[str, Any] = not_priced(company, language)
         return said
     names = _names(operations, days, language)
-    market = days.market(at, names, filed)
+    market = days.market(at, names, filed, _former(operations, days.tickers[days.listings[at]]))
     page: dict[str, Any] = company_page(days.company(at, SPAN), market, language)
     return page | _reviewed(operations, shown, days.tickers[days.listings[at]], language)
 
@@ -506,6 +510,12 @@ def _recorded(operations: _PortfolioOperationsCore) -> dict[str, str]:
     """Each company's recorded name, by its ticker."""
     registry = None if operations.review is None else operations.review.registry
     return company_names(operations.workspace_session.workspace, registry)
+
+
+def _former(operations: _PortfolioOperationsCore, ticker: str) -> str:
+    """The name a company went by before; empty for one that kept its name."""
+    registry = None if operations.review is None else operations.review.registry
+    return former_names(operations.workspace_session.workspace, registry).get(ticker, "")
 
 
 def _priced_at(market: Path) -> tuple[tuple[int, int], ...]:

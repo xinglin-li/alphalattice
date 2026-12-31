@@ -46,6 +46,8 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     sealed_file_holds,
     verified_file_digest,
 )
+from alphalattice.foundation.data_layer import arrays
+from alphalattice.foundation.data_layer.array_uses import DOCUMENT
 from alphalattice.foundation.data_layer.arrays import (
     STAGED,
     _making,
@@ -150,15 +152,27 @@ def keep_binding(
     durable: bool = True,
     legacy_panel_path: _LegacyPanelPath | None = None,
     sealed_files: Mapping[Path, Sealed] | None = None,
+    documents: Collection[str] = (),
 ) -> None:
     """Keep each file at its relative path with the binding's manifest and relation; the
     workspace named (its id on the log) holds them all (`hold`), so a copy of it carries the
     binding. Kept with no workspace, nothing holds them: they go by the age rule unless a
     workspace that binds them holds them first.
 
+    The files `documents` names are kept as the log keeps a document, one body under its digest,
+    and the binding has no file of them: its relation names them by the digests its own document
+    lists. A binding first kept with files of them keeps those, and so does one kept with no
+    workspace, since a document is kept for the workspace that holds it.
+
     A binding kept again keeps what it kept and records nothing twice, so a repeated call (a
     resumed upgrade step) finishes its own incomplete writes and changes nothing it finished."""
     laid_out = sorted((_confined(relative), path) for relative, path in files)
+    first = _manifest_digest(log.read, binding_hash) is None
+    if documents and workspace is not None and (first or _cited(log.read, binding_hash)):
+        for path in (path for relative, path in laid_out if relative in documents):
+            body = path.read_bytes()
+            arrays.keep_packed(root, log, body, use=DOCUMENT, workspace=workspace, durable=False)
+        laid_out = [one for one in laid_out if one[0] not in documents]
     place = _keeping_place(root, log.read, workspace)
     door = _door(log.read, place) if place is not None else None
     if door is not None:
@@ -198,8 +212,11 @@ def keep_binding(
     finally:
         staged.unlink(missing_ok=True)
     binding_document = next((path for relative, path in laid_out if relative == document), None)
-    panel_refs = _panel_refs(binding_document) if binding_document is not None else {}
-    _relate(log, binding_hash, sealed, panel_refs)
+    refs = {}
+    if binding_document is not None:
+        own = {relative for relative, _path in laid_out}
+        refs = _refs(log.read, binding_hash, binding_document, own)
+    _relate(log, binding_hash, sealed, refs)
     if workspace is not None:
         hold(root, log, binding_hash, workspace, legacy_panel_path=legacy_panel_path)
     if durable:
@@ -317,13 +334,15 @@ def market_selection_window(
     }
 
 
-def _sealed_selection(binding_hash: str, files: list[tuple[str, Path]]) -> dict[str, Any] | None:
+def _sealed_selection(
+    root: Path, read: Any, binding_hash: str, files: list[tuple[str, Path]]
+) -> dict[str, Any] | None:
     """The market selection a carried binding names, its id and window derived from the binding's
     own verified files and never from anything carried beside them: its document names the id,
     snapshot, sessions and recipes; its sealed index's anchor the cutoff, under the same snapshot;
-    its panel's manifest the universe. None for a binding naming none; a document of another
-    binding, an index of another snapshot, or a selection its files do not hold is refused by
-    name."""
+    its panel's manifest, a file of it or the document it names, the universe. None for a binding
+    naming none; a document of another binding, an index of another snapshot, or a selection its
+    files do not hold is refused by name."""
     found = dict(files)
     binding_name = blake3_filename(binding_hash)
     document = found.get(f"{binding_name}/manifest.json")
@@ -342,16 +361,20 @@ def _sealed_selection(binding_hash: str, files: list[tuple[str, Path]]) -> dict[
     try:
         index = found[f"{binding_name}/source/market-data.duckdb"]
         panel_name = blake3_filename(bundle["panel_snapshot_hash"])
-        panel = found[f"{binding_name}/{_PANEL_MANIFESTS}/{panel_name}.json"]
-        universe = str(
-            json.loads(panel.read_bytes())["safe_summary"]["lineage"]["manifest_revision"]
-        )
+        name = f"{_PANEL_MANIFESTS}/{panel_name}.json"
+        panel = found.get(f"{binding_name}/{name}")
+        if panel is not None:
+            manifest = panel.read_bytes()
+        else:
+            cited = dict(bundle["files"])[name.removeprefix("source/")]
+            manifest = arrays.read_packed(root, read, cited, packed_only=True).tobytes()
+        universe = str(json.loads(manifest)["safe_summary"]["lineage"]["manifest_revision"])
         sessions = [str(session) for session in bundle["sessions"]]
         recipes = {
             "feature_panel": str(bundle["panel_snapshot_hash"]),
             "execution_outcome": str(bundle["outcome_snapshot_hash"]),
         }
-    except (KeyError, TypeError, ValueError) as error:
+    except (KeyError, TypeError, ValueError, DataError) as error:
         raise refuse(unheld) from error
     import duckdb  # lazy: a copy's open reads an index only for a binding naming a selection
 
@@ -463,7 +486,11 @@ def import_carried(
             legacy_bodies[digest] = body
     # Every selection is read before the first check: bindings share an index's body, and a check
     # leaves the index open where a Host of this process keeps what it opens.
-    named = [(*one, window) for one in kept if (window := _sealed_selection(*one)) is not None]
+    named = [
+        (*one, window)
+        for one in kept
+        if (window := _sealed_selection(root, log.read, *one)) is not None
+    ]
     for binding_hash, files, _window in named:
         if check is None:
             raise DataError(
@@ -601,6 +628,7 @@ def _listed(
         raise DataError(
             f"the research input {binding_hash} is not kept", code="data_layer.input_missing"
         )
+    _cited_bodies(read, binding_hash, generation)
     payload = _use_body(binding_hash, manifest, Path.read_bytes)
     if place is not None and stage_digest(("input-members", digest), payload, blake3_digest) != (
         digest
@@ -1107,10 +1135,57 @@ def _move_private_input(source: Path, staged: Path, seal: Sealed) -> Sealed:
     return Sealed(seal.digest, stamp)
 
 
-def _panel_refs(document: Path) -> dict[str, Any]:
-    """Project the admitted Panel dependencies from the kept binding document."""
+def _refs(
+    read: Any, binding_hash: str, document: Path, laid_out: Collection[str]
+) -> dict[str, Any]:
+    """What the kept binding document says the binding needs beside its own files: the documents
+    it names and has no file of, which the log keeps, and the Panel parts it was bound to."""
     payload = json.loads(document.read_bytes())
-    if not isinstance(payload, dict) or "panel_parts" not in payload:
+    if not isinstance(payload, dict):
+        return {}
+    source = f"{blake3_filename(binding_hash)}/source/"
+    named = [d for name, d in payload.get("files", ()) if f"{source}{name}" not in laid_out]
+    cited = [digest for digest in dict.fromkeys(named) if _document(read, digest) is not None]
+    return ({"documents": cited} if cited else {}) | _panel_refs(payload)
+
+
+def _document(read: Any, digest: str) -> str | None:
+    """The artifact of the document a digest names, while the log keeps its body."""
+    known = arrays.profile(read, digest)
+    held = known is not None and known["body_state"] == "present"
+    return str(known["artifact_id"]) if known is not None and held else None
+
+
+def _cited(read: Any, binding_hash: str) -> list[str]:
+    """The digests of the documents a binding's relation names (`_refs`)."""
+    rows = read(
+        "SELECT json_extract(shape, '$.documents') FROM artifact WHERE content_digest = ?"
+        " AND body_state <> 'collected' AND type_id = (SELECT definition_id FROM definition_name"
+        " WHERE family = 'artifact_type' AND name = ?) ORDER BY produced_seq DESC LIMIT 1",
+        (binding_hash, BINDING),
+    )
+    return [str(one) for one in json.loads(rows[0][0])] if rows and rows[0][0] else []
+
+
+def _cited_bodies(
+    read: Any, binding_hash: str, generation: Collection[str] | None = None
+) -> list[str]:
+    """The artifacts of the documents a binding names, each still kept, and in the verified
+    `generation` where one is named; a document gone refuses the binding by name."""
+    found = [_document(read, digest) for digest in _cited(read, binding_hash)]
+    if None in found or (
+        generation is not None and any(f"blobs/{one}" not in generation for one in found)
+    ):
+        raise DataError(
+            f"a document of the research input {binding_hash} is gone",
+            code="data_layer.input_missing",
+        )
+    return [one for one in found if one is not None]
+
+
+def _panel_refs(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Project the admitted Panel dependencies from the kept binding document."""
+    if "panel_parts" not in payload:
         return {}
     artifacts = []
     legacy = []
@@ -1200,7 +1275,8 @@ def hold(
     legacy_panel_path: _LegacyPanelPath | None = None,
 ) -> None:
     """The workspace's hold on a kept binding, each once (`artifact.held`): its relation, its
-    manifest and every member, so no body of a binding a workspace names is collected."""
+    manifest, every member and every document it names, so no body of a binding a workspace names
+    is collected."""
     relation = _known(log.read, BINDING, binding_hash)
     if relation is None:
         raise DataError("a kept binding has no relation", code="data_layer.input_missing")
@@ -1209,6 +1285,7 @@ def hold(
     digests = [_manifest_digest(log.read, binding_hash), *(digest for _r, digest, _b in listed)]
     artifacts = [relation[0]]
     artifacts += [found[0] for d in digests if d and (found := _known(log.read, INPUT, d, place))]
+    artifacts += _cited_bodies(log.read, binding_hash)
     for source, proof in _legacy_panel_proofs(
         binding_hash, [(name, path) for name, _, path in listed]
     ):

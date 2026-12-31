@@ -3,29 +3,30 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import cast
+from typing import Final, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
+from pydantic import BaseModel
 
 from alphalattice.capabilities.domain_contracts.arrow_identity import (
     canonical_row_hashes,
     canonical_utf8_row_list_wire,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor
 from alphalattice.control.workspace_runtime.content_store import verified_source_value
+from alphalattice.control.workspace_runtime.named_files import holds_documents
 from alphalattice.control.workspace_runtime.verified_facts import (
-    verified_bytes,
     verified_file_digest,
     write_sealed_file,
 )
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.named_files import NamedFiles, named_files
 from alphalattice.kernel.identity import (
+    blake3_digest,
     blake3_filename,
     canonical_json,
     identity_blake3,
@@ -37,17 +38,12 @@ from alphalattice.kernel.identity import (
 from .compile import _SCHEMA_ID, _schema
 from .contracts import (
     CausalExecutionOutcomeChunk,
-    CausalExecutionOutcomeManifest,
-    CausalExecutionOutcomeReceipt,
-    DevelopmentOnlyExecutionOutcomeManifest,
-    DevelopmentOnlyExecutionOutcomeMarker,
     LocalQAOutcomePreparationFile,
     LocalQAOutcomePreparationHead,
     LocalQAOutcomePreparationMarker,
     LocalQAOutcomePreparationPart,
     LocalQAOutcomePreparationRetentionInventory,
 )
-from .methods import ExecutionOutcomeMethodBinding, ExecutionOutcomeMethodSealMarker
 
 #: Storage category of the artifact method seal. It lives beside the manifest
 #: rather than inside it because the manifest's bytes are frozen, and a seal is
@@ -68,6 +64,33 @@ DEVELOPMENT_ONLY_MANIFEST_CATEGORY = "development-only-manifests"
 DEVELOPMENT_ONLY_MARKER_CATEGORY = "development-only-markers"
 
 LOCAL_QA_PREPARATION_CATEGORY = "local-qa-preparation"
+RELEASE_CATEGORY: Final = "policy-holdout-releases"
+CLAIM_CATEGORY: Final = f"{RELEASE_CATEGORY}/by-claim"
+"""Where the entry of each claim says which release it has."""
+
+PLACE: Final = Path("artifacts", "data-operations", "execution-outcomes")
+"""Where a workspace's own outcomes are named: under it, on the log, each document has its name."""
+ABOUT: Final[Mapping[str, str | None]] = {
+    "manifests": "listing_set_hash",
+    DEVELOPMENT_ONLY_MANIFEST_CATEGORY: "listing_set_hash",
+    "markers": "snapshot_hash",
+    DEVELOPMENT_ONLY_MARKER_CATEGORY: "snapshot_hash",
+    METHOD_SEAL_MARKER_CATEGORY: "snapshot_hash",
+    "receipts": "source_watermark_hash",
+    METHOD_BINDING_CATEGORY: None,
+    RELEASE_CATEGORY: None,
+    CLAIM_CATEGORY: None,
+}
+"""Every category of the documents, and the field one is looked for by where its own identity is
+not known."""
+
+
+def _unmoved(workspace: Path) -> bool:
+    """Whether the workspace's folder still holds a document the upgrade has not moved."""
+    folders = (workspace / PLACE / name for name in ABOUT)
+    return any(holds_documents(folder) for folder in folders)
+
+
 _CHUNK_ROW_COUNT_INVALID = "causal execution outcome catalog row count is invalid"
 
 
@@ -140,6 +163,14 @@ class _ExecutionOutcomeArtifactStore:
     ) -> None:
         self.root = artifact_root.resolve() / "data-operations" / "execution-outcomes"
         self._preparation_capacity = preparation_capacity
+        self._files: NamedFiles | None = None
+
+    @property
+    def files(self) -> NamedFiles:
+        """The documents, decided at the first use: a store reads one place."""
+        if self._files is None:
+            self._files = named_files(self.root, PLACE, _unmoved)
+        return self._files
 
     @staticmethod
     def _require_local_qa_hash(value: str) -> None:
@@ -347,18 +378,13 @@ class _ExecutionOutcomeArtifactStore:
         self._write_local_qa(self._local_qa_marker_path(), _local_qa_json(marker), replace=True)
         return head
 
-    @staticmethod
-    def _atomic_write(path: Path, content: bytes) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        staged = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-        staged.write_bytes(content)
-        replace_with_retry(staged, path)
-
     def _uri(self, category: str, value: str) -> str:
         return f"{self._PREFIX}{category}/{value}"
 
-    def _json_path(self, category: str, value: str) -> Path:
-        return self.root / category / f"{blake3_filename(value)}.json"
+    @staticmethod
+    def name(category: str, value: str) -> str:
+        """The name of a category's document under the store."""
+        return f"{category}/{blake3_filename(value)}.json"
 
     def _parquet_path(self, split: str, value: str) -> Path:
         return (
@@ -373,14 +399,16 @@ class _ExecutionOutcomeArtifactStore:
     ) -> ArtifactDescriptor:
         value = str(payload[identity_field])
         content = canonical_json(payload, ensure_ascii=False).encode("utf-8")
-        path = self._json_path(category, value)
-        if path.exists():
-            existing, metadata_hash = verified_bytes(path)
-            if existing != content:
-                raise ValueError("causal execution identity was reused with different bytes")
+        name, field = self.name(category, value), ABOUT.get(category)
+        about = None if field is None else payload.get(field)
+        existing = self.files.read(name)
+        if existing is None:
+            told = None if about is None else str(about)
+            metadata_hash = self.files.write_sealed(name, content, about=told)
+        elif existing != content:
+            raise ValueError("causal execution identity was reused with different bytes")
         else:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            metadata_hash = write_sealed_file(path, content, published=True)
+            metadata_hash = blake3_digest(content)
         return ArtifactDescriptor(
             kind=f"causal-execution-{category}",
             content_hash=value,
@@ -393,7 +421,11 @@ class _ExecutionOutcomeArtifactStore:
         if not uri.startswith(prefix):
             raise ValueError("causal execution URI is invalid")
         value = uri[len(prefix) :]
-        payload = json.loads(self._json_path(category, value).read_text(encoding="utf-8"))
+        name = self.name(category, value)
+        content = self.files.read(name)
+        if content is None:
+            raise FileNotFoundError(f"causal execution document is missing: {name}")
+        payload = json.loads(content.decode("utf-8"))
         if not isinstance(payload, dict):
             raise ValueError("causal execution JSON is invalid")
         return payload
@@ -469,85 +501,21 @@ class _ExecutionOutcomeArtifactStore:
         if count != chunk.row_count:
             raise ValueError(_CHUNK_ROW_COUNT_INVALID)
 
-    def manifests(self) -> tuple[CausalExecutionOutcomeManifest, ...]:
-        root = self.root / "manifests"
-        return (
-            tuple(
-                CausalExecutionOutcomeManifest.model_validate_json(path.read_text(encoding="utf-8"))
-                for path in sorted(root.glob("*.json"))
-            )
-            if root.is_dir()
-            else ()
-        )
-
-    def receipts(self) -> tuple[CausalExecutionOutcomeReceipt, ...]:
-        root = self.root / "receipts"
-        return (
-            tuple(
-                CausalExecutionOutcomeReceipt.model_validate_json(path.read_text(encoding="utf-8"))
-                for path in sorted(root.glob("*.json"))
-            )
-            if root.is_dir()
-            else ()
-        )
-
-    def development_only_manifests(self) -> tuple[DevelopmentOnlyExecutionOutcomeManifest, ...]:
-        """Every development-only snapshot on disk, validated as it is read."""
-        root = self.root / DEVELOPMENT_ONLY_MANIFEST_CATEGORY
-        return (
-            tuple(
-                DevelopmentOnlyExecutionOutcomeManifest.model_validate_json(
-                    path.read_text(encoding="utf-8")
-                )
-                for path in sorted(root.glob("*.json"))
-            )
-            if root.is_dir()
-            else ()
-        )
-
-    def development_only_markers(self) -> tuple[DevelopmentOnlyExecutionOutcomeMarker, ...]:
-        """Every development-only publication marker on disk, validated as it is read."""
-        root = self.root / DEVELOPMENT_ONLY_MARKER_CATEGORY
-        return (
-            tuple(
-                DevelopmentOnlyExecutionOutcomeMarker.model_validate_json(
-                    path.read_text(encoding="utf-8")
-                )
-                for path in sorted(root.glob("*.json"))
-            )
-            if root.is_dir()
-            else ()
-        )
-
-    def method_bindings(self) -> tuple[ExecutionOutcomeMethodBinding, ...]:
-        """Every artifact method seal on disk, validated as it is read.
-
-        Absence is normal and means legacy: a snapshot published before the
-        method seam existed has no seal, and this returning nothing for it is
-        what keeps it legacy rather than letting a reader mint one.
-        """
-        root = self.root / METHOD_BINDING_CATEGORY
-        return (
-            tuple(
-                ExecutionOutcomeMethodBinding.model_validate_json(path.read_text(encoding="utf-8"))
-                for path in sorted(root.glob("*.json"))
-            )
-            if root.is_dir()
-            else ()
-        )
-
-    def method_seal_markers(self) -> tuple[ExecutionOutcomeMethodSealMarker, ...]:
-        """Every terminal method seal on disk, validated as it is read."""
-        root = self.root / METHOD_SEAL_MARKER_CATEGORY
-        return (
-            tuple(
-                ExecutionOutcomeMethodSealMarker.model_validate_json(
-                    path.read_text(encoding="utf-8")
-                )
-                for path in sorted(root.glob("*.json"))
-            )
-            if root.is_dir()
-            else ()
+    def documents[Document: BaseModel](
+        self, category: str, model: type[Document], *, about: str | None = None
+    ) -> tuple[Document, ...]:
+        """Every published document of a category, by its identity, validated as it is read; or
+        those `about` one thing alone, by the field that says it (`ABOUT`). None is normal: a
+        snapshot published before the method seam has no seal, and keeps none."""
+        files = self.files
+        names = files.names(category) if about is None else files.about(category, about)
+        found = [
+            model.model_validate_json(content)
+            for name in names
+            if name.endswith(".json") and (content := files.read(f"{category}/{name}")) is not None
+        ]
+        return tuple(
+            one for one in found if about is None or getattr(one, str(ABOUT[category])) == about
         )
 
 

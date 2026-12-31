@@ -150,7 +150,9 @@ schema:
         # The zone written here is the SEC's own clock, by which it accepts and dates a filing of a company of any market. The day
         # a filing was known on is of the listing's market; of a company with no share here, of the market of a listing naming none.
         value: |
-          WITH dated AS (
+          WITH share AS MATERIALIZED (  -- three parts below read it, and it reads every price
+            SELECT * FROM market_share
+          ), dated AS (
             SELECT r.version_id, r.entity_id, split_part(r.source_ref, '/', 1) AS accession, r.document_type AS form,
                    r.report_period_end AS period_end, r.title, r.accepted_at, r.published_at,
                    r.published_precision = 'DATE' AS a_date_alone,
@@ -180,15 +182,15 @@ schema:
             ) l ON l.listing_id = a.listing_id
             WHERE f.public_day IS NOT NULL
             QUALIFY row_number() OVER (PARTITION BY f.version_id ORDER BY a.held DESC NULLS LAST, a.valid_from DESC, a.listing_id) = 1
-          ), held AS (
+          ), held AS MATERIALIZED (
             SELECT CASE WHEN f.fetched IS NOT NULL AND f.listing_id IS NULL THEN f.entity_id WHEN f.held THEN m.symbol END AS symbol,
                    f.accession, f.form, f.public_day, c.session_date AS known_day, f.period_end, f.title
             FROM placed f ASOF LEFT JOIN market_close c
               ON coalesce(CAST(c.market_id AS VARCHAR), '') = coalesce(CAST(f.market_id AS VARCHAR), '') AND c.closed_at >= f.public_at
-            LEFT JOIN market_share m ON m.listing_id = f.listing_id
+            LEFT JOIN share m ON m.listing_id = f.listing_id
           ), named AS (
             SELECT DISTINCT b.issuer_id, m.symbol FROM issuer_binding_latest b
-            JOIN market_share m ON b.scheme = 'listing' AND CAST(m.listing_id AS VARCHAR) = b.value
+            JOIN share m ON b.scheme = 'listing' AND CAST(m.listing_id AS VARCHAR) = b.value
           )
           SELECT coalesce(b.symbol, d.symbol) AS symbol, n.form, CAST(timezone('America/New_York', n.public_at) AS DATE) AS public_day,
                  n.known_day, n.period_end, coalesce(d.title, n.form || ' ' || n.accession) AS title, d.accession IS NOT NULL AS text_here

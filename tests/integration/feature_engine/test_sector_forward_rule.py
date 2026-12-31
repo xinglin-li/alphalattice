@@ -46,8 +46,12 @@ from alphalattice.foundation.feature_engine.storage.repositories import (
 from alphalattice.foundation.market_data_ops.sources.sector_forward import (
     sector_effective_session,
 )
+from alphalattice.foundation.market_data_ops.storage import company_sectors
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.world_reads import LATEST
+from tests._support import sector_tables
 from tests._support.identity_fixtures import fixture_digest
+from tests.feature_engine.panel_workspace import panel_machine as panel_machine
 from tests.workspace_maintenance.acquisition_manifest import acquisition_manifest
 
 MONDAY, TUESDAY, WEDNESDAY, THURSDAY = (date(2026, 8, day) for day in (3, 4, 5, 6))
@@ -183,6 +187,7 @@ def _publish_through(feature_state: FeatureStateRepository, manifest, session: d
         connection.close()
 
 
+@pytest.mark.usefixtures("panel_machine")
 def test_a_planted_reclassification_is_read_forward_and_never_moves_a_published_session(
     tmp_path: Path,
 ) -> None:
@@ -222,20 +227,13 @@ def test_a_planted_reclassification_is_read_forward_and_never_moves_a_published_
         assert history.at(published) == first
     assert history.at(THURSDAY) == moved
     assert history.identity != later
-    connection = feature_state._connect()
-    try:  # every column of both tables, as the statement-per-listing writer wrote them
-        written = [
-            [
-                [str(value) for value in row]
-                for row in connection.execute(f"FROM {table} ORDER BY ALL").fetchall()
-            ]
-            for table in ("sector_classification_current", "sector_classification_revision")
-        ]
-    finally:
-        connection.close()
-    assert canonical_hash(written) == (
-        "blake3:e18ea0141a75c5efad6f1cd99fcaca711234bdfa6d5f5ed29fc695a8b273c0b6"
-    )
+    told = company_sectors.at(market.path, list(first), [LATEST])[LATEST]
+    assert told.changes == list(history.reclassifications)
+    held = company_sectors.standing(market.path, list(first))
+    assert {one: (row["sector"], row["kind"], row["valid_from"]) for one, row in held.items()} == {
+        "listing-aapl": ("Technology", "first", company_sectors.ALWAYS),
+        "listing-msft": ("Communication Services", "changed", THURSDAY),
+    }
 
 
 def test_a_store_sealed_before_the_forward_rule_reads_no_reclassification(
@@ -243,26 +241,23 @@ def test_a_store_sealed_before_the_forward_rule_reads_no_reclassification(
 ) -> None:
     """A store sealed before the forward rule reads no reclassification."""
 
-    import duckdb
-
     manifest = acquisition_manifest()
     market = MarketDataRepository(tmp_path / "workspace")
     feature_state = FeatureStateRepository(market.database, market_data=market)
     PanelStateRepository(market.database, market_data=market)
     market.bootstrap(manifest)
     first = {"listing-aapl": "Technology", "listing-msft": "Technology"}
-    revision, _changed, _receipt, _effective = feature_state.activate_sector_revision(
-        manifest=manifest,
-        observations=_observations(manifest, first),
-        observed_at=datetime(2026, 8, 3, 21, tzinfo=UTC),
-    )
-    with duckdb.connect(str(market.database.path)) as connection:
+    with sector_tables.earlier_release():
+        feature_state.activate_sector_revision(
+            manifest=manifest,
+            observations=_observations(manifest, first),
+            observed_at=datetime(2026, 8, 3, 21, tzinfo=UTC),
+        )
+    with market.database.transaction() as connection:
         for column in ("effective_session", "sector_name", "prior_sector_name"):
             connection.execute(f"ALTER TABLE sector_classification_revision DROP COLUMN {column}")
-    history = feature_state.sector_history(manifest)
-    assert history is not None and history.current_revision == revision
-    assert history.reclassifications == ()
-    assert history.at(MONDAY) == first
+    told = company_sectors.at(market.path, list(first), [LATEST])[LATEST]
+    assert told.current == first and told.changes == [] and not told.lost
 
 
 def _map(revision: str, sectors: dict[str, str]) -> SectorRevisionMap:

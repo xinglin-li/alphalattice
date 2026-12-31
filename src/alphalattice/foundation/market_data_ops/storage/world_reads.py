@@ -36,6 +36,7 @@ from alphalattice.control.workspace_runtime.database import (
     ASKED_NAMES_DATABASE_FILENAME,
     WorkspaceDatabase,
     open_workspace_database,
+    store_fingerprint,
 )
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.history import catalog_session as session
@@ -50,6 +51,7 @@ from alphalattice.kernel import storage
 from alphalattice.kernel.identity import blake3_from_filename
 
 from . import market_snapshots, world
+from .listing_ids import world_listing
 from .world import ASKED_ALIAS, DATASET, DISPLAY_ALIAS, LATEST, LISTING_ALIAS, _log_rows
 
 WORLD_CATALOG: Final = WorldCatalog()
@@ -125,7 +127,7 @@ def _serves(cursor: Any, database: Path) -> bool:
     this machine's log records a market publish of it (world.published). The Host publishes its
     own workspace at its open; another, one no Host here has opened, holds its rows only in its
     own tables. The asked names' store answers from its own selection: world holds its companies
-    under other listings than its own ids name (`world.asked_listing`)."""
+    under other listings than its own ids name (`asked_listing`)."""
     if database.name == ASKED_NAMES_DATABASE_FILENAME:
         return False
     (catalog,) = storage.first(
@@ -281,18 +283,6 @@ def market_selection_held(selection: str, catalog_snapshot: int) -> bool:
     )
 
 
-def map_cutoff(map_hash: str) -> int | None:
-    """The cutoff of the selection a sector map's publication recorded, its spec naming the map's
-    `map_hash` (the first made, in any workspace: the map's names are world's at each); None for a
-    map with none: one published before 0.2.8, or while world did not serve its names."""
-    rows = _log_rows(
-        "SELECT cutoff_us FROM selection WHERE json_extract(spec, '$.map_hash') = ?"
-        " ORDER BY made_seq LIMIT 1",
-        (map_hash,),
-    )
-    return int(rows[0][0]) if rows else None
-
-
 COMPARED_NAMES: Final = ("bars", "adjusted", "actions", "mappings")
 """The relations a value read names, in COMPARED's order."""
 COMPARED: Final = dict(
@@ -384,6 +374,13 @@ def holds(database: Path, cutoff_us: int, *, listings: Sequence[str] | None = No
                 if differ:
                     return False
             return True
+
+
+def written(database: Path) -> tuple[str, int | None]:
+    """What a workspace's store and the Host's catalog stand at, reading no row of either: the same
+    until one of them is written."""
+    port = history.store()
+    return str(store_fingerprint(database)), None if port is None else port.newest_snapshot()
 
 
 def workspace(database: Path) -> str | None:
@@ -494,7 +491,7 @@ def relations(
 
 
 def scope(listings: Sequence[str] | None) -> tuple[str, str] | None:
-    """The 0.2.7 ids a read names, resolved to their world ids once (world.world_listing): the
+    """The 0.2.7 ids a read names, resolved to their world ids once (`world_listing`): the
     relation that names a world row's listing by its 0.2.7 id, and the filter on a world row's
     listing (`{row}` its table's alias), so a world table's scan takes only those listings. One
     listing is named by constant and filtered by its id; several are joined to the read's ids, the
@@ -505,7 +502,7 @@ def scope(listings: Sequence[str] | None) -> tuple[str, str] | None:
     if not ids:
         return "(SELECT NULL::VARCHAR AS listing_id, NULL::UUID AS world WHERE false)", ""
     old = ["'" + listing.replace("'", "''") + "'" for listing in ids]
-    new = [f"'{world.world_listing(listing)}'" for listing in ids]
+    new = [f"'{world_listing(listing)}'" for listing in ids]
     if len(ids) == 1:
         return (
             f"(SELECT {old[0]} AS listing_id, {new[0]}::UUID AS world)",

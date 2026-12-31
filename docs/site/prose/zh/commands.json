@@ -151,7 +151,7 @@
     "model activate": "为本工作区的研究启用一个经审查的 Alpha 模型。",
     "model deactivate": "把已启用的 Alpha 模型从本工作区的目录中移除。",
     "model list": "列出已安装的 Alpha 模型和扩展 Alpha 模型，各附其审查材料。",
-    "network set": "开启本工作区的网络访问，或凭本人的原话将其关闭：`network set --enabled false --person-said \"<本人的原话>\"`。",
+    "network set": "开启或关闭本工作区的网络访问。",
     "network show": "显示本工作区能否访问网络，以及决定该设置的依据。",
     "operation list": "列出每项操作及其必填和允许的字段，以及请求格式。",
     "plugin list": "列出每项已安装能力：所属插件、作用、状态和输入格式。",

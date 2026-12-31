@@ -37,6 +37,7 @@ from alphalattice.control.product_host.maintenance.data_update import (
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer.history import data_root, held
+from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.contracts import (
     FeatureBuildOutcome,
     FeatureBuildStatus,
@@ -1871,7 +1872,8 @@ def test_an_activation_computes_its_column_and_the_update_carries_every_other_va
     ledger = FeatureClosureLedger(
         PanelClosureArtifactStore(ArtifactResolver(layered / "artifacts"))
     )
-    binding = ledger.panel_binding(str(_active_panel_manifest(layered)["snapshot_hash"]))
+    panel = _active_panel_manifest(layered)
+    binding = ledger.panel_binding(str(panel["snapshot_hash"]))
     assert binding is not None
     assert binding.closure_head_hash == ledger.require_head(shipped.binding.catalog_hash).head_hash
     assert [(item.catalog_hash, item.closure_head_hash) for item in binding.column_closures] == [
@@ -1907,7 +1909,6 @@ def test_an_activation_computes_its_column_and_the_update_carries_every_other_va
     computed = [row["formula_reversal_5"] for row in composed.values()]
     assert sum(value is not None and value == value for value in computed) > len(computed) // 2
 
-    panel = _active_panel_manifest(layered)
     assert panel["safe_summary"]["lineage"]["catalog_hash"] == extended.binding.catalog_hash
     assert panel["panel_content_hash"] == _active_panel_manifest(whole)["panel_content_hash"]
 
@@ -2414,7 +2415,8 @@ def resumed_cycle_seed(cancelled_cycle_seed, tmp_path_factory):
 
     def build(root: Path) -> dict[str, object]:
         restore_seed(source)
-        workspace = copy_workspace(source, tmp_path_factory.mktemp("resumed-cycle") / "workspace")
+        copied = tmp_path_factory.mktemp("resumed-cycle") / "workspace"
+        workspace = admitted(copy_workspace(source, copied))
         manifest = bind_existing_data_workspace(workspace)
         provider = recording_provider()  # a local provider resumes the rest in one cycle
         service = data_update_session(workspace, manifest, provider=provider)
@@ -2548,13 +2550,8 @@ def test_update_authority_and_missing_input_refuse_before_work(qualified, tmp_pa
         finally:
             manifest_path.write_bytes(original_manifest)
 
-        panel = json.loads(
-            (
-                workspace
-                / "artifacts/feature-panel/manifests"
-                / f"{blake3_filename(planned['inputs']['panel_hash'])}.json"
-            ).read_text()
-        )
+        resolver = PanelArtifactResolver(workspace / "artifacts")
+        panel = json.loads(resolver.panel_manifest_bytes(planned["inputs"]["panel_hash"]))
         chunk = (
             workspace
             / "artifacts/feature-panel/chunks"

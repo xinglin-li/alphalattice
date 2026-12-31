@@ -1125,11 +1125,11 @@ def _check_a_catalog_part_requires_its_exact_hold(tmp_path, monkeypatch) -> None
                 store.read_panel_part(replaced.artifact_id, columns=["session_date"])
             assert refused.value.failure.code == "data_layer.panel_commitment_conflict"
 
-        manifest = resolver._feature_panel_manifest_path(digest)
-        manifest.parent.mkdir(parents=True, exist_ok=True)
-        manifest.write_text("{}", encoding="utf-8")
+        name = resolver.panel_document("manifests", digest)
+        resolver.panel_files.write(name, b"{}")
         files = verify_panel_manifest_files(resolver, digest, [chunk, chunk])
-        assert {held.name for held, _ in files} == {manifest.name, path.name}
+        assert {held for held, _ in files} >= {resolver.panel_files.place(name)}
+        assert [held.name for held, _ in files if held.suffix != ".json"] == [path.name]
         assert panel_files_stand(files)
         hidden = path.with_suffix(".withheld")
         path.rename(hidden)

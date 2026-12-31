@@ -34,10 +34,20 @@ ARGUMENTS = ("task_name", "fork_turns", "model", "reasoning_effort", "message", 
 def release(monkeypatch, tmp_path):
     """The release that serves the session, with each role's card and its pins."""
     monkeypatch.setattr(plain_agents, "resolve_playpen_root", lambda _: tmp_path)
-    profile = SimpleNamespace(roles=".codex/agents", role_suffix=".toml")
-    monkeypatch.setattr(plain_agents, "native_profile", lambda _: profile)
-    pins = {"role_model": "small", "role_effort": "high"}
-    monkeypatch.setattr(plain_agents, "role_pin", lambda root, host, role: pins)
+    profiles = {
+        "codex": SimpleNamespace(roles=".codex/agents", role_suffix=".toml", role_tools=None),
+        "my-agent": SimpleNamespace(roles=".my-agent/roles", role_suffix=".md", role_tools={}),
+    }
+    monkeypatch.setattr(plain_agents, "native_profile", profiles.__getitem__)
+    monkeypatch.setattr(plain_agents, "session_project", lambda _, host: tmp_path / host)
+    monkeypatch.setattr(
+        plain_agents,
+        "role_pin",
+        lambda root, host, role: {
+            "role_model": "other-model" if host == "my-agent" else "small",
+            "role_effort": "high",
+        },
+    )
     return tmp_path.as_posix()
 
 
@@ -102,6 +112,16 @@ def test_a_bundle_goes_to_the_listed_role_or_to_a_plain_agent_on_its_card(
         k: v for k, v in body.items() if k not in kept
     }
     assert "in one line" not in plain["detail"]
+    other = SpawnTool("", frozenset(ARGUMENTS), host="my-agent", name="start_helper")
+    assert _dispatched(body, other)["next_command"] is None
+    project_card = Path(release) / "my-agent" / ".my-agent" / "roles" / f"{role}.md"
+    project_card.parent.mkdir(parents=True)
+    project_card.write_text("# Helper instructions", encoding="utf-8")
+    command = _dispatched(body, other)["next_command"]
+    assert command.startswith("start_helper(")
+    assert project_card.as_posix() in command
+    assert "follow its instructions" in command
+    assert 'model="other-model"' in command
 
 
 @pytest.mark.proves("local_application.a_session_without_our_roles_starts_plain_agents")

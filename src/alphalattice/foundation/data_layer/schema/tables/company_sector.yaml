@@ -1,0 +1,105 @@
+# What a price source said a company's sector is, each time it said something new. An Open Data Contract Standard file;
+# `customProperties` holds what the standard has no word for (world_tables.py).
+apiVersion: v3.2.0
+kind: DataContract
+id: company_sector
+version: "1"
+status: active
+schema:
+  - name: company_sector
+    physicalType: table
+    dataGranularityDescription: One thing a source said of a company's sector, from the session it holds from.
+    description: >-
+      A source says what a company's sector is today and dates no change. What it says is written when a workspace of this
+      computer takes it into use, and only where it is new. It has two clocks: a past session reads what holds from that
+      session on, and a workspace's own earlier day reads what had been said by then. A source that does not know says so
+      with a row of no sector; a row that was wrong is withdrawn by a later one of the same session.
+    properties:
+      - name: scheme_id
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 1
+        required: true
+        description: Whose classification it is.
+        customProperties:
+          - {property: identity, value: link}
+      - name: listing_id
+        logicalType: string
+        physicalType: UUID
+        primaryKey: true
+        primaryKeyPosition: 2
+        required: true
+        description: The company's listing.
+        customProperties:
+          - {property: identity, value: link}
+      - name: valid_from
+        logicalType: date
+        physicalType: DATE
+        primaryKey: true
+        primaryKeyPosition: 3
+        required: true
+        description: The first session it holds on; of the first thing said 1970-01-01, before every session.
+        customProperties:
+          - {property: identity, value: "value: the first session it holds on"}
+      - name: observed_at
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        primaryKey: true
+        primaryKeyPosition: 4
+        required: true
+        description: When a workspace here took it into use; 1970 where an earlier release kept no such hour.
+        customProperties:
+          - {property: identity, value: "value: when it was said, so one thing said twice is one row"}
+      - name: sector
+        logicalType: string
+        physicalType: VARCHAR
+        description: The sector by the source's own name; empty where the source does not know, or the row is `lost`.
+      - name: sector_key
+        logicalType: string
+        physicalType: VARCHAR
+        description: The source's own short name of it.
+      - name: kind
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: >-
+          `first`, the first thing said; `changed`, from a session of its own; `corrected`, in place of what was said of the
+          same session; `lost`, said by an earlier release that kept no more than that something was said.
+      - name: source_symbol
+        logicalType: string
+        physicalType: VARCHAR
+        description: The symbol the source was asked by; empty where an earlier release did not keep it.
+        customProperties:
+          - {property: compared, value: false}
+      - name: payload_hash
+        logicalType: string
+        physicalType: VARCHAR
+        description: What the source's answer hashes to.
+        customProperties:
+          - {property: compared, value: false}
+      - name: evidence_hash
+        logicalType: string
+        physicalType: VARCHAR
+        description: What the answer, its source and its symbol hash to together.
+        customProperties:
+          - {property: compared, value: false}
+    quality:
+      - id: unknown_kind
+        type: custom
+        engine: alphalattice
+        description: One of the four.
+        implementation: kind IN ('first', 'changed', 'corrected', 'lost')
+      - id: lost_with_a_sector
+        type: custom
+        engine: alphalattice
+        description: What was lost names no sector.
+        implementation: kind <> 'lost' OR sector IS NULL
+    customProperties:
+      - {property: knownFrom, value: valid_from}
+      - {property: knownLagSeconds, value: 0}
+      - {property: marketClose, value: true}
+      - {property: judgedBy, value: observed_at}
+      - {property: source, value: sector-answers}
+slaProperties:
+  - {property: retention, value: forever}

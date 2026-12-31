@@ -149,14 +149,14 @@ from alphalattice.interface.local_application.native_bridge import (
     first_line,
     joined_members,
 )
-from alphalattice.interface.local_application.native_usage import HOST_CODEX, native_host_scope
+from alphalattice.interface.local_application.native_usage import native_host_scope
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
 )
 from alphalattice.interface.local_application.questions import asked_questions, person_question
 from alphalattice.kernel.clock import clock_metadata, utc_now
-from alphalattice.kernel.config import AGENT_HOSTS
+from alphalattice.kernel.config import AGENT_HOSTS, LEGACY_BINDING_APP, agent_app
 from alphalattice.kernel.execution import TIMERS, Loop, ThreadWork, execution_port, failing_loops
 from alphalattice.protocols.plugin_contract.agent_host import WakeStatus
 
@@ -269,7 +269,9 @@ class WorkspaceActivity:
     _registry: DuckDbTaskControlRegistry | None = field(default=None, init=False, repr=False)
     _wake_lock: Lock = field(init=False, repr=False)
     _wake_sender: ThreadWork | None = field(default=None, init=False, repr=False)
-    _wake_capability: dict[str, object] | None = field(default=None, init=False, repr=False)
+    _wake_capability: dict[str, dict[str, object]] = field(
+        default_factory=dict, init=False, repr=False
+    )
     _operations: PortfolioResearchOperations | None = field(default=None, init=False, repr=False)
     _untold: Untold = field(default_factory=Untold, init=False, repr=False)
     _sessions: SessionsAtWork | None = field(default=None, init=False, repr=False)
@@ -437,8 +439,8 @@ class WorkspaceActivity:
         wake = self._road_wakes.get(road_id)
         if wake is None or sessions is None or operations is None:
             return  # its session read the answer
-        over = wake.goal is not None and self._flow_over(wake.thread, goal=wake.goal)
-        silent = over or sessions.silent(wake.thread)
+        over = wake.goal is not None and self._flow_over(wake.thread, wake.vendor, goal=wake.goal)
+        silent = over or sessions.silent((wake.vendor, wake.thread))
         with self._road_wake_lock:
             if self._road_wakes.get(road_id) != wake:
                 return  # read, or answered anew, meanwhile
@@ -450,7 +452,7 @@ class WorkspaceActivity:
             # The one attempt is recorded before the send, as a Task's is.
             self._settle_road_wake(road_id, wake, FLOW_OVER if over else "SENT")
         if not over:
-            _road_wake(wake.thread, wake.line)
+            _road_wake(wake.thread, wake.line, wake.vendor)
 
     def _settle_road_wake(self, road_id: str, wake: RoadWake, state: str) -> None:
         """End a road's wake, under its lock; one that was never held has no record to end."""
@@ -460,22 +462,28 @@ class WorkspaceActivity:
 
     # ------------------------------------------------- what a session has read
 
-    def session_asking(self, thread: str) -> AbstractContextManager[None]:
+    def session_asking(
+        self, thread: str, vendor: str | None = None
+    ) -> AbstractContextManager[None]:
         """One request of a Codex session, until its answer is sent."""
-        return nullcontext() if self._sessions is None else self._sessions.asking(thread)
+        key = (None if vendor == LEGACY_BINDING_APP else vendor, thread)
+        return nullcontext() if self._sessions is None else self._sessions.asking(key)
 
-    def session_worked(self, thread: str) -> None:
+    def session_worked(self, thread: str, vendor: str | None = None) -> None:
         """A helper answered a road of this Codex session."""
         if self._sessions is not None:
-            self._sessions.worked(thread)
+            self._sessions.worked((None if vendor == LEGACY_BINDING_APP else vendor, thread))
 
-    def session_told(self, thread: str, answer: dict[str, Any]) -> Callable[[], None] | None:
+    def session_told(
+        self, thread: str, answer: dict[str, Any], vendor: str | None = None
+    ) -> Callable[[], None] | None:
         """What an answer tells the Codex session that asked: a step that settles its wakes for
         it, run once the session has the answer; none when the answer tells of no event."""
         told = told_by(answer)
         if told is None or self._registry is None:
             return None
-        return functools.partial(self._isolated, lambda: self._settle_told(thread, told))
+        vendor = None if vendor == LEGACY_BINDING_APP else vendor
+        return functools.partial(self._isolated, lambda: self._settle_told(thread, told, vendor))
 
     def person_words(
         self, vendor: str, session: str
@@ -492,7 +500,7 @@ class WorkspaceActivity:
         )
         return said
 
-    def _settle_told(self, thread: str, told: Told) -> None:
+    def _settle_told(self, thread: str, told: Told, vendor: str | None) -> None:
         registry, operations = self._registry, self._operations
         assert registry is not None
         passed = set[str]()
@@ -500,7 +508,11 @@ class WorkspaceActivity:
             road_id, checkpoint = told.road
             with self._road_wake_lock:
                 wake = self._road_wakes.get(road_id)
-                if wake is not None and (wake.thread, wake.checkpoint) == (thread, checkpoint):
+                if wake is not None and (wake.vendor, wake.thread, wake.checkpoint) == (
+                    vendor,
+                    thread,
+                    checkpoint,
+                ):
                     self._settle_road_wake(road_id, wake, READ_IN_ITS_TURN)
             # A road stands on the Tasks it was given, a date's update among them, at a checkpoint
             # and at its own end; one cancelled tells nothing of them.
@@ -528,6 +540,7 @@ class WorkspaceActivity:
                     event,
                     reason=READ_IN_ITS_TURN,
                     observed_at=self.clock(),
+                    vendor=vendor,
                 )
 
     def drain_wakes(self) -> None:
@@ -562,7 +575,9 @@ class WorkspaceActivity:
             if held["state"] == "PENDING":
                 self._isolated(functools.partial(self._send_wake, held))
 
-    def _flow_over(self, thread: str, *, goal: str | None = None, task: UUID | None = None) -> bool:
+    def _flow_over(
+        self, thread: str, vendor: str | None, *, goal: str | None = None, task: UUID | None = None
+    ) -> bool:
         """Whether this goal, or the goal this Task ran for, is the workspace's first use, is over
         and is this Codex session's own: another session that waits on the same Task still hears.
         One that cannot be read is not over: its wakes still go out."""
@@ -574,7 +589,10 @@ class WorkspaceActivity:
             if first is None or first.state == "OPEN":
                 return False
             ran = goals.store.attributed(first.goal_id)
-            if {"vendor": "codex", "session_id": thread} not in sessions_of(ran):
+            if not any(
+                (app["vendor"], app["session_id"]) == (vendor or LEGACY_BINDING_APP, thread)
+                for app in sessions_of(ran)
+            ):
                 return False
             if task is None:
                 return goal == str(first.goal_id)
@@ -599,16 +617,18 @@ class WorkspaceActivity:
             event = "OFFERED"
         if event is None:
             return
-        if self._flow_over(held["thread_id"], task=task):
+        vendor = held.get("agent_vendor")
+        if self._flow_over(held["thread_id"], vendor, task=task):
             registry.settle_wake(
                 task,
                 held["thread_id"],
                 lambda _, _now: event,
                 reason=FLOW_OVER,
                 observed_at=self.clock(),
+                vendor=vendor,
             )
             return
-        if not sessions.silent(held["thread_id"]):
+        if not sessions.silent((vendor, held["thread_id"])):
             self._held_tasks.add(task)
             return
         claimed = registry.claim_wake(
@@ -625,6 +645,7 @@ class WorkspaceActivity:
             _wake_line(event, status.task_kind, lifecycle, status.latest_failure_code, awaited)
             + f" Read and verify it with {claimed['read_command']}",
             claimed.get("codex_path"),
+            vendor=vendor,
         )
         registry.finish_wake(held["registration_id"], task, result, observed_at=self.clock())
         self._record_wake({**claimed, "result": result})
@@ -1728,24 +1749,24 @@ class WorkspaceActivity:
 
     @native_host_scope(BUILTIN_NATIVE_HOSTS)
     def wake_readiness(
-        self, path: str | None = None, *, thread: str | None = None
+        self, path: str | None = None, *, thread: str | None = None, host: str | None = None
     ) -> dict[str, object]:
         """Prove each registration's thread; cache only the command's observer capability."""
+        host = host or LEGACY_BINDING_APP
         if thread is not None:
-            return codex_queue_reach(thread, path, scratch_root=self.workspace)
-        command, source = codex_command(
-            path
-        )  # its host's plugin is verified under a lock of its own
+            return codex_queue_reach(thread, path, scratch_root=self.workspace, host=host)
+        command, source = codex_command(path, host=host)
         with self._lock:
+            ready = self._wake_capability.get(host)
             if (
-                self._wake_capability is None
-                or self._wake_capability.get("command") != command
-                or (path and not self._wake_capability.get("present"))
+                ready is None
+                or ready.get("command") != command
+                or (path and not ready.get("present"))
             ):
-                self._wake_capability = codex_queue_readiness(path)
-            return {**self._wake_capability, "command_source": source}
+                ready = self._wake_capability[host] = codex_queue_readiness(path, host=host)
+            return {**ready, "command_source": source}
 
-    def wake_delivery(self, thread: str) -> dict[str, object] | None:
+    def wake_delivery(self, thread: str, vendor: str | None = None) -> dict[str, object] | None:
         """Tell the requesting Codex thread about a wake the Host could not send."""
         registry = self._registry
         if registry is None:
@@ -1754,7 +1775,9 @@ class WorkspaceActivity:
 
         def read() -> None:
             nonlocal failed
-            failed = registry.wake_delivery_failure(thread)
+            failed = registry.wake_delivery_failure(
+                thread, None if vendor == LEGACY_BINDING_APP else vendor
+            )
 
         self._isolated(read)
         if failed is None:
@@ -1813,7 +1836,12 @@ class WorkspaceActivity:
             "entry_failure_type": entry_type,
             "store_failure": self.store_failure,
             "claim": "OBSERVER_STATE_NOT_EXECUTION_STATE",
-            "codex_queue": self.wake_readiness(),
+            "codex_queue": self.wake_readiness(
+                host=caller.vendor
+                if (caller := REQUEST_PROVENANCE.get()) is not None
+                and agent_app(caller.vendor).supports_wake
+                else None
+            ),
         }
         if self.native_usage_state is not None:
             try:
@@ -2004,16 +2032,21 @@ def _wake_line(
     return f"Host: {task} {happened}" + (f": {words.rstrip('.')}." if words else ".")
 
 
-def _road_wake(thread: str, line: str) -> None:
+def _road_wake(thread: str, line: str, vendor: str | None) -> None:
     """Send one road answer's line, naming an undelivered one in the Host's log."""
-    result = _queue_wake(thread, line)
+    result = _queue_wake(thread, line, vendor=vendor)
     if not result.get("delivered"):
         logging.getLogger(__name__).warning("road.wake_undelivered %s", result.get("failure"))
 
 
-def _queue_wake(thread: str, message: str, path: str | None = None) -> dict[str, Any]:
+def _queue_wake(
+    thread: str, message: str, path: str | None = None, *, vendor: str | None = None
+) -> dict[str, Any]:
     """Run the verified transport's command once after the Host claims the wake."""
-    transport = BUILTIN_NATIVE_HOSTS(HOST_CODEX).queue_transport
+    host = vendor or LEGACY_BINDING_APP
+    if not agent_app(host).supports_wake:
+        return {"delivered": False, "failure": "local_client.codex_queue_unavailable"}
+    transport = BUILTIN_NATIVE_HOSTS(host).queue_transport
     command, source = codex_command(path, transport=transport)
     status: WakeStatus
     detail: str | None = None

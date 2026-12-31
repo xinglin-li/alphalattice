@@ -18,8 +18,11 @@ from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.control.product_host.composition import workspace_activity
 from alphalattice.control.product_host.composition.session_wakes import RoadWake
 from alphalattice.control.task_control.queue import write_queue_setting
+from alphalattice.interface.local_application import cli_contract, thin_cli
+from alphalattice.interface.local_application import client as client_module
 from alphalattice.interface.local_application.client import LocalResearchClient
 from alphalattice.interface.local_application.failure_codes import LocalResearchClientError
+from alphalattice.kernel.config import AGENT_HOSTS, agent_hosts
 from tests._support.portfolio_strategy_lab_fixtures import live as live
 from tests.workspace_task_runner.task_control_support import task_contract
 
@@ -57,8 +60,9 @@ class _Desk:
         asking = sessions.asking
 
         @contextmanager
-        def watched(thread: str) -> Iterator[None]:
-            with asking(thread):
+        def watched(session: tuple[str | None, str]) -> Iterator[None]:
+            _, thread = session
+            with asking(session):
                 self.arrived[thread].set()
                 yield
             self.answered[thread].set()
@@ -282,6 +286,62 @@ def test_a_wake_no_session_read_is_sent(desk: _Desk, monkeypatch: pytest.MonkeyP
     desk.pass_time(61)
     assert sorted(desk.sent[1:]) == [("held", "held"), ("held", "road")]
     assert desk.live.operations.roads.ledger.held_wakes() == {}
+
+    # A second app can use the same session spelling. The two registrations keep separate
+    # destinations even when the new app sorts first. Neither probe opens a native session.
+    vendor, thread = "a-new-queue", "shared-id"
+    old_host = AGENT_HOSTS["codex"]
+    app = old_host._replace(host_id=vendor, session_variable="NEW_QUEUE_SESSION")
+    monkeypatch.setattr(agent_hosts, "AGENT_HOSTS", {vendor: app, **AGENT_HOSTS})
+    monkeypatch.setattr(
+        cli_contract,
+        "AGENT_SESSION_VARIABLES",
+        ((vendor, app.session_variable), *cli_contract.AGENT_SESSION_VARIABLES),
+    )
+    monkeypatch.setattr(thin_cli, "AGENT_SESSION_VARIABLES", cli_contract.AGENT_SESSION_VARIABLES)
+    monkeypatch.setattr(
+        client_module.cli_invocation, "environment", lambda: {app.session_variable: thread}
+    )
+    assert client_module._wake_session() == (vendor, thread)
+
+    select = workspace_activity.BUILTIN_NATIVE_HOSTS
+    legacy = select(old_host.host_id).queue_transport
+    own = legacy.model_copy(update={"channel": "new-queue", "verb": "send"})
+    monkeypatch.setattr(
+        workspace_activity,
+        "BUILTIN_NATIVE_HOSTS",
+        lambda host: SimpleNamespace(queue_transport=own) if host == vendor else select(host),
+    )
+    reached = []
+    monkeypatch.setattr(
+        workspace_activity,
+        "codex_queue_reach",
+        lambda target, _path, *, scratch_root, host: (
+            reached.append((host, target)) or {"present": True}
+        ),
+    )
+    task = desk.task("both", thread)  # an old registration, with no app field
+    client = LocalResearchClient(desk.live.workspace)
+    client.sender = vendor, thread
+    registered = client.request(
+        {
+            "operation": "WAKE_REGISTER",
+            "task_id": task,
+            "wake_thread": thread,
+            "wake_read": "read the alternate",
+            "wake_codex_path": "fixture-queue",
+        }
+    )
+    assert registered["status"] == "WAKE_REGISTERED", registered
+    assert reached == [(vendor, thread)]
+    desk.pass_time(61)
+    desk.end("both")
+    rows = desk.live.session.task_control_registry.wake_registrations(desk.tasks["both"].task_id)
+    assert {row.get("agent_vendor"): row["result"]["channel"] for row in rows} == {
+        None: legacy.channel,
+        vendor: own.channel,
+    }
+    assert sorted(desk.sent[-2:]) == [(thread, "alternate"), (thread, "both")]
 
 
 @moved

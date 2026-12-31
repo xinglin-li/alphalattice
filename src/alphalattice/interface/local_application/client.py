@@ -152,7 +152,14 @@ from alphalattice.interface.local_application.tool_table import FIGURES
 from alphalattice.interface.local_application.wire import _json_value as _json_value
 from alphalattice.interface.local_application.wire import request_body as request_body
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.config import AGENT_HOSTS, longest_wait, one_agent
+from alphalattice.kernel.config import (
+    AGENT_HOSTS,
+    LEGACY_BINDING_APP,
+    TERMINAL_SETUP_APP,
+    agent_app,
+    longest_wait,
+    one_agent,
+)
 from alphalattice.kernel.files import publish_new, replace_with_retry
 from alphalattice.kernel.identity import (
     BLAKE3_TAG,
@@ -349,7 +356,9 @@ class LocalResearchClient:
         if document.get("operation") == "WAKE_REGISTER" and "wake_codex_path" not in document:
             from alphalattice.interface.local_application.native_bridge import codex_command
 
-            if (path := codex_command()[0]) is not None:
+            session = self.sender or agent_session(cli_invocation.environment())
+            host = LEGACY_BINDING_APP if session is None else session[0]
+            if agent_app(host).supports_wake and (path := codex_command(host=host)[0]) is not None:
                 document = {**document, "wake_codex_path": path}
         return self._exchange(OPERATIONS_PATH, document, timeout=timeout)
 
@@ -3565,7 +3574,7 @@ def _goal_wake_refused(client: LocalResearchClient, goal_id: str) -> dict[str, A
         return current
     code = "local_client.codex_notify_needs_task"
     refusal = client_refusal(code)
-    thread = _codex_thread()
+    _, thread = _wake_session()
     prefix = _entry_of(client)
     offered: dict[str, Any] = {}
     for task in current.get("record", {}).get("tasks", []):
@@ -3671,15 +3680,17 @@ def _wait_for_goal(
     }
 
 
-def _codex_thread() -> str:
-    """The documented thread from this invocation, including a forwarded caller's environment.
-
-    The Host's reach probe decides whether that exact thread can receive a wake.
-    """
-    thread = agent_session_values(cli_invocation.environment())["codex"].strip()
-    if not thread:
+def _wake_session() -> tuple[str, str]:
+    """The calling app and its own session, for the Host's exact-thread reach probe."""
+    environ = cli_invocation.environment()
+    session = agent_session(environ)
+    if session is None:  # older shells can carry two session variables without a named sender
+        legacy = agent_session_values(environ).get(LEGACY_BINDING_APP, "").strip()
+        if legacy:
+            session = (LEGACY_BINDING_APP, legacy)
+    if session is None or not agent_app(session[0]).supports_wake:
         raise LocalResearchClientError("local_client.codex_queue_unavailable")
-    return thread
+    return session
 
 
 _UNIT_NAME = re.compile(r"[^A-Za-z0-9_-]+")
@@ -3963,12 +3974,13 @@ def _codex_queue_thread(chain: _Chain) -> str:
         codex_queue_readiness,
     )
 
+    host, thread = _wake_session()
     observer = chain.send("notify", {"operation": "ACTIVITY_LIST"}).get("observer", {})
-    path = codex_command()[0]
-    ready = codex_queue_readiness(path) if path else observer.get("codex_queue", {})
+    path = codex_command(host=host)[0]
+    ready = codex_queue_readiness(path, host=host) if path else observer.get("codex_queue", {})
     if not ready.get("present"):
         raise LocalResearchClientError("local_client.codex_queue_unavailable")
-    return _codex_thread()
+    return thread
 
 
 def _chain(client: LocalResearchClient, args: argparse.Namespace, name: str) -> _Chain:
@@ -5110,10 +5122,11 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         return {**refused, chain.name: {"steps": chain.steps}}
     asks: dict[str, Any] = {}
     session = agent_session(cli_invocation.environment())
-    vendor = session[0] if session is not None else "codex"
+    app = agent_app(session[0] if session is not None else TERMINAL_SETUP_APP)
+    vendor = app.host_id
     roles = (
         {**_CODEX_FIRST_USE_ROLES, "committee": tuple(COMMITTEE_MEMBER_AGENTS.values())}
-        if vendor == "codex" and session is not None
+        if app.behavior.helper_sessions and session is not None
         else {}
     )
     tool = session_tool(session)
@@ -5144,7 +5157,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         if kept := opened.get("list_kept"):
             asks["list_kept"] = kept
         # Another app's shell shows a command's output only at its end, where the answer asks.
-        if vendor == "codex":
+        if app.behavior.streams_shell_output:
             _say_opening(chain.name, asks["ask_now"], str(args.objective))
 
     def continue_at_cap(answer: dict[str, Any]) -> dict[str, Any]:
@@ -5164,7 +5177,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         return answer
 
     # Codex reads a command's output as it runs: its wait goes on beside the question.
-    asks_at_once = vendor != "codex" and chain.wake is None
+    asks_at_once = not app.behavior.streams_shell_output and chain.wake is None
     answer, note = _prepared(
         chain, str(args.objective), named, args, read_opening, asks_at_once=asks_at_once
     )
@@ -6014,7 +6027,7 @@ def _wait(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, An
             {
                 "operation": "WAKE_REGISTER",
                 "task_id": str(task_id),
-                "wake_thread": _codex_thread(),
+                "wake_thread": _wake_session()[1],
                 "wake_read": command(task, prefix=_entry_of(client)),
             }
         )

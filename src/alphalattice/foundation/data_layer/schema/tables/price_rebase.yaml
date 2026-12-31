@@ -1,0 +1,115 @@
+# Each time a split brought a company's stored prices to another basis. An Open Data Contract Standard file;
+# `customProperties` holds what the standard has no word for (world_tables.py).
+apiVersion: v3.2.0
+kind: DataContract
+id: price_rebase
+version: "1"
+status: active
+schema:
+  - name: price_rebase
+    physicalType: table
+    dataGranularityDescription: One split's factor over the sessions before its day.
+    description: >-
+      A source that sends prices adjusted for splits sends the whole past again after one. The stored prices
+      are multiplied by the split's factor, and this receipt says which sessions, by how much, and how far the
+      result was from what the source sent.
+    properties:
+      - name: workspace_id
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 1
+        required: true
+        description: The workspace whose update wrote it.
+        customProperties:
+          - {property: identity, value: link}
+      - name: listing_id
+        logicalType: string
+        physicalType: UUID
+        primaryKey: true
+        primaryKeyPosition: 2
+        required: true
+        description: The company's listing.
+        customProperties:
+          - {property: identity, value: link}
+      - name: provider
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 3
+        required: true
+        description: The price source, by its registered name.
+        customProperties:
+          - {property: identity, value: "value: the registered name"}
+      - name: ex_date
+        logicalType: date
+        physicalType: DATE
+        primaryKey: true
+        primaryKeyPosition: 4
+        required: true
+        description: The split's day.
+        customProperties:
+          - {property: identity, value: "value: the split's own day"}
+      - name: observed_at
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        primaryKey: true
+        primaryKeyPosition: 5
+        required: true
+        description: When it was applied.
+        customProperties:
+          - {property: identity, value: "value: the moment; of two receipts at one the second is a microsecond later"}
+      - name: known_as
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: The name the workspace gives that listing in its own records and hashes.
+      - name: receipt_hash
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: What the receipt hashes to, by which other records name it.
+      - name: first_session
+        logicalType: date
+        physicalType: DATE
+        required: true
+        description: The first session it changed.
+      - name: last_session
+        logicalType: date
+        physicalType: DATE
+        required: true
+        description: The last session it changed.
+      - name: price_factor
+        logicalType: number
+        physicalType: DOUBLE
+        required: true
+        description: What a price was multiplied by.
+        customProperties:
+          - {property: unit, value: factor}
+      - name: volume_factor
+        logicalType: number
+        physicalType: DOUBLE
+        required: true
+        description: What a volume was multiplied by.
+        customProperties:
+          - {property: unit, value: factor}
+      - name: largest_difference
+        logicalType: number
+        physicalType: DOUBLE
+        required: true
+        description: The largest relative difference from what the source sent.
+        customProperties:
+          - {property: unit, value: share}
+      - name: ingestion_id
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: The writing it came with.
+    customProperties:
+      - {property: knownFrom, value: observed_at}
+      - {property: knownLagSeconds, value: 0}
+      - {property: marketClose, value: false}
+      - {property: judgedBy, value: observed_at}
+      - {property: source, value: workspace-updates}
+slaProperties:
+  - {property: retention, value: forever}

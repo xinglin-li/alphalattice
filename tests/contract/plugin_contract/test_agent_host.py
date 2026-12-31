@@ -25,7 +25,7 @@ from alphalattice.control.product_host.plugins.registry import (
 )
 from alphalattice.control.task_control.plugin_child import GuardedPlugin
 from alphalattice.foundation.data_layer.chain import digest
-from alphalattice.interface.local_application import native_setup
+from alphalattice.interface.local_application import mcp_stdio, native_setup
 from alphalattice.interface.local_application.native_bridge import HOSTS
 from alphalattice.interface.local_application.native_usage import native_host_scope
 from alphalattice.interface.local_application.project_instructions import shipped_digests, whose
@@ -34,7 +34,13 @@ from alphalattice.interface.local_application.thin_cli import (
     AGENT_SESSION_VARIABLES,
     CLI_ENVIRONMENT,
 )
-from alphalattice.kernel.config import AGENT_HOSTS, Config, declared_agent_hosts
+from alphalattice.kernel.config import (
+    AGENT_HOSTS,
+    Config,
+    agent_app,
+    agent_hosts,
+    declared_agent_hosts,
+)
 from alphalattice.kernel.door import Decisions
 from alphalattice.kernel.identity import integrity_blake3_canonical, integrity_blake3_path
 from alphalattice.protocols.plugin_contract.agent_host import (
@@ -98,6 +104,15 @@ def test_an_app_is_added_by_the_one_file_its_page_shows(
         "schema_version"
     }
     least = page.split("```json\n")[1].split("```")[0]
+    declared = json.loads(least)
+    assert HostProfile.model_validate(declared).behavior == AGENT_HOSTS["agent"].behavior
+    declared["behavior"] = {
+        "mcp_client_prefixes": ["fixture app"],
+        "noninteractive_mcp_hints": True,
+        "mcp_session_tools": True,
+        "windows_server_start": "host.open_the_workbench",
+    }
+    least = json.dumps(declared)
     apps, project = tmp_path / "apps", tmp_path / "project"
     shutil.copytree(FOLDER, apps)
     (apps / "my-agent.json").write_text(least, encoding="utf-8")
@@ -131,6 +146,80 @@ def test_an_app_is_added_by_the_one_file_its_page_shows(
     cards = {path.name for path in Path(read_on["specialists"]).iterdir()}
     assert "alphalattice_evidence_analyst.md" in cards
     assert not (project / profile.configuration).exists()
+
+    monkeypatch.setattr(agent_hosts, "AGENT_HOSTS", found)
+    for name, hints_expected in (("Fixture App 1.0", True), ("undeclared", False)):
+        hints = {tool.name: tool.annotations for tool in mcp_stdio.tools_for(name)}
+        assert (hints["run"] == hints["serve_workspace"]) is hints_expected
+        assert all((hints[answer] is not None) is hints_expected for answer in mcp_stdio.ANSWERS)
+    workspace, data_root = project / "workspaces" / "my-research", tmp_path / "data"
+    assert mcp_stdio.serves_from_here("Fixture App 1.0") is (sys.platform == "win32")
+    assert mcp_stdio.member_session(
+        "Fixture App 1.0", {"threadId": "fixture"}, {"step": "fixture"}
+    ) == ("my-agent", "fixture")
+    app_file = apps / "my-agent.json"
+    transport = json.loads((FOLDER / "codex.json").read_bytes())["wake_transport"]
+    for changes, field, problem in (
+        ({"behavior": {"mcp_session_tools": "yes"}}, "behavior", "mcp_session_tools"),
+        (
+            {"behavior": {"mcp_client_prefixes": ["codex"]}},
+            "behavior.mcp_client_prefixes",
+            "mcp_client_prefixes",
+        ),
+        (
+            {"behavior": {"first_use_message": "first_use.unknown_to_the_catalog"}},
+            "behavior.first_use_message",
+            "first_use_message",
+        ),
+        (
+            {"behavior": {"first_use_message": "research_update.data_update_settles_inputs"}},
+            "behavior.first_use_message",
+            "subject",
+        ),
+        (
+            {"supports_wake": True, "wake_transport": transport},
+            "supports_wake",
+            "track_session_requests",
+        ),
+    ):
+        invalid = json.dumps(declared | changes).encode()
+        assert app_file_problems("my-agent", invalid, AGENT_HOSTS.values())[0]["field"] == field
+        app_file.write_bytes(invalid)
+        monkeypatch.setattr(native_setup.sys, "argv", ["native", "check-app", str(app_file)])
+        assert native_setup.main() != 0
+        assert json.loads(capsys.readouterr().out)["fields"][0]["field"] == field
+        with pytest.raises(ValueError, match=problem):
+            declared_agent_hosts(apps)
+    wake_app = declared | {
+        "supports_wake": True,
+        "wake_transport": transport,
+        "behavior": declared["behavior"] | {"track_session_requests": True},
+    }
+    app_file.write_text(json.dumps(wake_app), encoding="utf-8")
+    assert app_file_problems("my-agent", app_file.read_bytes(), AGENT_HOSTS.values()) == []
+    assert declared_agent_hosts(apps)["my-agent"].supports_wake
+    app_file.write_text(least, encoding="utf-8")
+    launches = []
+
+    def start(workspace, root, **options):
+        launches.append((workspace, root, options["port"]))
+        return mcp_stdio._STARTED, "http://127.0.0.1:48000"
+
+    monkeypatch.setattr(mcp_stdio, "serve_target", lambda _args, **_: (workspace, data_root))
+    monkeypatch.setattr(mcp_stdio, "serve_held", start)
+    first = mcp_stdio.serve_workspace({"port": 48000}, cwd=project, host="my-agent")
+    assert first["status"] == "STARTED"
+    assert launches == [(workspace, data_root, 48000)]
+    assert first["next_command_launch"] == f"{profile.follow[0].upper()}{profile.follow[1:]}."
+    assert "<their exact sentence>" in first["next_command"]
+    assert agent_app("unrecognized").behavior == agent_app("agent").behavior
+    assert (
+        mcp_stdio.member_session("codexlike", {"threadId": "attempt"}, {"step": "attempt"}) is None
+    )
+    assert (
+        mcp_stdio.member_session("unrecognized", {"threadId": "attempt"}, {"step": "attempt"})
+        is None
+    )
 
 
 _BUNDLE = ("bundle submit", "session unbind", "--workspace * session bind")

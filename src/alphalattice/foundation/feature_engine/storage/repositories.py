@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import time
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from dataclasses import dataclass
@@ -23,12 +24,11 @@ from typing import (
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
-from alphalattice.capabilities.quant.sector_history import SectorHistory, SectorReclassification
+from alphalattice.capabilities.quant.sector_history import SectorHistory
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
     WorkspaceRepository,
     checkpoint_workspace_database,
-    table_columns,
     table_info,
 )
 from alphalattice.control.workspace_runtime.storage.readiness import (
@@ -104,7 +104,12 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
     ManifestListing,
     UniverseManifest,
 )
-from alphalattice.foundation.market_data_ops.storage import world, world_reads
+from alphalattice.foundation.market_data_ops.storage import (
+    company_sectors,
+    own_records,
+    sector_readings,
+    world_reads,
+)
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     ActionAuditReceipt,
     FeaturePersistenceSqlProfiler,
@@ -187,33 +192,6 @@ _INELIGIBILITY_FACT_COLUMNS = (
 
 
 _SECTOR_OBSERVATION_MAX_AGE_DAYS: Final = 30
-
-_SECTOR_CURRENT: Final = (
-    "listing_id",
-    "provider",
-    "provider_symbol",
-    "sector_name",
-    "sector_key",
-    "payload_hash",
-    "evidence_hash",
-    "sector_revision",
-    "retrieved_at",
-)
-"""`sector_classification_current`'s columns, in its table order (`_activate_sector_revision`)."""
-_SECTOR_REVISION: Final = (
-    "revision_id",
-    "listing_id",
-    "provider",
-    "prior_payload_hash",
-    "next_payload_hash",
-    "sector_revision",
-    "revision_kind",
-    "retrieved_at",
-    "prior_sector_name",
-    "sector_name",
-    "effective_session",
-)
-"""The columns `_activate_sector_revision` writes to `sector_classification_revision`."""
 
 
 def _staged_rows(columns: Sequence[str], rows: Sequence[Sequence[object]]) -> pa.Table:
@@ -2706,48 +2684,36 @@ class FeatureStateRepository(WorkspaceRepository):
         latest_session: date | None,
         observed_at: datetime,
     ) -> None:
-        """Store the current market reference and its source revision."""
-        connection = self._connect()
-        try:
-            connection.execute(
-                """
-                INSERT INTO market_reference_current VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (reference_id) DO UPDATE SET
-                    listing_id = excluded.listing_id, provider = excluded.provider,
-                    symbol = excluded.symbol, revision_hash = excluded.revision_hash,
-                    action_audit_receipt_hash = excluded.action_audit_receipt_hash,
-                    latest_session = excluded.latest_session, updated_at = excluded.updated_at
-                """,
-                [
-                    reference_id,
-                    listing_id,
-                    provider,
-                    symbol,
-                    revision_hash,
-                    action_audit_receipt_hash,
-                    latest_session,
-                    _utc_naive(observed_at),
-                ],
-            )
-        finally:
-            connection.close()
+        """Keep what an update read of the market reference; the newest reading is in use."""
+        reading = {
+            "reference_id": reference_id,
+            "listing_id": listing_id,
+            "provider": provider,
+            "symbol": symbol,
+            "revision_hash": revision_hash,
+            "action_audit_receipt_hash": action_audit_receipt_hash,
+            "latest_session": latest_session,
+            "updated_at": observed_at,
+        }
+        with self._market_data.writing():
+            connection = self._connect()
+            try:
+                own_records.record(connection, own_records.REFERENCE, [reading])
+            finally:
+                connection.close()
 
     def market_reference(self, reference_id: str = "SPY") -> dict[str, object] | None:
         """Return the current market reference record, if present."""
         connection = self._connect(read_only=True)
         try:
-            result = connection.execute(
-                """
-                SELECT reference_id, listing_id, provider, symbol, revision_hash,
-                       action_audit_receipt_hash, latest_session, updated_at
-                FROM market_reference_current WHERE reference_id = ?
-                """,
-                [reference_id],
-            )
-            row = storage.first(result)
-            if row is None:
-                return None
-            return dict(zip((item[0] for item in result.description), row, strict=True))
+            with own_records.placed(
+                connection, self.path, own_records.REFERENCE, "reference_id = ?", [reference_id]
+            ) as readings:
+                result = connection.execute(f"SELECT * FROM {readings}")
+                row = storage.first(result)
+                if row is None:
+                    return None
+                return dict(zip((item[0] for item in result.description), row, strict=True))
         finally:
             connection.close()
 
@@ -2774,30 +2740,31 @@ class FeatureStateRepository(WorkspaceRepository):
         listing_id = manifest.listings[0].listing_id
         connection = self._market_data._connect(read_only=True)
         try:
-            result = connection.execute(
-                """
-                SELECT reference.reference_id, reference.listing_id, reference.provider,
-                       reference.symbol, reference.revision_hash,
-                       reference.action_audit_receipt_hash,
-                       reference.latest_session, reference.updated_at,
-                       receipt.receipt_hash, receipt.listing_id, receipt.provider,
-                       receipt.manifest_revision, receipt.mapping_revision,
-                       receipt.requested_as_of, receipt.history_start, receipt.history_end,
-                       receipt.raw_evidence_hash, receipt.action_set_hash,
-                       receipt.action_evidence_hash,
-                       receipt.provider_adjusted_close_evidence_hash,
-                       receipt.max_adjusted_close_difference_bps,
-                       receipt.adjusted_close_mismatch_count,
-                       receipt.first_adjusted_close_mismatch_session,
-                       receipt.diagnostic_policy_hash, receipt.observed_at
-                FROM market_reference_current AS reference
-                LEFT JOIN action_audit_receipt AS receipt
-                  ON receipt.receipt_hash = reference.action_audit_receipt_hash
-                WHERE reference.reference_id = ?
-                """,
-                [reference_id],
-            )
-            row = storage.first(result)
+            with own_records.placed(
+                connection, self.path, own_records.REFERENCE, "reference_id = ?", [reference_id]
+            ) as readings:
+                result = connection.execute(
+                    f"""
+                    SELECT reference.reference_id, reference.listing_id, reference.provider,
+                           reference.symbol, reference.revision_hash,
+                           reference.action_audit_receipt_hash,
+                           reference.latest_session, reference.updated_at,
+                           receipt.receipt_hash, receipt.listing_id, receipt.provider,
+                           receipt.manifest_revision, receipt.mapping_revision,
+                           receipt.requested_as_of, receipt.history_start, receipt.history_end,
+                           receipt.raw_evidence_hash, receipt.action_set_hash,
+                           receipt.action_evidence_hash,
+                           receipt.provider_adjusted_close_evidence_hash,
+                           receipt.max_adjusted_close_difference_bps,
+                           receipt.adjusted_close_mismatch_count,
+                           receipt.first_adjusted_close_mismatch_session,
+                           receipt.diagnostic_policy_hash, receipt.observed_at
+                    FROM {readings} AS reference
+                    LEFT JOIN action_audit_receipt AS receipt
+                      ON receipt.receipt_hash = reference.action_audit_receipt_hash
+                    """
+                )
+                row = storage.first(result)
             if row is None or row[8] is None:
                 return None
             current = dict(
@@ -3004,98 +2971,23 @@ class FeatureStateRepository(WorkspaceRepository):
         self,
         *,
         manifest_revision: str,
-        cursor_listing_id: str | None,
         status: str,
-        deferred_retry_id: str | None,
         retry_after_at: datetime | None,
+        failure_code: str | None,
         observed_at: datetime,
-        failure_code: str | None = None,
-        observed_workers: int | None = None,
-        next_workers: int | None = None,
-        transport_policy_hash: str | None = None,
     ) -> None:
-        """Persist the resumable sector-reference cursor and transport state."""
-        connection = self._connect()
-        try:
-            connection.execute(
-                """
-                INSERT INTO sector_reference_progress (
-                    manifest_revision, cursor_listing_id, status, deferred_retry_id,
-                    retry_after_at, failure_code, observed_workers, next_workers,
-                    transport_policy_hash, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (manifest_revision) DO UPDATE SET
-                    cursor_listing_id = excluded.cursor_listing_id, status = excluded.status,
-                    deferred_retry_id = excluded.deferred_retry_id,
-                    retry_after_at = excluded.retry_after_at,
-                    failure_code = excluded.failure_code,
-                    observed_workers = excluded.observed_workers,
-                    next_workers = excluded.next_workers,
-                    transport_policy_hash = excluded.transport_policy_hash,
-                    updated_at = excluded.updated_at
-                """,
-                [
-                    manifest_revision,
-                    cursor_listing_id,
-                    status,
-                    deferred_retry_id,
-                    _utc_naive(retry_after_at) if retry_after_at else None,
-                    failure_code,
-                    observed_workers,
-                    next_workers,
-                    transport_policy_hash,
-                    _utc_naive(observed_at),
-                ],
-            )
-        finally:
-            connection.close()
+        """Tell how a refresh of a list's sectors was put off or stopped, with why."""
+        retry_us = None if retry_after_at is None else sector_readings.us(retry_after_at)
+        sector_readings.defer(
+            self.path,
+            manifest_revision,
+            {"status": status, "failure_code": failure_code, "retry_us": retry_us},
+            sector_readings.us(observed_at),
+        )
 
     def sector_progress(self, manifest_revision: str) -> dict[str, object] | None:
-        """Return persisted sector-reference progress for a manifest revision."""
-        connection = self._connect(read_only=True)
-        try:
-            result = connection.execute(
-                "SELECT * FROM sector_reference_progress WHERE manifest_revision = ?",
-                [manifest_revision],
-            )
-            row = storage.first(result)
-            return (
-                dict(zip((item[0] for item in result.description), row, strict=True))
-                if row is not None
-                else None
-            )
-        finally:
-            connection.close()
-
-    def stage_sector_observation(
-        self,
-        *,
-        manifest_revision: str,
-        listing_id: str,
-        provider: str,
-        provider_symbol: str,
-        sector_name: str,
-        sector_key: str | None,
-        payload_hash: str,
-        evidence_hash: str,
-        observed_at: datetime,
-    ) -> None:
-        """Persist one accepted fetch so a rate-limit resume continues at its cursor."""
-        self.stage_sector_observations(
-            manifest_revision=manifest_revision,
-            observations=(
-                {
-                    "listing_id": listing_id,
-                    "provider": provider,
-                    "provider_symbol": provider_symbol,
-                    "sector_name": sector_name,
-                    "sector_key": sector_key,
-                    "payload_hash": payload_hash,
-                    "evidence_hash": evidence_hash,
-                },
-            ),
-            observed_at=observed_at,
-        )
+        """How the newest refresh of a list's sectors stands."""
+        return sector_readings.progress(self.path, manifest_revision)
 
     def stage_sector_observations(
         self,
@@ -3104,96 +2996,22 @@ class FeatureStateRepository(WorkspaceRepository):
         observations: Sequence[Mapping[str, object]],
         observed_at: datetime,
     ) -> None:
-        """Persist a validated sector fan-in without one connection per listing."""
-        import pyarrow as pa  # lazy: only a sector write builds these Arrow columns
-
-        prepared = tuple(
-            (
+        """Keep the answers a stopped refresh got, so the next one asks for the others alone."""
+        if observations:
+            names = (*sector_readings.Taken._fields[:6], "listing_id")
+            sector_readings.wait(
+                self.path,
                 manifest_revision,
-                str(item["listing_id"]),
-                str(item["provider"]),
-                str(item["provider_symbol"]),
-                str(item["sector_name"]),
-                str(item["sector_key"]) if item.get("sector_key") else None,
-                str(item["payload_hash"]),
-                str(item["evidence_hash"]),
-                _utc_naive(_retrieved_at(item, observed_at)),
+                [
+                    {name: item.get(name) for name in names}
+                    | {"retrieved_at": _retrieved_at(item, observed_at)}
+                    for item in observations
+                ],
             )
-            for item in observations
-        )
-        if not prepared:
-            return
-
-        connection = self._connect()
-        try:
-            with storage.transaction(connection):
-                # One statement per listing means one index probe per listing for the
-                # conflict clause. The rows are offered once instead; `DO UPDATE`
-                # cannot resolve the same key twice inside a single statement, so a
-                # repeated listing keeps its last observation, which is what the
-                # per-row loop left behind.
-                collapsed: dict[tuple[object, object], tuple[object, ...]] = {}
-                for row in prepared:
-                    collapsed[(row[0], row[1])] = row
-                staged = list(collapsed.values())
-                stage_name = "sector_reference_staging_stage"
-                connection.register(
-                    stage_name,
-                    pa.table(
-                        {
-                            "manifest_revision": pa.array([str(r[0]) for r in staged]),
-                            "listing_id": pa.array([str(r[1]) for r in staged]),
-                            "provider": pa.array([str(r[2]) for r in staged]),
-                            "provider_symbol": pa.array([str(r[3]) for r in staged]),
-                            "sector_name": pa.array([str(r[4]) for r in staged]),
-                            "sector_key": pa.array(
-                                [None if r[5] is None else str(r[5]) for r in staged]
-                            ),
-                            "payload_hash": pa.array([str(r[6]) for r in staged]),
-                            "evidence_hash": pa.array([str(r[7]) for r in staged]),
-                            "retrieved_at": pa.array([r[8] for r in staged], pa.timestamp("us")),
-                        }
-                    ),
-                )
-                try:
-                    connection.execute(
-                        f"""
-                    INSERT INTO sector_reference_staging
-                    SELECT manifest_revision, listing_id, provider, provider_symbol,
-                           sector_name, sector_key, payload_hash, evidence_hash, retrieved_at
-                    FROM {stage_name}
-                    ON CONFLICT (manifest_revision, listing_id) DO UPDATE SET
-                        provider = excluded.provider,
-                        provider_symbol = excluded.provider_symbol,
-                        sector_name = excluded.sector_name, sector_key = excluded.sector_key,
-                        payload_hash = excluded.payload_hash,
-                        evidence_hash = excluded.evidence_hash,
-                        retrieved_at = excluded.retrieved_at
-                    WHERE excluded.retrieved_at >= sector_reference_staging.retrieved_at
-                    """
-                    )
-                finally:
-                    connection.unregister(stage_name)
-        finally:
-            connection.close()
 
     def staged_sector_observations(self, manifest_revision: str) -> list[dict[str, object]]:
-        """Return staged sector observations by listing identifier, each with its own time."""
-        connection = self._connect(read_only=True)
-        try:
-            result = connection.execute(
-                """
-                SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
-                       payload_hash, evidence_hash, retrieved_at
-                FROM sector_reference_staging WHERE manifest_revision = ? ORDER BY listing_id
-                """,
-                [manifest_revision],
-            )
-            names = [column[0] for column in result.description]
-            rows = [dict(zip(names, row, strict=True)) for row in result.fetchall()]
-            return [{**row, "retrieved_at": _utc_aware(row["retrieved_at"])} for row in rows]
-        finally:
-            connection.close()
+        """The answers that wait for a list, by listing identifier, each with its own time."""
+        return [*sector_readings.waiting(self.path, manifest_revision).values()]
 
     def reusable_current_sector_observations(
         self,
@@ -3215,75 +3033,39 @@ class FeatureStateRepository(WorkspaceRepository):
         observed_at: datetime,
         every_days: int = _SECTOR_OBSERVATION_MAX_AGE_DAYS,
     ) -> tuple[list[dict[str, object]], bool]:
-        """Read fresh answers and whether any listing needs a fetch or a staged activation.
+        """Read fresh answers and whether any listing needs a fetch or an activation.
 
-        A Sector stays research evidence only in the activated revision. The next refresh
-        considers all the workspace's staging revisions and prefers the activated row at
-        the same retrieval time.
+        Of the answer in use, one that waits and one another workspace of this computer was given
+        since, the newest is carried; at the same time of retrieval the one in use.
         """
         if every_days < 1:
             raise ValueError("sector reuse interval must be positive")
         symbols = {item.listing_id: item.provider_symbol for item in manifest.listings}
-        cutoff = _utc_naive(observed_at) - timedelta(days=every_days)
-        connection = self._connect(read_only=True)
-        try:
-            result = connection.execute(
-                """
-                WITH expected AS (
-                    SELECT named.listing_id, named.provider_symbol
-                    FROM (
-                        SELECT unnest(?::VARCHAR[]) AS listing_id,
-                               unnest(?::VARCHAR[]) AS provider_symbol
-                    ) AS named
-                    JOIN universe_manifest_listing AS member USING (listing_id)
-                    WHERE member.manifest_id = ?
-                ), observations AS (
-                    SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
-                           payload_hash, evidence_hash, retrieved_at, NULL AS staging_revision
-                    FROM sector_classification_current
-                    UNION ALL
-                    SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
-                           payload_hash, evidence_hash, retrieved_at, manifest_revision
-                    FROM sector_reference_staging
-                )
-                SELECT listing_id, provider, provider_symbol, sector_name, sector_key,
-                       payload_hash, evidence_hash, retrieved_at,
-                       staging_revision IS NOT NULL AS needs_activation
-                FROM observations JOIN expected USING (listing_id, provider_symbol)
-                WHERE provider = ? AND retrieved_at > ?
-                QUALIFY row_number() OVER (
-                    PARTITION BY listing_id
-                    ORDER BY retrieved_at DESC, staging_revision ASC NULLS FIRST
-                ) = 1
-                ORDER BY listing_id
-                """,
-                [
-                    list(symbols),
-                    list(symbols.values()),
-                    manifest.manifest_id,
-                    manifest.profile.provider,
-                    cutoff,
-                ],
-            )
-            names = [column[0] for column in result.description[:-1]]
-            rows = result.fetchall()
-        finally:
-            connection.close()
-        recorded = [dict(zip(names, row[:-1], strict=True)) for row in rows]
-        for row in recorded:
-            row["retrieved_at"] = _utc_aware(row["retrieved_at"])
-        return recorded, len(rows) < len(symbols) or any(row[-1] for row in rows)
+        cutoff = _utc_aware(observed_at) - timedelta(days=every_days)
+        in_use = {
+            listing: one.observation(listing) | {"retrieved_at": one.retrieved_at}
+            for listing, one in sector_readings.taken(self.path, symbols).items()
+        }
+        waiting = sector_readings.waiting(self.path)
+        recorded, activation = list[dict[str, object]](), False
+        for listing, symbol in sorted(symbols.items()):
+            fresh = [
+                (one, one is not in_use.get(listing))
+                for one in (in_use.get(listing), waiting.get(listing))
+                if one is not None
+                and (one["provider"], one["provider_symbol"]) == (manifest.profile.provider, symbol)
+                and one["retrieved_at"] > cutoff
+            ]
+            if fresh:
+                one, new = max(fresh, key=lambda two: (two[0]["retrieved_at"], not two[1]))
+                recorded.append(one)
+                activation |= new
+        return recorded, len(recorded) < len(symbols) or activation
 
     def clear_sector_staging(self, manifest_revision: str) -> None:
-        """Remove one consumed staging scope after a governed manifest transition."""
-        connection = self._connect()
-        try:
-            connection.execute(
-                "DELETE FROM sector_reference_staging WHERE manifest_revision = ?",
-                [manifest_revision],
-            )
-        finally:
-            connection.close()
+        """Say that no answer of this list waits any more, after its membership moved on."""
+        if sector_readings.waiting(self.path, manifest_revision):
+            sector_readings.wait(self.path, manifest_revision, ())
 
     def activate_sector_revision(
         self,
@@ -3292,31 +3074,16 @@ class FeatureStateRepository(WorkspaceRepository):
         observations: Sequence[Mapping[str, object]],
         observed_at: datetime,
     ) -> tuple[str, bool, str, date | None]:
-        """Activate a revision while its writer reads the workspace, then admit it to world."""
-        with world_reads.writing(
-            self.path,
-            lambda workspace_id: world.admit_sectors(self.path, workspace_id),
-            dataset="sector",
-        ):
-            return self._activate_sector_revision(
-                manifest=manifest, observations=observations, observed_at=observed_at
-            )
-
-    def _activate_sector_revision(
-        self,
-        *,
-        manifest: UniverseManifest,
-        observations: Sequence[Mapping[str, object]],
-        observed_at: datetime,
-    ) -> tuple[str, bool, str, date | None]:
-        """Atomically publish a complete Yahoo-current-sector revision only.
+        """Take a complete set of sectors into use for a list: what is new in it is written to the
+        machine's catalog, then one event names what the list took.
 
         An observation that carries its own ``retrieved_at`` keeps it; the others were
         retrieved at ``observed_at``.
 
         A listing whose Sector changed is recorded as a reclassification in force from the
         session its update observed it, never on a session the active Panel published;
-        with no Panel published yet the new classification is the backfill.
+        with no Panel published yet the new classification is the backfill. What another
+        workspace of this computer was told before stays in force up to that session.
 
         Returns:
             The revision, whether a listing's payload changed, the store receipt and the
@@ -3326,278 +3093,149 @@ class FeatureStateRepository(WorkspaceRepository):
             sector_effective_session,
         )
 
-        expected = {item.listing_id: item for item in manifest.listings}
-        if {str(item.get("listing_id")) for item in observations} != set(expected):
+        given = {str(item["listing_id"]): item for item in observations}
+        if given.keys() != {item.listing_id for item in manifest.listings}:
             raise ValueError("sector revision must be complete for the active manifest")
-        safe_records = tuple(
-            {
-                "listing_id": str(item["listing_id"]),
-                "provider": str(item["provider"]),
-                "provider_symbol": str(item["provider_symbol"]),
-                "sector_name": str(item["sector_name"]),
-                "sector_key": str(item["sector_key"]) if item.get("sector_key") else None,
-                "payload_hash": str(item["payload_hash"]),
-                "evidence_hash": str(item["evidence_hash"]),
-            }
-            for item in sorted(observations, key=lambda row: str(row["listing_id"]))
-        )
-        revision = sector_revision_hash(
-            manifest_revision=manifest.revision_sha256,
-            observations=safe_records,
-        )
-        receipt_hash = _canonical_hash(
-            {
-                "manifest": manifest.revision_sha256,
-                "sector_revision": revision,
-                "items": len(safe_records),
-            }
-        )
-        observed = _utc_naive(observed_at)
-        retrieved = {
-            str(item["listing_id"]): _utc_naive(_retrieved_at(item, observed_at))
-            for item in observations
+        answers = {
+            listing: company_sectors.Answer(
+                listing,
+                str(item["sector_name"]),
+                str(item["sector_key"]) if item.get("sector_key") else None,
+                str(item["provider_symbol"]),
+                str(item["payload_hash"]),
+                str(item["evidence_hash"]),
+            )
+            for listing, item in sorted(given.items())
         }
-        connection = self._connect()
-        changed = False
-        try:
-            with storage.transaction(connection):
-                prior_rows = connection.execute(
-                    """
-                SELECT listing_id, payload_hash, sector_revision, sector_name
-                FROM sector_classification_current
-                WHERE listing_id IN (
-                    SELECT listing_id FROM universe_manifest_listing WHERE manifest_id = ?
+        provider = manifest.profile.provider
+        evidence = _sector_evidence(
+            manifest, {listing: (provider, one) for listing, one in answers.items()}
+        )
+        prior = sector_readings.taken(self.path, answers)
+        changed = bool(prior) and any(
+            listing not in prior or prior[listing].payload_hash != one.payload_hash
+            for listing, one in answers.items()
+        )
+        reclassified = {
+            listing for listing, one in prior.items() if one.sector_name != answers[listing].sector
+        }
+        published = self._published_session(manifest) if reclassified else None
+        effective = None
+        if published is not None:
+            effective = sector_effective_session(
+                _utc_aware(observed_at), first_unpublished=published + timedelta(days=1)
+            )
+        from_session = {} if effective is None else dict.fromkeys(reclassified, effective)
+        if unseen := answers.keys() - prior.keys():
+            today = sector_effective_session(_utc_aware(observed_at), first_unpublished=date.min)
+            from_session |= dict.fromkeys(unseen, today)
+        if changed:
+            self._require_sector_rebuild(
+                manifest, next(iter(prior.values())).sector_revision, evidence, observed_at
+            )
+        said_at = _utc_aware(observed_at)
+        named = company_sectors.tell(
+            self.path, provider, [*answers.values()], said_at=said_at, from_session=from_session
+        )
+        self._take_sectors(
+            manifest,
+            evidence,
+            {
+                listing: sector_readings.Named(
+                    *named[listing], sector_readings.us(_retrieved_at(item, observed_at))
                 )
-                """,
-                    [manifest.manifest_id],
-                ).fetchall()
-                prior_by_listing = {
-                    str(row[0]): (str(row[1]), str(row[2]), str(row[3])) for row in prior_rows
-                }
-                changed = bool(prior_rows) and any(
-                    prior_by_listing.get(item["listing_id"], (None, None, None))[0]
-                    != item["payload_hash"]
-                    for item in safe_records
-                )
-                reclassified = {
-                    item["listing_id"]
-                    for item in safe_records
-                    if item["listing_id"] in prior_by_listing
-                    and prior_by_listing[item["listing_id"]][2] != item["sector_name"]
-                }
-                effective_session: date | None = None
-                if reclassified:
-                    published = storage.first(
-                        connection.execute(
-                            "SELECT as_of_session FROM active_feature_panel_binding "
-                            "WHERE market_profile_id = ?",
-                            [manifest.profile.market_profile_id],
-                        )
-                    )
-                    if published is not None and published[0] is not None:
-                        effective_session = sector_effective_session(
-                            _utc_aware(observed_at),
-                            first_unpublished=published[0] + timedelta(days=1),
-                        )
-                # one statement per table: a statement per listing cost ~50 ms each, ~1,000 a
-                # first use
-                current = [
-                    (
-                        item["listing_id"],
-                        item["provider"],
-                        item["provider_symbol"],
-                        item["sector_name"],
-                        item["sector_key"],
-                        item["payload_hash"],
-                        item["evidence_hash"],
-                        revision,
-                        retrieved[item["listing_id"]],
-                    )
-                    for item in safe_records
-                ]
-                revised = [
-                    (
-                        _canonical_hash(
-                            [
-                                item["listing_id"],
-                                item["provider"],
-                                prior[0] if prior else None,
-                                item["payload_hash"],
-                                revision,
-                            ]
-                        ),
-                        item["listing_id"],
-                        item["provider"],
-                        prior[0] if prior else None,
-                        item["payload_hash"],
-                        revision,
-                        "INSERTED" if prior is None else "CORRECTED",
-                        observed,
-                        prior[2] if prior else None,
-                        item["sector_name"],
-                        effective_session if item["listing_id"] in reclassified else None,
-                    )
-                    for item in safe_records
-                    if (prior := prior_by_listing.get(item["listing_id"])) is None
-                    or prior[0] != item["payload_hash"]
-                ]
-                if current:
-                    connection.register(
-                        "sector_current_stage", _staged_rows(_SECTOR_CURRENT, current)
-                    )
-                    try:
-                        connection.execute(
-                            f"""
-                        INSERT INTO sector_classification_current
-                        SELECT {", ".join(_SECTOR_CURRENT)} FROM sector_current_stage
-                        ON CONFLICT (listing_id, provider) DO UPDATE SET
-                            provider_symbol = excluded.provider_symbol,
-                            sector_name = excluded.sector_name,
-                            sector_key = excluded.sector_key,
-                            payload_hash = excluded.payload_hash,
-                            evidence_hash = excluded.evidence_hash,
-                            sector_revision = excluded.sector_revision,
-                            retrieved_at = excluded.retrieved_at
-                        """
-                        )
-                    finally:
-                        connection.unregister("sector_current_stage")
-                if revised:
-                    stage = _staged_rows(_SECTOR_REVISION, revised)
-                    connection.register("sector_revision_stage", stage)
-                    try:
-                        connection.execute(
-                            f"""
-                        INSERT INTO sector_classification_revision ({", ".join(_SECTOR_REVISION)})
-                        SELECT {", ".join(_SECTOR_REVISION)} FROM sector_revision_stage
-                        ON CONFLICT DO NOTHING
-                        """
-                        )
-                    finally:
-                        connection.unregister("sector_revision_stage")
-                connection.execute(
-                    """
-                INSERT INTO sector_reference_receipt VALUES (?, ?, ?, ?, 'COMPLETED', NULL, ?)
-                ON CONFLICT (receipt_hash) DO NOTHING
-                """,
-                    [receipt_hash, manifest.revision_sha256, revision, len(safe_records), observed],
-                )
-                if changed:
-                    requirement_id = _canonical_hash(
-                        [
-                            manifest.revision_sha256,
-                            prior_rows[0][2] if prior_rows else None,
-                            revision,
-                        ]
-                    )
-                    connection.execute(
-                        """
-                    INSERT INTO sector_panel_rebuild_requirement VALUES (?, ?, ?, ?, 'REQUIRED', ?)
-                    ON CONFLICT DO NOTHING
-                    """,
-                        [
-                            requirement_id,
-                            manifest.revision_sha256,
-                            prior_rows[0][2] if prior_rows else None,
-                            revision,
-                            observed,
-                        ],
-                    )
-                connection.execute(
-                    "DELETE FROM sector_reference_staging WHERE listing_id IN "
-                    "(SELECT unnest(?::VARCHAR[]))",
-                    [list(expected)],
-                )
-                connection.execute(
-                    """
-                INSERT INTO sector_reference_progress (
-                    manifest_revision, cursor_listing_id, status, deferred_retry_id,
-                    retry_after_at, failure_code, observed_workers, next_workers,
-                    transport_policy_hash, updated_at
-                ) VALUES (?, NULL, 'COMPLETED', NULL, NULL, NULL, NULL, NULL, NULL, ?)
-                ON CONFLICT (manifest_revision) DO UPDATE SET
-                    cursor_listing_id = NULL, status = 'COMPLETED', deferred_retry_id = NULL,
-                    retry_after_at = NULL, failure_code = NULL, observed_workers = NULL,
-                    next_workers = NULL, transport_policy_hash = NULL,
-                    updated_at = excluded.updated_at
-                """,
-                    [manifest.revision_sha256, observed],
-                )
-        finally:
-            connection.close()
-        return revision, changed, receipt_hash, effective_session
+                for listing, item in given.items()
+            },
+            read_us=sector_readings.us(said_at),
+            occurred_us=sector_readings.us(said_at),
+        )
+        return evidence.sector_revision, changed, evidence.receipt_hash, effective
 
-    def bindable_sector_evidence(
+    def _take_sectors(
         self,
         manifest: UniverseManifest,
+        evidence: BindableSectorEvidence,
+        named: Mapping[str, sector_readings.Named],
         *,
-        _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> BindableSectorEvidence | None:
+        read_us: int,
+        occurred_us: int | None = None,
+    ) -> None:
+        sector_readings.take(
+            self.path,
+            manifest.revision_sha256,
+            {
+                "sector_revision": evidence.sector_revision,
+                "receipt_hash": evidence.receipt_hash,
+                "read_us": read_us,
+            },
+            named,
+            occurred_us,
+        )
+
+    def _published_session(self, manifest: UniverseManifest) -> date | None:
+        """The last session the active Panel published."""
+        connection = self._connect(read_only=True)
+        try:
+            published = storage.first(
+                connection.execute(
+                    "SELECT as_of_session FROM active_feature_panel_binding "
+                    "WHERE market_profile_id = ?",
+                    [manifest.profile.market_profile_id],
+                )
+            )
+        finally:
+            connection.close()
+        return None if published is None else published[0]
+
+    def _require_sector_rebuild(
+        self,
+        manifest: UniverseManifest,
+        prior_revision: str,
+        evidence: BindableSectorEvidence,
+        observed_at: datetime,
+    ) -> None:
+        key = [manifest.revision_sha256, prior_revision, evidence.sector_revision]
+        connection = self._connect()
+        try:
+            connection.execute(
+                """
+                INSERT INTO sector_panel_rebuild_requirement VALUES (?, ?, ?, ?, 'REQUIRED', ?)
+                ON CONFLICT DO NOTHING
+                """,
+                [_canonical_hash(key), *key, _utc_naive(observed_at)],
+            )
+        finally:
+            connection.close()
+
+    def bindable_sector_evidence(self, manifest: UniverseManifest) -> BindableSectorEvidence | None:
         """Return exactly what a rebinding would carry over, without mutating.
 
         The closure ledger must publish a derived sector map *before* the
         rebinding activates its revision, and it can only do that honestly from
-        the same rows under the same construction. Reading them through a
-        second query would let the published map and the activated revision
-        disagree while both looked well formed.
+        the same answers under the same construction.
         """
-
         expected = {item.listing_id: item.provider_symbol for item in manifest.listings}
-        connection = _connection or self._connect(read_only=True)
-        try:
-            rows = connection.execute(
-                """
-                SELECT current.listing_id, current.provider,
-                       current.provider_symbol, current.sector_name,
-                       current.sector_key, current.payload_hash,
-                       current.evidence_hash, current.retrieved_at
-                FROM sector_classification_current AS current
-                JOIN universe_manifest_listing AS member USING (listing_id)
-                WHERE member.manifest_id = ? AND current.provider = ?
-                ORDER BY current.listing_id
-                """,
-                [manifest.manifest_id, manifest.profile.provider],
-            ).fetchall()
-        finally:
-            if _connection is None:
-                connection.close()
-        if len(rows) != len(expected):
-            return None
-        if any(
-            expected.get(str(row[0])) != str(row[2])
-            or not str(row[3]).strip()
-            or row[5] is None
-            or row[6] is None
-            for row in rows
+        held = sector_readings.taken(self.path, expected)
+        if len(held) != len(expected) or any(
+            (one.provider, one.provider_symbol) != (manifest.profile.provider, expected[listing])
+            or not one.sector_name.strip()
+            for listing, one in held.items()
         ):
             return None
-        safe_records = tuple(
+        return _sector_evidence(
+            manifest,
             {
-                "listing_id": str(row[0]),
-                "provider": str(row[1]),
-                "provider_symbol": str(row[2]),
-                "sector_name": str(row[3]),
-                "sector_key": str(row[4]) if row[4] is not None else None,
-                "payload_hash": str(row[5]),
-                "evidence_hash": str(row[6]),
-            }
-            for row in rows
-        )
-        revision = sector_revision_hash(
-            manifest_revision=manifest.revision_sha256,
-            observations=safe_records,
-        )
-        return BindableSectorEvidence(
-            observations=safe_records,
-            sector_revision=revision,
-            receipt_hash=_canonical_hash(
-                {
-                    "manifest": manifest.revision_sha256,
-                    "sector_revision": revision,
-                    "items": len(safe_records),
-                }
-            ),
-            source_observed_at=max(row[7] for row in rows),
+                listing: (
+                    one.provider,
+                    company_sectors.Answer(
+                        listing,
+                        *(one.sector_name, one.sector_key, one.provider_symbol),
+                        *(one.payload_hash, one.evidence_hash),
+                    ),
+                )
+                for listing, one in held.items()
+            },
+            max(one.retrieved_at for one in held.values()),
         )
 
     def bind_current_sector_evidence_to_manifest(
@@ -3607,97 +3245,30 @@ class FeatureStateRepository(WorkspaceRepository):
         """Bind unchanged current-sector evidence to one derived manifest.
 
         A quality-governance child changes membership authority, not the
-        provider observation time.  Reusing the current rows must therefore
-        preserve every ``retrieved_at`` value and publish the child receipt at
-        the original evidence time.  This method never records classification
-        revisions or resets the sector freshness clock.
+        provider observation time. Taking the same answers again therefore
+        preserves every ``retrieved_at`` value and the moment they are read at,
+        writes nothing to the catalog and never resets the sector freshness clock.
 
         The revision it activates is bound to manifest identity, so the closure
         ledger needs a sector map for it. Reach this through
         ``SectorRevisionMapActivationCoordinator.bind_to_manifest`` rather than
         directly, or the ledger will hold no map for the activated revision.
         """
-        connection = self._connect()
-        try:
-            evidence = self.bindable_sector_evidence(manifest, _connection=connection)
-            if evidence is None:
-                return None
-            safe_records = evidence.observations
-            revision = evidence.sector_revision
-            receipt_hash = evidence.receipt_hash
-            source_observed_at = evidence.source_observed_at
-            existing = storage.first(
-                connection.execute(
-                    """
-                SELECT 1 FROM sector_reference_receipt
-                WHERE receipt_hash = ? AND manifest_revision = ?
-                  AND sector_revision = ? AND status = 'COMPLETED'
-                """,
-                    [receipt_hash, manifest.revision_sha256, revision],
-                )
+        evidence = self.bindable_sector_evidence(manifest)
+        if evidence is None:
+            return None
+        held = sector_readings.taken(self.path, [one.listing_id for one in manifest.listings])
+        progress = self.sector_progress(manifest.revision_sha256)
+        if {one.sector_revision for one in held.values()} != {evidence.sector_revision} or (
+            progress is None or progress["status"] != "COMPLETED"
+        ):
+            self._take_sectors(
+                manifest,
+                evidence,
+                {listing: one.named for listing, one in held.items()},
+                read_us=max(one.read_us for one in held.values()),
             )
-            current_revisions = {
-                str(row[0])
-                for row in connection.execute(
-                    """
-                    SELECT DISTINCT current.sector_revision
-                    FROM sector_classification_current AS current
-                    JOIN universe_manifest_listing AS member USING (listing_id)
-                    WHERE member.manifest_id = ? AND current.provider = ?
-                    """,
-                    [manifest.manifest_id, manifest.profile.provider],
-                ).fetchall()
-            }
-            if existing is not None and current_revisions == {revision}:
-                return revision, receipt_hash
-
-            with storage.transaction(connection):
-                connection.execute(
-                    """
-                UPDATE sector_classification_current AS current
-                SET sector_revision = ?
-                FROM universe_manifest_listing AS member
-                WHERE member.manifest_id = ?
-                  AND current.listing_id = member.listing_id
-                  AND current.provider = ?
-                """,
-                    [revision, manifest.manifest_id, manifest.profile.provider],
-                )
-                connection.execute(
-                    """
-                INSERT INTO sector_reference_receipt
-                VALUES (?, ?, ?, ?, 'COMPLETED', NULL, ?)
-                ON CONFLICT (receipt_hash) DO NOTHING
-                """,
-                    [
-                        receipt_hash,
-                        manifest.revision_sha256,
-                        revision,
-                        len(safe_records),
-                        source_observed_at,
-                    ],
-                )
-                connection.execute(
-                    """
-                INSERT INTO sector_reference_progress (
-                    manifest_revision, cursor_listing_id, status,
-                    deferred_retry_id, retry_after_at, failure_code,
-                    observed_workers, next_workers, transport_policy_hash,
-                    updated_at
-                ) VALUES (?, NULL, 'COMPLETED', NULL, NULL, NULL,
-                          NULL, NULL, NULL, ?)
-                ON CONFLICT (manifest_revision) DO UPDATE SET
-                    cursor_listing_id = NULL, status = 'COMPLETED',
-                    deferred_retry_id = NULL, retry_after_at = NULL,
-                    failure_code = NULL, observed_workers = NULL,
-                    next_workers = NULL, transport_policy_hash = NULL,
-                    updated_at = excluded.updated_at
-                """,
-                    [manifest.revision_sha256, source_observed_at],
-                )
-        finally:
-            connection.close()
-        return revision, receipt_hash
+        return evidence.sector_revision, evidence.receipt_hash
 
     def current_sector_revision(
         self, manifest: UniverseManifest
@@ -3708,65 +3279,24 @@ class FeatureStateRepository(WorkspaceRepository):
             return None
         return state.sector_revision, state.sector_by_listing_id
 
-    def current_sector_state(
-        self,
-        manifest: UniverseManifest,
-        *,
-        _connection: duckdb.DuckDBPyConnection | None = None,
-        cutoff_us: int | None = None,
-    ) -> SectorReferenceState | None:
+    def current_sector_state(self, manifest: UniverseManifest) -> SectorReferenceState | None:
         """Return sector state only when every manifest listing shares one revision."""
-
-        owns_connection = _connection is None
-        connection = _connection or self._connect(read_only=True)
-        try:
-            rows = connection.execute(
-                """
-                SELECT current.listing_id, current.sector_name, current.sector_revision,
-                       current.retrieved_at
-                FROM sector_classification_current AS current
-                JOIN universe_manifest_listing AS members
-                  ON current.listing_id = members.listing_id
-                WHERE members.manifest_id = ?
-                ORDER BY current.listing_id
-                """,
-                [manifest.manifest_id],
-            ).fetchall()
-        finally:
-            if owns_connection:
-                connection.close()
-        if len(rows) != len(manifest.listings):
+        held = sector_readings.taken(self.path, [one.listing_id for one in manifest.listings])
+        if len(held) != len(manifest.listings):
             return None
-        revisions = {str(row[2]) for row in rows}
+        revisions = {one.sector_revision for one in held.values()}
         if len(revisions) != 1:
             return None
-        sector_by_listing = {str(row[0]): str(row[1]) for row in rows}
-        with world_reads.reading(self.path) as cursor:
-            if cursor is not None:
-                named = world.sector_map(
-                    tuple(sector_by_listing),
-                    session=date.max,
-                    cutoff_us=world_reads.LATEST if cutoff_us is None else cutoff_us,
-                    cursor=cursor,
-                )
-                if named == sector_by_listing:
-                    sector_by_listing = named
-        distribution: dict[str, int] = {}
-        for sector in sector_by_listing.values():
-            distribution[sector] = distribution.get(sector, 0) + 1
+        sectors = {listing: one.sector_name for listing, one in held.items()}
         return SectorReferenceState(
-            sector_revision=next(iter(revisions)),
-            sector_by_listing_id=sector_by_listing,
-            sector_observed_at=_utc_aware(max(row[3] for row in rows)),
-            sector_distribution=dict(sorted(distribution.items())),
+            sector_revision=revisions.pop(),
+            sector_by_listing_id=sectors,
+            sector_observed_at=max(one.retrieved_at for one in held.values()),
+            sector_distribution=dict(sorted(Counter(sectors.values()).items())),
         )
 
     def sector_history(
-        self,
-        manifest: UniverseManifest,
-        *,
-        listing_ids: Sequence[str] = (),
-        cutoff_us: int | None = None,
+        self, manifest: UniverseManifest, *, listing_ids: Sequence[str] = ()
     ) -> SectorHistory | None:
         """The Sector each session reads, for a manifest's members and these listings.
 
@@ -3777,110 +3307,32 @@ class FeatureStateRepository(WorkspaceRepository):
         Returns:
             The history, or None when the manifest has no complete current classification.
         """
-        connection = self._connect(read_only=True)
-        try:
-            state = self.current_sector_state(manifest, _connection=connection, cutoff_us=cutoff_us)
-            if state is None:
-                return None
-            current = dict(state.sector_by_listing_id)
-            missing = [listing_id for listing_id in listing_ids if listing_id not in current]
-            if missing:
-                current.update(self.sector_classifications(missing, cutoff_us=cutoff_us))
-            with world_reads.reading(self.path) as cursor:
-                if cursor is not None:
-                    cutoff = world_reads.LATEST if cutoff_us is None else cutoff_us
-                    if (
-                        world.sector_map(
-                            tuple(current), session=date.max, cutoff_us=cutoff, cursor=cursor
-                        )
-                        == current
-                    ):
-                        transitions = world.sector_transitions(
-                            tuple(current), cutoff_us=cutoff, cursor=cursor
-                        )
-                        return SectorHistory(
-                            current_revision=state.sector_revision,
-                            current=current,
-                            reclassifications=transitions,
-                        )
-            # A store sealed before the forward rule (a research input's read-only copy) lacks
-            # the columns its writer adds on open; it holds no forward reclassification, as a
-            # row written before the rule does (LS1's acceptance).
-            columns = {
-                name for name, _ in table_columns(connection, "sector_classification_revision")
-            }
-            reclassifications: tuple[SectorReclassification, ...] = ()
-            if current and {"effective_session", "prior_sector_name", "sector_name"} <= columns:
-                marks = ", ".join("?" for _ in current)
-                result = connection.sql(
-                    f"""
-                    SELECT listing_id, effective_session, prior_sector_name, sector_name
-                    FROM sector_classification_revision
-                    WHERE effective_session IS NOT NULL
-                      AND listing_id IN ({marks})
-                    ORDER BY effective_session, listing_id, retrieved_at
-                    """,
-                    params=list(current),
-                )
-                with result.to_arrow_reader(_FEATURE_READ_BATCH_ROWS) as batches:
-                    reclassifications = tuple(
-                        SectorReclassification(
-                            listing_id=str(listing),
-                            effective_session=cast(date, effective.item()),
-                            prior_sector=str(prior),
-                            sector=str(sector),
-                        )
-                        for batch in batches
-                        for listing, effective, prior, sector in zip(
-                            *(column.to_numpy(zero_copy_only=False) for column in batch.columns),
-                            strict=True,
-                        )
-                    )
-        finally:
-            connection.close()
+        state = self.current_sector_state(manifest)
+        if state is None:
+            return None
+        members = sector_readings.taken(self.path, state.sector_by_listing_id)
+        read_us = max(one.read_us for one in members.values())
+        names = tuple(dict.fromkeys((*state.sector_by_listing_id, *listing_ids)))
+        read = company_sectors.at(self.path, names, [read_us])[read_us]
         return SectorHistory(
             current_revision=state.sector_revision,
-            current=current,
-            reclassifications=reclassifications,
+            current=read.current,
+            reclassifications=tuple(read.changes),
         )
 
-    def sector_classifications(
-        self, listing_ids: Sequence[str], *, cutoff_us: int | None = None
-    ) -> dict[str, str]:
+    def sector_classifications(self, listing_ids: Sequence[str]) -> dict[str, str]:
         """Return the current sector of listings outside the manifest's own state.
 
         A Panel's calculation axis holds every listing that is a member of
         some session of its history, and a listing that has left the manifest
         keeps its last observed classification here: the current
         classification applied across history, exactly as for a member. An
-        axis listing with no row, or with rows from more than one provider,
+        axis listing with no answer, or with answers from more than one provider,
         is reported absent and the caller refuses rather than guesses.
         """
-        if not listing_ids:
-            return {}
-        with world_reads.reading(self.path) as cursor:
-            if cursor is not None:
-                return world.sector_map(
-                    listing_ids,
-                    session=date.max,
-                    cutoff_us=world_reads.LATEST if cutoff_us is None else cutoff_us,
-                    cursor=cursor,
-                )
-        marks = ", ".join("?" for _ in listing_ids)
-        connection = self._connect(read_only=True)
-        try:
-            rows = connection.execute(
-                f"""
-                SELECT listing_id, sector_name, count(*) OVER (PARTITION BY listing_id)
-                FROM sector_classification_current
-                WHERE listing_id IN ({marks})
-                ORDER BY listing_id
-                """,
-                list(listing_ids),
-            ).fetchall()
-        finally:
-            connection.close()
-        return {str(row[0]): str(row[1]) for row in rows if int(row[2]) == 1}
+        latest = world_reads.LATEST
+        found = company_sectors.at(self.path, listing_ids, [latest])[latest].current
+        return dict(sorted(found.items()))
 
     def sector_revision_refresh_due(
         self,
@@ -3906,6 +3358,37 @@ def _retrieved_at(observation: Mapping[str, object], observed_at: datetime) -> d
     """When a Sector observation was retrieved: its own time, else the caller's now."""
     own = observation.get("retrieved_at")
     return own if isinstance(own, datetime) else observed_at
+
+
+def _sector_evidence(
+    manifest: UniverseManifest,
+    answers: Mapping[str, tuple[str, company_sectors.Answer]],
+    source_observed_at: datetime | None = None,
+) -> BindableSectorEvidence:
+    """What a list takes when it takes these answers, each with its source: the revision and the
+    receipt that name them, over the same words as every release before."""
+    records = tuple(
+        {
+            "listing_id": listing,
+            "provider": source,
+            "provider_symbol": one.source_symbol,
+            "sector_name": one.sector,
+            "sector_key": one.sector_key,
+            "payload_hash": one.payload_hash,
+            "evidence_hash": one.evidence_hash,
+        }
+        for listing, (source, one) in sorted(answers.items())
+    )
+    revision = sector_revision_hash(
+        manifest_revision=manifest.revision_sha256, observations=records
+    )
+    receipt = {"manifest": manifest.revision_sha256, "sector_revision": revision}
+    return BindableSectorEvidence(
+        observations=records,
+        sector_revision=revision,
+        receipt_hash=_canonical_hash({**receipt, "items": len(records)}),
+        source_observed_at=source_observed_at or datetime.min.replace(tzinfo=UTC),
+    )
 
 
 def _supersede_unbound_snapshots(

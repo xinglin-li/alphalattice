@@ -52,7 +52,6 @@ from alphalattice.evidence.alternative_evidence.publication.artifacts import (
 )
 from alphalattice.interface.local_application import (
     cli_contract,
-    goals,
     host_lookup,
     native_bridge,
     native_setup,
@@ -80,7 +79,7 @@ from alphalattice.interface.local_application.questions import (
 from alphalattice.interface.local_application.review_evidence import REVIEW_DETAIL
 from alphalattice.interface.local_application.thin_cli import HostContact
 from alphalattice.interface.local_application.tool_lines import Door, turned
-from alphalattice.kernel.config import AGENT_HOSTS, AgentHost
+from alphalattice.kernel.config import AGENT_HOSTS, AgentHost, AppBehavior, agent_hosts
 from alphalattice.protocols.actor_execution.bundles import (
     AgentBundleRecord,
     bundle_directory_key,
@@ -2995,8 +2994,15 @@ _CODES = ["network.daily_updates"]
 
 def _session_of(app: str, session: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """Run the next commands as one session of `app`, declared by the least a file says."""
-    least = AgentHost(app, app, "MY_AGENT_SESSION_ID", "wait for it", f".{app}/settings.json")
-    monkeypatch.setattr(goals, "AGENT_HOSTS", {app: least, **AGENT_HOSTS})
+    least = AgentHost(
+        app,
+        app,
+        "MY_AGENT_SESSION_ID",
+        "wait for it",
+        f".{app}/settings.json",
+        behavior=AppBehavior(track_session_requests=True),
+    )
+    monkeypatch.setattr(agent_hosts, "AGENT_HOSTS", {app: least, **AGENT_HOSTS})
     for module in (client_module, cli_contract):
         monkeypatch.setattr(module, "AGENT_HOSTS", {app: least, **AGENT_HOSTS})
         monkeypatch.setattr(module, "agent_session", lambda _environ: (app, session))

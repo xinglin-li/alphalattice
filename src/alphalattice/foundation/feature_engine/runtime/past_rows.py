@@ -19,7 +19,6 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import numpy as np
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.quant.sector_history import SectorHistory, SectorReclassification
 from alphalattice.foundation.feature_engine.panels.materialization_identity import (
     feature_source_values_hash,
 )
@@ -46,7 +45,6 @@ from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
-from alphalattice.foundation.market_data_ops.storage import market_snapshots
 from alphalattice.kernel import storage
 
 if TYPE_CHECKING:
@@ -274,73 +272,6 @@ def built_by(
     return written
 
 
-class SectorsAt(NamedTuple):
-    """The sectors of the listings asked for, as classified at one moment."""
-
-    current: Mapping[str, str]
-    """Each listing's; empty where the change that replaced it kept none."""
-    changes: Sequence[SectorReclassification]
-
-    def history(self, listings: Collection[str]) -> SectorHistory:
-        """The sectors of these listings alone, by session.
-
-        Raises:
-            DataError: `strategy_days.sector_not_kept` names a listing whose sector then was not
-                kept.
-        """
-        own = {name: sector for name, sector in self.current.items() if name in listings}
-        if (
-            lost := min((name for name, sector in own.items() if not sector), default=None)
-        ) is not None:
-            raise DataError(
-                f"the sector listing {lost} had before its last change was not kept",
-                code="strategy_days.sector_not_kept",
-            )
-        changes = tuple(one for one in self.changes if one.listing_id in listings)
-        return SectorHistory("", own, changes)
-
-
-def sectors_at(
-    connection: Any, listings: Sequence[str], moments: Sequence[int]
-) -> dict[int, SectorsAt]:
-    """The sectors as the workspace had classified them by each moment, in microseconds. A change
-    learned later kept what stood before it; a name first classified later had no sector."""
-    asked = [sorted(set(moments)), list(listings)]
-    current: dict[int, dict[str, str]] = {us: {} for us in moments}
-    changes: dict[int, list[SectorReclassification]] = {us: [] for us in moments}
-    with market_snapshots.records(
-        connection,
-        "WITH known AS (SELECT unnest(?::BIGINT[]) AS us),"
-        " later AS (SELECT us, listing_id, arg_min(revision_kind, retrieved_at) AS kind,"
-        " arg_min(coalesce(prior_sector_name, ''), retrieved_at) AS prior"
-        " FROM sector_classification_revision JOIN known ON epoch_us(retrieved_at) > us"
-        " GROUP BY us, listing_id)"
-        " SELECT known.us, c.listing_id,"
-        " CASE WHEN l.kind IS NULL THEN c.sector_name ELSE l.prior END"
-        " FROM sector_classification_current c CROSS JOIN known"
-        " LEFT JOIN later l ON l.us = known.us AND l.listing_id = c.listing_id"
-        " WHERE c.listing_id IN (SELECT unnest(?::VARCHAR[]))"
-        " AND l.kind IS DISTINCT FROM 'INSERTED'",
-        asked,
-        tuple,
-    ) as rows:
-        for us, listing, sector in rows:
-            current[us][listing] = sector
-    with market_snapshots.records(
-        connection,
-        "SELECT us, listing_id, effective_session, prior_sector_name, sector_name"
-        " FROM (SELECT unnest(?::BIGINT[]) AS us) known"
-        " JOIN sector_classification_revision ON epoch_us(retrieved_at) <= us"
-        " WHERE effective_session IS NOT NULL AND listing_id IN (SELECT unnest(?::VARCHAR[]))"
-        " ORDER BY us, effective_session, listing_id",
-        asked,
-        tuple,
-    ) as rows:
-        for us, *change in rows:
-            changes[us].append(SectorReclassification(*change))
-    return {us: SectorsAt(current[us], changes[us]) for us in current}
-
-
 def past_rows(
     feature: FeatureStateRepository,
     manifest: UniverseManifest,
@@ -546,12 +477,10 @@ def _unavailable(listing: str, session: date, what: str, how: str = "moved since
 
 __all__ = [
     "Builds",
-    "SectorsAt",
     "Written",
     "builds",
     "built_by",
     "holds_rows",
     "past_rows",
-    "sectors_at",
     "written_since",
 ]

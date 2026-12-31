@@ -153,5 +153,31 @@
         "traces"
       ]
     ]
+  },
+  "display_message": "workbench.app.codex",
+  "behavior": {
+    "windows_server_start": "host.start.codex_mcp",
+    "windows_loopback_failure": "local_client.codex_loopback_denied",
+    "mcp_client_prefixes": [
+      "codex"
+    ],
+    "mcp_session_tools": true,
+    "noninteractive_mcp_hints": true,
+    "helper_sessions": true,
+    "native_answers": true,
+    "workspace_binding": true,
+    "track_session_requests": true,
+    "streams_shell_output": true,
+    "first_use_message": "first_use.begins_here_codex",
+    "cached_input_in_total": true,
+    "first_use_launch_message": "first_use.launch_terminal",
+    "skip_unobserved_goal_usage": true,
+    "usage_request_events": [
+      "codex.api_request"
+    ],
+    "producer_aliases": [
+      "codex-cli",
+      "openai-codex"
+    ]
   }
 }

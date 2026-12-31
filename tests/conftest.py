@@ -400,8 +400,10 @@ _RUNNING: list[pytest.Item] = []
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> Iterator[Any]:
     _RUNNING.append(item)
+    unit = item.nodeid.startswith("tests/unit/")
     try:
-        return (yield)
+        with environment.as_shipped() if unit else nullcontext():
+            return (yield)
     finally:
         _RUNNING.pop()
 

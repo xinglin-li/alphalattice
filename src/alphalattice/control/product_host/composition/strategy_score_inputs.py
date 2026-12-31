@@ -555,8 +555,9 @@ def prepare_workspace_component_inputs(
         inputs=inputs,
     )
     assert prepared is not None
-    with MarketDataRepository(workspace).database.read_transaction() as connection:
-        known = recorded_rebases(connection, prepared.ordered_listing_ids)
+    market = MarketDataRepository(workspace)
+    with market.database.read_transaction() as connection:
+        known = recorded_rebases(connection, market.path, prepared.ordered_listing_ids)
     if known or (history is not None and history[0].rebases):
         manifest = (workspace / RESEARCH_WORKSPACE_MANIFEST_NAME).exists()
         rule = (

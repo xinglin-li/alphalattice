@@ -1,0 +1,12 @@
+{
+  "name": "own-records",
+  "factory": "alphalattice.foundation.market_data_ops.storage.own_records_move:moved_family",
+  "tables": [
+    "current_universe_quality_admission",
+    "provider_adjusted_series_revision",
+    "raw_bar_rebase",
+    "market_reference_current"
+  ],
+  "bytes_per_row": 100,
+  "seconds_per_million_rows": 40
+}

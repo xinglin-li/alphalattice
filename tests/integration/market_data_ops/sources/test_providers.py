@@ -415,7 +415,7 @@ def test_a_split_reported_late_on_an_issued_session_continues_the_book_disclosed
     # The issued prefix continues: the bars before the split rebased as the store rebased them,
     # those from it as issued.
     with workspace.market.database.read_transaction() as read:
-        (rebase,) = recorded_rebases(read, (LISTING,))
+        (rebase,) = recorded_rebases(read, workspace.market.path, (LISTING,))
     ex = date(2026, 7, 28)
     assert (rebase.ex_date, rebase.price_factor) == (ex, 0.5)
     known = {v.session_date: v.close for v in raw.bars}

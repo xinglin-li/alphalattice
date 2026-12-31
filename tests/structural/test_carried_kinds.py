@@ -29,6 +29,8 @@ TABLED: Final = {
     "alphalattice.foundation.data_layer.scripts": ("_DEFINITIONS",),
     "alphalattice.foundation.data_layer.upgrade": ("PROGRESS", "INPUT_FACTS"),
     "alphalattice.foundation.data_layer.work_words": ("_DEFINITIONS",),
+    "alphalattice.foundation.market_data_ops.storage.price_basis": ("BASIS",),
+    "alphalattice.foundation.market_data_ops.storage.sector_readings": ("_FORMS",),
     "alphalattice.foundation.market_data_ops.storage.world": ("UNIVERSE_EVENTS",),
 }
 """The modules that register by a variable the kinds of a table of theirs, or a few they name."""

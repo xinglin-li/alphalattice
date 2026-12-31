@@ -63,9 +63,8 @@ CREATE VIEW market_share AS
 SELECT symbol, share AS listing_id, min(first_day) AS first_day, max(last_day) AS last_day FROM market_piece GROUP BY ALL;
 
 CREATE VIEW market_sector AS
-SELECT r.listing_id, r.sector_code AS sector, r.known_asof FROM lake.world.sector r
-WHERE NOT r.retracted AND NOT EXISTS (SELECT 1 FROM lake.world.superseded s WHERE s.table_id = world_table_id('sector') AND s.version_id = r.version_id)
-QUALIFY row_number() OVER (PARTITION BY r.listing_id ORDER BY r.valid_from DESC) = 1;
+SELECT listing_id, sector, known_asof FROM company_sector_latest
+QUALIFY row_number() OVER (PARTITION BY listing_id ORDER BY observed_at DESC) = 1;
 
 -- A provider's definition says what its prices carry (`daily_price_basis`), never guessed from a jump. A later split
 -- changes only unadjusted prices, and only once a price has come in on or after the split. The return spans consecutive

@@ -32,6 +32,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     full_content_proof,
     verified_array_read_scope,
 )
+from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBar
 from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
 from alphalattice.foundation.market_data_ops.storage import world_reads
@@ -592,11 +593,12 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
         return
     market = MarketDataRepository(input_workspace)
     if written == "SPY":  # the reference's refresh, written before its Panel is rebuilt
-        with market.database.connect(read_only=False) as connection:
-            connection.execute(
-                "UPDATE market_reference_current SET revision_hash = revision_hash || '-next' "
-                "WHERE reference_id = 'SPY'"
-            )
+        state = FeatureStateRepository(market.database, market_data=market)
+        reading = state.market_reference()
+        read_at = reading.pop("updated_at") + timedelta(minutes=1)
+        state.upsert_market_reference(
+            **reading | {"revision_hash": reading["revision_hash"] + "-next"}, observed_at=read_at
+        )
     else:
         record = market.readiness.load("us-current-index-research")
         market.readiness.save(
