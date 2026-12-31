@@ -300,6 +300,11 @@ alphalattice --workspace "<dir>" strategy deploy my-idea
 ```
 
 - **Your yes also opens the year that stayed shut, once.** The file is run over it before its first day, and you are shown what it and its list earned there. The result does not take your yes back: it is yours to weigh. To stop this file alone, take the deactivation your answer offers, or run `alphalattice strategy deactivate <package>` with the package it names; without a name the command stops every strategy at work.
+
+Add `--reason "why you stopped it"` to keep your words with the stop. You can
+find them in the Record and see them with the stopped strategy using
+`strategy show --package <package>`.
+If the reason resembles a credential, the strategy still stops and the answer says the words were withheld.
 - **It is a yes to those exact bytes.** An edited file is another strategy: check it, judge it and ask again. The one that ran settles what it decided, under its own name.
 - **The old strategy comes back the same way,** by `strategy deploy` with its name.
 - **It may run beside what runs now.** Answer the question with "beside it", or `--beside true` when an agent relays your yes. Each strategy then keeps its own book and record under the workspace's owner limits, and each starts from cash on paper. A limit holds for each strategy by itself. The new one joins the daily schedule when that is on; to leave it out, say so with your yes (`--off-schedule true`).

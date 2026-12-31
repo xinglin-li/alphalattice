@@ -800,6 +800,11 @@ class PortfolioResearchOperationRequest(ToolInputs):
         if self.experiment_yaml is not None and not isinstance(self.experiment_yaml, str):
             raise LocalApplicationError("research_experiment.yaml_not_text")
         required, allowed = self.field_contract(self.operation)
+        if self.operation == "RESEARCH_STRATEGY_READBACK":
+            if self.strategy_package_id is None:
+                required |= {"task_id"}
+            else:
+                allowed -= {"task_id"}
         supplied = {
             field.name
             for field in fields(self)

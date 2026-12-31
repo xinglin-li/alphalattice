@@ -1588,7 +1588,7 @@ alphalattice strategy days --first-day=2020-01-02 --last-day=2025-06-30
 
 停止正在运行的策略，或指定的策略。其历史仍可读取。是否停用，由你决定。
 
-- 可选：`--person-said`、`<package>`。
+- 可选：`--reason`、`--person-said`、`<package>`。
 
 **示例**
 
@@ -1739,7 +1739,7 @@ alphalattice strategy set-limit --largest-name=0.05
 
 显示策略准备任务，它已准备的内容，以及仍缺少的部分。
 
-- 必填：`--task`。
+- 从以下几组参数中选一组：(`--task`) 或 (`--package`)。
 
 ### strategy watch
 

@@ -312,7 +312,7 @@ PRODUCT_OPERATION_SCHEMA = "ProductOperationObserved"
 Recorded by the Host composition around the actor-neutral operation owner, so the
 caller class is the entry's own statement and never a request field. The payload
 carries references (hashes, ids, operation names), never documents, specs, YAML,
-briefs, assessments or any other user-authored content.
+briefs or assessments. A completed strategy stop may carry the person's reason.
 """
 
 PRODUCT_OPERATION_FIELDS = frozenset(
@@ -333,6 +333,8 @@ PRODUCT_OPERATION_FIELDS = frozenset(
         "subject",
         "next_read",
         "offered_requests",
+        "stopped_strategies",
+        "stop_reason_withheld",
         "latency_milliseconds",
         "request_fields",
         "spans",

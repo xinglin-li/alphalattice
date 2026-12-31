@@ -53,6 +53,14 @@
     "task_id"
    ]
   ],
+  "RESEARCH_STRATEGY_READBACK": [
+   [
+    "task_id"
+   ],
+   [
+    "strategy_package_id"
+   ]
+  ],
   "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": [
    [
     "automation_enabled",
@@ -778,7 +786,7 @@
   "candidate_hash": "The frozen candidate to finalize, by its hash.",
   "candidate_id": "The Alpha candidate a Portfolio draft is built from.",
   "capability": "The installed capability to run, as `plugin list` names it.",
-  "change_reason": "Why the goal changes, kept in its record beside the change.",
+  "change_reason": "The person's reason kept with a goal change or a strategy stop.",
   "changed_from": "The earlier try's id, or a strategy file's name for what it holds now.",
   "citation_entity_id": "The entity whose citation to open.",
   "citation_page": "Which page of the cited source to read, from 1.",
@@ -2670,11 +2678,10 @@
   },
   "RESEARCH_STRATEGY_READBACK": {
    "allowed": [
+    "strategy_package_id",
     "task_id"
    ],
-   "required": [
-    "task_id"
-   ]
+   "required": []
   },
   "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": {
    "allowed": [
@@ -2890,6 +2897,7 @@
   },
   "STRATEGY_DEACTIVATE": {
    "allowed": [
+    "change_reason",
     "person_confirmation",
     "strategy_package_id"
    ],
@@ -4078,7 +4086,7 @@
   "RESEARCH_STRATEGY_INSTALL": "Installs a prepared strategy as non-default research in this workspace; the running service serves its packages at once.",
   "RESEARCH_STRATEGY_PLAN": "Plans a strategy preparation from promoted Alpha and Risk studies; nothing runs.",
   "RESEARCH_STRATEGY_PREPARE": "Prepares the planned strategy's Portfolio inputs from its Alpha and Risk studies, as a Task.",
-  "RESEARCH_STRATEGY_READBACK": "Shows a strategy preparation Task, what it prepared and what is still missing.",
+  "RESEARCH_STRATEGY_READBACK": "Shows a preparation Task or a named strategy's current state and recorded stop reason.",
   "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": "Set --enabled with --packages to schedule updates, or --capital-usd with --package to declare one book's capital for the committee.",
   "RESEARCH_UPDATE_AUTOMATION_READBACK": "Shows whether the daily research update is on, its packages and next due time.",
   "RESEARCH_UPDATE_PLAN": "Plans the stages a running strategy needs through the latest completed session or the close before the trade date given by --date, with --package to name one of several strategies.",
@@ -4104,7 +4112,7 @@
   "STRATEGY_CALIBRATION_READBACK": "Shows a calibration Task, or a strategy's latest, and the Portfolio input it published.",
   "STRATEGY_CALIBRATION_RUN": "Prepares a package's Portfolio input from a calibration plan as a Task, or reuses it.",
   "STRATEGY_DAYS": "Writes what a strategy's file is given on each day of a span to a folder of Parquet files, for your own research; it ends a year before the last session.",
-  "STRATEGY_DEACTIVATE": "Stops the strategy that runs, or the one named; its history stays readable; a person's.",
+  "STRATEGY_DEACTIVATE": "Stops the named or running strategy and records the person's optional reason.",
   "STRATEGY_DEPLOY": "Asks the person one question about putting a strategy to work: what starts, what it takes the place of or, for a judged file, whether it runs beside what runs, from which session and what the daily schedule does; their yes starts it.",
   "STRATEGY_JUDGE": "Judges a checked strategy or model file, or up to thirty versions of a strategy as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.",
   "STRATEGY_LIMITS": "Shows the owner's limits on every strategy's book, with each one's last change, and the strategies that buy nothing because of a fall.",

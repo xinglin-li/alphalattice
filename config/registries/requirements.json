@@ -11717,6 +11717,13 @@
       "lower_layer": "The updates and the calendar are read by the Host's own operations, and the unit layer may not import product_host.composition.",
       "seconds": 1
     },
+    "product_host.workbook_admission_belongs_to_the_data_update": {
+      "description": "A data update checks the supplied workbook before reusing held inputs, records its dated terms for its workspace, and blocks by name if the file is unusable.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The daily shortcut and data stage use the real workspace log, shared catalog and operating-system file access."
+    },
     "product_host.workspace_backup_restores_held_state": {
       "description": "A workspace backup restores the held Tasks, every exported market table's rows and every held file's bytes.",
       "owner": "alphalattice.control.product_host",

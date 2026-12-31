@@ -977,6 +977,9 @@ def _faced(shown: Sequence[tuple[Entry, dict[str, Any]]], page: EntryPage) -> li
 def _title(entry: Entry, page: EntryPage) -> str | None:
     """A day by its own names, its strategy and its session, whoever's goal it ran under, as a page
     names it; any other entry, and one whose update is not known yet, as it was titled."""
+    if entry.source == "strategy_stop":
+        label = entry_word("strategy_stopped", spoken())
+        return f"{label} · {entry.title}" if entry.title else label
     if entry.day is None:
         return entry.title
     package = entry.day.package and strategy_name(entry.day.package, spoken())
@@ -1002,7 +1005,7 @@ def _conclusion(
     """What the entry came to in the words that stand for it: a submission's summary, a day's
     verdict, else what its review concluded, else a file's own word. A day no review was published
     of was not reviewed, once a later one has come to its verdict."""
-    if entry.source == "goal" and entry.state == "done":
+    if entry.source == "strategy_stop" or (entry.source == "goal" and entry.state == "done"):
         return entry.came
     if entry.word is not None:
         return verdict_words(entry.word, language)["words"]

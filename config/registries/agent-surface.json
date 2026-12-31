@@ -69053,6 +69053,444 @@
         ],
         "default": null
       }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.gap": {
+      "required": true,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.status": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/StrategyStandingAnswer.status": {
+      "required": true,
+      "schema": {
+        "enum": [
+          "ACTIVE",
+          "CLOSING",
+          "MOVED",
+          "INACTIVE"
+        ],
+        "type": "string"
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.authority": {
+      "required": true,
+      "schema": {
+        "anyOf": [
+          {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/StrategyStandingAnswer.stopped_at": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "option:strategy deactivate/--reason": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/StrategyStandingAnswer.strategy_package_id": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "option:strategy show/--package": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.error_info": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ErrorInfo"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.task_id": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.next_requests": {
+      "required": true,
+      "schema": {
+        "additionalProperties": true,
+        "type": "object"
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.read_request": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/StrategyStandingAnswer.stop_reason": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/StrategyStandingAnswer.read_request": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/StrategyStandingAnswer.error_info": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ErrorInfo"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.failure_code": {
+      "required": true,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/ResearchStrategyReadbackAnswer.claim": {
+      "required": true,
+      "schema": {
+        "type": "string"
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK/StrategyStandingAnswer.stop_record_id": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:STRATEGY_DEACTIVATE.stop_reason": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
+    },
+    "answer:RESEARCH_STRATEGY_READBACK": {
+      "$defs": {
+        "ErrorInfo": {
+          "additionalProperties": false,
+          "properties": {
+            "category": {
+              "type": "string"
+            },
+            "domain": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "message_id": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "field_violations": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "category",
+            "domain",
+            "reason",
+            "message_id",
+            "message",
+            "field_violations"
+          ],
+          "type": "object"
+        },
+        "ResearchStrategyReadbackAnswer": {
+          "additionalProperties": true,
+          "properties": {
+            "error_info": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ErrorInfo"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "type": "string"
+            },
+            "task_id": {
+              "type": "string"
+            },
+            "failure_code": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "authority": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "gap": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "claim": {
+              "type": "string"
+            },
+            "next_requests": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "read_request": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "status",
+            "task_id",
+            "failure_code",
+            "authority",
+            "gap",
+            "claim",
+            "next_requests"
+          ],
+          "type": "object"
+        },
+        "StrategyStandingAnswer": {
+          "additionalProperties": false,
+          "properties": {
+            "error_info": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ErrorInfo"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "status": {
+              "enum": [
+                "ACTIVE",
+                "CLOSING",
+                "MOVED",
+                "INACTIVE"
+              ],
+              "type": "string"
+            },
+            "strategy_package_id": {
+              "type": "string"
+            },
+            "stop_reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "stop_record_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "stopped_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "read_request": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "status",
+            "strategy_package_id"
+          ],
+          "type": "object"
+        }
+      },
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ResearchStrategyReadbackAnswer"
+        },
+        {
+          "$ref": "#/$defs/StrategyStandingAnswer"
+        }
+      ]
+    },
+    "answer:STRATEGY_DEACTIVATE.stop_reason_withheld": {
+      "required": false,
+      "schema": {
+        "default": null,
+        "type": "boolean"
+      }
+    },
+    "answer:STRATEGY_DEACTIVATE.stop_record_id": {
+      "required": false,
+      "schema": {
+        "default": null,
+        "type": "string"
+      }
+    },
+    "answer:STRATEGY_DEACTIVATE.stop_record_missing": {
+      "required": false,
+      "schema": {
+        "default": null,
+        "type": "boolean"
+      }
     }
   },
   "frozen_at": "802c4cda09d4a91472af21cb944c7be0c7f27509",

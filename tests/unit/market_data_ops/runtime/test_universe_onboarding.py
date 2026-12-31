@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from io import BytesIO
-from zipfile import ZipFile
 
 import pyarrow as pa
 import pytest
@@ -17,6 +16,7 @@ from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import 
     quality_verdicts,
 )
 from alphalattice.foundation.market_data_ops.storage import listing_terms
+from tests._support.hkex_workbooks import write_workbook
 
 TEST_SOURCE = "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py"
 OBSERVED_AT = datetime(2026, 8, 2, tzinfo=UTC)
@@ -219,7 +219,6 @@ def test_the_optional_workbook_keeps_the_date_and_terms_it_supplies(tmp_path, mo
     path = tmp_path / listing_terms.WORKBOOK_FILE
     path.parent.mkdir()
     listings = {"0700.HK": "listed", "0005.HK": "missing"}
-    namespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     kept = []
 
     def keep(workspace, body, digest, names, observed, *, session):
@@ -237,26 +236,7 @@ def test_the_optional_workbook_keeps_the_date_and_terms_it_supplies(tmp_path, mo
     monkeypatch.setattr(listing_terms, "keep_hkex_terms", keep)
     assert read(OBSERVED_AT) is None and not kept
     for at, lot in ((OBSERVED_AT, 100), (OBSERVED_AT + timedelta(days=1), 200)):
-        rows = (
-            (f"Updated as at {at:%d/%m/%Y}",),
-            ("Stock Code", "Category", "Board Lot", "Subject to Stamp Duty", "Trading Currency"),
-            ("00700", "Equity", str(lot), "Y", "HKD"),
-        )
-        with ZipFile(path, "w") as book:
-            sheet = "".join(
-                "<row>"
-                + "".join(
-                    f'<c r="{col}{index}" t="inlineStr"><is><t>{value}</t></is></c>'
-                    for col, value in zip("ABCDE", row, strict=False)
-                )
-                + "</row>"
-                for index, row in enumerate(rows, 1)
-            )
-            book.writestr("xl/sharedStrings.xml", "<sst/>")
-            book.writestr(
-                "xl/worksheets/sheet1.xml",
-                f'<worksheet xmlns="{namespace}"><sheetData>{sheet}</sheetData></worksheet>',
-            )
+        write_workbook(path, at.date(), ("00700", lot, "Y"))
         assert read(at) == at.date()
     assert [lot for lot, _ in kept] == [100, 200]
     assert kept[0][1] != kept[1][1]

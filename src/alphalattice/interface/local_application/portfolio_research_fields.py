@@ -375,7 +375,7 @@ requirements = {
         frozenset({"experiment_plan_hash"}),
         frozenset({"experiment_plan_hash"}),
     ),
-    "RESEARCH_STRATEGY_READBACK": (frozenset({"task_id"}), frozenset({"task_id"})),
+    "RESEARCH_STRATEGY_READBACK": (frozenset(), frozenset({"task_id", "strategy_package_id"})),
     "RESEARCH_STRATEGY_INSTALL": (frozenset({"task_id"}), frozenset({"task_id"})),
     "MODEL_TRAINING_INPUT_PREPARE": (
         frozenset({"experiment_plan_hash"}),
@@ -568,7 +568,7 @@ requirements = {
             }
         ),
     ),
-    "STRATEGY_DEACTIVATE": (frozenset(), frozenset({"strategy_package_id"})),
+    "STRATEGY_DEACTIVATE": (frozenset(), frozenset({"strategy_package_id", "change_reason"})),
     "STRATEGY_REPRODUCE": (frozenset({"strategy_trial"}),) * 2,
     "STRATEGY_WATCH": (frozenset(), frozenset({"strategy_package_id"})),
     "STRATEGY_LIMITS": (frozenset(), frozenset()),

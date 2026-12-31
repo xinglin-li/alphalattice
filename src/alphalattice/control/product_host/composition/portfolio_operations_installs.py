@@ -314,7 +314,9 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
             )
         if request.operation == "STRATEGY_DEACTIVATE":
             try:
-                return self.activations.deactivate(request.strategy_package_id)
+                return self.activations.deactivate(
+                    request.strategy_package_id, reason=request.change_reason
+                )
             except GateBusy:
                 raise  # The dispatcher keeps the holder and offers the submitted request.
             except MemoryError:

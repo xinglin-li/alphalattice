@@ -1118,6 +1118,24 @@ class FilingSentencesAnswer(_Answer):
     """The open goal this request counted toward."""
 
 
+class StrategyStandingAnswer(_Answer):
+    """A named strategy's current activation and the reason of its latest stop, if given."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, use_attribute_docstrings=True)
+    status: Literal["ACTIVE", "CLOSING", "MOVED", "INACTIVE"]
+    """Whether the strategy runs forward, is closing, moved, or is inactive."""
+    strategy_package_id: str
+    """The package named in the request."""
+    stop_reason: str | None = None
+    """The person's words when they last stopped the inactive strategy and gave a reason."""
+    stop_record_id: str | None = None
+    """The completed stop's record, when it kept a reason."""
+    stopped_at: str | None = None
+    """The stop record's timestamp."""
+    read_request: dict[str, Any] | None = None
+    """The whole selection that a saved CLI answer can read again."""
+
+
 class StrategyDaysAnswer(_Answer):
     """The folder a span of strategy days was written to."""
 
@@ -1824,6 +1842,12 @@ def _declared_answers() -> dict[str, type[BaseModel]]:
         operation: _declared(operation, row, contract["purposes"][operation])
         for operation, row in rows.items()
     }
+    models["RESEARCH_STRATEGY_READBACK"] = create_model(
+        "StrategyReadbackForms",
+        __base__=RootModel,
+        __doc__="A preparation Task or the activation standing of a named strategy.",
+        root=(models["RESEARCH_STRATEGY_READBACK"] | StrategyStandingAnswer, ...),
+    )
     models["STRATEGY_ACTIVATE"] = create_model(
         "StrategyActivateForms",
         __base__=RootModel,

@@ -123,6 +123,7 @@ def running_file(
     listings: Mapping[str, str],
     source_hash: str,
     now: datetime,
+    workspace_id: str | None = None,
     learned: Learnt | None = None,
     ranks_across: bool = False,
 ) -> PortfolioFileCheckpoint:
@@ -138,6 +139,7 @@ def running_file(
             names by hand besides.
         source_hash: The version of the workspace's list they come from.
         now: The moment it is put to run.
+        workspace_id: The workspace whose own workbook supplies terms for the opening.
         learned: What a file that learns ended its run with (`keep_learned`).
         ranks_across: Whether it was judged with its names ranked across the whole list it names.
 
@@ -164,7 +166,7 @@ def running_file(
         if last.paper is None:
             raise ValueError("portfolio_update.file_opening_invalid")
         terms = listing_terms_history(
-            {symbols[name]: name for name in axis}, world_reads.cutoff(now)
+            {symbols[name]: name for name in axis}, world_reads.cutoff(now), workspace=workspace_id
         )
         day = now.astimezone(venue.zone).date()
         paper = HeldPaper(

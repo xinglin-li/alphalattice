@@ -35,7 +35,7 @@ from alphalattice.foundation.data_layer.history_work_facts import CONCLUDED
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.project import GOAL_WORDS, QUESTION
 
-type EntrySource = Literal["goal", "day", "file", "set"]
+type EntrySource = Literal["goal", "day", "file", "set", "strategy_stop"]
 type EntryKind = Literal["research", "backtest", "factor", "day"]
 type Holds = Callable[[str | None, bool], bool]
 """Whether a list holds a goal, by its title and whether anything was done under it: an update of a
@@ -123,7 +123,19 @@ _ENTRIES: Final = (
     " coalesce(n.ended_seq, max(s.seq, ifnull(max(t.state_seq), 0)))"
     " FROM event s JOIN named n ON n.set_id = s.subject_id"
     " LEFT JOIN trial t ON t.trial_id = n.trial_id"
-    f" WHERE s.type = '{SET_ENTERED}' GROUP BY s.seq)"
+    f" WHERE s.type = '{SET_ENTERED}' GROUP BY s.seq"
+    " UNION ALL SELECT 'strategy_stop', 'research', 0, s.event_id, s.workspace_id,"
+    " (SELECT group_concat(value, ', ') FROM json_each(s.attrs, '$.stopped_strategies')),"
+    " 'completed', s.seq, s.seq, NULL, NULL, s.seq"
+    " FROM event s LEFT JOIN event_text r ON r.seq = s.seq"
+    " WHERE (?2 IS NULL OR s.workspace_id = ?2)"
+    " AND s.type = 'product.operation' AND s.phase = 'completed'"
+    " AND json_extract(s.attrs, '$.operation') = 'STRATEGY_DEACTIVATE'"
+    " AND json_extract(s.attrs, '$.status') = 'DEACTIVATED'"
+    " AND json_type(s.attrs, '$.stopped_strategies') = 'array'"
+    " AND (json_extract(s.attrs, '$.stop_reason_withheld') = 1"
+    " OR CASE WHEN json_extract(s.attrs, '$.observation.in_text')"
+    " THEN json_extract(r.text, '$.text') ELSE r.text END IS NOT NULL))"
 )
 """Each entry of the store, what it was, and the event of its own that moved it last: every goal
 the reader's list holds, a day's update asked for under neither a goal nor another Task, and a file
@@ -242,7 +254,9 @@ _PAGE: Final = (
     " 'state', p.state,"
     " 'opened_us', opened.occurred_us, 'ended_us', ended.occurred_us,"
     " 'outcome', CASE p.source WHEN 'goal' THEN json_extract(ended.attrs, '$.outcome') END,"
-    " 'came', CASE WHEN ?8 AND p.source = 'goal' THEN came.text END,"
+    " 'came', CASE WHEN ?8 THEN CASE p.source WHEN 'goal' THEN came.text"
+    " WHEN 'strategy_stop' THEN CASE WHEN json_extract(ended.attrs, '$.observation.in_text')"
+    " THEN json_extract(came.text, '$.text') ELSE came.text END END END,"
     " 'word', CASE p.source WHEN 'day' THEN (SELECT json(d.attrs) FROM event d"
     f" WHERE d.type = '{CONCLUDED}' AND d.subject_id = p.subject_id"
     " ORDER BY d.seq DESC LIMIT 1) END,"

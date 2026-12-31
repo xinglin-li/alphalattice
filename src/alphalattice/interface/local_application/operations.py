@@ -1187,7 +1187,7 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STRATEGY_DEACTIVATE": Command(
         "strategy",
         "deactivate",
-        "Stops the strategy that runs, or the one named; its history stays readable; a person's.",
+        "Stops the named or running strategy and records the person's optional reason.",
         "strategy_package_id",
     ),
     "RESEARCH_STRATEGY_INSTALL": Command(
@@ -1210,7 +1210,7 @@ GRAMMAR: Final[dict[str, Command]] = {
     "RESEARCH_STRATEGY_READBACK": Command(
         "strategy",
         "show",
-        "Shows a strategy preparation Task, what it prepared and what is still missing.",
+        "Shows a preparation Task or a named strategy's current state and recorded stop reason.",
         effect="reads",
     ),
     "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": Command(
@@ -2027,6 +2027,7 @@ sends several requests (`first-use prepare`, `review continue`, `committee wait`
 
 
 ALTERNATIVES: Final[dict[str, tuple[tuple[str, ...], ...]]] = {
+    "RESEARCH_STRATEGY_READBACK": (("task_id",), ("strategy_package_id",)),
     # The plan reads one declaration, its YAML text or its object, and refuses both or none
     # (`research_experiment.one_document_required`).
     "REFLECTION_READ": (("goal_id",), ("road_id",), ("task_id",)),

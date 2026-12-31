@@ -197,6 +197,21 @@ def test_a_correlated_read_follows_its_run_schema_and_whole_handle(kept) -> None
     held = _draft(7, "run-1", "TaskControlTransition", (), {"subject": key})
     with pytest.raises(DataError, match="credential"):
         trace_record(held, NOW, {}, activity.workspace_id)
+    legacy = history.finish(
+        None,
+        "product.operation",
+        {
+            "operation": "STRATEGY_DEACTIVATE",
+            "caller": "HUMAN",
+            "status": "DEACTIVATED",
+            "subject": {"strategy_package_id": "legacy-package"},
+        },
+        failed=False,
+        workspace=activity.workspace_id,
+    )
+    stop = reads.strategy_stop("legacy-package")
+    assert stop is not None and stop.record_id == legacy and stop.reason is None
+    assert reads.strategy_stop_reasons(("legacy-package",)) == {}
 
 
 @pytest.mark.proves("observation_runtime.history_reads_answer_exactly_or_refuse")

@@ -1,0 +1,139 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:63994a8ee9e16bcc7bcce05edbf7ce09fab14dd08d15ba5bef705d792e9af94b",
+   "successor": "blake3:fada84b228a030c691fe04d837005a836de1ad732a4678889a6a2f2863631734",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:ad630eed625659520d153dacb0c81c8c2cb08a096416553de89b187c21829e58",
+   "successor": "blake3:e5d2a6eae7425725310132b82f666c14ff910ea16ddec0a57000bb9a671f22e9",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:ad630eed625659520d153dacb0c81c8c2cb08a096416553de89b187c21829e58",
+   "successor": "blake3:e5d2a6eae7425725310132b82f666c14ff910ea16ddec0a57000bb9a671f22e9",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:f77b8af784a5889ca87a54d6174c0577bb226594aaa4507ef42efd4a0d2043a0",
+   "successor": "blake3:691d0a3aadd85e3934c4082e477aaacedc95a3fb590883de9242080759d78b79",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:002ba6232e3b426b6411739accef1b12fe43091f2ca9c2c9ed1c0b531900970f",
+   "successor": "blake3:d8ca503b96d3e31852dd35505287864e74fbf3e669401e48c1cf26a80462e105",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:f660ae6a31a63d13f43befb4381a8a13288c3fc3f0ee5187caa7aff96bd0c926",
+   "successor": "blake3:19010e62739faf8506ab5b0b32045b7f5bdaa45404f8b70259a322a25fab0998",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:452521fa7448b1eaf258b121fe11400c7e10e376aa401474e1560d248cf1dd0c",
+   "successor": "blake3:17137f499f76440c586cdc457528d39991dd305ea1cff5d092199e5edca7bcdd",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:c6e9fb7c74f835259b556e4a41892c336c453679a23fde786617e3b08554f1cd",
+   "successor": "blake3:cffcef4726cf32dbce34435fbebe33fbdb7cff74a974285fee24954ff0c90c4f",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:d7ef6013e1e1d1dc61db08f5f47aa792f25f28608712c7ebd4f47c5d18a9beb6",
+   "successor": "blake3:2ea587f6537512afd3877626ca2292469569ca24652500f35430508a96539136",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:f3fb4ca47013658e7830d23aee98731505d492081d719b3e468cc3c0d1e4b803",
+   "successor": "blake3:1fe060d7cd6c2550e595fb099a0daed762b4641c8e64007c809b916d1dddd7e8",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:99231a4653af0ac0e5982861d715781b30b752cef5c17c7bc8ff1710b084fb5a",
+   "successor": "blake3:bd5965b77f9efe0c2931d29e64769da7f2694d9af10dbd198f4418151650db50",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:491070cf526089aba1a91800bfdc9e81fb3a2dd2d3db722c8bb01660dad69054",
+   "successor": "blake3:289d3ff900d0b6b7b92e5a94efbcda2b685b597f33e73102ddec3f5edf81a5a1",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:bfdbdb3606e577b384e3b60218ed5d3b4b9cb05e0bb3177c3742e133744eb72c",
+   "successor": "blake3:2033976944f4d427fe53e4f33df3c2b21fecee1ab4ec061b965823ec0785b30c",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:8c124d9cd40de5775b440e29ec9f364e9a636cfd05a8cff8df01392d2e08f34e",
+   "successor": "blake3:71c7e4dd5384d319c6fc6451065eadf8c11b22dffc88dc9e9d66cfe2cc09ee9c",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:da8b902f1baf128dd1fd8dfeab0a7f08e422c51e575228d6a647258c2dd92378",
+   "successor": "blake3:7777703d153d56a0d2a0d12a78a072b22a09e31420af66851679c91b70a41d4b",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:d48b91ba412607003b690429071c3fb026919d31248d27c2788b7a2e4e387252",
+   "successor": "blake3:2a57dc785e031d9b90b284865f3b85abe2eac4d555fc945fbd45f6d04a3ce4ad",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:c6aa6fb0ebdf4a03cdafa1fd42a8c7575f74cf3e2416d27eb6ab81be6b0ba8ec",
+   "successor": "blake3:4d66f74f44f251f0c3054777c0b49bfa7a7e25fbd8bb40a9437c94a1e4e9ed8c",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:1d4af86bd60ec84acd05efa86f9655b6cbd98e4b157d50b316ffa862ccee237c",
+   "successor": "blake3:05206e7ef86d29c89ffb4a5a6620d84777cbd25a537f503acf687f20774bba8e",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:0b533e8959d98a0c64a326849b50b722bd1c7a1e26516975981e21570ce5620e",
+   "successor": "blake3:ea0ac11e503c6b4c399121c5a29260815721a178849ccae3bf94705754b5fc4a",
+   "change": "Use Hong Kong board lots and local settlement days",
+   "reason": "The exchange's workbook a person supplies belongs to that workspace, an older one never takes the place of a newer, and a refusal names the file"
+  }
+ ]
+}

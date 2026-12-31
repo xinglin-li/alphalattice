@@ -1920,6 +1920,24 @@ class LineAtClose(NamedTuple):
     active: PortfolioObservedSettlement | None
     events: tuple[PortfolioObservedSettlement, ...]
     left: tuple[LeftHolding, ...]
+    workbook_coverage: WorkbookCoverage | None
+
+
+def _workbook_at_close(
+    observed: LocalQAMarketSnapshot,
+    checkpoint: RunningBook,
+    prior_checkpoint: RunningBook,
+    previous: PortfolioUpdatePublication | None,
+    fill_day: date | None,
+) -> WorkbookCoverage | None:
+    """Use the entry's own names, or keep the disclosure of the entry whose outcome we read."""
+    if market(observed.venue).listing_terms is None:
+        return None
+    if fill_day is None and previous is not None and previous.active_entry is not None:
+        return previous.workbook_coverage
+    book = prior_checkpoint if fill_day is not None else checkpoint
+    names = dict(zip(book.ordered_listing_ids, book.listing_labels, strict=True))
+    return workbook_coverage(observed.listing_terms, names, fill_day or observed.through)
 
 
 def line_at_close(
@@ -1954,16 +1972,17 @@ def line_at_close(
     prior_market = market_on_axis(observed, prior_checkpoint.ordered_listing_ids)
     events: list[PortfolioObservedSettlement] = []
     left: tuple[LeftHolding, ...] = ()
+    fill_day = None
     if active is not None and active.entry.schedule.holding_end_session <= observed.through:
         events.append(settle_outcome(active, prior_market))
         active = None
     if pending is not None and pending.schedule.entry_session <= observed.through:
-        session = pending.schedule.entry_session
-        frozen = do_not_trade if session == observed.through else frozenset()
+        fill_day = pending.schedule.entry_session
+        frozen = do_not_trade if fill_day == observed.through else frozenset()
         leaving = {
             listing: day
             for listing, day in _leaving(
-                prior_market, _last_closes(prior_market, session), session
+                prior_market, _last_closes(prior_market, fill_day), fill_day
             ).items()
             if listing not in frozen
         }
@@ -2013,7 +2032,8 @@ def line_at_close(
                 ),
             }
         )
-    return LineAtClose(book, pending, active, tuple(events), left)
+    workbook = _workbook_at_close(observed, checkpoint, prior_checkpoint, previous, fill_day)
+    return LineAtClose(book, pending, active, tuple(events), left, workbook)
 
 
 def first_undecided(checkpoint: RunningBook, previous: PortfolioUpdatePublication | None) -> date:
@@ -2049,7 +2069,7 @@ def advance_decision_state(
     otherwise. `rules` is what the owner's limits are for a day decided here.
     `do_not_trade` carries the positions set aside for this session.
     """
-    book, pending, active, events, left = line or line_at_close(
+    book, pending, active, events, left, workbook = line or line_at_close(
         checkpoint=checkpoint,
         previous=previous,
         observed=observed,
@@ -2098,12 +2118,5 @@ def advance_decision_state(
         ),
         left_holdings=left,
         provisional_session=provisional_session,
-        workbook_coverage=(
-            workbook_coverage(
-                observed.listing_terms,
-                dict(zip(checkpoint.ordered_listing_ids, checkpoint.listing_labels, strict=True)),
-            )
-            if market(observed.venue).listing_terms is not None
-            else None
-        ),
+        workbook_coverage=workbook,
     )

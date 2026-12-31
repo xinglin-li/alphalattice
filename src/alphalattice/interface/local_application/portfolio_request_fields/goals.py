@@ -110,7 +110,7 @@ class RequestFields(RequestFieldModel):
     """The open next step this goal takes up, by the name `record show` gives it: the last eight
     characters of that work's id and the step's letter, as in 3f9a21bc-a."""
     change_reason: str | None = None
-    """Why the goal changes, kept in its record beside the change."""
+    """The person's reason kept with a goal change or a strategy stop."""
     opening_asks: bool | None = Field(default=None, strict=True)
     """true asks for a first use's opening questions to put to the person now; granted once."""
     page_size: int | None = Field(default=None, ge=1, le=50, strict=True)

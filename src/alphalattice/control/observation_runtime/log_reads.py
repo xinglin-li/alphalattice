@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime, timedelta
 from itertools import chain
-from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, Protocol
 
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.kernel.config import AGENT_HOSTS
@@ -65,6 +65,9 @@ INDEXED: Final = (
     "operation",
     "caller",
     "phase",
+    "status",
+    "stopped_strategies",
+    "stop_reason_withheld",
     *(GENAI[key] for key in GENAI_IDS),
 )
 SUBJECT_INDEXED: Final = ("native_session_id", "agent_session", "agent_vendor", "role")
@@ -303,6 +306,12 @@ def payload_of(event_type: str, attributes: Mapping[str, Any], text: str | None)
     text; any other event's attributes as they are. The `observation` attribute is set aside."""
     payload = {key: value for key, value in attributes.items() if key != "observation"}
     if event_type != telemetry.EVENT_AGENT_ACTIVITY:
+        if (
+            event_type == telemetry.SPAN_PRODUCT_OPERATION
+            and "stopped_strategies" in payload
+            and text
+        ):
+            payload["stop_reason"] = text
         return payload
     subject = dict(payload.pop("subject", None) or {})
     counts = {key: payload.pop(GENAI[key], None) for key in GENAI if key not in GENAI_IDS}
@@ -318,6 +327,15 @@ def agent_event(source_id: str, source_sequence: int) -> str:
     """The subject id of an agent's event: its producer's source and sequence, which a replay
     repeats."""
     return f"{source_id}#{source_sequence}"
+
+
+class StrategyStop(NamedTuple):
+    """The existing workspace event that stopped a strategy."""
+
+    occurred_at: datetime
+    record_id: str
+    reason: str | None
+    reason_withheld: bool = False
 
 
 class LogObservations:
@@ -456,28 +474,72 @@ class LogObservations:
         rows = self._events(f"{where} ORDER BY seq DESC LIMIT ?", (*args, limit + 1), scoped=False)
         return self._page("TAIL", head, list(reversed(rows[:limit])), len(rows) > limit)
 
-    def strategy_stop(self, package: str, after: datetime) -> datetime | None:
-        """The first recorded stop of this strategy or of all strategies after its start."""
+    def strategy_stop(self, package: str, after: datetime | None = None) -> StrategyStop | None:
+        """The latest stop, or the first since the caller's particular start."""
+        order = "seq DESC" if after is None else "occurred_us, seq"
         rows = self._rows(
-            """SELECT occurred_us FROM event
+            f"""SELECT occurred_us, event_id,
+                json_type(attrs, '$.stopped_strategies'),
+                json_extract(attrs, '$.observation.in_text'),
+                (SELECT text FROM event_text WHERE event_text.seq = event.seq),
+                json_extract(attrs, '$.stop_reason_withheld')
+            FROM event
             WHERE workspace_id = ? AND type = 'product.operation' AND phase = 'completed'
               AND occurred_us >= ?
               AND json_extract(attrs, '$.operation') = 'STRATEGY_DEACTIVATE'
               AND json_extract(attrs, '$.status') = 'DEACTIVATED'
               AND (
-                  json_extract(attrs, '$.subject.strategy_package_id') = ?
-                  OR (
-                      json_type(attrs, '$.request_fields') = 'array'
-                      AND NOT EXISTS (
-                          SELECT 1 FROM json_each(event.attrs, '$.request_fields')
-                          WHERE value = 'strategy_package_id'
+                  EXISTS (
+                      SELECT 1 FROM json_each(event.attrs, '$.stopped_strategies') WHERE value = ?
+                  ) OR (
+                      json_type(attrs, '$.stopped_strategies') IS NULL AND (
+                          json_extract(attrs, '$.subject.strategy_package_id') = ?
+                          OR (
+                              json_type(attrs, '$.request_fields') = 'array'
+                              AND NOT EXISTS (
+                                  SELECT 1 FROM json_each(event.attrs, '$.request_fields')
+                                  WHERE value = 'strategy_package_id'
+                              )
+                          )
                       )
                   )
               )
-            ORDER BY occurred_us, seq LIMIT 1""",
-            (self._workspace, int(after.timestamp() * 1_000_000), package),
+            ORDER BY {order} LIMIT 1""",
+            (
+                self._workspace,
+                0 if after is None else int(after.timestamp() * 1_000_000),
+                package,
+                package,
+            ),
         )
-        return None if not rows else datetime.fromtimestamp(rows[0][0] / 1_000_000, UTC)
+        if not rows:
+            return None
+        occurred, record, current, in_text, text, withheld = rows[0]
+        reason = (json.loads(text)["text"] if in_text else text) if current else None
+        return StrategyStop(
+            datetime.fromtimestamp(occurred / 1_000_000, UTC), record, reason, bool(withheld)
+        )
+
+    def strategy_stop_reasons(self, packages: Sequence[str]) -> dict[str, str]:
+        """Project the reasons of the latest stops for the requested strategies in one read."""
+        if not packages:
+            return {}
+        rows = self._rows(
+            """WITH stops AS (
+                SELECT p.value AS package, max(e.seq) AS seq
+                FROM event e, json_each(e.attrs, '$.stopped_strategies') p
+                WHERE e.workspace_id = ? AND e.type = 'product.operation' AND e.phase = 'completed'
+                  AND json_extract(e.attrs, '$.operation') = 'STRATEGY_DEACTIVATE'
+                  AND json_extract(e.attrs, '$.status') = 'DEACTIVATED'
+                  AND p.value IN (SELECT value FROM json_each(?))
+                GROUP BY p.value
+            )
+            SELECT stops.package, CASE WHEN json_extract(e.attrs, '$.observation.in_text')
+                THEN json_extract(r.text, '$.text') ELSE r.text END
+            FROM stops JOIN event e USING (seq) JOIN event_text r USING (seq)""",
+            (self._workspace, json.dumps(packages)),
+        )
+        return {package: reason for package, reason in rows if reason is not None}
 
     def read(self, observation_id: str) -> ObservationRecord:
         """One observation by its id, the id of the event that keeps it.

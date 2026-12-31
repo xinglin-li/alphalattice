@@ -67,7 +67,7 @@ from alphalattice.foundation.market_data_ops.returns.execution import (
     admitted_open_to_open_simple_returns,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
-from alphalattice.foundation.market_data_ops.storage import coverage
+from alphalattice.foundation.market_data_ops.storage import coverage, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.listing_terms import listing_terms_history
 from alphalattice.foundation.market_data_ops.storage.market_moments import markets_at
@@ -397,7 +397,9 @@ def read_list_market(
         named_at = markets_at(store.path, [known_us], scope, through, through)
         symbols = {} if named_at is None else named_at[0].symbols
         by_symbol = {symbols.get(name, name): name for name in scope}
-        terms = listing_terms_history(by_symbol, known_us)
+        terms = listing_terms_history(
+            by_symbol, known_us, workspace=world_reads.workspace(store.path)
+        )
         lots = {name: terms[symbol] for symbol, name in by_symbol.items() if symbol in terms}
     loaded = list_market(
         universe=universe,

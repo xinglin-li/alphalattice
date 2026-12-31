@@ -67,6 +67,7 @@ from alphalattice.control.task_control.runner import MEMORY_ALLOCATION_REFUSED
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.causal_outcomes.execution.contracts import CausalExecutionSchedulePoint
 from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
+from alphalattice.foundation.data_layer.admit import text_secret
 from alphalattice.foundation.market_data_ops.runtime.refresh import (
     MAXIMUM_AUTOMATIC_CATCH_UP_GAP_DAYS,
 )
@@ -1903,12 +1904,15 @@ class StrategyActivation:
         finally:
             seconds[name] = round(time.monotonic() - started, 3)
 
-    def deactivate(self, package_id: str | None = None) -> dict[str, object]:
+    def deactivate(
+        self, package_id: str | None = None, *, reason: str | None = None
+    ) -> dict[str, object]:
         """Stop a strategy running forward: remove its three bindings; its history stays.
 
         Args:
             package_id: The active installed package, or None for whatever runs. One another
                 strategy replaced no longer runs, and still settles what it decided.
+            reason: The person's words to keep with a completed stop.
 
         Returns:
             What stopped and the new manifest's identity, with `detail` once nothing runs.
@@ -1940,13 +1944,24 @@ class StrategyActivation:
 
             _, updated = update_research_workspace_manifest(self.workspace, unbind, gate=self.gate)
             self.hold(updated)
-        return {
+        answer: dict[str, object] = {
             "status": "DEACTIVATED",
             "strategy_package_id": stopped[0],
             "stopped": list(stopped),
             "workspace_manifest_hash": updated.manifest_hash,
-            **({} if self.running() else {"detail": worded("strategy_activation.nothing_runs")}),
         }
+        details: list[str | None] = []
+        if reason and reason.strip():
+            if text_secret(reason):
+                answer["stop_reason_withheld"] = True
+                details.append(worded("strategy_activation.stop_reason_withheld"))
+            else:
+                answer["stop_reason"] = reason
+        if not self.running():
+            details.append(worded("strategy_activation.nothing_runs"))
+        if detail := " ".join(line for line in details if line):
+            answer["detail"] = detail
+        return answer
 
     def _state(self, package_id: str) -> dict[str, object]:
         """Whether a package runs forward, from which book and through when.

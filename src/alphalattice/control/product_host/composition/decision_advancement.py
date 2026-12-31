@@ -2169,7 +2169,9 @@ class DecisionAdvancementApplication:
             self.data.verify_step(plan.data_plan, DATA_STAGES[0], result.evidence)
             return self._commit(plan, stage, (), plan.data_plan.content_hash)
         if stage == STAGES[1]:
-            if self.data.historical_inputs_cover(plan.data_plan):
+            if self.data.historical_inputs_cover(plan.data_plan) and not self.data.workbook_pending(
+                plan.data_plan
+            ):
                 if (
                     read_workspace_inputs(self.session.workspace, plan.data_plan.binding)
                     != plan.data_plan.before

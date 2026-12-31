@@ -12247,6 +12247,30 @@
     "meaning": "Every package this request stopped."
    },
    {
+    "name": "stop_reason",
+    "kind": "string|null",
+    "required": false,
+    "meaning": "The person's original words when they gave a reason that the stop record kept."
+   },
+   {
+    "name": "stop_reason_withheld",
+    "kind": "boolean",
+    "required": false,
+    "meaning": "The strategy stopped and the history did not keep the words that resembled a credential."
+   },
+   {
+    "name": "stop_record_id",
+    "kind": "string",
+    "required": false,
+    "meaning": "The completed stop record when a reason was given, even if its words were withheld."
+   },
+   {
+    "name": "stop_record_missing",
+    "kind": "boolean",
+    "required": false,
+    "meaning": "The strategy stopped, but its completed operation record could not be saved."
+   },
+   {
     "name": "detail",
     "kind": "string",
     "required": false,

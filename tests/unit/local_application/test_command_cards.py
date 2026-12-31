@@ -218,6 +218,9 @@ def test_the_example_that_sets_a_limit_sets_the_one_asked_for() -> None:
 def test_a_call_once_refused_passes_or_its_answer_holds_one_that_does(tmp_path: Path) -> None:
     """Forty-one calls that agents wrote and were refused. The one that names no command is told
     of the commands on the same object. No answer repeats what the person said or says their yes."""
+    assert command_cards.refused_form("strategy show", {"view": "full"}) == (
+        command_cards.refused_form("strategy show", {})
+    )
     passed, answered = [], []
     for at, ((name, given), told) in enumerate(zip(ASKED, TOLD, strict=True), 1):
         if name not in tool_lines.names():

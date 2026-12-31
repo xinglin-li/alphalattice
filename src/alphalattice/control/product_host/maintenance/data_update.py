@@ -170,8 +170,10 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 )
 from alphalattice.foundation.market_data_ops.storage.listing_markets import own_market
 from alphalattice.foundation.market_data_ops.storage.listing_terms import (
+    WorkbookRefused,
     keep_workspace_hkex_terms,
     listing_terms_history,
+    workspace_hkex_terms_pending,
 )
 from alphalattice.foundation.market_data_ops.storage.world import market_of
 from alphalattice.foundation.research_foundation.contracts import (
@@ -561,7 +563,9 @@ def _read_strategy_market_inputs(
         if value is not None and value in cycle.effect_receipts:
             feature_hash, feature_through = value, cycle.request.target_market_session
     terms = listing_terms_history(
-        {item.provider_symbol: item.listing_id for item in manifest.listings}, world_reads.LATEST
+        {item.provider_symbol: item.listing_id for item in manifest.listings},
+        world_reads.LATEST,
+        workspace=workspace,
     )
     data_through = market.manifest_raw_through(manifest)
     last_workbook = min((rows[-1].refreshed_session for rows in terms.values()), default=None)
@@ -1178,6 +1182,26 @@ class WorkspaceDataUpdateApplication:
             and plan.request.candidate_recheck is None
             and plan.change is None
         )
+
+    def workbook_pending(self, plan: WorkspaceDataUpdatePlan) -> bool:
+        """Whether reusing held inputs would skip the workspace's supplied workbook."""
+        venue = MARKETS.get(plan.binding.market_profile_id)
+        if venue is None or venue.listing_terms is None:
+            return False
+        manifest = MarketDataRepository(self.session.workspace).load_universe_manifest_revision(
+            plan.before.manifest_revision
+        )
+        try:
+            pending: bool = workspace_hkex_terms_pending(
+                self.session.workspace,
+                self.manifest.workspace_id,
+                {one.provider_symbol: one.listing_id for one in manifest.listings},
+                observed_at=self.clock(),
+            )
+        except WorkbookRefused:
+            # The data stage reports the file's refusal through its blocked result.
+            return True
+        return pending
 
     @property
     def _provider_requires_network(self) -> bool:
@@ -2882,7 +2906,20 @@ class WorkspaceDataUpdateApplication:
             else MarketDataRepository(self.session.workspace).writing()
         )
         with scope, update:
-            return self._step(plan, stage, cancelled, bound_to, diagnose, rule_task)
+            try:
+                return self._step(plan, stage, cancelled, bound_to, diagnose, rule_task)
+            except WorkbookRefused as error:
+                return StageExecutionResult(
+                    StageDisposition.BLOCKED,
+                    failure_code=error.failure.code,
+                    failure_cause=StageFailureCause.from_facts(
+                        {
+                            "exception_type": type(error).__name__,
+                            "step": stage,
+                            "detail": error.failure.message,
+                        }
+                    ),
+                )
 
     def _step(
         self,

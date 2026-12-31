@@ -387,6 +387,13 @@ def test_every_step_is_a_call_wherever_it_stands() -> None:
     assert all(intent.get("next_requests") is None for intent in told["intents"])
     inner = told["part"]["rows"][0]["activation"]["next_requests"]["stop"]
     assert _sent(inner) == ("strategy deactivate", {"strategy_package_id": "A"})
+    reason = "\u6362\u624b\u8d85\u8fc7\u7ea6\u5b9a\u4e0a\u9650"
+    stopped = as_call(LINE + f'strategy deactivate A --reason "{reason}"', Door())
+    assert stopped is not None
+    assert _sent(stopped) == (
+        "strategy deactivate",
+        {"strategy_package_id": "A", "change_reason": reason},
+    )
 
 
 @pytest.mark.proves("local_application.a_next_step_is_the_call_that_takes_it")

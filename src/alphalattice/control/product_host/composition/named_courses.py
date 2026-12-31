@@ -824,7 +824,7 @@ def _at_work(
             checkpoint = records.checkpoint(newest["checkpoint_hash"])
             if (since := started_at(checkpoint)) is not None:
                 at = LogObservations(*opened).strategy_stop(package, since)
-                stopped = None if at is None else at.astimezone().date()
+                stopped = None if at is None else at.occurred_at.astimezone().date()
 
     producer = newest.get("producer_kind")
     reader: BookReadback | None = None

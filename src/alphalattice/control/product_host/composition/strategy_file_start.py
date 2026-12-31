@@ -378,6 +378,7 @@ def start_file(
             listings=written_names(written, market, listed) | _names(listed),
             source_hash=listed.revision_sha256,
             now=now,
+            workspace_id=world_reads.workspace(market.path),
             learned=None if learned is None else LEARNT.validate_python(learned),
             ranks_across=across,
         )

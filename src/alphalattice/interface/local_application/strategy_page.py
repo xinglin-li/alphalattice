@@ -120,6 +120,7 @@ class Strategy:
     until: str = ""
     rule: Mapping[str, Any] | None = None
     tables: Sequence[str] = ()
+    stop_reason: str | None = None
 
 
 def strategy_page(strategies: Sequence[Strategy], language: Language) -> dict[str, Any]:
@@ -455,6 +456,8 @@ def _read(one: Strategy, language: Language) -> list[dict[str, str]]:
     if one.left_out:
         said["left_out"] = _word("held", language, n=one.left_out)
     said |= {"began": one.began, "until": one.until}
+    if one.stop_reason:
+        said["stop_reason"] = one.stop_reason
     if one.priced is not None:
         said["priced"] = f"{one.priced['share']:.1%}"
         missing = (company["ticker"] for company in one.priced["without"])

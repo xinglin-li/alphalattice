@@ -2298,9 +2298,9 @@ alphalattice strategy days --first-day=2020-01-02 --last-day=2025-06-30
 
 Stops a strategy that is at work; its history stays readable.
 
-Stops the strategy that runs, or the one named; its history stays readable; a person's.
+Stops the named or running strategy and records the person's optional reason.
 
-- Optional `--person-said`, `<id>`.
+- Optional `--reason`, `--person-said`, `<id>`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
@@ -2528,9 +2528,9 @@ alphalattice strategy set-limit --largest-name=0.05
 
 ### strategy show
 
-Shows a strategy preparation Task, what it prepared and what is still missing.
+Shows a preparation Task or a named strategy's current state and recorded stop reason.
 
-- Required `--task`.
+- Supply one set of arguments (`--task`) or (`--package`).
 
 - `--trial` — Read the fit settings for a judged strategy's trial.
 - `--output` — Save the owner's full answer, in --format; --from reads it.

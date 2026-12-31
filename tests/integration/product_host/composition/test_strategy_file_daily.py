@@ -1398,13 +1398,16 @@ def _where() -> tuple[Any, Path, str]:
 
 
 @pytest.mark.proves("product_host.daily_names_the_workbook_execution_basis")
-@pytest.mark.parametrize("supplied", ["none", "complete", "missing", "newer"])
+@pytest.mark.parametrize(
+    "supplied", ["none", "complete", "missing", "newer", "catchup-missing", "catchup-complete"]
+)
 def test_daily_publication_names_the_workbook_basis(supplied):
     from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
     from alphalattice.foundation.market_data_ops.storage.listing_terms import HeldListingTerms
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
         advance_decision_state,
     )
+    from alphalattice.investment.portfolio_strategy_lab.application.lot_execution import one_lot
     from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
         render_decision_update,
     )
@@ -1418,6 +1421,22 @@ def test_daily_publication_names_the_workbook_basis(supplied):
     n = build_numerical()
     snapshot = snapshot_for(n, n.first)
     old, now = snapshot.through - timedelta(days=2), snapshot.through - timedelta(days=1)
+    previous, prepared = None, prepared_for(n, n.first)
+    entry_day = None
+    if supplied.startswith("catchup"):
+        previous = advance_decision_state(
+            checkpoint=n.checkpoint,
+            previous=None,
+            prepared=prepared,
+            observed=snapshot,
+            plan_hash=HASH,
+            published_at=datetime.combine(snapshot.through, time(23), tzinfo=UTC),
+        )
+        assert previous.pending_proposal is not None
+        entry_day = previous.pending_proposal.schedule.entry_session
+        snapshot = snapshot_for(n, n.sessions.index(entry_day) + 1)
+        old, now = entry_day - timedelta(days=1), snapshot.through
+        prepared = None
     first_file = HeldListingTerms(100, True, old, old, HASH, old)
     missing = HeldListingTerms(None, None, now, now, HASH, now)
     names = snapshot.ordered_listing_ids
@@ -1426,27 +1445,152 @@ def test_daily_publication_names_the_workbook_basis(supplied):
         terms[names[0]] = (missing,)
     elif supplied == "newer":
         terms[names[0]] += (missing,)
+    elif supplied == "catchup-missing":
+        terms[names[0]] = (
+            HeldListingTerms(None, None, old, old, HASH, old),
+            HeldListingTerms(200, False, now, now, HASH, now),
+        )
+    elif supplied == "catchup-complete":
+        terms[names[0]] += (missing,)
     fields = {key: getattr(snapshot, key) for key in type(snapshot).model_fields}
     observed = LocalQAMarketSnapshot.create(**(fields | {"venue": "XHKG", "listing_terms": terms}))
     value = advance_decision_state(
         checkpoint=n.checkpoint,
-        previous=None,
-        prepared=prepared_for(n, n.first),
+        previous=previous,
+        prepared=prepared,
         observed=observed,
         plan_hash=HASH,
         published_at=datetime.combine(snapshot.through, time(23), tzinfo=UTC),
     )
+    if entry_day is not None:
+        [entry] = [event for event in value.events if event.phase == "ENTRY_SETTLED"]
+        assert entry.entry.schedule.entry_session == entry_day < observed.through
+        assert one_lot(terms[names[0]], entry_day).shares == (
+            1 if supplied == "catchup-missing" else 100
+        )
+    prefix = (value,) if previous is None else (previous, value)
     answer = PortfolioUpdateApplication.publication_body(
-        SimpleNamespace(), n.checkpoint, value, (value,), task_id=UUID(int=1)
+        SimpleNamespace(), n.checkpoint, value, prefix, task_id=UUID(int=1)
     )
-    page = render_decision_update(n.checkpoint, (value,), sector_exclusions=None)
-    if supplied == "complete":
+    page = render_decision_update(n.checkpoint, prefix, sector_exclusions=None)
+    if supplied in {"complete", "catchup-complete"}:
         assert value.workbook_coverage is None
         assert "workbook_terms_notice" not in answer
     else:
         assert value.workbook_coverage is not None
-        assert value.workbook_coverage.published == (None if supplied == "none" else now)
+        expected = {"none": None, "catchup-missing": old}
+        assert value.workbook_coverage.published == expected.get(supplied, now)
         assert n.checkpoint.listing_labels[0] in value.workbook_coverage.missing
         notice = answer["workbook_terms_notice"]
         assert set(notice) == {"en", "zh-CN"} and all(words in page for words in notice.values())
         assert all(word in notice["en"] for word in ("single shares", "stamp duty"))
+
+
+@pytest.mark.proves("product_host.daily_names_the_workbook_execution_basis")
+@pytest.mark.parametrize("case", ["catchup-list-change", "outcome-only"])
+def test_daily_workbook_notice_follows_the_settled_fill(case):
+    """A catch-up fill and a later outcome report the workbook and names the entry used."""
+    from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
+    from alphalattice.foundation.market_data_ops.storage.listing_terms import HeldListingTerms
+    from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+        advance_decision_state,
+        line_at_close,
+        transition_decision_checkpoint,
+    )
+    from alphalattice.investment.portfolio_strategy_lab.application.lot_execution import one_lot
+    from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
+        render_decision_update,
+    )
+    from tests.portfolio_strategy_lab.synthetic_numerical import (
+        HASH,
+        build_numerical,
+        prepared_for,
+        snapshot_for,
+    )
+
+    n = build_numerical()
+    prior = n.checkpoint
+    names = dict(zip(prior.ordered_listing_ids, prior.listing_labels, strict=True))
+    removed = prior.ordered_listing_ids[0]
+    proposal = advance_decision_state(
+        checkpoint=prior,
+        previous=None,
+        prepared=prepared_for(n, n.first),
+        observed=snapshot_for(n, n.first),
+        plan_hash=HASH,
+        published_at=datetime.combine(n.sessions[n.first], time(23), tzinfo=UTC),
+    )
+    assert proposal.pending_proposal is not None
+    entry = proposal.pending_proposal.schedule.entry_session
+    index = n.sessions.index(entry)
+    workbook_day = entry - timedelta(days=1)
+    seen = n.sessions[index + 1]
+    held = HeldListingTerms(100, False, workbook_day, workbook_day, HASH, workbook_day)
+    later = HeldListingTerms(200, False, seen, seen, HASH, seen)
+    original = {key: (held,) for key in names}
+    original[removed] = (held._replace(board_lot=None, stamp_duty=None),)
+    assert one_lot(original[removed], entry) == (1, True)
+
+    def publish(checkpoint, previous, at, terms):
+        snapshot = snapshot_for(n, at)
+        bars = snapshot.bars
+        if checkpoint != prior:
+            bars += tuple(
+                replace(bar, listing_id="zz-new") for bar in bars if bar.listing_id == removed
+            )
+        fields = {name: getattr(snapshot, name) for name in type(snapshot).model_fields}
+        fields.update(
+            bars=tuple(sorted(bars, key=lambda bar: (bar.session_date, bar.listing_id))),
+            ordered_listing_ids=checkpoint.ordered_listing_ids,
+            venue="XHKG",
+            listing_terms=terms,
+        )
+        observed = LocalQAMarketSnapshot.create(**fields)
+        line = line_at_close(
+            checkpoint=checkpoint, previous=previous, observed=observed, previous_checkpoint=prior
+        )
+        return advance_decision_state(
+            checkpoint=checkpoint,
+            previous=previous,
+            prepared=None,
+            observed=observed,
+            plan_hash=HASH,
+            published_at=datetime.combine(observed.through, time(23), tzinfo=UTC),
+            line=line,
+        )
+
+    checkpoint = prior
+    prefix = (proposal,)
+    phase = "OUTCOME_SETTLED"
+    if case == "catchup-list-change":
+        retained = {key: name for key, name in names.items() if key != removed}
+        checkpoint = transition_decision_checkpoint(
+            prior, candidate_labels=retained | {"zz-new": "NEW ON THE LIST"}, source_hash=HASH
+        )
+        terms = original | {"zz-new": (later._replace(board_lot=None),)}
+        value = publish(checkpoint, proposal, index + 1, terms)
+        phase = "ENTRY_SETTLED"
+    else:
+        filled = publish(prior, proposal, index, original)
+        assert filled.active_entry is not None
+        through = n.sessions.index(filled.active_entry.entry.schedule.holding_end_session)
+        value = publish(
+            prior, filled, through, {key: (*rows, later) for key, rows in original.items()}
+        )
+        assert all(event.phase != "ENTRY_SETTLED" for event in value.events)
+        prefix += (filled,)
+    [event] = [event for event in value.events if event.phase == phase]
+    assert event.entry.schedule.entry_session == entry < value.observed_through
+    assert value.workbook_coverage is not None
+    assert (value.workbook_coverage.published, value.workbook_coverage.missing) == (
+        workbook_day,
+        (names[removed],),
+    )
+    prefix += (value,)
+    answer = PortfolioUpdateApplication.publication_body(
+        SimpleNamespace(), checkpoint, value, prefix, task_id=UUID(int=1)
+    )
+    page = render_decision_update(checkpoint, prefix, sector_exclusions=None)
+    notice = answer["workbook_terms_notice"]
+    assert set(notice) == {"en", "zh-CN"}
+    assert all(names[removed] in text and text in page for text in notice.values())

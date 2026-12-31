@@ -29,7 +29,7 @@ from alphalattice.foundation.causal_outcomes.execution.contracts import (
 )
 from alphalattice.foundation.data_layer.list_updates import LATEST, undated
 from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
-from alphalattice.foundation.market_data_ops.storage.listing_terms import HeldListingTerms
+from alphalattice.foundation.market_data_ops.storage.listing_terms import HeldListingTerms, terms_on
 from alphalattice.foundation.market_data_ops.storage.world_reads import SettlementCalendar
 from alphalattice.markets import Market, market
 
@@ -50,11 +50,7 @@ def one_lot(terms: LotSchedule | None, day: date) -> ListingLot:
     """Use the recorded lot and duty, or trade single taxable shares where terms are absent."""
     if isinstance(terms, ListingLot):
         return terms
-    entry = (
-        next((row for row in reversed(terms) if row.workbook_on <= day), terms[0])
-        if terms
-        else None
-    )
+    entry = terms_on(terms, day)
     if entry is None or entry.board_lot is None:
         return ListingLot(1, True)
     return ListingLot(entry.board_lot, entry.stamp_duty is not False)

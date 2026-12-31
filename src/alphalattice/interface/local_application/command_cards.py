@@ -355,10 +355,11 @@ def refused_form(name: str, given: Mapping[str, Any] | None = None) -> dict[str,
     name = replacement
     if given is None:
         return {"card": card}
-    fields = tool_lines.settled(name, given)
+    asked = {key: value for key, value in given.items() if key not in _HOW_IT_PRINTS}
+    fields = tool_lines.settled(name, asked)
     faults = _faults(name, fields)
     named = list(dict.fromkeys(".".join(map(str, path)) for path in faults))
-    right = _set_right(name, fields, faults) if faults and given else None
+    right = _set_right(name, fields, faults) if faults and asked else None
     return {
         "card": card,
         **({"fields": [one[:100] for one in named[:16]]} if named else {}),

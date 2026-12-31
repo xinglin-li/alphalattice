@@ -795,17 +795,20 @@ class WorkspaceActivity:
                 for definition in definitions
             ]
 
-    def returned(self, span: OperationSpan, body: Mapping[str, Any]) -> None:
+    def returned(self, span: OperationSpan, body: Mapping[str, Any]) -> str | None:
         """Record an operation return with safe status, references and next-read metadata.
 
-        Recording failures are isolated from the operation result.
+        Return the event id when kept, or None if the observer could not keep it.
 
         Args:
             span: Exact entered operation span.
             body: Owner-supplied operation response.
         """
 
+        event_id: str | None = None
+
         def record() -> None:
+            nonlocal event_id
             subject = {**span.subject, **safe_references(returned_subject(body))}
             # Question enrichment must not erase the ordinary RETURNED row.
             self._isolated(lambda: self._record_person_questions(span, body, subject))
@@ -851,7 +854,16 @@ class WorkspaceActivity:
                 )
                 if linked is None:
                     subject["conversation_observation_id"] = conversation["observation_id"]
-            self._record_operation(
+            stopped = body.get("stopped")
+            if not (
+                span.operation == "STRATEGY_DEACTIVATE"
+                and span.caller == "HUMAN"
+                and body.get("status") == "DEACTIVATED"
+                and isinstance(stopped, list)
+            ):
+                stopped = None
+            reason = body.get("stop_reason") if stopped is not None else None
+            event_id = self._record_operation(
                 span,
                 phase="RETURNED",
                 status=safe_enum_token(returned_status(body)),
@@ -861,6 +873,10 @@ class WorkspaceActivity:
                 subject=subject,
                 read=next_read(span.operation, body),
                 offered_requests=body.get("next_requests") or {},
+                stopped_strategies=stopped,
+                stop_reason_withheld=stopped is not None
+                and body.get("stop_reason_withheld") is True,
+                text=reason if isinstance(reason, str) else None,
                 spans=span.spans,
             )
 
@@ -869,6 +885,7 @@ class WorkspaceActivity:
         task_id = returned_task_id(body)
         if task_id is not None:
             self._wake_changed(task_id)
+        return event_id
 
     def failed(self, span: OperationSpan, error: BaseException) -> None:
         """Record a bounded safe operation failure while withholding arbitrary detail.
@@ -953,8 +970,11 @@ class WorkspaceActivity:
         subject: dict[str, Any] | None = None,
         read: dict[str, str] | None = None,
         offered_requests: Mapping[str, Any] | None = None,
+        stopped_strategies: list[str] | None = None,
+        stop_reason_withheld: bool = False,
+        text: str | None = None,
         spans: list[dict[str, Any]] | None = None,
-    ) -> None:
+    ) -> str | None:
         payload: dict[str, Any] = {
             "operation": span.operation,
             "caller": span.caller,
@@ -979,6 +999,10 @@ class WorkspaceActivity:
             payload["next_read"] = read
         if spans:
             payload["spans"] = spans
+        if stopped_strategies is not None:
+            payload["stopped_strategies"] = stopped_strategies
+        if stop_reason_withheld:
+            payload["stop_reason_withheld"] = True
         if offered_requests is not None:
             payload["offered_requests"] = sorted(
                 name
@@ -992,7 +1016,7 @@ class WorkspaceActivity:
         if task_id is not None:
             run_id = task_run_id(task_id)
             correlations.update({task_id, run_id})
-        self._append(
+        return self._append(
             schema_kind=PRODUCT_OPERATION_SCHEMA,
             source_kind=OPERATION_SOURCE_KIND,
             source_id=self.source_id,
@@ -1001,6 +1025,7 @@ class WorkspaceActivity:
             task_id=task_id,
             run_id=run_id,
             correlation_ids=tuple(sorted(correlations)),
+            text=text,
         )
 
     # -------------------------------------------------------- command return
@@ -1895,11 +1920,12 @@ class WorkspaceActivity:
         run_id: str | None,
         correlation_ids: tuple[str, ...],
         stage_id: str | None = None,
-    ) -> None:
-        """Allocate this source's next sequence and append; failure only degrades."""
+        text: str | None = None,
+    ) -> str | None:
+        """Append the next observation and return its id when the log kept it."""
         if self._reads is None:
             self._note_failure("activity.storage_unavailable", None)
-            return
+            return None
         with self._lock:
             key = (source_kind, source_id)
             sequence = self._sequences.get(key, -1) + 1
@@ -1920,19 +1946,22 @@ class WorkspaceActivity:
                 stage_id=stage_id,
                 correlation_ids=correlation_ids,
             )
-            self._keep(draft)
+            _, kept = self._keep(draft, text=text)
         except ObservationStorageError as error:
             self._note_failure(error.failure_code, type(error).__name__)
-            return
+            return None
         except ValueError as error:
             self._note_failure(
                 safe_failure_code(str(error)) or "activity.observation_not_admitted",
                 type(error).__name__,
             )
-            return
+            return None
         self._note_append()
+        return kept.observation_id
 
-    def _keep(self, draft: ObservationDraft) -> tuple[str, ObservationRecord]:
+    def _keep(
+        self, draft: ObservationDraft, *, text: str | None = None
+    ) -> tuple[str, ObservationRecord]:
         """Validate a draft and write it into the Host's history once.
 
         Returns:
@@ -1964,7 +1993,9 @@ class WorkspaceActivity:
                         raise ValueError("observation.source_sequence_collision")
                     return "REUSED_EXACT", existing
             try:
-                event_id = trace_record(kept, observed_at, self._operation_spans, self.workspace_id)
+                event_id = trace_record(
+                    kept, observed_at, self._operation_spans, self.workspace_id, text=text
+                )
             except ObservationStorageError:
                 raise
             except Exception as error:  # the history did not keep it: never counted as kept
@@ -2187,7 +2218,12 @@ def record_of(kept: ObservationDraft, observed_at: datetime, event_id: str) -> O
 
 
 def trace_record(
-    kept: ObservationDraft, observed_at: datetime, spans: dict[str, Any], workspace: str
+    kept: ObservationDraft,
+    observed_at: datetime,
+    spans: dict[str, Any],
+    workspace: str,
+    *,
+    text: str | None = None,
 ) -> str | None:
     """Write a kept record into the Host's history in `workspace` as one event: its payload as the
     event's attributes and its own fields (`OWN`) with `observed_at` as the `observation`
@@ -2204,7 +2240,7 @@ def trace_record(
     if kind == PRODUCT_OPERATION_SCHEMA:
         ref, (attributes, text) = (
             str(payload["operation_ref"]),
-            bounded(payload | observation, None),
+            bounded(payload | observation, text),
         )
         if payload["phase"] == "REQUESTED":
             step = history.begin(

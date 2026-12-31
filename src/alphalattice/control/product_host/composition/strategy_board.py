@@ -18,6 +18,7 @@ from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
 from alphalattice.capabilities.portfolio_backtesting.metrics import (
     evaluate_net_simple_return_path,
 )
+from alphalattice.control.observation_runtime.log_reads import LogObservations
 from alphalattice.control.product_host.composition import strategy_documents
 from alphalattice.control.product_host.composition.day_facts import result_beside_index
 from alphalattice.control.product_host.composition.local_web_query import _optional
@@ -51,6 +52,7 @@ from alphalattice.control.task_control.strategy_authoring import example
 from alphalattice.foundation.data_layer.history_file_research import files_of
 from alphalattice.foundation.data_layer.history_file_results import StandingResult, file_result
 from alphalattice.foundation.data_layer.history_file_tries import ledger
+from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.person_report import Language
@@ -148,16 +150,20 @@ def standing_strategies(operations: _PortfolioOperationsCore) -> tuple[list[Stra
     other = "trial" if manifest is not None and manifest.purpose == "TRYOUT" else "saved"
     held, lost = _held(operations)
     spans, unread = _at_work(operations, rows)
+    inactive = tuple(sorted({one.package for one in held if one.package} - set(running) - stopping))
+    opened = opened_log() if inactive else None
+    reasons = {} if opened is None else LogObservations(*opened).strategy_stop_reasons(inactive)
     strategies = [
         replace(
             one,
             **spans.get(one.package, {}),
+            stop_reason=reasons.get(one.package),
             state="in_use"
             if one.package in running
             else "stopping"
             if one.package in stopping
             else "stopped"
-            if one.named
+            if one.named or one.package in reasons
             else other,
         )
         for one in sorted(held, key=lambda one: one.saved, reverse=True)

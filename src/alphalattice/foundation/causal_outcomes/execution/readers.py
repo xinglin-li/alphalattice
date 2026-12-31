@@ -194,7 +194,9 @@ def read_local_qa_market_snapshot(
     if of is not None and of.listing_terms is not None:
         scoped = store.listing_scope(manifest, listing_ids=listing_ids)
         by_name = {listing.provider_symbol: listing.listing_id for listing in scoped}
-        history = listing_terms_history(by_name, world_reads.cutoff(observed_at))
+        history = listing_terms_history(
+            by_name, world_reads.cutoff(observed_at), workspace=world_reads.workspace(store.path)
+        )
         terms = {by_name[name]: rows for name, rows in history.items()}
     return LocalQAMarketSnapshot.create(
         source_hash=manifest.revision_sha256,

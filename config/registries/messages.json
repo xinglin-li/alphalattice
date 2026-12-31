@@ -10636,6 +10636,8 @@
     "report.strategy.read.left_out": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Companies left out", "zh-CN": "剔除公司"}},
     "report.strategy.read.began": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "In use since", "zh-CN": "启用日期"}},
     "report.strategy.read.until": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Runs until", "zh-CN": "可运行至"}},
+    "report.strategy.read.stop_reason": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Reason for stopping", "zh-CN": "停用原因"}},
+    "report.entry.strategy_stopped": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Stopped strategy", "zh-CN": "已停用策略"}},
     "report.strategy.shut": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "All prices after {day}", "zh-CN": "{day} 之后的行情"}},
     "report.strategy.picked": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "the top {n}", "zh-CN": "得分前 {n} 名"}},
     "report.strategy.left": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "out of the top {n}", "zh-CN": "跌出前 {n} 名"}},
@@ -11895,6 +11897,8 @@
         "zh-CN": "取代 {name}"
       }
     },
+    "strategy_activation.stop_reason_withheld": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "The strategy stopped. Its reason was not kept because it resembled a credential.", "zh-CN": "策略已停用。原因看起来包含凭据，因此未保存。"}},
+    "strategy_activation.stop_record_missing": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "The strategy stopped. Its completed stop record could not be saved.", "zh-CN": "策略已停用。停用记录未能保存。"}},
     "strategy_activation.nothing_runs": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",

@@ -132,6 +132,7 @@ CARRIED: Final[Mapping[str, str]] = {
     "sector.deferred": _HERE,
     "sector.joined": _HERE,
     "prices.basis": _HERE,
+    "listing_workbook.read": _HERE,
     "agent.activity": f"{_HERE} AND e.event_id IN (SELECT id FROM cited)",
     "maintenance.admitted": _HERE,
     "maintenance.moved": _HERE,
