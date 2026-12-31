@@ -71,7 +71,7 @@ def test_a_ranking_of_two_and_a_half_errors_is_better_first_and_luck_once_ten_we
     said = read(0.03, then=1, now=10)
 
     assert (said["word"], said["word_today"]) == ("better", "cannot be told from luck")
-    assert said["in_words"] == [
+    assert said["in_words"][1:] == [
         "On 2,247 days from 2017-01-03 to 2025-11-20 its scores were set against what each name"
         " earned over the next 21 sessions.",
         "They ranked it by 0.030 on average, where 0 is no order and 1 a perfect one: as the first"
@@ -98,6 +98,60 @@ def test_a_ranking_of_two_and_a_half_errors_is_better_first_and_luck_once_ten_we
     assert said["files_tried"] == {"when_judged": 1, "now": 10, "counted_since": "2025-12-19"}
 
 
+AHEAD = {"names": 35, "above_the_rest": 0.0042, "error": 0.002}
+
+
+def ranked(before: float, since: float) -> dict[str, Any]:
+    """Nine years of days whose scores ranked by one number until 2022 and by another from then."""
+    first, rng = date(2017, 1, 2), np.random.default_rng(7)
+    days = [first + timedelta(days=n) for n in range(9 * 364) if n % 7 < 5]
+    values = [
+        (before if day.year < 2022 else since) + drawn
+        for day, drawn in zip(days, rng.normal(0, 0.05, len(days)), strict=True)
+    ]
+    sessions = [day.isoformat() for day in days]
+    return {"daily": {"sessions": sessions, "ranking": values, "first_names": []}}
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_models_scorecard_says_what_its_ranking_means")
+@pytest.mark.parametrize(
+    ("mean", "tried", "kept", "said"),
+    [
+        pytest.param(0.03, 1, ranked(0.03, 0.03), ["better"], id="better"),
+        pytest.param(0.03, 1, ranked(0.05, -0.01), ["better", "until"], id="a-ranking-that-ended"),
+        pytest.param(
+            0.03, 1, {"first_names": KEPT["first_names"]}, ["better", "first_less"], id="first-less"
+        ),
+        pytest.param(0.03, 10, {}, ["luck"], id="as-luck-is"),
+        pytest.param(-0.01, 1, {}, ["no_better"], id="nothing"),
+        pytest.param(-0.05, 1, {}, ["worse"], id="the-wrong-way"),
+        pytest.param(
+            0.03, 1, {"scores_without_a_return": 12}, ["better", "unpriced"], id="names-that-left"
+        ),
+    ],
+)
+def test_a_models_first_sentence_is_the_verdict_and_what_weighs_on_it_follows(
+    mean: float, tried: int, kept: dict[str, Any], said: list[str]
+) -> None:
+    """Asked by their keys, in their order, before any figure."""
+    heard: list[str] = []
+
+    def say(key: str, **_slots: object) -> str:
+        heard.append(key)
+        return key
+
+    card = read_scorecard(
+        KEPT | {"first_names": AHEAD} | kept,
+        StandingResult("blake3:a", mean, 0.012, 1, tried, DAY, Chance(0.4, True, 0.36, None)),
+        KeptShut(date(2026, 12, 21), exported=False, opened=None),
+        Since(date(2025, 12, 19), 200),
+        say=say,
+    )
+
+    assert [key.removeprefix("model_") for key in heard if key.startswith("model_")] == said
+    assert card["in_words"][: len(said)] == [f"model_{key}" for key in said]
+
+
 @pytest.mark.proves("portfolio_strategy_lab.a_models_scorecard_says_what_its_ranking_means")
 def test_a_model_that_looks_far_ahead_needs_a_longer_span_before_its_ranking_has_a_word() -> None:
     """Runs of 84 sessions are trusted over four of them and never under two years: at 503 days
@@ -106,7 +160,7 @@ def test_a_model_that_looks_far_ahead_needs_a_longer_span_before_its_ranking_has
 
     assert said["word"] == "the span is too short to tell"
     assert (said["ranking"], said["sessions_missing"]) == ({"mean": 0.3}, 1)
-    assert said["word"] in said["in_words"][1]
+    assert said["word"] in said["in_words"][2]
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_models_scorecard_says_what_its_ranking_means")
@@ -124,7 +178,7 @@ def test_a_model_read_on_todays_members_is_never_better() -> None:
 
     assert (said["word"], "only" in said) == ("cannot be told on this list", False)
     assert said["ranking"] == read(0.03, then=1, now=1)["ranking"]
-    assert said["in_words"][1].endswith(f"it needed 0.020, and they have that. {UNTOLD_SAID}")
+    assert said["in_words"][2].endswith(f"it needed 0.020, and they have that. {UNTOLD_SAID}")
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_models_scorecard_says_what_its_ranking_means")

@@ -833,7 +833,8 @@ def _file(
     scorecard = host.judge_task.answer(entry["id"], standing, language=language)
     lines = [untold_in(line, language) for line in scorecard["in_words"]]
     scorecard, failed = scorecard | {"in_words": lines}, scorecard.get("failed")
-    said: dict[str, Any] = {"conclusion": " ".join(lines[:2]), "found": lines[2:]}
+    # Its verdict, what it earned, and why the verdict stands.
+    said: dict[str, Any] = {"conclusion": " ".join(lines[:3]), "found": lines[3:]}
     if failed is not None:
         said |= {"reason": failed["what"]}
         said["stopped"] = entry["stopped"] | {"why": failed["what"], "go_on": failed["change"]}

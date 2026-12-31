@@ -18,7 +18,8 @@ from alphalattice.capabilities.domain_contracts.runtime_resources import (
 from alphalattice.capabilities.knowledge import library_guides
 from alphalattice.capabilities.knowledge.known import entry_told, known_entries, known_sources
 from alphalattice.capabilities.knowledge.methods import methods
-from alphalattice.capabilities.knowledge.pages import SAID, page_sections, section_at
+from alphalattice.capabilities.knowledge.needs import needs as needs_of
+from alphalattice.capabilities.knowledge.pages import SAID, named, page_sections, section_at
 from alphalattice.evidence.alternative_evidence.sources.reported_figures import RULE
 from alphalattice.foundation.feature_engine.catalog.papers import factor_formulas
 from alphalattice.interface.local_application import command_cards, search_docs, tool_lines
@@ -44,7 +45,8 @@ REFUSAL_CODES = tuple(runtime_json(REFUSAL_WORDS_RESOURCE))
 TASKS, GRAPHS = search_docs.shapes(), search_docs.graphs()
 """The installed declarations, read once as the module loads: no case reads a file."""
 ENTRIES, SOURCES, SHIPPED = known_entries(), known_sources(), tuple(factor_formulas())
-METHODS, USED = methods(), method_uses()
+METHODS, USED, NEEDS = methods(), method_uses(), needs_of()
+named("")  # the names the pages go by
 WORDS = [word for group in glossary().groups for word in group.words.values()]
 SOURCE_ROWS = {language: source_reference.source_rows(language) for language in ("en", "zh")}
 SOURCE_FILES = {
@@ -55,6 +57,11 @@ SOURCE_FILES = {
 SHELF = search_docs.shelf()
 DATA_ASK = search_docs.requests()["commands"]["data ask"]
 CARDS = {name: command_cards.with_a_call(name) or {} for name in COMMANDS}
+
+
+def _room(entry: Any) -> int:
+    """The room of an answer that opens with this entry."""
+    return search_docs.SETTLES_BYTES if entry.enough else search_docs.ANSWER_BYTES
 
 
 def _printed(body: dict[str, Any]) -> int:
@@ -248,7 +255,7 @@ def test_an_answer_keeps_its_room_in_the_form_it_is_sent() -> None:
     long = [own[0], own[1] | {"lesson": "成本" * 99}]
     told = _told("a wish", *wishes, learned=long, sent=sent)
     assert sent(told) <= search_docs.ANSWER_BYTES
-    assert told["learned_here"] == long[:1] and told["more"] == ["study run", "e1"]
+    assert told["learned_here"] == long[:1] and told["more"] == ["e1"]
 
 
 @pytest.mark.proves("local_application.a_lookup_says_what_a_command_needs")
@@ -614,8 +621,14 @@ def test_an_entry_is_opened_by_its_name_and_advises_commands_that_exist() -> Non
     for name, entry in ENTRIES.items():
         told = _told(f"open {name}", ("command", "study run"))
         assert told["found"][0]["knowledge"] == name
-        assert len(json.dumps(told, ensure_ascii=False).encode()) <= search_docs.ANSWER_BYTES, name
+        assert len(json.dumps(told, ensure_ascii=False).encode()) <= _room(entry), name
         assert {*entry.use} <= COMMANDS.keys(), name
+        if entry.call is not None:  # a call of a command it advises, by fields that command has
+            assert entry.call.command in entry.use, name
+            assert not tool_lines.unknown_fields(entry.call.command, entry.call.fields), name
+            assert told["found"][0]["call"] == command_cards.sent_as(
+                entry.call.command, entry.call.fields
+            )
     for factor in SHIPPED:
         for asked in (f"is {factor} any good", f"{factor}好用吗"):
             (entry, *_) = _told(asked, ("command", "study run"))["found"]
@@ -777,7 +790,7 @@ def test_an_entry_is_told_whole_where_a_front_escapes_chinese() -> None:
         told = _told(f"打开 {name}", sent=sent)
         (one,) = told["found"]
         assert one["sources"] or one["measured"], name
-        assert sent(told) <= search_docs.ANSWER_BYTES and "more" not in told, name
+        assert sent(told) <= _room(entry) and "more" not in told, name
         languages.add("zh" if one["claim"] == entry.claim.zh else "en")
     assert languages == {"zh", "en"}
     for name, entry in ENTRIES.items():
@@ -1162,3 +1175,60 @@ def test_a_search_reads_what_is_declared_once_and_not_for_every_command(
         built.cache_clear()
     search_docs.answer("How far did it fall from its high?", needs)
     assert len(looked) < 25 < len(COMMANDS)
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+@pytest.mark.parametrize("by_meaning", [True, False])
+@pytest.mark.parametrize(
+    ("over", "nearest", "leads"), [(-0.05, 0, False), (0.05, 0, True), (0.05, 1, False)]
+)
+def test_an_entry_leads_where_somebody_asks_who_has_to_judge_it(
+    by_meaning: bool, over: float, nearest: int, leads: bool
+) -> None:
+    """Past the bar it is told before the command the search had first, with what to do; below it,
+    or nearer to what is said of a look-up, the command stays first. The bar is higher where no
+    model reads the sentence."""
+    bar = search_docs.JUDGES if by_meaning else search_docs.JUDGES_BY_WORDS
+    judged = [("trap/best-of-many", ""), ("", "trap/best-of-many")][nearest]
+    paged = search_docs.PageSearch(_Paged(bar + over), (), (), judged=judged)
+    first = _told("is it real", ("command", "study run"), pages=paged, by_meaning=by_meaning)
+    lead = first["found"][0]
+    assert (lead.get("knowledge") == "trap/best-of-many") is leads
+    if leads:
+        assert lead["instead"] and lead["call"]["run"]["command"] == "strategy check"
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+@pytest.mark.parametrize(
+    ("asked", "leads"),
+    [
+        ("survivorship bias", "trap/only-the-survivors"),
+        ("point in time fundamentals", "trap/looking-ahead"),
+        ("multiple testing correction", "trap/best-of-many"),
+        ("\u5e78\u5b58\u8005\u504f\u5dee", "trap/only-the-survivors"),
+        ("set the start date to 2018 and run the whole of it again", None),
+        ("\u505a\u4e00\u4e2a\u663e\u8457\u6027\u68c0\u9a8c", None),
+    ],
+)
+def test_a_few_words_that_hold_a_pages_name_open_it(asked: str, leads: str | None) -> None:
+    """Keywords as an agent writes them; a sentence that only speaks of the thing opens none."""
+    first = _told(asked, ("command", "study run"))["found"][0]
+    assert first.get("knowledge") == leads
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+@pytest.mark.parametrize("name", [*NEEDS], ids=str)
+def test_a_whole_question_is_told_what_it_needs_in_one_answer(name: str) -> None:
+    """In either language every fact stands in the first thing told, with a call its command takes
+    as it is sent, in the room of a command asked for by its name; the command nearest to the
+    sentence keeps a line of its own behind it."""
+    paged = search_docs.PageSearch(_Paged(1.0), (), (), judged=(name,))
+    for asked in ("is it any good", "\u8fd9\u4e2a\u600e\u4e48\u6837"):
+        told = _told(asked, ("command", "study run"), pages=paged, sent=_printed)
+        assert _printed(told) <= search_docs.SETTLES_BYTES
+        facts = needs_of()[name].facts
+        assert len(told["found"][0]["needs_to_know"]) == len(facts), asked
+        assert any("commands" in one for one in told["found"][1:]), "the command is only a name"
+    for fact in facts:
+        if fact.call is not None:
+            assert not tool_lines.unknown_fields(fact.call.command, fact.call.fields), fact.know.en

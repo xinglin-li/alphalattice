@@ -13,9 +13,11 @@ It answers:
 - Where might Apple trade tomorrow?
 - How much could Nvidia move over the next month?
 - Were the ranges you gave me last month right?
+- What range might the price stay in over the coming week?
 - 苹果明天大概什么价位？
 - 英伟达下个月会波动多大？
 - 你上个月说的波动，估得准吗？
+- 未来一周价格大致会落在什么区间？
 <!-- /use -->
 
 ## What its answer means

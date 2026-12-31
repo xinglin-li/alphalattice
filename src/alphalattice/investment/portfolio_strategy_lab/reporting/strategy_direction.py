@@ -163,7 +163,7 @@ def _rests(scorecard: Mapping[str, Any], found: Lead, then: Word, adds: Adds | N
         first, second = sorted(year for _, year in each[:2])
         counted = {"led": led, "of": len(each)}
         causes.append(Cause("years", best, {**counted, "first": first, "second": second}))
-    beta, given = _market(np.asarray(daily["strategy"]), np.asarray(daily["list"]))
+    beta, given = market_part(np.asarray(daily["strategy"]), np.asarray(daily["list"]))
     given *= annual
     if beta > 1 and lead - given <= 0:
         falling = annual * _in_falling_months(daily["sessions"], ahead, np.asarray(daily["list"]))
@@ -185,7 +185,7 @@ def _a_year(scorecard: Mapping[str, Any]) -> float:
     return float(scorecard.get("annual_sessions", TRADING_SESSIONS_PER_YEAR))
 
 
-def _market(ours: np.ndarray, listed: np.ndarray) -> tuple[float, float]:
+def market_part(ours: np.ndarray, listed: np.ndarray) -> tuple[float, float]:
     """How much more or less a book moves than its list, and what of its lead a session that alone
     would have given: its beta above one, on what the list earned."""
     spread = float(np.var(listed))
@@ -264,4 +264,12 @@ def _shown(name: str, value: float | int | str, points: Callable[[float], str]) 
     return str(value)
 
 
-__all__ = ["TRIES", "Cause", "HighestLead", "direction", "direction_words", "highest_lead"]
+__all__ = [
+    "TRIES",
+    "Cause",
+    "HighestLead",
+    "direction",
+    "direction_words",
+    "highest_lead",
+    "market_part",
+]

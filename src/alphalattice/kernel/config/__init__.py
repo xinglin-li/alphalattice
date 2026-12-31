@@ -57,6 +57,7 @@ from .port import (
     pinned_root,
     process_override,
     roots_explicit,
+    users_data_root,
     using,
 )
 
@@ -110,6 +111,7 @@ __all__ = [
     "process_override",
     "project_declared",
     "roots_explicit",
+    "users_data_root",
     "using",
     "windows_shell_app",
 ]

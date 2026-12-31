@@ -243,6 +243,7 @@
  "strategy_new.rule_invalid": {"detail": "The rule cannot hold anything as given: `--names` is 1 to 1,000, `--keep` at least `--names`, `--largest` above 0 and at most 1, and `--cash` from 0 to below 1.", "next_action": "CORRECT_THE_RULE"},
  "strategy_new.score_needed": {"detail": "Name a kept table with `--from-table`, and one column of it: `--score` to rank by, which the rule's other options go with, or `--weight` for shares given by day, which stands alone. `--like` goes with neither.", "next_action": "NAME_THE_TABLE_AND_ITS_COLUMN"},
  "strategy_file.not_checked": {"detail": "The file has changed since its last passed check, or was never checked.", "next_action": "CHECK_THE_FILE"},
+ "strategy_check.one_file": {"detail": "The strategy was named twice, by its place and by `--file`, and the two differ. Give one of them.", "next_action": "NAME_ONE_FILE"},
  "strategy_check.only_of_returns": {"detail": "`--beside`, `--tries` and `--kept` go with a CSV of daily returns, or of what an account was worth. Leave them out for any other file.", "next_action": "LEAVE_THEM_OUT_OR_NAME_A_CSV_OF_RETURNS"},
  "strategy_check.file_absent": {"detail": "There is no such file in the workspace's strategies folder.", "next_action": "WRITE_IT_WITH_STRATEGY_NEW"},
  "model_check.file_absent": {"detail": "There is no such file in the workspace's models folder.", "next_action": "WRITE_IT_WITH_MODEL_NEW"},
@@ -1778,6 +1779,7 @@
  "goal.closure.report_unavailable": {"message_id": "goal.closure.report_unavailable", "detail": "goal.closure.report_unavailable", "next_action": "SEND_THE_REPAIR_IT_OFFERS", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
  "goal.search_rests_on_required": {"message_id": "goal.search_rests_on_required", "detail": "goal.search_rests_on_required", "next_action": "NAME_THE_TRY_OR_NONE", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
  "goal.search_rests_on_unknown": {"message_id": "goal.search_rests_on_unknown", "detail": "goal.search_rests_on_unknown", "next_action": "NAME_THE_TRY_OR_NONE", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
+ "local_client.question_task_runs": {"message_id": "local_client.question_task_runs", "detail": "local_client.question_task_runs", "next_action": "WAIT_FOR_THE_TASK_THEN_SEND_AGAIN"},
  "local_client.workspace_outside_project": {
   "message_id": "local_client.workspace_outside_project.detail",
   "detail": "The workspace named is not a folder inside {project}, the folder the agent opened, so this server starts no Host for it. Name a workspace inside that folder, such as workspaces/my-research.",

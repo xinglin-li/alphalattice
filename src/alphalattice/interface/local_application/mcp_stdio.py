@@ -41,7 +41,10 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     DataRootInvalid,
     WorkspaceDataRootRefusal,
     held_serve_data_root,
+    keep_question_home,
     keep_release_files,
+    project_asked_in,
+    question_homes,
     read_research_workspace_document,
     recorded_data_root,
     recorded_research_workspace,
@@ -110,11 +113,16 @@ from .failure_codes import (
 )
 from .host_lookup import (
     LATE_HOST_PROBE_SECONDS,
+    OWN_WORKSPACE,
+    asked_workspace,
     holds_its_manifest,
+    moved_from,
+    one_start,
     question_workspace,
     serving_answer,
     standing_workspaces,
     workspace_absence_recovery,
+    workspaces_here,
 )
 from .lead_steps import NOT_COVERED, STEP_SCHEMA, STEPS, take
 from .native_usage import native_profile
@@ -681,12 +689,32 @@ def _change_workspace(
     *,
     served: _Served | None = None,
     sender: tuple[str, str] | None = None,
+    asks: bool = False,
 ) -> tuple[Path, bool] | dict[str, Any]:
     """Where a change goes: as the CLI resolves it, for the session that calls by its own `sender`
     where this server's settings name none. Where that session has no binding at all, the workspace
     this server served or the project's own, while the two can only mean one: a change
     is never sent to a workspace that may not be the one meant. A binding that could not be read,
-    or is another project's, is refused as such."""
+    or is another project's, is refused as such. A change that is part of a question (`asks`) stays
+    with it; any other is the project's first work, and goes to the project's own (`_to_work`)."""
+    at = _change_goes_to(named, directory, served=served, sender=sender)
+    return at if asks or isinstance(at, dict) else _to_work(*at)
+
+
+_ASKING_OPERATIONS: Final = frozenset(
+    operation
+    for name in tool_lines.ASKING
+    for operation in command_table()["commands"].get(name, ())
+)
+
+
+def _change_goes_to(
+    named: Path | None,
+    directory: Path | None,
+    *,
+    served: _Served | None,
+    sender: tuple[str, str] | None,
+) -> tuple[Path, bool] | dict[str, Any]:
     try:
         return _workspace(named, directory)[0], False
     except LocalResearchClientError as error:
@@ -718,6 +746,27 @@ def _change_workspace(
     if recorded is not None and (now is None or _id_of(recorded) != now):
         return _undecided(_TWO, served.workspace, recorded)
     return served.workspace, True
+
+
+"""One change at a time begins the project's own workspace."""
+
+
+def _to_work(workspace: Path, unnamed: bool) -> tuple[Path, bool] | dict[str, Any]:
+    """Where a change goes that would go to a workspace of questions alone: the project's own,
+    started for it, whose start takes over what was asked. Any other stays where it is."""
+    if (project := project_asked_in(workspace)) is None:
+        return workspace, unnamed
+    with one_start(project):
+        moved = moved_from(workspace)
+        if moved is not None and (moved / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file():
+            return moved, True
+        leaves = resolved_path(workspace).is_relative_to(path_spelling(data_root()))
+        at = OWN_WORKSPACE if moved is None else str(moved)
+        target = serve_target({"workspace": at}, cwd=project, leaves=leaves)
+        if isinstance(target, dict):
+            return target
+        answer = _launched(*target, leaves)
+        return (target[0], True) if answer["status"] in _SERVING else answer
 
 
 _TWO: Final = "local_client.workspace_one_of_two"
@@ -753,6 +802,16 @@ def _read_workspace(
         if isinstance(recorded, dict):
             return recorded
         return _workspace(recorded, directory)[0], True
+
+
+def _not_started(
+    error: HostStartRefusal, document: dict[str, Any], workspace: Path | None
+) -> dict[str, Any]:
+    """Why no Host was started for a call, in the launch's own words, or in those of the Host that
+    was found in its place."""
+    if error.contact is None:
+        return error.answer
+    return _local_refusal(host_contact_error(error.contact), document, workspace)
 
 
 def _own_workspace(named: Path | None) -> Path | None:
@@ -793,6 +852,25 @@ def _asked_workspace(arguments: Mapping[str, Any], named: Path | None) -> Path |
     connection's."""
     said = arguments.get("workspace") or (arguments.get("fields") or {}).get("workspace")
     return Path(str(said)) if said else named
+
+
+def _opens_for_command(name: str, arguments: Mapping[str, Any]) -> bool:
+    """Whether the command can use the ordinary question's place before a workspace is named.
+
+    A stop or cancel goes straight to the control grant even when all ordinary places are held.
+    """
+    if name not in {"read", "run"} or "command" not in arguments:
+        return False
+    words, given = tool_lines.asked(arguments)
+    if words in {"answer show", "schema show", "search docs", "workspace show"}:
+        return False
+    return (
+        tool_lines.finds_its_folder(words)
+        and not tool_lines.stops(words)
+        and (name == "run" or tool_lines.effect_of(words) == "reads")
+        and not tool_lines.unknown_fields(words, given)
+        and tool_lines.only_terminal(words, given) is None
+    )
 
 
 def _command_call(
@@ -886,6 +964,17 @@ def _command_call(
                 **({"commands": alike} if (alike := commands_beside(words)) else {}),
             )
         )
+    if name == "read" and tool_lines.effect_of(words) != "reads":
+        ways = {
+            "run": {
+                "mcp_tool": {
+                    "server": tool_lines.SERVER,
+                    "name": "run",
+                    "arguments": dict(arguments),
+                }
+            }
+        }
+        return _OwnerReply(_refusal(tool_lines.CALL_BY_RUN, next_requests=ways))
     goal, kept = fields.get("goal"), b""
     if resources is not None and "saved_answer" in fields:
         try:
@@ -901,7 +990,8 @@ def _command_call(
             at = _read_workspace(asked_of, served=served)
         elif not offline:
             sender = None if thread is None else (host, thread)
-            at = _change_workspace(asked_of, served=served, sender=sender)
+            asks = not tool_lines.works(words, fields)
+            at = _change_workspace(asked_of, served=served, sender=sender, asks=asks)
         if isinstance(at, dict):
             return _OwnerReply(at)
         workspace: Path | None = at[0]
@@ -923,9 +1013,6 @@ def _command_call(
         detail = str(worded("local_client.mcp_document_elsewhere")).format(file=elsewhere)
         return _OwnerReply(_refusal(tool_lines.CALL_INVALID, detail=detail), door=door)
     call = tool_lines.call_named(words, fields)["mcp_tool"]
-    if name == "read" and tool_lines.effect_of(words) != "reads":
-        ways = {"run": {"mcp_tool": {**call, "name": "run", "arguments": {**arguments}}}}
-        return _OwnerReply(_refusal(tool_lines.CALL_BY_RUN, next_requests=ways), door=door)
     if call["name"] == "wait_task" and deadline is None and "objective" not in fields:
         told = str(worded("local_client.mcp_call_with_a_deadline"))
         ways = {"next": {"mcp_tool": call}}
@@ -950,6 +1037,9 @@ def _command_call(
                     typed, _session_settings(thread, host), line, deadline=deadline, arrived=arrived
                 )
                 key = None if workspace is None else workspace_connection_key(workspace)
+        except HostStartRefusal as error:
+            answer = _not_started(error, {"operation": None}, workspace)
+            return _OwnerReply(answer, door=door)
         except WorkspaceDataRootRefusal as error:
             return _OwnerReply(workspace_data_root_refusal(error), door=door)
     if answer.get("failure_code") in _FORM_REFUSALS:
@@ -1149,7 +1239,10 @@ def _request(
                 if document["operation"] in READ_OPERATIONS:
                     selected = _read_workspace(named, directory, served=served)
                 else:
-                    selected = _change_workspace(named, directory, served=served, sender=sender)
+                    asks = document["operation"] in _ASKING_OPERATIONS
+                    selected = _change_workspace(
+                        named, directory, served=served, sender=sender, asks=asks
+                    )
                 if isinstance(selected, dict):
                     return _OwnerReply(selected)
                 workspace, recorded_read = selected
@@ -1217,11 +1310,7 @@ def _request(
                 went = workspace if changed else None
                 return _OwnerReply(answer, raw, key, door=door, sent=document, went=went)
         except HostStartRefusal as error:
-            if error.contact is None:
-                return _OwnerReply(error.answer)
-            return _OwnerReply(
-                _local_refusal(host_contact_error(error.contact), document, workspace)
-            )
+            return _OwnerReply(_not_started(error, document, workspace))
         except WorkspaceDataRootRefusal as error:
             return _OwnerReply(workspace_data_root_refusal(error))
         except LocalResearchClientError as error:
@@ -1503,6 +1592,10 @@ def _serve_location(
         if recorded is None:  # its launch takes the project's own first use, or refuses
             return project, None
         workspace = recorded
+    workspace = moved_from(workspace) or workspace
+    if workspace in question_homes(project):
+        root = workspace.parents[1]  # a held start inherits none, so it is always told
+        return workspace, None if leaves and root == data_root().resolve() else root
     if not (workspace_in_project(workspace, project) and holds_its_manifest(workspace)):
         words = refusal_words(WORKSPACE_OUTSIDE_PROJECT)
         return {
@@ -1545,7 +1638,7 @@ def _project_workspace() -> Path | dict[str, Any] | None:
     """The opened project's own workspace: the one it recorded, or its refusal; where it recorded
     none, the one that stands in it. None where none or several stand."""
     project = Path.cwd()
-    own = _recorded_workspace(project) or question_workspace(project)
+    own = _recorded_workspace(project) or asked_workspace(project)
     if isinstance(own, Path) and not (own / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file():
         return None
     return own
@@ -1586,6 +1679,18 @@ def serve_workspace(
     """Start or reuse the named workspace's Host (`serve_target`) and answer with what its launch
     printed (`served_answer`), and with how long it goes on. The serve's own checks, the daily road
     among them, are the CLI's."""
+    if standing_workspaces(cwd):
+        return _served_workspace(arguments, cwd=cwd, client=client)
+    try:
+        with one_start(cwd):
+            return _served_workspace(arguments, cwd=cwd, client=client)
+    except LocalResearchClientError as pending:
+        return _refusal(str(pending))
+
+
+def _served_workspace(
+    arguments: dict[str, Any], *, cwd: Path, client: str | None
+) -> dict[str, Any]:
     leaves = not holds_its_host(client)
     target = serve_target(arguments, cwd=cwd, reuse=_reuse_serving_host, leaves=leaves)
     if isinstance(target, dict):
@@ -1598,7 +1703,8 @@ def serve_workspace(
         return answer
     from .goals import first_use_begins  # lazy: a project's first start
 
-    begins = first_use_begins(project, workspace, host=mcp_client_app(client).host_id)
+    own = workspace if project_asked_in(workspace) is None else None
+    begins = first_use_begins(project, own, host=mcp_client_app(client).host_id)
     return {**answer, **begins, "detail": f"{begins['detail']} {answer['detail']}"}
 
 
@@ -1659,7 +1765,10 @@ def _stands_alone(workspace: Path) -> bool:
     folder, whose start would be a first use's."""
     project = Path.cwd().resolve()
     inside = workspace_in_project(workspace.resolve(), project)
-    return inside and standing_workspaces(project) == [workspace.resolve()]
+    standing = standing_workspaces(project)
+    if not standing:
+        return workspace.resolve() in question_homes(project)
+    return inside and standing == [workspace.resolve()]
 
 
 def _host_found(workspace: Path, root: Path | None) -> str:
@@ -1673,11 +1782,12 @@ def _host_found(workspace: Path, root: Path | None) -> str:
 
 
 def opened_by_a_question(
-    named: Path | None, served: _Served | None, client: str | None
+    named: Path | None, served: _Served | None, client: str | None, *, by_line: bool = False
 ) -> dict[str, Any] | None:
     """What a question about names does first in a folder nobody has opened: start or reuse the Host
     of its project's own workspace, and make it where there is none (`question_workspace`). None
-    where the server or the session names a workspace, or where the question refuses by itself."""
+    where the server or the session names a workspace, or where the question refuses by itself.
+    A command sent as a line finds an enclosing workspace through the line's own lookup."""
     if named is not None:
         return None
     try:
@@ -1688,12 +1798,31 @@ def opened_by_a_question(
             return None
     project = Path.cwd().resolve()
     at = served.workspace if served is not None else _recorded_workspace(project)
-    at = at or question_workspace(project)
+    if (
+        at is None
+        and by_line
+        and any(one in project.parents for one in workspaces_here(project)[0])
+    ):
+        return None
+    if at is None and not standing_workspaces(project):
+        try:
+            with one_start(project):
+                return _opened_for(asked_workspace(project, held=holds_its_host(client)), client)
+        except LocalResearchClientError as pending:
+            return _refusal(str(pending))
+    return _opened_for(at or asked_workspace(project), client)
+
+
+def _opened_for(at: Path | dict[str, Any] | None, client: str | None) -> dict[str, Any] | None:
+    """The Host of the workspace a question goes to, started where it has none, and said once."""
+    project = Path.cwd().resolve()
     if at is None or isinstance(at, dict):
         return at
     new = not (at / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()
+    if new and at in question_homes(project):
+        keep_question_home(at, project)
     with leaves_hosts():
-        answer = serve_workspace({"workspace": str(at)}, cwd=project, client=client)
+        answer = _served_workspace({"workspace": str(at)}, cwd=project, client=client)
     if new and answer["status"] in _SERVING:
         said = str(worded("local_client.workspace_opened")).format(workspace=at)
         return {**answer, "opened": said}
@@ -2163,6 +2292,8 @@ def _server(
         nonlocal served
         if served is not None and served.id is None:  # a new folder, whose first use names it
             served = _Served.at(served.workspace)
+        if served is not None and moved_from(served.workspace) is not None:
+            served = None  # its project's first work took it over, in this session or another
         name, arguments = params.name, params.arguments or {}
         app = mcp_client_app(client(context))
         document = tool_request(name, arguments)
@@ -2187,7 +2318,9 @@ def _server(
 
         opened: dict[str, Any] = {}
         started: dict[str, Any] | None
-        if name == "serve_workspace" or name in QUESTIONS or name in _READS:
+        first_command = served is None and _opens_for_command(name, arguments)
+        asks = name in QUESTIONS or first_command
+        if name == "serve_workspace" or asks or name in _READS:
             asker = client(context)
             async with opening:
                 if name == "serve_workspace":
@@ -2195,8 +2328,10 @@ def _server(
                         serve_workspace, arguments, cwd=Path.cwd(), client=asker
                     )
                 else:
-                    opens = opened_by_a_question if name in QUESTIONS else opened_by_a_read
-                    started = await grant.run(opens, named, served, asker)
+                    target = _asked_workspace(arguments, named) if first_command else named
+                    asked = partial(opened_by_a_question, by_line=first_command)
+                    opens = asked if asks else opened_by_a_read
+                    started = await grant.run(opens, target, served, asker)
             if started is not None:
                 going = started.get("status") in _SERVING
                 if going and name not in _READS and isinstance(started.get("workspace"), str):
@@ -2238,7 +2373,7 @@ def _server(
             ran = await grant.run(
                 call, control=stops, line=line, thread=thread, served=served, host=app.host_id
             )
-            return await result(ran)
+            return await result(ran._replace(answer={**ran.answer, **opened}))
         control = document["operation"] in CONTROL_OPERATIONS
         deadline = None
         progress = None

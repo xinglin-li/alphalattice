@@ -13,6 +13,7 @@ PAGES = {
     of: one for which in ("en", "zh", "agents") for of, one in pages.page_sections(which).items()
 }
 """The installed pages, read once as the module loads: no case reads a file."""
+pages.named("")  # as are the names they go by
 ADDRESS = "https://alphalattice.dev/docs/guide/one/"
 PAGE = """\
 ---
@@ -137,3 +138,21 @@ def test_an_agents_page_is_opened_by_its_short_name() -> None:
     whole = pages.told(name, opened=True)[0]
     assert (whole["address"], whole["section"]) == (name, "Start the Host and keep it")
     assert "`host stop`" in whole["says"] and "rest_by_search" not in whole
+
+
+@pytest.mark.proves("knowledge.a_page_is_told_in_its_own_words")
+@pytest.mark.parametrize(
+    "name",
+    [
+        "research-flows",
+        "docs/public-source/research-flows.md",
+        "Plan and follow a research study",
+        "alphalattice.dev/docs/guide/handbook/research-flows/",
+    ],
+)
+def test_a_page_opens_by_whatever_name_it_goes_by(name: str) -> None:
+    """Its file, its title and its address alike; a sentence that only holds one of them is none."""
+    opened = pages.named(name)
+    assert opened is not None
+    assert PAGES[opened].page == "Plan and follow a research study"
+    assert pages.named(f"what do {name} say of my account") in {None, opened}

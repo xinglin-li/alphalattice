@@ -525,6 +525,10 @@ def _ask(
         REQUEST_PROVENANCE.reset(scope)
 
 
+def _nothing_early(_names: Sequence[str], _days: tuple[date, date]) -> list[str]:
+    return []
+
+
 def _why(answer: dict[str, Any], name: str) -> list[str]:
     return [one["why"] for one in answer.get("lacks", ()) if one["name"] == name and "why" in one]
 
@@ -586,10 +590,10 @@ def test_a_tables_statement_brings_the_companies_it_names(source, asked, holds, 
         return rows
 
     if refused is None:
-        assert tool_calls._rowed(read, ask, source) is rows
+        assert tool_calls._rowed(read, ask, _nothing_early, source) is rows
     else:
         with pytest.raises(NotHeld) as said:
-            tool_calls._rowed(read, ask, source)
+            tool_calls._rowed(read, ask, _nothing_early, source)
         assert str(said.value) == refused
         assert ("asked" in said.value.said) is (asked is not None)
     assert sent == ([] if asked is None else [asked])
@@ -616,9 +620,12 @@ def test_a_table_of_two_says_which_could_not_be_brought_and_why(empty: bool) -> 
     source = "SELECT * FROM price WHERE symbol IN ('KO', 'GONE')"
     if empty:
         with pytest.raises(NotHeld, match=r"data_take\.empty"):
-            tool_calls._rowed(read, ask, source)
+            tool_calls._rowed(read, ask, _nothing_early, source)
     else:
-        assert tool_calls._rowed(read, ask, source).notes == ("GONE: It is offline.", "b")
+        assert tool_calls._rowed(read, ask, _nothing_early, source).notes == (
+            "GONE: It is offline.",
+            "b",
+        )
 
 
 @pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
@@ -629,7 +636,9 @@ def test_a_table_that_names_too_many_to_bring_says_that_none_was_sent_for() -> N
     def read(source: str) -> TableRows:
         return TableRows({}, np.empty(0, dtype="datetime64[D]"), {"from": source}, None)
 
-    said = tool_calls._rowed(read, ask, "SELECT * FROM price WHERE symbol = 'KO'").notes
+    said = tool_calls._rowed(
+        read, ask, _nothing_early, "SELECT * FROM price WHERE symbol = 'KO'"
+    ).notes
     assert len(said) == 1 and "none was sent for" in said[0]
 
 

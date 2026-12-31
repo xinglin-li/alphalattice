@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import UUID
 
 import pytest
 
@@ -14,11 +15,17 @@ from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.control.product_host.composition import (
     data_question,
     experience_read,
+    research_experiment_projection,
     tool_calls,
 )
+from alphalattice.control.product_host.composition.research_experiments import (
+    ResearchExperimentApplication,
+)
 from alphalattice.foundation.data_layer import directions, history
+from alphalattice.foundation.data_layer.history_studies import Study, StudyMeasure
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.interface.local_application.answers import ANSWERS
+from alphalattice.interface.local_application.message_catalog import filled
 from tests._support.history_fixtures import recording_history as recording_history
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/experience_read.py"
@@ -50,6 +57,37 @@ def test_a_studys_row_says_whether_its_score_predicted(monkeypatch, method, ic_m
     request = SimpleNamespace(**dict.fromkeys(filters), history_limit=None)
     (row,) = experience_read.read_experience(request)["trials"]
     assert (row["prediction"], row["measures"]) == (says, measures)
+
+
+@pytest.mark.proves("composition.a_study_row_says_whether_its_score_predicted")
+@pytest.mark.parametrize("operation", ["EXPERIMENT_SUMMARY", "EXPERIMENT_READBACK"])
+def test_a_study_opens_with_what_came_of_it(
+    monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    """Of the studies of its research its own line alone; one no log holds answers as before."""
+    task = UUID(int=7)
+    dims = {"horizon_sessions": 5, "names": "ranked"}
+    count = dims | {"sessions": "counted", "names_at_least": 487}
+    measures = (
+        StudyMeasure("ic_mean", dims, 0.02),
+        StudyMeasure("ic_t", dims | {"sessions_together": 21}, 4.0),
+        StudyMeasure("n_obs", count, 1000),
+    )
+    blank = dict.fromkeys(Study._fields) | {"asked_us": 1, "state": "completed", "method": MODEL}
+    own = Study(**blank | {"trial_id": "a", "task_id": str(task), "measures": measures})
+    held = [own._replace(trial_id="b", task_id="another"), own]
+    monkeypatch.setattr(research_experiment_projection, "opened_log", lambda: ("log", "w1"))
+    monkeypatch.setattr(research_experiment_projection, "beside", lambda *_, **__: tuple(held))
+    body = {"status": "EXPERIMENT_PUBLISHED"}
+    app: Any = SimpleNamespace(summary=lambda _: body, readback=lambda *_, **__: body)
+    request: Any = SimpleNamespace(operation=operation, task_id=task, portfolio_session=None)
+
+    found: Any = ResearchExperimentApplication.operate(app, request, caller="HUMAN")
+    held.clear()
+
+    said = filled("report.strategy.model_untold", {"sessions": "1,000"}, locale="en")
+    assert found == body | {"in_words": [said]}
+    assert ResearchExperimentApplication.operate(app, request, caller="HUMAN") == body
 
 
 CALM, SMALL = "少碰波动大的", "Look at small companies more."

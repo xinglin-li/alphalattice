@@ -19,6 +19,7 @@ from alphalattice.capabilities.portfolio_backtesting.metrics import (
 from alphalattice.capabilities.quant.level_paths import YEAR_OF_SESSIONS
 from alphalattice.capabilities.validation.chance import SPOKEN_FROM, bar
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import lead
+from alphalattice.markets import market as market_of
 from alphalattice.protocols.plugin_contract import tool as tool_contract
 from alphalattice.protocols.plugin_contract.readers import (
     Course,
@@ -50,10 +51,11 @@ def answer(
     market_comparison: tool_contract.MarketComparisonReader | None = None,
 ) -> Told:
     """Each thing named beside the first: what each came to, over the days every other tool takes,
-    and whether luck alone makes the difference, which takes all the days they share.
+    and whether luck alone makes the difference, which takes all the days they share. Of one alone
+    it says what that came to, and how another is put beside it.
 
     Args:
-        names: Two to five of them.
+        names: One to five of them.
         say: The tool's words in the language asked.
         courses: What a dollar in each came to.
         since: The day to count all of it from, at its close; where left out, the returns are of the
@@ -67,8 +69,6 @@ def answer(
     ):
         return tool_contract.market_comparison_answer(aligned, say, until=until, date_first=True)
     found = [*{one.name: one for one in courses(names, every=True)}.values()]
-    if len(found) < 2:
-        raise NotHeld("analysis.another_name_needed", asked=found[0].name)
     if until is not None:
         found = list(courses_through(found, since, until))
     days = together(found).after(since)
@@ -106,14 +106,20 @@ def answer(
         )
         leads.append(_led(_titled(subjects[at], index, say), first.title, say))
     over = {"days": len(days.sessions), "first": str(days.starts[0])}
-    longer = len(days.sessions) > len(lately.sessions)
+    if not others:
+        reference = market_of(None).reference
+        led = say("alone", name=first.name, other=reference if index is None else "NVDA")
+    elif len(days.sessions) > len(lately.sessions):
+        led = say("over_all", **over, said=_listed(leads, say))
+    else:
+        led = _listed(leads, say)
     sentence = say(
         "over",
         first=str(lately.starts[0]),
         last=str(lately.sessions[-1]),
         days=len(lately.sessions),
         came=_listed(came, say),
-        led=say("over_all", **over, said=_listed(leads, say)) if longer else _listed(leads, say),
+        led=led,
     )
     return Told(
         sentence=tool_contract.ending_first(say, sentence, lately.sessions[-1].item(), until),

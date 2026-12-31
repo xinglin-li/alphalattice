@@ -10,6 +10,7 @@ is `model_scorecard`.
 from __future__ import annotations
 
 import json
+import math
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, date, datetime
@@ -33,11 +34,13 @@ from alphalattice.foundation.data_layer.history_file_results import StandingResu
 from alphalattice.investment.portfolio_strategy_lab.reporting.beside_a_word import (
     Since,
     at_costs,
+    ended,
     lead_since,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_direction import (
     direction,
     direction_words,
+    market_part,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
     MANY,
@@ -84,6 +87,16 @@ _NAMED: Final = 5
 _FEW_CHANGES: Final = 30
 """The changes of position under which a file that times what it holds is said to have chosen too
 seldom to tell: each is one choice, however many days it stands."""
+
+
+_UNPAID: Final = "yearly_return_if_those_paid_nothing"
+
+_TOO_STEADY: Final = 3
+"""How many errors of a single year a lead stands above zero from which on a reader is told what
+mostly makes one so steady. The number is ours."""
+
+_OFTEN: Final = 10
+"""One day in so many is often, for the limit on one name to have traded."""
 
 
 class KeptShut(NamedTuple):
@@ -618,6 +631,7 @@ def _in_words(
     )
     first = [
         _verdict(scorecard, lead, now, standing.files_now, say),
+        *_weighs_on(scorecard, lead, now, say),
         *list_words(scorecard, say),
         opening,
         *index_words(scorecard, say),
@@ -645,6 +659,7 @@ def _in_words(
             traded=f"{ran['traded_a_year']:.1f}",
             cost=_points(ran["costs_a_year"], say),
         ),
+        *_cut_words(scorecard, say),
         *learned_words(scorecard, say),
         *read_words(scorecard, say),
         *priced_words(scorecard, say),
@@ -682,20 +697,72 @@ def _in_words(
 def _verdict(
     scorecard: Mapping[str, Any], lead: Lead, now: Word, files: int, say: Callable[..., str]
 ) -> str:
-    """What came of it, in words a person repeats: as its lead reads today, before any figure."""
+    """What came of it, in words a person repeats: as its lead reads today, before any figure. The
+    word is of the average day, so where the money says otherwise, the money is said first."""
     sessions = scorecard["span"]["sessions"]
     over = {"sessions": f"{sessions:,}"}
     if now is Word.TOO_SHORT:
         return say("verdict_too_short", **over, needed=f"{SPOKEN_FROM:,}")
+    if _parts_ways(scorecard, lead):
+        earned = "less" if lead.yearly > 0 else "more"
+        within = "_within_luck" if now is Word.LUCK else ""
+        return say(f"verdict_earned_{earned}{within}", **over)
     if now is not Word.LUCK:
         return say(f"verdict_{now.name.lower()}", **over)
-    if lead.yearly <= 0 or _parts_ways(scorecard, lead):
+    if lead.yearly <= 0:
         return say("verdict_no_better", **over)
     assert lead.error is not None  # a word was spoken
-    times = round(1 / by_luck(lead.yearly / lead.error, files, sessions))
-    if times == 1:
+    times = 1 / by_luck(lead.yearly / lead.error, files, sessions)
+    if times < 2:
         return say("verdict_luck_often", **over)
-    return say("verdict_luck", **over, times=times)
+    return say("verdict_luck", **over, times=round(times))
+
+
+def _weighs_on(
+    scorecard: Mapping[str, Any], lead: Lead, now: Word, say: Callable[..., str]
+) -> list[str]:
+    """What a reader of the verdict must know with it, each said only where it weighs more than the
+    lead's own error: names that left at their last price, a score's day nobody checked, and of a
+    better one the market's part of its lead and the year it ended."""
+    if lead.error is None:
+        return []
+    said = [*_unpaid_words(scorecard, lead.error, say), *_told_words(scorecard, lead, say)]
+    daily = scorecard["daily"]
+    if now is not Word.BETTER or not daily["sessions"]:
+        return said
+    beta, given = market_part(np.asarray(daily["strategy"]), np.asarray(daily["list"]))
+    given *= scorecard.get("annual_sessions", TRADING_SESSIONS_PER_YEAR)
+    if given > lead.error:
+        points = {"given": _points(given, say), "lead": _points(lead.yearly, say)}
+        said.append(say("better_by_market", beta=f"{beta:.1f}", **points))
+    if (stop := ended(scorecard)) is not None:
+        points = {"before": _points(stop.before, say), "since": _points(stop.since, say)}
+        said.append(say("better_until", year=stop.year, **points))
+    return said
+
+
+def _unpaid_words(scorecard: Mapping[str, Any], error: float, say: Callable[..., str]) -> list[str]:
+    """What both books come to had the names that left while held paid nothing."""
+    books = [scorecard[book] for book in ("strategy", "held_list")]
+    unpaid = [book.get(_UNPAID, book["yearly_return"]) for book in books]
+    if max(book["yearly_return"] - left for book, left in zip(books, unpaid, strict=True)) <= error:
+        return []
+    count = len({left["listing_id"] for book in books for left in book["left"]})
+    earned, listed = (f"{left:.1%}" for left in unpaid)
+    return [say("left_unpaid", count=count, earned=earned, listed=listed)]
+
+
+def _told_words(scorecard: Mapping[str, Any], lead: Lead, say: Callable[..., str]) -> list[str]:
+    """That nobody checked when a score from a person's file was known, and what a lead too steady
+    to be true mostly is."""
+    names = [name for name, read in scorecard.get("tables", {}).items() if read.get("of_a_file")]
+    if not names or lead.error is None:
+        return []
+    said = [say("table_told", tables=_listed(names, say))]
+    years = scorecard["span"]["sessions"] / TRADING_SESSIONS_PER_YEAR
+    if lead.yearly > _TOO_STEADY * lead.error * math.sqrt(years):
+        said.append(say("table_ahead"))
+    return said
 
 
 def _parts_ways(scorecard: Mapping[str, Any], lead: Lead) -> bool:
@@ -839,6 +906,14 @@ def _over_words(
             else say("prior_left_out", count=left_out)
         )
     return said
+
+
+def _cut_words(scorecard: Mapping[str, Any], say: Callable[..., str]) -> list[str]:
+    """That the limit on one name traded for a file, where it did on many of its days."""
+    days, sessions = scorecard.get("days_cut", 0), scorecard["span"]["sessions"]
+    if days * _OFTEN < sessions:
+        return []
+    return [say("limit_traded", days=f"{days:,}", sessions=f"{sessions:,}")]
 
 
 def _average_words(scorecard: Mapping[str, Any], say: Callable[..., str]) -> list[str]:

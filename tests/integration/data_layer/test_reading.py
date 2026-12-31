@@ -1388,7 +1388,10 @@ def test_several_splits_are_put_back_in_the_order_of_their_days(tmp_path, order)
             "SELECT * FROM read_csv('{folder}/plain.csv')", OFF, "read_csv", id="read-csv"
         ),
         pytest.param(
-            "SELECT 1; SELECT 2", "experience.sql_invalid", "send one at a time", id="two"
+            "SELECT 1; SELECT 2",
+            "experience.sql_invalid",
+            "`SELECT 1` and then `SELECT 2`",
+            id="two",
         ),
         pytest.param(
             "INSERT INTO log.event VALUES (1)",
@@ -1983,3 +1986,28 @@ def test_a_failed_tail_leaves_the_read_preview(tmp_path):
     assert told["truncated"] is True
     assert told["file_issue"]["code"] == "experience.sql_refused"
     assert "whole_table" not in told
+
+
+@pytest.mark.proves("data_layer.a_guessed_view_is_read_and_said")
+@pytest.mark.parametrize(
+    ("guess", "meant"),
+    [
+        ("SELECT value FROM figure_history", "SELECT value FROM figure"),
+        (
+            "SELECT h.day, 'prices' FROM \"Prices\" AS h WHERE symbol = 'KO'",
+            "SELECT h.day, 'prices' FROM price AS h WHERE symbol = 'KO'",
+        ),
+        (
+            "WITH prices AS (SELECT 1 AS n) SELECT n FROM prices",
+            "WITH prices AS (SELECT 1 AS n) SELECT n FROM prices",
+        ),
+        ("SELECT day FROM price_latest", "SELECT day FROM price_latest"),
+        ("SELECT day FROM splits", "SELECT day FROM splits"),
+    ],
+)
+def test_a_view_under_another_spelling_is_read_by_its_own_name(guess: str, meant: str) -> None:
+    """The plural, or a word after it that means all its rows. What could mean fewer rows, another
+    thing or the statement's own table stays as it was written, and so does every text."""
+    statement, told = sql_read.as_meant(guess)
+    assert statement == meant
+    assert [("was read as" in one) for one in told] == [True] * (guess != meant)

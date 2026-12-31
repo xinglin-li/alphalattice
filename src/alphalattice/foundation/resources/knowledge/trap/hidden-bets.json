@@ -9,13 +9,54 @@
    "beta",
    "factor exposure",
    "style",
-   "sector bet"
+   "sector bet",
+   "skill or beta",
+   "factor tilt"
   ],
   "zh": [
    "阿尔法",
    "贝塔",
    "风格暴露",
-   "行业偏离"
+   "行业偏离",
+   "隐含敞口"
+  ]
+ },
+ "asks": {
+  "en": [
+   "Did it beat the market by choice of stocks, or by taking more risk?",
+   "My returns are high because everything I own is in one industry.",
+   "How much of the gain is just the market going up?",
+   "Is this real alpha or only a high beta?",
+   "I made more than the market this year, am I good at picking stocks?",
+   "Was my gain just the luck of owning the right sector?",
+   "I doubled the index, but I hold very volatile stocks.",
+   "Do I pick stocks well, or did everything like mine go up?",
+   "Would I have done as well with a leveraged index fund?",
+   "All my winners are tech companies."
+  ],
+  "zh": [
+   "跑赢大盘是选股好，还是风险更高？",
+   "收益是不是只靠押注一个行业？",
+   "涨得多是不是只因为大盘在涨？",
+   "是我会选股，还是刚好买对了行业？",
+   "我持有的都是高波动股票，跑赢大盘算本事吗？",
+   "同类股票都涨了，我的收益算什么？"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "What is the beta of my portfolio?",
+   "How is my portfolio spread over the sectors?",
+   "How volatile is this stock?",
+   "Show the sector weights of the fund.",
+   "Where is the risk in my portfolio?",
+   "How many technology companies do I hold?"
+  ],
+  "zh": [
+   "我的组合贝塔是多少？",
+   "我的持仓在各行业怎么分布？",
+   "这只股票的波动率是多少？",
+   "组合的风险主要在哪里？"
   ]
  },
  "claim": {
@@ -44,14 +85,27 @@
    "cremers"
   ]
  },
+ "enough": {
+  "en": "Regress the daily returns above cash on the market's, and on size, value and momentum where shares are chosen by them. The lead is the rule's own where the intercept, annualised, exceeds 1.96 of its standard errors; the betas say what the rest came from. An intercept within that range with a beta whose interval excludes zero says that the return is that bet's.",
+  "zh": "把扣除现金利率后的每日收益对市场收益回归；若选股涉及规模、价值、动量，也加入这些因子。年化截距超过其标准误的 1.96 倍，说明超额收益属于规则本身；各个 beta 说明其余收益来自哪里。截距未超过、而某个 beta 的区间不含零，说明收益来自该项风险敞口。"
+ },
  "measured": {
   "en": "Of seven strategies compared over the same days in September 2026, all seven lost the part of their lead that came from the choice of industries, at the same time.",
   "zh": "2026 年 9 月以相同日期对比七个策略，来自行业配置的那部分超额同时减弱，七个无一例外。",
   "when": "2026-09"
  },
  "use": [
+  "analyze relate",
   "portfolio risk",
   "strategy judge"
  ],
+ "call": {
+  "command": "analyze relate",
+  "fields": {
+   "names": [
+    "XOM"
+   ]
+  }
+ },
  "checked": "2026-12-25"
 }

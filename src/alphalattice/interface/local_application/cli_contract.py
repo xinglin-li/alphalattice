@@ -37,6 +37,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     REFUSAL_WORDS_RESOURCE,
     WorkspaceDataRootRefusal,
     held_serve_data_root,
+    project_asked_in,
     resolve_playpen_root,
     runtime_json,
     workspace_in_project,
@@ -2153,6 +2154,8 @@ def client_refusal(code: str) -> ClientRefusal:
         "data_layer.backup_record_conflict",
         "tryout.first_use_workspace",
         "tryout.not_first_use",
+        "strategy_check.one_file",
+        "table.file_missing",
     }:
         words = refusal_words(code)
         return ClientRefusal("REFUSED", words["next_action"], words["detail"])
@@ -2607,12 +2610,15 @@ def client_failure(
 
 
 def _workspace_opened() -> dict[str, Any]:
-    """That this command's question made its folder a research workspace, and where."""
+    """That this command opened a place for what it was asked, or a workspace for its work, and
+    where."""
     opening = OPENING.get()
     if opening is None or not opening.made:
         return {}
     folder = str(opening.workspace)
-    said = str(worded("cli.workspace_opened")).format(workspace=folder)
+    kept = project_asked_in(opening.workspace) is not None
+    code = "local_client.workspace_opened" if kept else "cli.workspace_opened"
+    said = str(worded(code)).format(workspace=folder)
     return {"workspace_opened": {"workspace": folder, "detail": said}}
 
 
@@ -2639,8 +2645,8 @@ def for_one_shell(answer: Mapping[str, Any]) -> dict[str, Any]:
 
 def _read_here() -> dict[str, Any]:
     """Which workspace a line that named none was answered from."""
-    workspace = READ_HERE.get()
-    if workspace is None:
+    workspace, opening = READ_HERE.get(), OPENING.get()
+    if workspace is None or (opening is not None and opening.made):  # which says it itself
         return {}
     return {"read_here": str(worded("cli.read_here")).format(workspace=workspace)}
 

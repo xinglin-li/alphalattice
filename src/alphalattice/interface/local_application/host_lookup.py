@@ -2,20 +2,32 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
-from collections.abc import Callable, Mapping
-from contextlib import suppress
+import stat
+import sys
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager, suppress
+from errno import EACCES, EAGAIN
+from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
+    ARRIVING,
     RESEARCH_WORKSPACE_MANIFEST_NAME,
     RESEARCH_WORKSPACE_RECORD,
     WORKSPACE_LOCK_NAME,
     WorkspaceDataRootRefusal,
+    keep_question_home,
+    question_home,
+    question_homes,
+    questions_of,
     recorded_research_workspace,
+    taken_over_by,
     workspace_in_project,
 )
+from alphalattice.capabilities.domain_contracts.waits import clock, pause
 from alphalattice.interface.local_application import cli_invocation
 from alphalattice.interface.local_application.cli_contract import (
     READ_WHAT_IS_DONE,
@@ -29,13 +41,18 @@ from alphalattice.interface.local_application.cli_contract import (
     shell,
     worded,
 )
-from alphalattice.interface.local_application.failure_codes import WorkspaceAbsence
+from alphalattice.interface.local_application.failure_codes import (
+    LocalResearchClientError,
+    WorkspaceAbsence,
+)
 from alphalattice.interface.local_application.thin_cli import (
     CONTACT_TIMEOUT,
     DELIVERY_LOST,
+    HOST_READY_SECONDS,
     HostContact,
     connect_current_host,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.config import agent_app
 from alphalattice.kernel.files import path_spelling, resolved_path
 
@@ -142,7 +159,7 @@ OWN_WORKSPACE: Final = "workspaces/my-research"
 
 def may_open(workspace: Path) -> bool:
     """Whether a question may make this folder a research workspace: nothing stands in it, and no
-    research workspace stands in its project, so a misspelt path is told and never opened.
+    research workspace stands in its project. The nearest existing parent must be a directory.
 
     Args:
         workspace: The folder the question names.
@@ -154,6 +171,9 @@ def may_open(workspace: Path) -> bool:
 
     try:
         asked, cwd = workspace.resolve(), cli_invocation.cwd().resolve()
+        parent = next((one for one in asked.parents if one.exists()), None)
+        if parent is None or not parent.is_dir():
+            return False
         if asked.exists() and any(one.name != WORKSPACE_LOCK_NAME for one in asked.iterdir()):
             return False
         # The folder's own project, wherever the question is asked from, before the caller's.
@@ -177,13 +197,146 @@ def may_open(workspace: Path) -> bool:
 
 
 def question_workspace(project: Path) -> Path | None:
-    """The workspace of a question asked in a project that recorded none: the one research
-    workspace that stands in it, else `workspaces/my-research`, which the question opens where it
-    may (`may_open`); None where several stand, or where the folder is not one to open."""
+    """Where work goes in a project that recorded no workspace. A new project workspace may only
+    be made where it can be opened (`may_open`)."""
+    workspace, new = _place_in(project)
+    return None if new and workspace is not None and not may_open(workspace) else workspace
+
+
+def _place_in(project: Path) -> tuple[Path | None, bool]:
+    """The workspace standing or arriving in the project, or where its first work would go.
+
+    The flag says the place is new. None means several workspaces stand in the folder.
+    """
     if standing := standing_workspaces(project):
-        return standing[0] if len(standing) == 1 else None
-    workspace = project / OWN_WORKSPACE
-    return workspace if may_open(workspace) else None
+        return (standing[0] if len(standing) == 1 else None), False
+    if begun := _arriving_in(project):
+        return begun, False
+    return project / OWN_WORKSPACE, True
+
+
+def _question_has_its_own_place(project: Path) -> bool:
+    """An established configured project keeps its subfolder questions behind its binding."""
+    from alphalattice.interface.local_application.native_bridge import (  # lazy: a new place
+        NativeBridgeError,
+        session_project,
+    )
+
+    try:
+        configured = session_project(project, None)
+    except NativeBridgeError as error:
+        return str(error) == "native_bridge.project_declaration_missing"
+    return configured == project or (
+        recorded_research_workspace(configured) is None and not standing_workspaces(configured)
+    )
+
+
+def _arriving_in(project: Path) -> Path | None:
+    """The project's workspace that what was asked is moving into."""
+    taken = filter(None, map(taken_over_by, question_homes(project)))
+    return next((one for one in taken if (one / ARRIVING).is_dir()), None)
+
+
+def asked_workspace(project: Path, *, held: bool = False) -> Path | None:
+    """Where a question goes that is asked in a project with no recorded workspace: the one that
+    stands in it, else the one its questions have outside its folder, or get there; where its Host
+    is `held`, in the project's own data root. None where several workspaces stand."""
+    own, new = _place_in(project)
+    if not new:
+        return own
+    if not _question_has_its_own_place(project):
+        return None
+    return questions_of(project) or question_homes(project)[-1 if held else 0]
+
+
+def first_place(*, works: bool) -> Path | None:
+    """Where a line typed in a project with no workspace goes, ready for its first start: a line
+    that `works` to the project's own (`question_workspace`), one that asks to where its questions
+    are kept (`asked_workspace`). None where the folder is not one to open."""
+    project = cli_invocation.cwd()
+    place = question_workspace(project) if works else asked_workspace(project)
+    if place is not None and place in question_homes(project):
+        keep_question_home(place, project)
+    return place
+
+
+@contextmanager
+def one_start(project: Path) -> Iterator[None]:
+    """One start at a time chooses and makes a project's first place, a question's or a work's: the
+    next one chooses after it stands. They meet by the project alone (`_alone`), since each may have
+    another data root and another environment.
+
+    Raises:
+        LocalResearchClientError: `local_client.host_handover_pending`, the other start did not end
+            within the time one may take.
+    """
+    key = question_home(project, project).name
+    ends = clock() + HOST_READY_SECONDS
+    release = None
+    while release is None:
+        try:
+            release = _alone(key)
+        except BlockingIOError as beside:
+            if clock() >= ends:
+                raise LocalResearchClientError("local_client.host_handover_pending") from beside
+            pause(_BESIDE_ANOTHER_START)
+    try:
+        yield
+    finally:
+        release()
+
+
+def _alone(key: str) -> Callable[[], object]:
+    """Take the one place where a project's starts meet, and what gives it back. It is the
+    system's own, by the project alone: no caller's environment, temporary folder or data root
+    moves it, and it ends with the process that holds it.
+
+    On Windows it is a name in the system, since the folders of an app from its store are not
+    those of a terminal; elsewhere a lock in a folder of this user's.
+
+    Raises:
+        BlockingIOError: Another start has it.
+    """
+    if sys.platform == "win32":
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        held = kernel32.CreateMutexW(None, False, f"Global\\alphalattice-start-{key}")
+        found = ctypes.get_last_error()
+        if held and found != _EXISTS:
+            return partial(kernel32.CloseHandle, held)
+        if held:
+            kernel32.CloseHandle(held)
+        elif found != _ANOTHER_USERS:
+            raise ctypes.WinError(found)
+        raise BlockingIOError(EAGAIN, "another start has it", key)
+    folder = Path(f"/tmp/alphalattice-starts-{os.getuid()}")
+    folder.mkdir(mode=0o700, exist_ok=True)
+    if (own := folder.lstat()).st_uid != os.getuid() or not stat.S_ISDIR(own.st_mode):
+        raise PermissionError(EACCES, "another user holds this folder", str(folder))
+    handle = (folder / f"{key}.lock").open("a+b", buffering=0)
+    try:
+        storage.lock_byte(handle)
+    except OSError as error:
+        handle.close()
+        if error.errno not in {EACCES, EAGAIN}:
+            raise
+        raise BlockingIOError(EAGAIN, "another start has it", key) from error
+    return handle.close
+
+
+_EXISTS: Final = 183
+_ANOTHER_USERS: Final = 5
+"""What Windows says of a name another start holds: this user's, or another's."""
+_BESIDE_ANOTHER_START: Final = 0.1
+"""The seconds between two looks at whether another start of the project ended."""
+
+
+def moved_from(workspace: Path) -> Path | None:
+    """The project's workspace that a question's became, or is becoming, with the first work, for a
+    caller that still names the old place; None where nothing moved. A move counts from its first
+    step, while the old manifest still stands."""
+    return taken_over_by(workspace)
 
 
 def standing_workspaces(project: Path) -> list[Path]:
@@ -228,6 +381,10 @@ def workspaces_here(folder: Path) -> tuple[list[Path], bool]:
             return [here], linked
         if inside := [one for one in standing_workspaces(here) if meant(one)]:
             return inside, linked
+        if (begun := _arriving_in(here)) is not None:
+            return [begun], linked
+        if asked := [one for one in question_homes(here) if meant(one)]:
+            return asked[:1], linked
         return [*filter(meant, here.parents)][:1], linked
     except OSError:
         return [], False

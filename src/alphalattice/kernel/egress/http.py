@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import math
 import re
 import time
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import partial
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from threading import Event
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, Self
@@ -217,27 +219,66 @@ def request_leaves() -> None:
         left()
 
 
-def seconds_left(most: float) -> float:
+def seconds_left(most: float, *, end: float = math.inf) -> float:
     """`most`, or less where this thread's sends must end sooner.
 
     Raises:
         EgressTimeout: None is left.
     """
-    left = _ENDS.get() - time.monotonic()
+    left = min(_ENDS.get(), end) - time.monotonic()
     if left <= 0.0:
         raise EgressTimeout("the time to ask in is over")
     return min(most, left)
 
 
-def whole_wait(seconds: float) -> float:
+def whole_wait(seconds: float, *, end: float = math.inf) -> float:
     """`seconds`, the wait for a request's turn, where this thread's sends may still leave after it.
 
     Raises:
         EgressTimeout: Its turn comes too late, so it is told of now.
     """
-    if seconds_left(seconds) < seconds:
+    if seconds_left(seconds, end=end) < seconds:
         raise EgressTimeout("the turn to ask comes after the time to ask in")
     return seconds
+
+
+_CONNECTION_WINDOW = 18.0
+_CONNECTION_PAUSE = 0.25
+
+
+def retry_connection[T](
+    ask: Callable[[int, float], T],
+    interrupted: Callable[[Exception], bool],
+    wait: Callable[[float], object],
+) -> T:
+    """Open a connection, with up to two fresh attempts after a timeout or reset."""
+    end = min(_ENDS.get(), time.monotonic() + _CONNECTION_WINDOW)
+    for attempt in range(2):
+        try:
+            return ask(attempt, end)
+        except Exception as error:
+            if not interrupted(error) or end - time.monotonic() <= _CONNECTION_PAUSE:
+                raise
+            wait(_CONNECTION_PAUSE)
+    return ask(2, end)
+
+
+def connection_reset(error: BaseException) -> bool:
+    """Recognize a reset through the transport's exception wrappers."""
+    seen: set[int] = set()
+    cause: BaseException | None = error
+    while cause is not None and id(cause) not in seen:
+        seen.add(id(cause))
+        if isinstance(cause, ConnectionResetError) or (
+            isinstance(cause, OSError) and cause.errno in (errno.ECONNRESET, 10054)
+        ):
+            return True
+        # The cURL SDK preserves the socket diagnosis in its error text.
+        words = str(cause).casefold()
+        if "connection reset by peer" in words or "connection was reset" in words:
+            return True
+        cause = cause.__cause__
+    return False
 
 
 def require_network(source: HttpSource) -> None:
@@ -296,6 +337,7 @@ class HttpEgress:
         per_second: float | None = None,
         pace: Pace = PACE,
         sleep: Callable[[float], object] | None = None,
+        count_retry: Callable[[], None] | None = None,
     ) -> None:
         """Open a session for the selected source and its timeout.
 
@@ -310,6 +352,7 @@ class HttpEgress:
             per_second: A lower pace than the source's.
             pace: The gate its starts are taken from, the process's own unless given.
             sleep: Waits for a start; `end` cuts the default's wait short.
+            count_retry: Counts a fresh attempt against the caller's source allowance.
         """
         import httpx  # lazy: only a source opening an HTTP session needs its backend.
 
@@ -322,24 +365,28 @@ class HttpEgress:
         self._source, self._key, self._admitted = source, key, admitted
         rate = source.per_second if per_second is None else per_second
         self._interval = 0.0 if rate is None else 1.0 / rate
-        self._pace = pace
+        self._pace, self._count_retry = pace, count_retry
         self._ended = Event()
         self._sleep = self._ended.wait if sleep is None else sleep
         self._sockets: list[Any] = []
         cookies = None
         if key is not None:
-            transport = _keyed(transport, key)
             # An answer's cookie may hold the key, and a cookie goes to more hosts than one.
             cookies = CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
-        self._client = httpx.Client(
-            headers=headers,
-            timeout=httpx.Timeout(read, connect=connect, pool=pool),
-            follow_redirects=source.redirects,
-            transport=transport,
-            cookies=cookies,
-            trust_env=False,
-            event_hooks={"request": [self._before_send]},
-        )
+
+        def client(jar: CookieJar | None) -> httpx.Client:
+            return httpx.Client(
+                headers=headers,
+                timeout=httpx.Timeout(read, connect=connect, pool=pool),
+                follow_redirects=source.redirects,
+                transport=transport if key is None else _keyed(transport, key),
+                cookies=jar,
+                trust_env=False,
+                event_hooks={"request": [self._before_send]},
+            )
+
+        self._client = client(cookies)
+        self._fresh = client if transport is None else None
         self._pace.join(source.hosts, self._interval)
 
     def _before_send(self, request: _Request) -> None:
@@ -347,24 +394,36 @@ class HttpEgress:
         url = str(request.url)
         require_destination(self._source, url)
         host = urlsplit(url).hostname or ""
-        self._pace.take(host, self._permitted, self._source.hosts, self._interval, self._wait)
+        end = request.extensions.get("connect_ends") or math.inf
+        self._pace.take(
+            host,
+            partial(self._permitted, end),
+            self._source.hosts,
+            self._interval,
+            partial(self._wait, end=end),
+        )
         bounds = request.extensions.get("timeout", {})
         request.extensions["timeout"] = {
-            of: most if most is None else seconds_left(most) for of, most in bounds.items()
+            phase: seconds_left(math.inf if most is None else most, end=end)
+            if phase in {"connect", "pool"}
+            else (most if most is None else seconds_left(most))
+            for phase, most in bounds.items()
         }
+        if request.extensions.pop("connection_retry", False) and self._count_retry is not None:
+            self._count_retry()
         request_leaves()
 
-    def _wait(self, seconds: float) -> object:
-        return self._sleep(whole_wait(seconds))
+    def _wait(self, seconds: float, *, end: float = math.inf) -> object:
+        return self._sleep(whole_wait(seconds, end=end))
 
-    def _permitted(self) -> None:
+    def _permitted(self, end: float) -> None:
         """Refuse a request that may not leave now, whatever held when it was asked for."""
         if self._ended.is_set():
             raise EgressEnded(self._source.name)
         require_network(self._source)
         if self._admitted is not None and not self._admitted():
             raise EgressRefusal("egress.network_disabled", self._source.name)
-        seconds_left(0.0)  # last, since its owner's yes takes time to read
+        seconds_left(0.0, end=end)  # last, since its owner's yes takes time to read
 
     @contextmanager
     def stream(
@@ -373,14 +432,39 @@ class HttpEgress:
         """Read a GET response without buffering its body."""
         import httpx  # lazy: translate backend failures only when reading an outbound response.
 
-        try:
-            with self._client.stream(
-                "GET", url, headers=headers, extensions={"trace": self._watch}
-            ) as response:
-                yield response
-        except httpx.HTTPError as exc:
-            failed = self._failed(exc, timed_out=isinstance(exc, httpx.TimeoutException))
-            raise failed from (exc if self._key is None else None)  # its words may hold the key
+        def interrupted(error: Exception) -> bool:
+            return isinstance(error, httpx.ConnectTimeout) or (
+                isinstance(error, (httpx.ConnectError, httpx.ReadError, httpx.WriteError))
+                and connection_reset(error)
+            )
+
+        with ExitStack() as response_scope:
+
+            def open_response(attempt: int, end: float) -> HttpResponse:
+                with ExitStack() as opening:
+                    client = self._client
+                    if attempt and self._fresh is not None:
+                        client = opening.enter_context(self._fresh(client.cookies.jar))
+                    response = opening.enter_context(
+                        client.stream(
+                            "GET",
+                            url,
+                            headers=headers,
+                            extensions={
+                                "trace": partial(self._watch, end=end),
+                                "connect_ends": end,
+                                "connection_retry": bool(attempt),
+                            },
+                        )
+                    )
+                    response_scope.enter_context(opening.pop_all())
+                    return response
+
+            try:
+                yield retry_connection(open_response, interrupted, self._wait)
+            except httpx.HTTPError as exc:
+                failed = self._failed(exc, timed_out=isinstance(exc, httpx.TimeoutException))
+                raise failed from (exc if self._key is None else None)  # its words may hold the key
 
     def _failed(self, error: Exception, *, timed_out: bool) -> EgressTransportError:
         """The one maker of a transport failure's words, which hold no key."""
@@ -389,11 +473,14 @@ class HttpEgress:
         words = str(error) if self._key is None else self._key.hidden(str(error))
         return EgressTimeout(words) if timed_out else EgressTransportError(words)
 
-    def _watch(self, event: str, info: Mapping[str, Any]) -> None:
-        """Hold each connection's socket as it opens, for `end`; one that opened after it sends
-        nothing. Each read and write of it takes what is left of its thread's time."""
+    def _watch(self, event: str, info: dict[str, Any], *, end: float) -> None:
+        """Bound connection phases and hold the opened socket for cancellation."""
+        if event == "connection.connect_tcp.started":
+            # HTTP Core uses these arguments as soon as the trace callback returns.
+            timeout = info["timeout"]
+            info["timeout"] = seconds_left(math.inf if timeout is None else timeout, end=end)
         if event in ("connection.connect_tcp.complete", "connection.start_tls.complete"):
-            _keep_to_the_time(info["return_value"])
+            _keep_to_the_time(info["return_value"], connect_end=end)
             held = info["return_value"].get_extra_info("socket")
             if held is not None:
                 self._sockets.append(held)
@@ -429,18 +516,25 @@ class HttpEgress:
         self.close()
 
 
-def _keep_to_the_time(line: Any) -> None:
-    """Bound each wait of a connection by `seconds_left` as it starts: the backend's own bound is
-    for one read, and an answer comes in many."""
+def _keep_to_the_time(line: Any, *, connect_end: float) -> None:
+    """Recheck the connection deadline for TLS and the request deadline for each read."""
 
-    def kept(wait: Callable[..., Any]) -> Callable[..., Any]:
+    def kept(wait: Callable[..., Any], end: float = math.inf) -> Callable[..., Any]:
         def within(*of: Any, timeout: float | None = None, **how: Any) -> Any:
-            return wait(*of, timeout=None if timeout is None else seconds_left(timeout), **how)
+            try:
+                if timeout is not None or end != math.inf:
+                    timeout = seconds_left(math.inf if timeout is None else timeout, end=end)
+            except EgressTimeout:
+                if end != math.inf:
+                    line.close()
+                raise
+            return wait(*of, timeout=timeout, **how)
 
         return within
 
-    for name in ("read", "write", "start_tls"):
-        setattr(line, name, kept(getattr(line, name)))
+    line.read = kept(line.read)
+    line.write = kept(line.write)
+    line.start_tls = kept(line.start_tls, end=connect_end)
 
 
 def _keyed(transport: Any, key: SentKey) -> Any:

@@ -10,6 +10,7 @@ from alphalattice.foundation.data_layer.history_file_research import (
     research,
     researched,
 )
+from alphalattice.foundation.data_layer.history_studies import beside
 from alphalattice.foundation.data_layer.log import HostLog, define_in, uuid7
 from alphalattice.foundation.data_layer.project import recipe_key
 from tests.integration.data_layer.test_experiences import REQUESTED
@@ -116,6 +117,8 @@ def test_a_study_works_for_the_goal_its_idea_or_its_task_names(two: HostLog) -> 
         ["Calm rests.", "Calm pays."],
         ["Calm rests."],
     )
+    assert [one.trial_id for one in beside(two, "w1", fast)] == [asked]  # the idea's goal first
+    assert (beside(two, "w2", fast), beside(two, "w1", uuid7())) == ((), ())
     assert researched(two, "w1") == (None, CALM, FAST)
     assert files_of(two, "w1", after) == ("blake3:after", "blake3:file")
     assert (files_of(two, "w1", first)[1], files_of(two, "w2", after)) == (None, (None, None))

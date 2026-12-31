@@ -58,6 +58,9 @@ class Source:
     suffixes: tuple[str, ...] = ()
     instrument_type: str | None = None
     zero_volume_missing: bool = False
+    half_day_before_auction: bool = False
+    """Whether its close of a session that ends early was found to come from before the closing
+    auction, when it was compared with the exchange's own."""
 
     def matches(self, symbol: str) -> bool:
         """Whether this declaration admits the spelling for a source lookup."""

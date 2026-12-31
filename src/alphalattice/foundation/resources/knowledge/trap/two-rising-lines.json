@@ -1,0 +1,97 @@
+{
+ "title": {
+  "en": "Two lines that both rise",
+  "zh": "两条都在上涨的线"
+ },
+ "names": {
+  "en": [
+   "spurious correlation",
+   "correlation of prices",
+   "levels and changes",
+   "does one lead the other"
+  ],
+  "zh": [
+   "伪相关",
+   "价格相关",
+   "水平值与变化率"
+  ]
+ },
+ "asks": {
+  "en": [
+   "These two charts look almost the same, are they linked?",
+   "Sales and the share price have risen together for years, does one drive the other?",
+   "The correlation is above 0.9, can I predict one from the other?",
+   "This index follows that commodity nearly perfectly.",
+   "Both went up at the same time, is that the cause?",
+   "The two have climbed in step for years, so the one must drive the other.",
+   "Oil and this currency look identical on a chart.",
+   "When one goes up the other goes up, which one is the cause?",
+   "The lines lie on top of each other for years.",
+   "Can I use the one to forecast the other since they move alike?",
+   "Bitcoin and this stock move together, is there a real link?"
+  ],
+  "zh": [
+   "两张走势图几乎重合，说明有关系吗？",
+   "相关系数 0.9，能用一个预测另一个吗？",
+   "股价和销量这些年一起涨，是谁带动谁？",
+   "油价和这只股票的走势几乎一样，能拿来预测吗？",
+   "两条曲线叠在一起，是巧合吗？",
+   "一个涨另一个也涨，谁影响谁？"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "Plot the two on one chart.",
+   "How correlated are these two stocks?",
+   "Show the correlation matrix of my holdings.",
+   "Draw gold next to the dollar.",
+   "Find stocks that move like this one.",
+   "Compare the price of the two since January."
+  ],
+  "zh": [
+   "把这两个画在一张图上。",
+   "这两只股票的相关性是多少？",
+   "找出和它走势相近的股票。",
+   "画一下两者今年以来的价格。"
+  ]
+ },
+ "claim": {
+  "en": "Two series that both drift up can correlate at their levels with nothing to do with each other. Their changes say more; a link of the levels themselves takes a test of its own, for cointegration.",
+  "zh": "两个都有上升趋势的序列，即使毫无联系，水平值也可能相关。变化率的相关更能说明问题；若要论证水平值之间的联系，须另作协整检验。",
+  "by": [
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "Any two things that grew look linked, and a forecast is built on a shared trend.",
+  "zh": "凡是增长的东西看起来都有关联，预测便建立在共同趋势之上。"
+ },
+ "instead": {
+  "en": "Correlate the daily returns or the yearly changes. To claim that one leads, correlate its change with the other's next change, on days not used to find it.",
+  "zh": "改用日收益率或同比变化计算相关。若称一方领先，须用其变化对另一方下一期的变化，并在未用于发现规律的日期上检验。"
+ },
+ "fails": {
+  "en": "Two prices tied by a rule, as two share classes of one company: there the distance between the levels is the question.",
+  "zh": "两个价格由规则绑定时不适用，例如同一公司的两类股份，此时应研究价差本身。"
+ },
+ "against": {
+  "en": "Changes over a day can hide a link that works over months, so a slow one is tested on longer steps that do not overlap.",
+  "zh": "日度变化可能掩盖数月才显现的联系；检验慢变量应使用更长且不重叠的步长。"
+ },
+ "measured": {
+  "en": "Of 20,000 pairs of made-up prices with no link, over 250 days, 40% had a correlation beyond 0.5 either way at their levels, and none in their daily changes. Among the 111,156 pairs that 472 companies make, over ten years, the middle correlation was 0.65 for the levels and 0.32 for the daily returns.",
+  "zh": "在 20,000 对互不相关的模拟价格中（250 天），40% 的水平值相关系数绝对值超过 0.5，而日变化无一超过。472 家公司十年数据组成的 111,156 对中，相关系数的中位数在水平值上为 0.65，在日收益率上为 0.32。",
+  "when": "2026-12-31"
+ },
+ "use": [
+  "data ask",
+  "analyze relate"
+ ],
+ "call": {
+  "command": "data ask",
+  "fields": {
+   "sql": "SELECT corr(a.close, b.close) AS levels, corr(a.total_return, b.total_return) AS changes, count(*) AS days FROM price a JOIN price b ON a.day = b.day WHERE a.symbol = 'XOM' AND b.symbol = 'CVX' AND a.total_return IS NOT NULL AND b.total_return IS NOT NULL"
+  }
+ },
+ "checked": "2026-12-31"
+}

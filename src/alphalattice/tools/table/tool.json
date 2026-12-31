@@ -90,12 +90,16 @@
       "en": [
         "Make a factor: how far a price stands above its lowest close in two years. Do high scores go on to earn more?",
         "Which stocks fell out of this comparison, and which industry fills the highest score group?",
-        "Which of these five banks tends to move first?"
+        "Which of these five banks tends to move first?",
+        "Do the shares my own list rates highest earn more afterwards?",
+        "My spreadsheet scores stocks: do high scores pay later?"
       ],
       "zh": [
         "做一个因子：现价高出两年内最低收盘价多少，得分高的股票后来收益更高吗？",
         "比较时哪些股票缺失了？得分最高的一组主要来自哪个行业？",
-        "这五家银行里，哪一家的走势通常领先？"
+        "这五家银行里，哪一家的走势通常领先？",
+        "我自己打的分，分数高的股票之后收益更高吗？",
+        "我的表格给股票打了分，高分的后来涨得多吗？"
       ]
     }
   },

@@ -1,0 +1,167 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:4c0e2871809d98ab9db4ff33b225e687da6e520de0bb9211fc856bb4f9f3b18b",
+   "successor": "blake3:ce91f09acb1e0ac424ffd01d819e3e1c8ed4357b5685bb496905e23d68fc73ba",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:13e10fa9459f8cb45f4a89c33b290dc0f2b6ee49549ad7b5393aa5539bd11a3c",
+   "successor": "blake3:d148d105a7580704c791a477766718bee16d8820da049c391a46ba9dc5c35ff4",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:13e10fa9459f8cb45f4a89c33b290dc0f2b6ee49549ad7b5393aa5539bd11a3c",
+   "successor": "blake3:d148d105a7580704c791a477766718bee16d8820da049c391a46ba9dc5c35ff4",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:af9aa777779b44dd45d9f0351c1a7a78c7e8ceac0a7e827bedb7ebd43ede04d6",
+   "successor": "blake3:f3f55faeba51f39bd6fcea052b7cb7a670cbd7381aad45f01333248be6e7b488",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:fe4c10c4def658087e6e0b085a242a150db37db00f494633cadaebd9d452ad72",
+   "successor": "blake3:55bb8653a9c1863b9634b8dc153238fff128ab932959ebca8984b8c8acbb28ea",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:3362984da7a29c7cdb8646ebc8225c7a654799d39d4612128187d12654b13621",
+   "successor": "blake3:45db3fba1f3d564d606fed32ccd224bbde81cd6e01ce9a24635f2d9c1b772ee1",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:d639ed32168e83577bc83129c1f774ee530cfc0e91214e04bd3b3bc75abca58c",
+   "successor": "blake3:59314c8890996dec6af75ffb49f2c91b18b9bcd102d5b36b81c66c4a93714fd5",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:d9ab6582e2b93e1e99c3faf89eba1e49c1d60b5fbe5699fcf5da1b1f0b140e49",
+   "successor": "blake3:9d4bef66eb50c013afffcc6c8200f1f1a2acb1bc4c3a4ced0fe973831c218dcb",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:599530d8042dea07ebac1fcaf5fe0c964fe6b29fa71cc98fe9c5550c8da34723",
+   "successor": "blake3:fea5066a399a111c4fd6e78a12082122b171a8ee7847e8bdb609bd7ecdae3d24",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:107366043812dd390537a4e90ab00e2121557915f53485af25c10cc08eaf7657",
+   "successor": "blake3:bdb07373ce6f4d19ea2c23ffb7f571561fa010b87c5d11ee67bf1bb740a2ac70",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:f0b5d500b4d03b7235d4d174ed00493d28be3c9affc1c5bf0acc48005f62d8aa",
+   "successor": "blake3:21c2523d8b8d4199b64e909907b185371db1fd134e4d570ff594d6f29725fab1",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:2c1300bfe62974659f45738fa234ae3e4eb55b02e2122c94bc5ccb7752faa0be",
+   "successor": "blake3:c33750794e475bf4429552f82660551880075bfa28c4a2f137b20bc9440cfd82",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:800289e3ea3c2bada6311c1e9e7fd10862b52dc1bf81a7baa3beade84c8bf903",
+   "successor": "blake3:3e9c9b6ce8abd159b49e9292881afc83232fcd619555da0f29eefdfd88c60d46",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:dcb79481e2fa2b596c97075d22d287613c8c647776acf0f0c4694454659fa7dc",
+   "successor": "blake3:fa0c695161fe0e526ff1a1ad3b8a50e1322c27dca165afd814f079f70a0cffae",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:b00612cbcf21c497391dd7ca877996915643a49ec611d259e69f0a6d78a119f2",
+   "successor": "blake3:e67742ca3703020901ffcecc894c20f0bc11bb296aa9da3368629bbc5970a6d2",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:839bd5bf1c61fb1eb855dbac0df218a64d7c0f3beb471e5cd01a54dd50484c4a",
+   "successor": "blake3:3794b4bbc231ee7ed6d502e4f06b657d223c0ff8250b79f044ff5e413126f838",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:b28eaaca0da36a2fcf8fdc69f744f6fde327900f06f995a3004e2d6f0cd0a082",
+   "successor": "blake3:2604333d6667c6c8dcfdd0d0de6ed1277c0a167de1aac8ccc33b4cd99e217e61",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "feature_engine.preprocessing_catalog",
+   "predecessor": "blake3:f7ef36d052bb52832ea261701c4c6693c90d4aca5b3d13afbc801bad1a56ffe0",
+   "successor": "blake3:7aeaea971aca5f4124b75c4ed01fa648ae1445476c426297c6cba4c398b6a055",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_RELATIVE_FACTOR_STD_Z",
+   "predecessor": "blake3:28b1f2ef6c354953fa47c1e3fe76e0467469b28edf1edde3dd90b4e8d9fd5ad6",
+   "successor": "blake3:2b15d3c8d7cf41e6ea1ff2aa76f43b7c5a3d272b624d4328790bab032a14bfc2",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:4ae5747dc114341b348b947b28708872814067ceeef88a6703ab31f79d120956",
+   "successor": "blake3:1e2c01f33f6c0dc19e2dd11a88e0ed83b48ff58047dc8f34a089deb0f0413d08",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "alpha_research.return_unit_capability",
+   "predecessor": "blake3:f67e2f7da5a0d8a69ea1e9f03df70ed5da1a794b6507b5cc748b9fd9df84fcb9",
+   "successor": "blake3:b5fbe9ebf67bb0f82d2bcb0ca3b13e5b89439a245daf61095c72951ceda7c9bc",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:09a2b693169c4f0701ba18906f02eef0c3caf05099a547f193693e8f39b4cff0",
+   "successor": "blake3:0c60006cc4266ae88f71517e08fae3eb6ac96a63a89d8eabfe77ce1693c617d4",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:cd7752a7078db6f69e80f730b0d96f9306d2c6e7679a4b3819d4e213ab6f480f",
+   "successor": "blake3:7d9df4771d71f86b1f291fa3387ad03c513ba5563b6acac24b658b1ac7d38ea1",
+   "change": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike",
+   "reason": "Portfolio risk names a holding that shares too few days with every other, and asking what was tried before says that nothing like it still stands even where a withdrawn record is alike"
+  }
+ ]
+}

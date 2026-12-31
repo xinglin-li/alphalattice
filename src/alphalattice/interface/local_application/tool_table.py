@@ -480,15 +480,22 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             ),
         },
         {
-            "name": "changed_lately",
+            "name": "together_lately",
             "kind": "object",
             "required": False,
             "meaning": (
-                "Present where two covered holdings move together otherwise in the "
-                "last 63 sessions than over the last 252, by four standard errors: "
-                "how many pairs (`count`), the ten of the largest weight (`pairs`: "
-                "their `names`, the correlation over the `last_quarter` and over the "
-                "`year`), and the same in a sentence (`in_words`)."
+                "Present where two covered holdings move together more in the last 63 "
+                "sessions than over the last 252: more standard errors above that "
+                "year's correlation than any pair in other stretches of 63 sessions "
+                "taken from it, one from every third session, its end joined to its "
+                "start, none that begins within 18 sessions of the last. The hundred "
+                "largest holdings are looked at. The more pairs, the more it takes. "
+                "In simulated portfolios where nothing changed a pair was still told "
+                "in about 1 of 20, and a rise to a correlation of 0.6 was seldom "
+                "found. It holds how many pairs (`count`), the ten of the largest "
+                "weight (`pairs`: their `names`, the correlation over the "
+                "`last_quarter` and over the `year`), and the same in a sentence "
+                "(`in_words`)."
             ),
         },
         {
@@ -497,8 +504,9 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "required": False,
             "meaning": (
                 "Present where a covered holding was compared with no other: each of "
-                "the `names` with its weight and its sessions without a price, and "
-                "what is not known for it (`in_words`)."
+                "the `names` with its weight and its sessions without a price, and in "
+                "a sentence why: too few returns, its own or shared with any other, "
+                "or returns that vary too little (`in_words`)."
             ),
         },
         {
@@ -609,10 +617,11 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "meaning": (
                 "The effective number of directions, largest share and daily variance "
                 "under the current weights, with both halves when supported. Close to "
-                "1 is usual for stocks, since the market moves them all: it does not "
-                "count separate bets, which `groups` tells apart. Eigenvalues within "
-                "1% of each group's largest are grouped. If any weighted holding has "
-                "no prices, the answer names it and withholds the result."
+                "1 is usual for stocks, since the market moves them all: it is not "
+                "the number of unrelated holdings. `groups` names holdings that moved "
+                "together. Eigenvalues within 1% of each group's largest are grouped. "
+                "If any weighted holding has no prices, the answer names it and "
+                "withholds the result."
             ),
         },
     ],

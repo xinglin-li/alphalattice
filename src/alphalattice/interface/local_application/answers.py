@@ -386,6 +386,11 @@ class ExperimentReadbackAnswer(_Answer):
     """The study's normalized declaration."""
     next_requests: dict[str, Any] | None = None
     """The requests this study offers next, each ready to send."""
+    in_words: list[str] | None = None
+    """Of a study whose score ranked names, whether it says anything of what they did next, a
+    sentence a candidate, by the bar its research has today. Absent where no history holds the
+    study, or where it did not record a ranking with its count of sessions and how many of them
+    its error kept together."""
     standing: dict[str, Any] | None = None
     """What the study can claim, one standing from its owners' marks: `comparison`,
     `execution`, `contract`, `evidence` and `activation`, the owner's code behind each held
@@ -1211,9 +1216,9 @@ class WatchedStrategy(_Answer):
     below_since: str | None = None
     """The estimated day the shortfall began, while the state is `BELOW_ITS_HISTORY`."""
     warning: dict[str, str] | None = None
-    """Words for an active warning. `raised` names the first warning day and `estimated_start`
-    names an estimate. `recent_range` appears when the last 21 counted sessions are within their
-    usual range."""
+    """Words for an active warning. `raised` names the first threshold crossing in the
+    settled results. `estimated_start` names an estimate. `recent_range` appears when the
+    last 21 counted sessions are within their usual range."""
     reason: dict[str, Any] | None = None
     """Why it is `NOT_READABLE`, and what to do."""
     benchmark: str | None = None
@@ -1236,8 +1241,8 @@ class WatchedStrategy(_Answer):
     deepest fall of its history."""
     alarm: dict[str, Any] | None = None
     """The running sum of what it fell short of its history, the bar it speaks above, which one
-    healthy strategy in ten reaches within a year in the calibration, and the actual first
-    warning day of the active spell, null while silent."""
+    healthy strategy in ten reaches within a year in the calibration, and the first threshold
+    crossing in the settled results of the active spell, null while silent."""
     course: list[dict[str, Any]] | None = None
     """For the one strategy named: each counted day with its excess since it went to work, the
     usual range so far along and its fall."""
@@ -1481,6 +1486,9 @@ class StrategyJudgeAnswer(_Answer):
     days_left_out: dict[str, int] | None = None
     """The days a model was not read on: `too_few_names` had a score and a return, or its scores
     had `no_order`."""
+    scores_without_a_return: int | None = None
+    """How many of a model's scores were set against no return, their names having no price at
+    the end: a company that failed among them is not counted. Absent from an older scorecard."""
     chance: dict[str, Any] | None = None
     """The chance it was given before it ran to beat holding its list, or for a model to rank
     above zero, and whether it came true, whatever the word. Its score is the square of how far
@@ -1599,8 +1607,8 @@ class ExperienceRecallAnswer(_Answer):
     RELEVANCE, the full-text channel's alone, while the vector channel did not run. Equal ones stand
     by recency and importance; recall calls no cross-encoder."""
     detail: str | None = None
-    """Said where no review is clearly like the query: that none is, or that it cannot be told, as
-    between two languages. The hits are then only the nearest."""
+    """Said where no hit is clearly like the query: that the search found none, or that it cannot be
+    told, as between two languages. The hits are then only the nearest."""
     vector_half: dict[str, Any] | None
     """None when both channels ran. Else the vector channel's state, NOT_INSTALLED: the relevance
     is the full-text channel's alone, and it carries the words naming the missing model, the model

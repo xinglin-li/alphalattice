@@ -7,11 +7,47 @@
   "en": [
    "start date",
    "backtest window",
-   "sample period"
+   "sample period",
+   "start date bias",
+   "backtest start date"
   ],
   "zh": [
    "起始日期",
-   "回测区间"
+   "回测区间",
+   "起点选择"
+  ]
+ },
+ "asks": {
+  "en": [
+   "The result changes completely when I begin a year later.",
+   "Which start date should I use for the backtest?",
+   "It only looks good since 2020.",
+   "The numbers look different depending on the period I pick.",
+   "Beginning before or after the crisis changes everything.",
+   "Leaving out one bad year makes it look great.",
+   "Which years should the test cover?"
+  ],
+  "zh": [
+   "换个起始年份结果就完全不同，怎么办？",
+   "回测应该从哪一年开始？",
+   "选的时间段不同，结果差很多。",
+   "从危机前还是危机后开始算，差别很大。",
+   "去掉一个差的年份就很好看，这样行吗？"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "Run the backtest again from 2015.",
+   "Start the test in January 2010.",
+   "Show the results between 2008 and 2012.",
+   "Change the start date to last year.",
+   "From which day does the data begin?"
+  ],
+  "zh": [
+   "从 2015 年开始重新回测。",
+   "把开始日期改成去年一月。",
+   "看看 2008 到 2012 年的结果。",
+   "数据从哪天开始？"
   ]
  },
  "claim": {

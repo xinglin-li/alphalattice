@@ -143,6 +143,8 @@ class Change:
 
     kind: str
     values: Mapping[str, str | None] = field(repr=False)
+    by_default: bool = False
+    """Whether the program chose the values, where the person named none."""
 
 
 @dataclass(frozen=True)
@@ -170,6 +172,8 @@ class Config:
     public: Mapping[str, str] = field(init=False, repr=False)
     settings: Settings = field(init=False)
     event: ConfigEvent | None = None
+    defaults: frozenset[str] = frozenset()
+    """The names whose value the program chose itself (`Change.by_default`)."""
 
     def __post_init__(self) -> None:
         """Hold independent raw values and their public projection."""
@@ -211,7 +215,16 @@ class Config:
                 values.pop(name, None)
             else:
                 values[name] = value
-        return Config(values, event=ConfigEvent(change.kind, tuple(sorted(change.values))))
+        changed = frozenset(change.values)
+        return Config(
+            values,
+            event=ConfigEvent(change.kind, tuple(sorted(changed))),
+            defaults=self.defaults | changed if change.by_default else self.defaults - changed,
+        )
+
+    def named(self, name: str) -> bool:
+        """Whether the person, or whoever started this process, gave this setting its value."""
+        return name in self.public and name not in self.defaults
 
 
 _scoped: ContextVar[Config | None] = ContextVar("alphalattice_config")
@@ -309,8 +322,11 @@ def data_root() -> Path:
 
     It is read here, with the standard library alone, so the console's thin path can find the
     data root's Host (kernel.data_layer.root re-exports it for the data layer)."""
-    if (pinned := pinned_root(DATA_ROOT_ENV)) is not None:
-        return pinned
+    return pinned_root(DATA_ROOT_ENV) or users_data_root()
+
+
+def users_data_root() -> Path:
+    """The user's application data folder, which is the data root wherever none was named."""
     return default_data_root(current().public)
 
 
@@ -426,7 +442,8 @@ def process_override(change: Change, *, native: bool = False) -> Iterator[Config
         yield changed
     finally:
         prior = {name: before._values.get(name) for name in change.values}
-        declare(Change("restore-" + change.kind, prior), native=native)
+        restored = Change("restore-" + change.kind, prior, before.defaults >= prior.keys())
+        declare(restored, native=native)
 
 
 @contextmanager

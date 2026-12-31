@@ -28,6 +28,10 @@ STRATEGY_FILE_NAME: Final = (
 )
 STRATEGY_FILE_ARGUMENTS: Final = {
     ("strategy", "check"): {
+        "--file": (
+            "The file of the strategy, by its full path: the same as giving it as NAME. A CSV "
+            "needs no workspace named."
+        ),
         "<name>": (
             f"{STRATEGY_FILE_NAME} Or the full path of a CSV with a day and a daily return, or "
             "what the account was worth, from code of your own: how it stands to what luck gives "

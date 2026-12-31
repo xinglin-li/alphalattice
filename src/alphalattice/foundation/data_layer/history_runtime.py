@@ -2052,10 +2052,9 @@ def recall_experiences(
         workspace=workspace,
         cutoff_us=cutoff_us,
         superseded=superseded,
-        limit=recall.CANDIDATES,
+        limit=limit,
     )
     nearest = None if missing is not None else recall.nearest(found)
-    found = found[:limit]
     classes: dict[str, dict[str, Any] | None] = {}
     for named in dict.fromkeys(trial for item in found for trial in item.trials):
         classes[named] = read_experience_class(trial=named, cutoff_us=cutoff_us)

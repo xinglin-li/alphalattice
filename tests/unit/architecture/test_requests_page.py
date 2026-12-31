@@ -40,6 +40,24 @@ def _declared(**changed: Any) -> dict[str, Any]:
             {"commands": dict.fromkeys(COMMANDS, SAID | {"en": ["One."] * 3})}, "in en", id="twice"
         ),
         pytest.param(
+            {
+                "commands": dict.fromkeys(
+                    COMMANDS, SAID | {"en": ["One.", "Two.", "Three.", "Four."]}
+                )
+            },
+            None,
+            id="four",
+        ),
+        pytest.param(
+            {
+                "commands": dict.fromkeys(
+                    COMMANDS, SAID | {"en": ["One.", "Two.", "Three.", "One."]}
+                )
+            },
+            "in en",
+            id="four-one-twice",
+        ),
+        pytest.param(
             {"commands": dict.fromkeys(COMMANDS, SAID | {"en": ["", " ", "  "]})},
             "in en",
             id="blank",

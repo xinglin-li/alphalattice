@@ -667,7 +667,8 @@ def _admitted(con: Any, statement: str) -> tuple[tuple[str, ...], dict[str, Any]
         change = (
             "nothing is written here, and only a SELECT reads"
             if len(parsed) == 1
-            else "send one at a time, each a SELECT"
+            else "send each by itself: "
+            + " and then ".join(f"`{one.query.strip().rstrip(';')}`" for one in parsed)
         )
         raise DataError(f"this is {kinds}; {change}", code="experience.sql_invalid")
     tree = _tree(con, statement)
@@ -676,6 +677,63 @@ def _admitted(con: Any, statement: str) -> tuple[tuple[str, ...], dict[str, Any]
         raise DataError(NO_MARKET, code="experience.no_market")
     factor_view.needed(named)
     return named, tree
+
+
+def as_meant(statement: str) -> tuple[str, list[str]]:
+    """A statement with every view it names under another spelling written by its own name, and
+    what that view holds, said of each: a guess is taken where it can mean one thing alone."""
+    import duckdb  # lazy: a question's own parse
+
+    with storage.memory() as con:
+        try:
+            tree = _tree(con, statement)
+        except duckdb.Error:
+            return statement, []
+    meant = {
+        name: view
+        for node, ctes in _scoped(tree, frozenset())
+        if node["type"] == "BASE_TABLE" and not node.get("schema_name")
+        if (name := node.get("table_name", "").lower()) not in {*VIEWS, *ctes, FACTOR}
+        and (view := sql_slips.spelled(name, SURFACE["market"])) is not None
+    }
+    for name, view in meant.items():
+        statement = sql_slips.respelled(statement, name, view)
+    return statement, [
+        f"`{name}` was read as `{view}`. {VIEWS[view]['line']}" for name, view in meant.items()
+    ]
+
+
+def columns_listed(statement: str) -> dict[str, Any] | None:
+    """What a statement is told that asks which views or columns there are, as a question's answer:
+    the columns of each view it names, else every view with its columns. None for any other."""
+    if (asked := sql_slips.lists_columns(statement)) is None:
+        return None
+    named = [_view_called(name.lower()) for name in asked]
+    if None in named:
+        return None
+    if named:
+        columns = ["view", "column", "what_it_holds"]
+        rows = [
+            [view, column, line]
+            for view in dict.fromkeys(filter(None, named))
+            for column, line in VIEWS[view]["columns"].items()
+        ]
+    else:
+        columns = ["view", "one_row", "columns"]
+        rows = [
+            [view, of["line"], ", ".join(of["columns"])]
+            for part in ("market", "sources")
+            for view, of in SURFACE[part].items()
+        ]
+    told = "`alphalattice data show` gives this with each view's days and example questions."
+    types = ["VARCHAR"] * len(columns)
+    return {"columns": columns, "types": types, "rows": rows, "truncated": False, "notes": [told]}
+
+
+def _view_called(name: str) -> str | None:
+    """The view a name is, or is another name or spelling of."""
+    called = {other: view for view in VIEWS for other in (view, *VIEWS[view].get("also", ()))}
+    return called.get(name) or sql_slips.spelled(name, VIEWS)
 
 
 def _tree(con: Any, statement: str) -> dict[str, Any]:
@@ -993,7 +1051,7 @@ def _nearest_view(name: str) -> str:
     """What to read in place of a relation the register does not hold."""
     asked = name.lower()
     called = {other: view for view in VIEWS for other in (view, *VIEWS[view].get("also", ()))}
-    near = called.get(asked) or next(
+    near = _view_called(asked) or next(
         (called[one] for one in get_close_matches(asked, called, n=1, cutoff=0.75)), None
     )
     if near is None:

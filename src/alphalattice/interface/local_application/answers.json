@@ -4984,6 +4984,12 @@
     "kind": "object",
     "required": false,
     "meaning": "The prepared training source the lifecycle study read; only for such a study."
+   },
+   {
+    "name": "in_words",
+    "kind": "array",
+    "required": false,
+    "meaning": "Whether its score says anything of what the names did next, a sentence a candidate, by the bar its research has today; absent where no history holds the study, or where it did not record a ranking with its count of sessions and how many of them its error kept together."
    }
   ]
  },

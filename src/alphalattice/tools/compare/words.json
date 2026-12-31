@@ -25,11 +25,11 @@
     "zh": "缺少当日汇率，无法计算"
   },
   "over": {
-    "en": "{first} to {last}, {days} sessions: {came}. {led}.",
-    "zh": "{first} 至 {last}，共 {days} 个交易日：{came}。{led}。",
+    "en": "{first} to {last}, {days} sessions, dividends included: {came}. {led}.",
+    "zh": "{first} 至 {last}，共 {days} 个交易日（含股息）：{came}。{led}。",
     "one": {
       "by": "days",
-      "en": "{first} to {last}, {days} session: {came}. {led}."
+      "en": "{first} to {last}, {days} session, dividends included: {came}. {led}."
     }
   },
   "then": {
@@ -41,35 +41,35 @@
     "zh": "标普 500 指数"
   },
   "ahead_a_year": {
-    "en": "{title} was ahead of {beside} by {lead} points a year, margin in points: ±{error}: {word}",
+    "en": "{title} was ahead of {beside} by {lead} points a year, one standard error is {error}: {word}",
     "zh": "{title}年化领先{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}",
     "one": {
       "by": "lead",
-      "en": "{title} was ahead of {beside} by {lead} point a year, margin in points: ±{error}: {word}"
+      "en": "{title} was ahead of {beside} by {lead} point a year, one standard error is {error}: {word}"
     }
   },
   "behind_a_year": {
-    "en": "{title} was behind {beside} by {lead} points a year, margin in points: ±{error}: {word}",
+    "en": "{title} was behind {beside} by {lead} points a year, one standard error is {error}: {word}",
     "zh": "{title}年化落后{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}",
     "one": {
       "by": "lead",
-      "en": "{title} was behind {beside} by {lead} point a year, margin in points: ±{error}: {word}"
+      "en": "{title} was behind {beside} by {lead} point a year, one standard error is {error}: {word}"
     }
   },
   "ahead_over_the_days": {
-    "en": "{title} was ahead of {beside} by {lead} points over these days, margin in points: ±{error}: {word}",
+    "en": "{title} was ahead of {beside} by {lead} points over these days, one standard error is {error}: {word}",
     "zh": "{title}区间内领先{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}",
     "one": {
       "by": "lead",
-      "en": "{title} was ahead of {beside} by {lead} point over these days, margin in points: ±{error}: {word}"
+      "en": "{title} was ahead of {beside} by {lead} point over these days, one standard error is {error}: {word}"
     }
   },
   "behind_over_the_days": {
-    "en": "{title} was behind {beside} by {lead} points over these days, margin in points: ±{error}: {word}",
+    "en": "{title} was behind {beside} by {lead} points over these days, one standard error is {error}: {word}",
     "zh": "{title}区间内落后{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}",
     "one": {
       "by": "lead",
-      "en": "{title} was behind {beside} by {lead} point over these days, margin in points: ±{error}: {word}"
+      "en": "{title} was behind {beside} by {lead} point over these days, one standard error is {error}: {word}"
     }
   },
   "better": {
@@ -168,5 +168,10 @@
       "by": "bps",
       "en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis point a side."
     }
+  },
+  "alone": {
+    "en": "One name alone has nothing to lead or trail; another stands after it, as `{name} {other}`, and a record of your own beside the S&P 500 in `strategy check mine.csv`",
+    "zh": "只有一个名称时没有可比的差距；在它后面再写一个即可对比，例如 `{name} {other}`；自己的收益记录可用 `strategy check mine.csv` 与标普 500 对比",
+    "never_one": "It names the thing asked, and counts nothing."
   }
 }

@@ -8,6 +8,8 @@ Find where your research is stored, make a backup, and see what you can safely r
 
 Your workspace folder holds your files and outputs. AlphaLattice keeps shared data and research results in a separate data folder. On Windows the default is the AlphaLattice folder under your local app data. On macOS and Linux it is the alphalattice folder under your user data. Copying the workspace alone leaves shared data behind.
 
+A question asked in a project that has no workspace yet makes none. What was asked is kept in the data folder, under `questions`, and moves into the project's workspace with the first research there. A backup made before that move can still be restored after it.
+
 The cache can be rebuilt. To find your existing backups, open **Settings** in the Workbench, then **Storage and backup**. Go to **Backups** and select **Copy path**. Keep a copy you can reach if this disk fails.
 
 <a id="prepare"></a>

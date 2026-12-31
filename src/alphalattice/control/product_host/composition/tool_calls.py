@@ -29,7 +29,7 @@ from alphalattice.control.product_host.scripts import runs
 from alphalattice.control.product_host.verdicts.index_days import open_to, prepared_index
 from alphalattice.foundation.data_layer import history, tables
 from alphalattice.foundation.data_layer.calls import read_price_days, record_price_read
-from alphalattice.foundation.data_layer.sql_read import symbols_named
+from alphalattice.foundation.data_layer.sql_read import price_days, symbols_named
 from alphalattice.foundation.market_data_ops.runtime.asked_names import one_question
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.failure_codes import (
@@ -79,6 +79,7 @@ from .data_question import (
     as_read,
     bring,
     days_unknown,
+    half_day_closes,
     holdout_query_notice,
     is_company,
     lacking,
@@ -332,7 +333,9 @@ def _worked_out(
         if "table_bars" in readers:
             readers["table_bars"] = partial(_barred, readers["table_bars"], ask, operations)
         if "table_rows" in readers:
-            readers["table_rows"] = partial(_rowed, readers["table_rows"], ask)
+            readers["table_rows"] = partial(
+                _rowed, readers["table_rows"], ask, partial(half_day_closes, operations)
+            )
         if operation in FIGURES:
             spellings = (
                 market_names(names, operations.workspace_session.workspace)
@@ -391,7 +394,7 @@ def _worked_out(
                 told = replace(told, sentence=" ".join([*words, told.sentence]))
             answered = tool_answer(operation, _beside_the_lists(told, brought))
             asked = [one.symbol or name for name, one in spellings.items()]
-            if gone := as_read(operations, asked, paid=True):
+            if gone := as_read(operations, asked, paid=True, closes=read_price_days()):
                 answered["deceives"] = [*told.deceives, *gone]
             return answered | said_once(uses), not lacked
         if operation == "ANALYZE_TABLE":
@@ -610,13 +613,15 @@ def _barred(
 def _rowed(
     rows: Callable[..., TableRows],
     ask: Callable[..., dict[str, Brought]],
+    early: Callable[[Sequence[str], tuple[date, date]], Sequence[str]],
     source: str,
     **how: Any,
 ) -> TableRows:
     """The rows a source gives. The companies a statement names by their symbols are brought first,
     as for a question to the data. Where one could not be, the table says why beside the rows of
     the others, and where it holds no row for want of one, the refusal is of that company and not
-    of the days. A script's run sends for nothing by a statement."""
+    of the days. What closes of half days are is said of those from its first row on (`early`). A
+    script's run sends for nothing by a statement."""
     names = symbols_named(source) if tables.STATEMENT.match(source) and not runs.asks() else ()
     brought: Mapping[str, Brought] = {}
     said: list[str] = []
@@ -635,6 +640,8 @@ def _rowed(
         raise
     for name, lack in lacks.items():
         said.append(f"{name}: {lack.detail or refusal_words(str(lack.why))['detail']}")
+    if names and len(found.sessions) and (days := price_days(source)):
+        said += early(names, (max(days[0], found.sessions[0].item()), days[1]))
     return replace(found, notes=(*said, *found.notes)) if said else found
 
 
@@ -653,11 +660,11 @@ def _a_book_stands(operations: Any, read_book: BookDelivery) -> bool:
 def _no_list(operations: Any, asked: str) -> Brought:
     """That only a prepared list can answer for a name, where none is, with the way on."""
     from alphalattice.interface.local_application.goals import (  # lazy: for this refusal alone
-        first_use_begins,
+        first_use_here,
     )
 
     workspace = operations.workspace_session.workspace
-    begins = first_use_begins(workspace.parent, workspace)
+    begins = first_use_here(workspace)
     detail, step = str(refusal_words(NO_LIST)["detail"]), begins["next_command"]
     lack = Lack(asked, "a_list", "a prepared list", 0, why=NO_LIST, detail=detail, next_step=step)
     return Brought(None, lack=lack)

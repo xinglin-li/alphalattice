@@ -840,6 +840,11 @@ def _alpha_report(body: dict[str, Any]) -> str:
     )
 
 
+def _first_words(body: dict[str, Any]) -> str:
+    """What came of the study, before anything it is made of."""
+    return "".join(f"<p>{_text(line)}</p>" for line in body.get("in_words", ()))
+
+
 def alpha_report_section(body: dict[str, Any]) -> str:
     """Render the Alpha result or lifecycle reconstruction section.
 
@@ -875,7 +880,8 @@ def alpha_report_section(body: dict[str, Any]) -> str:
         receipt, preview = body["lifecycle_research"], body["execution_preview"]
         return (
             "<h1>Model lifecycle research</h1>"
-            "<p>Local reconstruction on this input, not the original historical package "
+            + _first_words(body)
+            + "<p>Local reconstruction on this input, not the original historical package "
             "or a current strategy activation. Scoring is not Portfolio execution.</p>"
             + _study_context(body)
             + _facts(
@@ -939,8 +945,9 @@ def alpha_report_section(body: dict[str, Any]) -> str:
     )
     return (
         "<h1>Alpha development evidence</h1>"
-        "<p>Development measurement only. A named research Foundation is not strategy activation, "
-        "independent scientific validation or timely advice. No winner is selected.</p>"
+        + _first_words(body)
+        + "<p>Development measurement only. A named research Foundation is not strategy "
+        "activation, independent scientific validation or timely advice. No winner is selected.</p>"
         + _holdout_words(body)
         + _study_context(body)
         + _facts(facts)

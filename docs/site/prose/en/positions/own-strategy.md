@@ -24,7 +24,7 @@ The most recent year was left out of the test. When you start the strategy, it r
 | Status | What it means |
 | --- | --- |
 | In line with its history | Nothing says that it has changed |
-| Warning first raised on a date | Sustained weakness compared with the strategy’s own history triggered a warning. The page gives the estimated start separately. |
+| Warning threshold first crossed | The date comes from the settled results. The warning may have appeared later. The page gives the estimated start separately. |
 | Under 20 days | Too few days count to compare |
 | Results in use unavailable | Something it needs is missing, and the page names it |
 

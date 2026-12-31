@@ -4784,7 +4784,7 @@
       "defined_by": [
         "src/alphalattice/capabilities/knowledge/pages.py::page_sections"
       ],
-      "definition_line": 161,
+      "definition_line": 187,
       "key": "the language, English or Chinese, or the agents' own pages",
       "dependency_coverage": "Exact: the documentation's pages the installation carries, read whole",
       "invalidation_rule": "none needed: the pages change with their installation, and the process with it",
@@ -5067,6 +5067,46 @@
         "path_expression": "In-memory library in its module"
       },
       "description": "Holds the graphs' order, what they are to a reader, and the words that offer them."
+    },
+    "src/alphalattice/capabilities/knowledge/needs.py::needs::packaged-whole-questions": {
+      "owner": "alphalattice.capabilities.knowledge",
+      "defined_by": [
+        "src/alphalattice/capabilities/knowledge/needs.py::needs"
+      ],
+      "definition_line": 48,
+      "key": "none: one table a process",
+      "dependency_coverage": "Exact: the packaged files of whole questions, read whole",
+      "invalidation_rule": "none needed: the files change with their installation, and the process with it",
+      "size_bound": "1 value a process, functools.cache of a function without arguments",
+      "bound_scope": "per process",
+      "eviction": "none",
+      "safe_to_drop": "Yes: read again from the package",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory functools.cache of needs"
+      },
+      "source_commit": "29001b704",
+      "description": "Keeps the packaged whole questions and their facts after the first reading."
+    },
+    "src/alphalattice/capabilities/knowledge/pages.py::_pages_called::packaged-page-names": {
+      "owner": "alphalattice.capabilities.knowledge",
+      "defined_by": [
+        "src/alphalattice/capabilities/knowledge/pages.py::_pages_called"
+      ],
+      "definition_line": 273,
+      "key": "none: one table a process",
+      "dependency_coverage": "Exact: the installed pages' titles and the navigation file, read whole",
+      "invalidation_rule": "none needed: the pages change with their installation, and the process with it",
+      "size_bound": "1 value a process, functools.cache of a function without arguments",
+      "bound_scope": "per process",
+      "eviction": "none",
+      "safe_to_drop": "Yes: worked out again from the installed pages",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory functools.cache of _pages_called"
+      },
+      "source_commit": "29001b704",
+      "description": "Keeps which page each name opens, worked out once from the installed pages and their navigation."
     }
   }
 }

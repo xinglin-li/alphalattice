@@ -58,6 +58,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspaceDataRootRefusal,
     absolute_data_root,
     bundle_workspace_location,
+    project_asked_in,
 )
 from alphalattice.interface.local_application import (
     answer_heads,
@@ -146,7 +147,9 @@ from alphalattice.interface.local_application.failure_codes import (
 )
 from alphalattice.interface.local_application.host_lookup import (
     failure_with_hosts,
+    first_place,
     may_open,
+    moved_from,
     standing_workspaces,
     workspace_absence_recovery,
     workspaces_here,
@@ -160,8 +163,10 @@ from alphalattice.interface.local_application.thin_cli import (
     WORKSPACE_OPTION,
     DeliveryLost,
     HostContact,
+    HostStartOutcome,
     Opening,
     opens_example,
+    start_host,
     workspace_absent,
 )
 from alphalattice.kernel.config import TERMINAL_REVIEW_APP, agent_app
@@ -1036,6 +1041,7 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
         seen: dict[str, Any] = {"nargs": "?"} if verb == "check" else {}
         child.add_argument("plugin_name", metavar="NAME", help=arguments["<name>"], **seen)
         if verb == "check":
+            child.add_argument("--file", metavar="FILE", help=arguments["--file"])
             child.add_argument("--beside", metavar="SYMBOL", help=arguments["--beside"])
             child.add_argument("--tries", type=int, metavar="N", help=arguments["--tries"])
             child.add_argument("--kept", metavar="COLUMN", help=arguments["--kept"])
@@ -2087,8 +2093,8 @@ def _plugin(
                 "asked": _as_said(args.asked),
             }
         name = args.model_id if noun == "model" else args.plugin_name
-        if (noun, verb) == ("strategy", "check") and _is_a_table(name):
-            name = str(cli_invocation.cwd() / Path(name).expanduser())
+        if (noun, verb) == ("strategy", "check") and (handed := _a_file(name)) is not None:
+            name = str(handed)
         answer = plugin(Path(args.workspace), (noun, verb), name, **chosen)
         question = answer.get("question")
         options = {k: getattr(args, k, None) for k in ("beside", "tries", "kept")}
@@ -2126,8 +2132,23 @@ def _plugin(
     return _checked(args, operation, started, answer, failed["code"], words)
 
 
-def _is_a_table(name: str | None) -> bool:
-    return str(name or "").lower().endswith(".csv")
+def _a_file(name: str | None) -> Path | None:
+    """The place of a file that a line names: a table, there or not, or any other that is there."""
+    path = cli_invocation.cwd() / Path(name or "").expanduser()
+    table = path.suffix.lower() == ".csv"
+    return path if table or (path.suffix and path.is_file()) else None
+
+
+def _handed_a_file(args: argparse.Namespace) -> Path | None:
+    """The file that `strategy check` was handed, by its place or as its `--file`; None for any
+    other line."""
+    if getattr(args, "client_command", None) != ("strategy", "check"):
+        return None
+    if args.file is not None:
+        if args.plugin_name not in (None, args.file):
+            raise LocalResearchClientError("strategy_check.one_file")
+        args.plugin_name, args.file = args.file, None
+    return _a_file(args.plugin_name)
 
 
 def _put_to_the_host(document: dict[str, Any], common: Mapping[str, Any], command: str) -> int:
@@ -2539,6 +2560,7 @@ def _command_line(
             return _search_docs(args, named, started, bind_data_root)
         # Read anywhere on the line; left out, it is the session's binding's.
         try:
+            handed, works = _handed_a_file(args), False
             directory = _routing_bundle(parser, args)
             routed = args.routed_document
             operations = (
@@ -2557,8 +2579,14 @@ def _command_line(
                 asks = (
                     args.noun == "analyze"
                     or (args.noun, getattr(args, "verb", "")) in ASKS
-                    or (selected == ("strategy", "check") and _is_a_table(args.plugin_name))
+                    or handed is not None
                 )
+                if handed is not None and not handed.is_file():  # no folder is opened for nothing
+                    gone = client_refusal("table.file_missing")
+                    gone = gone._replace(detail=gone.detail.replace("`asked`", f"`{handed}`"))
+                    return _model_refused(
+                        args, "STRATEGY_CHECK", started, "table.file_missing", refusal=gone
+                    )
                 opens = named is not None and asks and may_open(named)
                 try:
                     _one_meant(named)
@@ -2577,7 +2605,8 @@ def _command_line(
                         review_bundle="AGENT_BUNDLE_PREPARE" in operations,
                     )
                 except LocalResearchClientError as error:
-                    args.workspace, bound, chosen_by = _here(error, form, args), None, "FOLDER"
+                    here, opens, works = _here(error, form, args)
+                    args.workspace, bound, chosen_by = here, None, "FOLDER"
                     READ_HERE.set(args.workspace)
                 if opens:
                     OPENING.set(Opening(Path(args.workspace).resolve()))
@@ -2606,6 +2635,12 @@ def _command_line(
                 )
                 if reads and original is not None:
                     _note_a_copy(Path(args.workspace), original)
+            # A line that keeps something and has no Host of its own finds the workspace standing,
+            # which a Host's first start makes; any other starts one where it sends something.
+            opening = OPENING.get() if works and selected is not None else None
+            if opening and start_host(opening.workspace) is HostStartOutcome.REFUSED:
+                cannot_start = LocalResearchClientError("local_client.service_not_running")
+                return _refused(cannot_start, started, line=arguments, workspace=opening.workspace)
             call_span.at(Path(args.workspace))  # where the call's span ends
         bound_token = BOUND_WORKSPACE.set(bound)
         args.bound_workspace = bound
@@ -2745,6 +2780,8 @@ def _workspace(
             unverified = "native_bridge.binding_unreadable"
         if found is not None and found[1].serves(session):
             bound = found[1].workspace.resolve()
+    if named is not None and (moved := moved_from(named)) is not None:
+        named = moved
     if named is not None and not creates_workspace and workspace_absent(named):
         project = found[0] if found is not None and bound is not None else None
         error = LocalResearchClientError("local_client.workspace_absent")
@@ -2783,21 +2820,30 @@ def _workspace(
     raise LocalResearchClientError("local_client.workspace_unbound")
 
 
-def _here(error: LocalResearchClientError, form: str, args: argparse.Namespace) -> Path:
-    """The workspace that stands where a line that names none was typed, for a question or any
-    other line that only reads. A line that keeps something (`tool_lines.keeps`), one that could
-    mean several and one typed behind a link are refused with what stands there; a binding that
-    is another's or cannot be verified keeps its own refusal."""
+def _here(
+    error: LocalResearchClientError, form: str, args: argparse.Namespace
+) -> tuple[Path, bool, bool]:
+    """The workspace that a line which names none means, whether it is still to be opened, and
+    whether the line works there (`tool_lines.works`) or only asks: the one that stands where it
+    was typed, else the project's first, which is another for work than for a question
+    (`first_place`). A line that finds none by itself (`tool_lines.finds_its_folder`), one that
+    could mean several and one typed behind a link are refused with what stands there; a binding
+    that is another's or cannot be verified keeps its own refusal."""
     if error.workspaces_here or str(error) != "local_client.workspace_unbound":
         raise error
     from alphalattice.interface.local_application import tool_lines  # lazy: a line naming none
 
     note_loaded(tool_lines.__name__)
     standing, linked = workspaces_here(cli_invocation.typed_folder())
-    keeps = tool_lines.keeps(form, vars(args))
-    if len(standing) == 1 and not keeps and not linked:
-        return standing[0]
-    error.workspaces_here, error.reached_by_link = standing, linked and not keeps
+    works = tool_lines.works(form, vars(args))
+    if works:  # work begins in the project's own, and never where it was only asked
+        standing = [one for one in standing if project_asked_in(one) is None]
+    finds = tool_lines.finds_its_folder(form)
+    if finds and len(standing) == 1 and not linked:
+        return standing[0], False, works
+    if finds and not standing and (first := first_place(works=works)) is not None:
+        return first, not (first / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file(), works
+    error.workspaces_here, error.reached_by_link = standing, linked and finds
     raise error
 
 

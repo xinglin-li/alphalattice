@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Literal
 
+import numpy as np
+
 import alphalattice.foundation.data_layer.knowledge as knowledge
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer.chain import digest
@@ -472,10 +474,10 @@ class Recollection:
 
 
 def nearest(found: Sequence[Recollection]) -> Alike | None:
-    """How like the query the likest of a recall's candidates is: clearly so by one in its own
+    """How like the query the likest of these that still stands is: clearly so by one in its own
     language alone, and where none is, not to be told while others are in another. None without the
-    vector half, and `UNLIKE` where there is no candidate."""
-    grades = {one.alike for one in found}
+    vector half, and `UNLIKE` where none stands."""
+    grades = {one.alike for one in found if not one.stale}
     order: tuple[Alike | None, ...] = (None, "CLEAR", "ACROSS_LANGUAGES", "UNCLEAR")
     return next((one for one in order if one in grades), "UNLIKE")
 
@@ -521,7 +523,7 @@ def recall(
     verdicts = {source: note["verdict"] for source, note in notes.items()}
     stale = {source: tuple(note["stale"]) for source, note in notes.items()}
     said = [notes[source]["said"] for source in sources]
-    near = None if words_alone or missing is not None else likeness(log, query, said)
+    near = None if found.asked is None else likeness(log, found.asked, said)
     across = {
         source: bool(_HAN.search(text)) != bool(_HAN.search(query))
         for source, text in zip(sources, said, strict=True)
@@ -539,16 +541,18 @@ def recall(
     ), missing
 
 
-def likeness(log: HostLog, query: str, passages: Sequence[str]) -> list[float] | None:
-    """How like `query` in meaning each recalled passage is, a cosine, by what its review says: the
-    ids that name a review are many tokens of no meaning, and beside a short review they halve its
-    likeness, by another amount for each. None when the models are gone since."""
+def likeness(log: HostLog, query: str | np.ndarray, passages: Sequence[str]) -> list[float] | None:
+    """How like `query` in meaning, given in words or as the vector its search made, each recalled
+    passage is, a cosine, by what its review says: the ids that name a review are many tokens of no
+    meaning, and beside a short review they halve its likeness, by another amount for each. None
+    when the models are gone since."""
     with _guard:
         encoder = _hold(log)["encoder"]
         if encoder is None or not passages:
             return None if encoder is None else []
         vectors = encoder.embed_passages([without_ids(passage) for passage in passages])
-        return [float(one) for one in vectors @ encoder.embed_query(query)]
+        asked = encoder.embed_query(query) if isinstance(query, str) else query
+        return [float(one) for one in vectors @ asked]
 
 
 def behind(log: HostLog, *, embedded: bool) -> int:

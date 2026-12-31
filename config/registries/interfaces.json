@@ -6030,7 +6030,7 @@
       "consumers": [
         "cli:strategy watch"
       ],
-      "description": "Compares settled results with each running strategy's history, distinguishes the first warning day from the estimated start, and lists a named strategy's daily results.",
+      "description": "Compares settled results with each running strategy's history, gives the first threshold crossing and estimated start separately, and lists a named strategy's daily results.",
       "implementations": [
         "alphalattice.control.product_host.composition.strategy_watch:route"
       ],

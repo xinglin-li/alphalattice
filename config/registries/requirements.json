@@ -2165,6 +2165,19 @@
       "layer": "integration",
       "seconds": 2
     },
+    "data_layer.a_guessed_name_is_read_where_it_means_one_thing": {
+      "description": "If a view under another spelling or a question for the columns were refused, an agent would spend a call on what could mean one thing alone.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_guessed_view_is_read_and_said": {
+      "description": "If a statement that names a view in the plural were refused, or read without a word on it, an agent would lose a call or not know what it had read.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "lower_layer": "Which relations a statement names is DuckDB's own parse, which no unit test may open.",
+      "seconds": 1
+    },
     "data_layer.a_join_undone_brings_nothing_along": {
       "description": "If a join that was undone still counted, a goal would open on a lesson of something else, which nobody could explain.",
       "lower_layer": "Which lessons a join reaches is read by the log's own statement, at a place in it.",
@@ -6009,6 +6022,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "knowledge.a_whole_question_is_told_what_it_needs": {
+      "description": "If a fact a question stands on had no way to be got, or led to a name that is not there, an agent would know what is missing and be left with it.",
+      "owner": "alphalattice.capabilities.knowledge",
+      "layer": "unit",
+      "seconds": 1
+    },
     "knowledge.an_entry_stands_on_a_source_that_was_opened": {
       "description": "If an entry named no source, or a figure stood in two entries, a wrong number would be believed and could not be traced or corrected in one place.",
       "owner": "alphalattice.capabilities.knowledge",
@@ -6810,7 +6829,7 @@
       "seconds": 1
     },
     "local_application.a_terminals_line_goes_where_its_folder_says": {
-      "description": "If a change went to a workspace nobody named, or an answer hid which one it came from, a person could not trust what they typed.",
+      "description": "If a new folder's first line were refused, or what the person alone decides went to a workspace nobody named, they could not trust what they typed.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 2,
@@ -7223,6 +7242,18 @@
       "layer": "integration",
       "seconds": 20,
       "lower_layer": "One Node invocation uses the built catalog projection and Workbench reader while Python calls the terminal reader on the same rows."
+    },
+    "local_application.first_calls_keep_their_answer_rate": {
+      "description": "The registered CLI and MCP examples in fresh projects preserve the share of first answers that succeed or offer a call that succeeds.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "e2e",
+      "seconds": 3300,
+      "lower_layer": "Each example and its offered retry have to run through the installed terminal or MCP connection with their own new project.",
+      "exception": {
+        "kinds": ["journey", "large", "over_budget", "growth"],
+        "why": "The suite starts a fresh isolated project for every public example and replays any complete recovery call supplied by its answer.",
+        "decided": "2026-12-31: one nightly table-driven replay records first success or a successful offered call and keeps the measured share from falling."
+      }
     },
     "local_application.first_request_carries_mcp_tools_and_guidance": {
       "description": "Recorded first requests preserve the guide and product tool names for each measured app.",
@@ -11973,6 +12004,13 @@
       "layer": "integration",
       "lower_layer": "The entry holds the exchange's own last session and close and the package's version, which a stand-in would only repeat back to the test.",
       "seconds": 10
+    },
+    "product_host.the_first_work_takes_over_what_was_asked": {
+      "description": "If the first work in a project began beside what its questions left, or a stop halfway lost part of it, a person would find their earlier answers gone or two workspaces of one project.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The move is the Host package's own start of a workspace on disk, which no unit test may import."
     },
     "product_host.the_hosts_start_imports_no_adapter_module": {
       "description": "A fresh interpreter importing the Host's entry and its web session holds no module an adapter family's entry point names.",

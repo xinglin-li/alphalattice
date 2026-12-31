@@ -207,7 +207,7 @@ alphalattice data show
 
 ```json
 {
-  "market.price.columns.close": "The last price of the market day, in the given quote unit. Share prices are split-adjusted before dividends.",
+  "market.price.columns.close": "The day's last price, adjusted for splits and never for dividends.",
   "market.price.columns.day": "The trading day.",
   "market.price.columns.symbol": "The symbol the share trades under today, or last did, for all its days. Where another company has it now, the earlier one is named by it and its number, as SGEN.US8125781026."
 }
@@ -1260,7 +1260,7 @@ alphalattice study verify 01a2bfb2-020
 
 ### analyze compare
 
-比较几只股票、基金或策略在相同日期的表现，并判断差异是否显著。
+查看一只股票、基金或策略的收益，或比较几只在相同日期的表现，并判断差异是否显著。
 
 比较一到五个标的在同一段时间内谁表现更好，并判断这种差别是否真实。返回各标的的收益数据，以及两者能否区分的结论，例如「分不出差别」。标的可以是公司代码或名称、SPY、持仓（运行中的策略）、strategy:<名称>或 sector:<名称>。
 
@@ -1268,7 +1268,7 @@ alphalattice study verify 01a2bfb2-020
 - 可选：`--since`、`--until`。
 
 - 适用情形 — 在同一时间区间比较多个标的的收益与风险。
-- 其他情形 — 只看一个名称时，用 `analyze look`。
+- 其他情形 — 想进一步了解单个名称的波动，或一笔投入现在的价值，用 `analyze look`。
 
 **示例**
 
@@ -1598,7 +1598,7 @@ alphalattice portfolio show 01a2bfb2-020
 
 在受限的独立进程中，用几天虚构的日期运行一个策略文件。通过则结束；否则由第一个故障指出问题所在，以及需要修改的内容。
 
-- 可选：`<name>`、`--beside`、`--tries`、`--kept`。
+- 可选：`--file`、`<name>`、`--beside`、`--tries`、`--kept`。
 
 - 适用情形 — 检查策略文件能否加载，并在受限环境的小样本上运行；也可给出自己回测所得 CSV 的完整路径，其中须有日期，以及每日收益率或账户净值，返回结果分别给出其相对 SPY 的超额收益和高出现金的收益，附误差，并说明最多相当于多少个版本中最好的一个仅凭随机波动所能达到的水平；这一比较只适用于检验之前就已全部确定的版本，不是检验结论。CSV 每列为一个版本时，检验选定的或其中最好的一个，并给出同样多的版本仅凭随机波动能达到的水平。策略文件检查通过后，tried_before 列出工作区内同一名单的历史试验，包括目标下的试验和独立试验。失败和表现更差的试验排在前面，各组按登记时间从新到旧排列。每条包含标签、改动、结果和原先给出的概率。omitted 统计因五条或 1,200 字符上限而省略的试验。
 - 其他情形 — 规则已写成策略文件时用 `strategy judge`：连同成本和当时已知的信息完整检验。
@@ -1814,9 +1814,9 @@ alphalattice strategy set-limit --largest-name=0.05
 
 ### strategy watch
 
-比较运行中策略与其历史表现，并显示首次发出异常提示的日期。
+比较运行中策略与其历史表现，并显示按已结算结果计算的异常指标首次超出界限的日期。
 
-将已结算的结果与各策略的历史表现对照，分别显示首次发出异常提示的日期和估计的走弱起始日期。指定策略时，还会显示每日结果。
+将已结算的结果与各策略的历史表现对照，分别显示异常指标首次超出界限的日期和估计的走弱起始日期。指定策略时，还会显示每日结果。
 
 - 可选：`--package`。
 

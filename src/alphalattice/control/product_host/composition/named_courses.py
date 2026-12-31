@@ -963,7 +963,7 @@ def _waiting_for_delivery(
 
 
 def _no_delivery(operations: _PortfolioOperationsCore) -> NotHeld:
-    from alphalattice.interface.local_application.goals import first_use_begins  # lazy: recovery
+    from alphalattice.interface.local_application.goals import first_use_here  # lazy: recovery
 
     first = operations.goals.first_use()
     if first is not None:
@@ -979,7 +979,7 @@ def _no_delivery(operations: _PortfolioOperationsCore) -> NotHeld:
         "analysis.nothing_at_work",
         asked=BOOK,
         next_action="BEGIN_A_FIRST_USE",
-        next_command=first_use_begins(workspace.parent, workspace)["next_command"],
+        next_command=first_use_here(workspace)["next_command"],
     )
 
 

@@ -475,7 +475,11 @@ def test_a_retry_replaces_only_a_saved_refusal(
         for name in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
             inside.delenv(name, raising=False)
         bound = [*arguments[:2], *sent]
-        for line in (sent, [*bound, "--output", str(saved)], [*bound[:-2], "--fiel", document]):
+        for line in (
+            [*sent, "--output", str(saved)],
+            [*bound, "--output", str(saved)],
+            [*bound[:-2], "--fiel", document],
+        ):
             with suppress(SystemExit):  # as the parser ends a line it cannot read
                 assert cli.main(line, serve=lambda _: 99) == 1
             again = json.loads(capsys.readouterr().out)

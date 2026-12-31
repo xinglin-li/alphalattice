@@ -147,15 +147,16 @@ def _order(known: dict, verdicts: dict, stale: dict | None = None) -> list[str]:
     return [one.hit.hit.source_id for one in found]
 
 
-def _alike(**reviews: tuple[float, bool]):
-    """Reviews by likeness and whether in another language, each less alike one a day newer."""
+def _alike(stale: tuple[str, ...] = (), **reviews: tuple[float, bool]):
+    """Reviews by likeness and whether in another language, each less alike one a day newer; those
+    of `stale` cite a fact that no longer stands."""
     names = sorted(reviews, key=lambda name: -reviews[name][0])
     return ordered(
         [_hit(source, rowid) for rowid, source in enumerate(names)],
         {source: rowid * 24 * HOUR for rowid, source in enumerate(names)},
         dict.fromkeys(names, "failure"),
         dict.fromkeys(names, ("t",)),
-        dict.fromkeys(names, ()),
+        {name: ({"fact": "gone"},) if name in stale else () for name in names},
         likenesses={name: reviews[name][0] for name in names},
         across={name: reviews[name][1] for name in names},
         cutoff_us=100 * HOUR,
@@ -191,6 +192,15 @@ def test_a_recall_says_how_alike_its_nearest_is(reviews, grade):
     found = _alike(**reviews)
     assert nearest(found) == grade
     assert all((one.alike == "ACROSS_LANGUAGES") == one.across for one in found)
+
+
+@pytest.mark.proves("data_layer.recall_says_how_alike")
+def test_a_review_that_no_longer_stands_hides_no_missing_one():
+    """The answer speaks of what still stands: one clearly alike that does not, and one unlike that
+    does, are none like it."""
+    found = _alike(stale=("gone",), gone=(0.9, False), stands=(0.1, False))
+    assert {one.alike for one in found} == {"CLEAR", "UNLIKE"} and nearest(found) == "UNLIKE"
+    assert nearest(_alike(stale=("gone",), gone=(0.9, False))) == "UNLIKE"
 
 
 @pytest.mark.proves("data_layer.recall_orders_by_relevance_recency_and_importance")

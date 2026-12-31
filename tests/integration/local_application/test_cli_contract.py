@@ -28,7 +28,10 @@ from uuid import uuid4
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
-from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    command_prefix,
+    question_homes,
+)
 from alphalattice.control.product_host.composition import committee
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
@@ -2358,9 +2361,10 @@ def test_data_history_stops_have_installed_words_and_preserve_the_owners_way(
 def test_a_line_that_names_no_workspace_goes_to_the_one_that_stands_there(
     tmp_path: Path, monkeypatch: Any, capsys: Any, fake_host: Any
 ) -> None:
-    """A question and any reading line go there and say so once; a change is refused and names it;
-    several are named, each with the line to type; and where none stands, what makes one."""
-    from alphalattice.interface.local_application import cli
+    """Any line goes there and says so once. Where none stands, what is asked is kept outside the
+    folder and work opens the project's own. What the person alone decides is refused and names
+    it, or what makes one; several are named, each with the line to type."""
+    from alphalattice.interface.local_application import cli, thin_cli
 
     for name in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
         monkeypatch.delenv(name, raising=False)
@@ -2373,7 +2377,22 @@ def test_a_line_that_names_no_workspace_goes_to_the_one_that_stands_there(
 
     mine.mkdir(parents=True)
     monkeypatch.chdir(project)
-    none = typed("task", "list")
+    begun: list[Path] = []
+
+    def start(at: Path) -> thin_cli.HostStartOutcome:
+        begun.append(at)
+        return thin_cli.HostStartOutcome.REFUSED if len(begun) == 1 else READY
+
+    READY = thin_cli.HostStartOutcome.READY
+    monkeypatch.setattr(cli, "start_host", start)
+    first, asked = project / "workspaces" / "my-research", question_homes(project)[0]
+    assert typed("task", "list")["context"]["workspace_from"] == "FOLDER"
+    assert fake_host.workspaces.pop() == asked and not begun
+    new = ("strategy", "new", "mine")
+    assert typed(*new)["failure_code"] == "local_client.service_not_running"
+    assert typed(*new)["failure_code"] == "local_client.plugin_unavailable"
+    assert begun == [first] * 2 and not fake_host.workspaces
+    none = typed("strategy", "activate", "mine")
     assert none["failure_code"] == "local_client.workspace_unbound" and not fake_host.workspaces
     assert str(project) in none["detail"] and "alphalattice" in none["detail"]
     assert " serve`" in none["detail"]
@@ -2389,7 +2408,9 @@ def test_a_line_that_names_no_workspace_goes_to_the_one_that_stands_there(
     assert "read_here" not in typed("--workspace", str(mine), "task", "list")
     fake_host.workspaces.clear()
     rows = ("analyze", "table", "SELECT 1 AS one", "--steps", '[{"do": "count"}]')
-    for line in (("goal", "open"), (*rows, "--save-as", "mine"), ("data", "take", "KO")):
+    for line in ((*rows, "--save-as", "mine"), ("data", "take", "KO")):
+        assert str(mine) in typed(*line)["read_here"] and fake_host.workspaces.pop() == mine
+    for line in (("strategy", "activate", "mine"), ("network", "set")):
         changed = typed(*line)
         assert changed["failure_code"] == "local_client.workspace_unbound", changed
         assert str(mine) in changed["detail"] and [*changed["next_commands"]] == [mine.name]
@@ -2439,11 +2460,11 @@ def test_the_global_options_are_read_anywhere_on_the_line(
     read = {"operation": "EXPERIMENT_READBACK", "task_id": task}
     assert answer["data"] == {"status": "OK", "task_id": task, "read_request": read}, answer
     assert seen == [tmp_path]
-    # Outside a bound session, wherever this runs, a line naming none is refused by name and
+    # Outside a bound session, wherever this runs, the person's own is refused by name and
     # nothing is sent.
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
-    assert cli.main(["task", "list"], serve=lambda _: 99) == 1
+    assert cli.main(["strategy", "activate", "mine"], serve=lambda _: 99) == 1
     refused = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert refused["failure_code"] == "local_client.workspace_unbound", refused
     assert "--workspace" in refused["detail"] and seen == [tmp_path]

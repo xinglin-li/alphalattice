@@ -65,11 +65,12 @@ ANSWER_FORM: Final = {
 
 
 class ToolSentences(DomainModel):
-    """Three questions a person would ask in their own words, in each language: by them
-    `alphalattice search docs` finds the command."""
+    """Questions a person would ask in their own words, three or more in each language: by them
+    `alphalattice search docs` finds the command. More stand here where people ask for one thing
+    in ways that share no word."""
 
-    en: tuple[ShortString, ShortString, ShortString]
-    zh: tuple[ShortString, ShortString, ShortString]
+    en: tuple[ShortString, ...] = Field(min_length=3)
+    zh: tuple[ShortString, ...] = Field(min_length=3)
 
 
 class ToolCommand(DomainModel):

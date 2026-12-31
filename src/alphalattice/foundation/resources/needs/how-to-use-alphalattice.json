@@ -1,0 +1,179 @@
+{
+ "title": {
+  "en": "What AlphaLattice can do for a question",
+  "zh": "AlphaLattice 能帮上什么"
+ },
+ "asks": {
+  "en": [
+   "How do I use AlphaLattice?",
+   "What can you do for this?",
+   "What can AlphaLattice do?",
+   "Can AlphaLattice help with this?",
+   "Which tool fits my question?",
+   "What is AlphaLattice good for?",
+   "Where do I start with AlphaLattice?",
+   "What does this tool offer?",
+   "Which tools are there?",
+   "What is AlphaLattice?",
+   "Can AlphaLattice help me test my trading ideas?",
+   "How do I get started with AlphaLattice?",
+   "Does AlphaLattice analyse portfolios or only run backtests?",
+   "Is AlphaLattice good for checking my stocks?",
+   "What can AlphaLattice do for somebody who only holds index funds?",
+   "Does AlphaLattice work with my broker, or do I have to upload files?",
+   "Walk me through AlphaLattice.",
+   "Is AlphaLattice useful for a beginner?",
+   "Which AlphaLattice command do I need for this?",
+   "What would AlphaLattice add here?"
+  ],
+  "zh": [
+   "AlphaLattice 怎么用？",
+   "你能帮我做什么？",
+   "AlphaLattice 有什么用？",
+   "这个问题 AlphaLattice 能帮上忙吗？",
+   "该用哪个工具？",
+   "从哪里开始用 AlphaLattice？",
+   "有哪些工具？",
+   "AlphaLattice 是干什么的？",
+   "怎么用 AlphaLattice 看我的组合？",
+   "AlphaLattice 能不能分析财报？",
+   "AlphaLattice 适合新手吗？",
+   "用 AlphaLattice 能不能回测、找因子？",
+   "AlphaLattice 有教程吗？",
+   "这件事用 AlphaLattice 怎么做？"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "How do I install it?",
+   "Can I use it in Codex or in Claude Code?",
+   "Where are my files stored?",
+   "How do I back up my data?",
+   "How do I update or remove it?",
+   "Is it free, and is my data sent anywhere?",
+   "How do I open the workbench?",
+   "What do I say first?",
+   "How do I set up my first run?",
+   "How do I keep a limit on a stock?"
+  ],
+  "zh": [
+   "怎么安装？",
+   "数据存在哪里？",
+   "怎么备份？",
+   "怎么更新或卸载？",
+   "是免费的吗？会上传我的数据吗？",
+   "怎么打开工作台？",
+   "第一次用该先做什么？"
+  ]
+ },
+ "facts": [
+  {
+   "know": {
+    "en": "How a name did, how it swung, how deep it fell; or which of two did better.",
+    "zh": "一只股票的涨跌、波动和最大跌幅；或两者谁更好。"
+   },
+   "missed": {
+    "en": "A lead that chance alone would bring is taken for a real one.",
+    "zh": "偶然就能出现的领先，被当成真的。"
+   },
+   "call": {
+    "command": "analyze compare",
+    "fields": {
+     "names": [
+      "KO",
+      "PEP"
+     ]
+    }
+   }
+  },
+  {
+   "know": {
+    "en": "What a company reported, and from which day it was known.",
+    "zh": "公司报告的数字，以及从哪天起为人所知。"
+   },
+   "missed": {
+    "en": "A web page shows the figure as corrected later.",
+    "zh": "网页显示的是事后更正过的数字。"
+   },
+   "call": {
+    "command": "data ask",
+    "fields": {
+     "sql": "SELECT period_end, value, public_at FROM figure WHERE symbol = 'KO' AND figure = 'revenue' ORDER BY public_at DESC LIMIT 4"
+    }
+   }
+  },
+  {
+   "know": {
+    "en": "How far a name may move from here, and what it moves with.",
+    "zh": "接下来可能波动多大，它跟着什么走。"
+   },
+   "missed": {
+    "en": "One forecast without its range reads as knowledge.",
+    "zh": "只给一个预测值而不给范围，会被当成确定的事。"
+   },
+   "call": {
+    "command": "analyze foretell",
+    "fields": {
+     "names": [
+      "KO"
+     ]
+    }
+   }
+  },
+  {
+   "know": {
+    "en": "Whether a backtest beats luck, whoever ran it.",
+    "zh": "一份回测是否胜过运气，不论谁跑的。"
+   },
+   "missed": {
+    "en": "The number of tries is left out.",
+    "zh": "尝试次数常被略去。"
+   },
+   "call": {
+    "command": "strategy check",
+    "fields": {
+     "plugin_name": "C:/work/daily-returns.csv",
+     "tries": 6
+    }
+   }
+  },
+  {
+   "know": {
+    "en": "What was learned here before.",
+    "zh": "这里以前得到过什么结论。"
+   },
+   "missed": {
+    "en": "Old mistakes are made again.",
+    "zh": "旧的错误又犯一次。"
+   },
+   "call": {
+    "command": "experience recall",
+    "fields": {
+     "experience_query": "does last month's loss turn around"
+    }
+   }
+  },
+  {
+   "know": {
+    "en": "How such a question is settled.",
+    "zh": "这类问题怎样得出结论。"
+   },
+   "missed": {
+    "en": "A step is left out and the answer still looks whole.",
+    "zh": "漏了一步，答案看上去仍然完整。"
+   },
+   "call": {
+    "command": "search docs",
+    "fields": {
+     "sentence": "task graphs"
+    }
+   }
+  }
+ ],
+ "like": [
+  "find-a-fact",
+  "compare",
+  "test-a-rule"
+ ],
+ "pages": []
+}

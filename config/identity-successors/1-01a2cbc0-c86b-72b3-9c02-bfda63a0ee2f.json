@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:470dcdc38508cb36880134cccb6afc9df71250b2bd47de583cd521486051ad63",
+   "successor": "blake3:599530d8042dea07ebac1fcaf5fe0c964fe6b29fa71cc98fe9c5550c8da34723",
+   "change": "A judged strategy, a model's scores and a study each open with their answer in one sentence, name what weighs on it, and say when the money went the other way.",
+   "reason": "A judged strategy, a model's scores and a study each open with their answer in one sentence, name what weighs on it, and say when the money went the other way."
+  }
+ ]
+}

@@ -11,7 +11,7 @@ import re
 import tomllib
 from collections import Counter
 from collections.abc import Iterator, Mapping
-from functools import lru_cache
+from functools import cache, lru_cache
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Final, Literal, NamedTuple
@@ -269,9 +269,49 @@ def _ends(words: str) -> list[int]:
     return sorted({end for end in ends if words[:end].strip()} | {len(words)})
 
 
+@cache
+def _pages_called() -> Mapping[str, str]:
+    """What opens each page by a name written alone: its file's name, its path in the site and the
+    last part of it, and its title, in either language and for the agents' own pages, with the
+    address of its first section. A name that two pages go by opens neither."""
+    root = resolve_playpen_root(Path(__file__))
+    layout = tomllib.loads(resource_path(root, NAVIGATION).read_text(encoding="utf-8"))
+    called: dict[str, set[str]] = {}
+    for language in ("en", "zh"):
+        files = {
+            _address(page["path"], language): page.get("legacy", {}).get(language, "")
+            for page in layout["pages"]
+        }
+        paths = {_address(page["path"], language): page["path"] for page in layout["pages"]}
+        for address, section in page_sections(language).items():
+            place = address.partition("#")[0]
+            names = [place, files.get(place, ""), section.page]
+            if language == "en":  # both languages have the one path
+                path = paths.get(place, "")
+                names += [path, path.rpartition("/")[2]]
+            for name in names:
+                called.setdefault(_alone(name), set()).add(place)
+    for address, section in page_sections("agents").items():
+        place = address.partition("#")[0]
+        for name in (place, place.removeprefix(AGENTS), section.page):
+            called.setdefault(_alone(name), set()).add(place)
+    called.pop("", None)
+    return MappingProxyType({name: next(iter(of)) for name, of in called.items() if len(of) == 1})
+
+
+def _alone(name: str) -> str:
+    """A page's name as it is compared: in small letters, without its scheme, ending or marks."""
+    bare = name.strip(" .?!\u3002\uff1f\uff01/`'\"").casefold()
+    bare = bare.removeprefix("https://").removeprefix("docs/public-source/").removesuffix(".md")
+    return bare.replace("-", " ")
+
+
 def named(sentence: str) -> str | None:
-    """The section a sentence names by its address, with where to go on from; None where it names
-    none that is here."""
+    """The section a sentence names by its address, with where to go on from, or the page whose
+    file, path or title it is as a whole; None where it names none that is here."""
+    if (page := _pages_called().get(_alone(sentence))) is not None:
+        held = _beside(page)
+        return page if page in held else next(one for one in held if one.startswith(f"{page}#"))
     for one in _NAMED.findall(sentence):
         address, mark, start = one.partition(_FROM)
         address = address.rstrip(".,;:!?)")

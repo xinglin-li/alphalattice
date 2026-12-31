@@ -55,7 +55,13 @@ from alphalattice.evidence.alternative_evidence.sources.reported_figures import 
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.calls import record_price_read
 from alphalattice.foundation.data_layer.factor_view import Factors
-from alphalattice.foundation.data_layer.sql_read import price_days, symbols_named, words_named
+from alphalattice.foundation.data_layer.sql_read import (
+    as_meant,
+    columns_listed,
+    price_days,
+    symbols_named,
+    words_named,
+)
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
 from alphalattice.foundation.feature_engine.runtime.strategy_days import workspace_manifest
@@ -372,6 +378,11 @@ def read_sql(
     it makes a table of the rows, where a day's text and a text like a day read the same."""
     statement = request.sql if request.operation == "DATA_ASK" else request.experience_statement
     assert statement is not None
+    if (listed := columns_listed(statement)) is not None:
+        if not runs.asks():
+            del listed["types"]
+        return listed
+    statement, read_as = as_meant(statement)
     sent = _sent_for(statement, operations, caller)
     unread = cast(Mapping[str, str] | None, sent.pop("unread", None))  # named, so told by name
     asked = "" if unread is not None else statement
@@ -400,13 +411,18 @@ def read_sql(
         workspace, now = operations.workspace_session.workspace, operations.goals.clock()
         said = refusal_words(str(stopped), workspace=workspace, now=now)
         found["notes"] = [str(said["detail"]), *found["notes"]]
+    found["notes"] = [*read_as, *found["notes"]]
     named = [one for one in symbols_named(statement) if asked_market(one) is not None]
     ranges, paid = (one.search(statement) is not None for one in (_OF_A_RANGE, _OF_A_PAYMENT))
-    found["notes"] = [*found["notes"], *as_read(operations, named, ranges=ranges, paid=paid)]
+    read_close = days is not None and _MAY_READ_A_CLOSE.search(statement)
+    closes = _days_shown(found) or days if read_close else None
+    found["notes"] += as_read(operations, named, ranges=ranges, paid=paid, closes=closes)
     for symbol, why in (unread or {}).items():
         found["notes"] = [*found["notes"], f"{symbol}: {refusal_words(why)['detail']}"]
     if said_apart := _said_in_its_filings(statement, unread or {}):
         found["notes"] = [said_apart, *found["notes"]]
+    if _reads_closes_alone(statement):
+        found["notes"] = [*found["notes"], str(worded("data_ask.close_without_dividends"))]
     warning = holdout_query_notice(days, operations, caller)
     if (
         (issue := found.get("file_issue"))
@@ -690,7 +706,7 @@ def without_a_list(workspace: Path) -> dict[str, object]:
     """What stands in a workspace that no list was chosen for, and the two ways on: another
     question about companies by name, and the first use, which chooses a list."""
     from alphalattice.interface.local_application.goals import (  # lazy: as asked
-        first_use_begins,
+        first_use_here,
     )
 
     asked = asked_names(workspace)
@@ -711,7 +727,7 @@ def without_a_list(workspace: Path) -> dict[str, object]:
         ],
         "next_commands": {
             "ask": join([*entry(workspace), "analyze", "look", "<symbol>"], shell()),
-            "first_use": first_use_begins(workspace.parent, workspace)["next_command"],
+            "first_use": first_use_here(workspace)["next_command"],
         },
     }
 
@@ -1519,15 +1535,82 @@ _OF_A_RANGE: Final = re.compile(r"\b(?:high|low)\b|\*", re.IGNORECASE)
 """A statement that may read a day's range."""
 _OF_A_PAYMENT: Final = re.compile(r"\b(?:dividend|total_return)\b|\*", re.IGNORECASE)
 """A statement that may read a payment."""
+_MAY_READ_A_CLOSE: Final = re.compile(r"\b(?:close\w*|total_return)\b|\*", re.IGNORECASE)
+"""A statement that may read a day's close."""
+_ANY_DAY: Final = (date.min, date.max)
+_OF_A_PRICE: Final = re.compile(r"\bprice\b", re.IGNORECASE)
+_OF_A_CLOSE: Final = re.compile(r"\b(?:open|high|low|close|close_as_traded)\b", re.IGNORECASE)
+"""A statement that reads the prices themselves, which hold no dividend."""
 _DAYS_SAID: Final = 5
 
 
+def _reads_closes_alone(statement: str) -> bool:
+    """Whether a statement reads prices and no payment, of a share or of nothing named, so that
+    what it makes of them leaves the dividends out."""
+    named = [asked_market(one) for one in symbols_named(statement)]
+    pays = not named or any(of is None or of.day_ends == "exchange_close" for of in named)
+    read = _OF_A_PRICE.search(statement) and _OF_A_CLOSE.search(statement)
+    return bool(read and pays and not _OF_A_PAYMENT.search(statement))
+
+
+def _days_shown(found: Mapping[str, Any]) -> tuple[date, date] | None:
+    """The first and the last day of an answer whose rows all stand in it, each with its day."""
+    if found["truncated"] or not found["rows"] or "day" not in found["columns"]:
+        return None
+    at = found["columns"].index("day")
+    shown = sorted(str(row[at])[:10] for row in found["rows"])
+    try:
+        return date.fromisoformat(shown[0]), date.fromisoformat(shown[-1])
+    except ValueError:  # a statement may call anything its day
+        return None
+
+
+def _half_days(of: Market, first: date, last: date) -> list[date]:
+    """The market's sessions of these days that are shorter than its usual one, which stands
+    within two weeks of any."""
+    if first > last:
+        return []
+    clocks = [*market_days.session_clocks(of, first - timedelta(weeks=2), last)]
+    usual = max((one.closes - one.opens for one in clocks), default=timedelta())
+    return [one.day for one in clocks if one.day >= first and one.closes - one.opens < usual]
+
+
+def half_day_closes(
+    operations: QuestionHost, symbols: Iterable[str], within: tuple[date, date] = _ANY_DAY
+) -> list[str]:
+    """What to say of each market these names are of whose source gives a half day's close from
+    before the closing auction, with the newest such days held here of those asked `within`."""
+    held = asked_names(operations.workspace_session.workspace).held(symbols)
+    spans: dict[str, list[date]] = {}
+    for symbol, one in held.items():
+        of = asked_market(symbol)
+        if of and of.sources["yfinance"].half_day_before_auction and one.first and one.last:
+            spans.setdefault(of.id, []).extend((one.first, one.last))
+    said = []
+    for one_market, ends in spans.items():
+        of = MARKETS[one_market]
+        days = _half_days(of, max(min(ends), within[0]), min(max(ends), within[1]))
+        if days:
+            more = f" (+{len(days) - _DAYS_SAID})" if len(days) > _DAYS_SAID else ""
+            newest = ", ".join(map(str, days[: -_DAYS_SAID - 1 : -1])) + more
+            slots = {"market": of.name[spoken()], "days": newest}
+            said.append(str(worded("asked_names.half_day_closes", slots=slots)))
+    return said
+
+
 def as_read(
-    operations: QuestionHost, symbols: Iterable[str], *, ranges: bool = False, paid: bool = False
+    operations: QuestionHost,
+    symbols: Iterable[str],
+    *,
+    ranges: bool = False,
+    paid: bool = False,
+    closes: tuple[date, date] | None = _ANY_DAY,
 ) -> list[str]:
     """How these names' days here are other than their source gave them, in words: the days left
     out and why; where a day's range is read (`ranges`), how often a rate's was widened; where a
-    payment is (`paid`), which share one on the day of a split is per, and by what."""
+    payment is (`paid`), which share one on the day of a split is per, and by what; where closes
+    are, of which days (`closes`), those of a half day that its exchange closed at another."""
+    symbols = tuple(symbols)
     apart = asked_names(operations.workspace_session.workspace)
     said = []
     for symbol, found in apart.as_read(symbols).items():
@@ -1546,7 +1629,7 @@ def as_read(
         if paid and found.per_new_share:
             of = {"name": symbol, "days": ", ".join(map(str, found.per_new_share))}
             said.append(str(worded("asked_names.paid_per_new_share", slots=of)))
-    return said
+    return said if closes is None else [*said, *half_day_closes(operations, symbols, closes)]
 
 
 def lacking(name: str, why: NotHeld) -> Lack:

@@ -275,7 +275,7 @@ def command_card(
             if shown
             else {},
             "only_in_a_terminal": tool_lines.TERMINAL.get(name, ""),
-            "decides": "the person" if decided or (row is not None and row.asks) else "you",
+            "decides": "the person" if tool_lines.persons_own(name) else "you",
             "next": words("next"),
             "more": purpose if whole and words("line") else "",
             "page": _PAGE.format(zh="zh/" * (language == "zh"), anchor=name.replace(" ", "-"))
@@ -597,6 +597,11 @@ def example_as_typed(name: str) -> tuple[list[str], dict[str, Any]] | None:
 def _line_of(line: str, only: str | None) -> dict[str, Any]:
     """An example's line, with the one shell it is written for where not every one reads it."""
     return {"line": line} if only is None else {"line": line, "shell": only}
+
+
+def sent_as(name: str, given: Mapping[str, Any]) -> dict[str, Any]:
+    """A command with these fields as an agent sends it."""
+    return _example(name, given, line=False)
 
 
 def _example(name: str, given: Mapping[str, Any], *, line: bool) -> dict[str, Any]:

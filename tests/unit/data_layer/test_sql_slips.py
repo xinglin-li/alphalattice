@@ -2,7 +2,7 @@
 
 import pytest
 
-from alphalattice.foundation.data_layer import sql_slips
+from alphalattice.foundation.data_layer import sql_read, sql_slips
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/sql_slips.py"
 COLUMNS = {"symbol", "day", "close", "sector"}
@@ -49,3 +49,38 @@ def test_an_unread_statement_is_told_its_place_and_cause(stopped: str, said: str
 def test_a_date_without_its_quotes_is_found(statement: str, date: str) -> None:
     """A bare date reads as a subtraction, so only the statement's own text shows it."""
     assert sql_slips.bare_date(statement) == date
+
+
+@pytest.mark.proves("data_layer.a_guessed_name_is_read_where_it_means_one_thing")
+def test_another_spelling_is_a_view_only_where_it_means_all_its_rows() -> None:
+    """The plural, or a word after it for all of it; not the latest rows, nor another thing. Its
+    name changes in the statement and no text of it does."""
+    views = ("price", "company", "figure")
+    meant = {"prices": "price", "figure_history": "figure", "companies": "company"}
+    meant |= dict.fromkeys(("price_latest", "splits", "my_prices"))
+    assert {one: sql_slips.spelled(one, views) for one in meant} == meant
+    statement = "SELECT h.day, 'prices' FROM \"Prices\" AS h JOIN my_prices USING (day)"
+    told = "SELECT h.day, 'prices' FROM price AS h JOIN my_prices USING (day)"
+    assert sql_slips.respelled(statement, "prices", "price") == told
+
+
+@pytest.mark.proves("data_layer.a_guessed_name_is_read_where_it_means_one_thing")
+def test_who_asks_for_the_columns_is_told_them() -> None:
+    """However a database is asked for them. A view that is not here is refused as ever, and a
+    question for rows is none for columns."""
+    for asked in (
+        "DESCRIBE figure",
+        "PRAGMA table_info('figure')",
+        "SELECT * FROM (DESCRIBE figure_history)",
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'figure';",
+        "SELECT * FROM columns WHERE view = 'figure'",
+    ):
+        told = sql_read.columns_listed(asked)
+        assert told is not None, asked
+        assert [row[:2] for row in told["rows"]] == [
+            ["figure", column] for column in sql_read.VIEWS["figure"]["columns"]
+        ]
+    whole = sql_read.columns_listed("SHOW TABLES")
+    assert whole is not None and {"price", "member"} <= {row[0] for row in whole["rows"]}
+    for asked in ("DESCRIBE no_such_view", "SELECT day FROM price", "SUMMARIZE price", ""):
+        assert sql_read.columns_listed(asked) is None, asked

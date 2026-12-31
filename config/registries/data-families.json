@@ -2754,6 +2754,8 @@
       "location": "workspace-file",
       "bytes": 2528,
       "writers": [
+        "product_host.composition.research_workspace:_moved",
+        "product_host.composition.research_workspace:_took_over_a_question",
         "product_host.composition.research_workspace:create_research_workspace_manifest",
         "product_host.composition.research_workspace:update_research_workspace_manifest"
       ],
@@ -2821,13 +2823,14 @@
       ]
     },
     "workspace-locks": {
-      "summary": "the workspace lock and writer lease files",
+      "summary": "the workspace lock and writer lease files, and the lock of a project's first start",
       "class": "cache-scratch",
       "tier": 1,
       "retire": "the one Host per machine is the only writer, so no reader needs a lock or lease file",
       "location": "workspace-file",
       "bytes": 1,
       "writers": [
+        "local_application.host_lookup:_alone",
         "workspace_runtime.lock:WorkspaceLock",
         "workspace_runtime.writer_lease:WorkspaceWriterLease"
       ],
@@ -3360,6 +3363,7 @@
       "location": "agent-project",
       "bytes": null,
       "writers": [
+        "domain_contracts.project_layout:keep_question_home",
         "domain_contracts.project_layout:keep_release_files",
         "domain_contracts.project_layout:record_research_workspace"
       ],

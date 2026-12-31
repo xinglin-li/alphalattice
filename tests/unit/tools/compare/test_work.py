@@ -239,10 +239,17 @@ def test_days_nothing_can_be_told_of_are_refused_by_name(since: str, code: str) 
 
 
 @pytest.mark.proves("tools.things_are_compared_over_the_same_days_alone")
-def test_one_name_alone_or_no_day_in_common_is_refused() -> None:
+def test_one_name_alone_is_told_what_it_came_to_and_how_another_stands_beside_it() -> None:
+    old = _course("KO")
+    told, beside = _compare(old, old), _compare(old, _course("A"))
+    assert [one.name for one in told.subjects] == ["KO"]
+    assert told.subjects[0].figures == beside.subjects[0].figures
+    assert "alone(KO, SPY)" in told.sentence
+
+
+@pytest.mark.proves("tools.things_are_compared_over_the_same_days_alone")
+def test_no_day_in_common_is_refused() -> None:
     old, new = _course("KO"), _course("A")
-    with pytest.raises(NotHeld, match=r"analysis\.another_name_needed"):
-        _compare(old, old)
     apart = (old.on(DAYS[:100]), new.on(DAYS[200:]))
     with pytest.raises(NotHeld, match=r"analysis\.no_day_in_common"):
         _compare(*apart)

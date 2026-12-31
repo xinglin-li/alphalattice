@@ -118,6 +118,7 @@
       "files_tried",
       "names_read",
       "days_left_out",
+      "scores_without_a_return",
       "days_cut",
       "days_asked_again",
       "days_read",

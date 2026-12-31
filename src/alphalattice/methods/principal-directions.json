@@ -22,8 +22,8 @@
   ]
  },
  "gives": {
-  "en": "The effective number of independent risk directions in the portfolio. For stocks it is usually close to 1, and it does not count separate bets.",
-  "zh": "组合承担的有效独立风险方向数。股票组合通常接近 1，它并不是独立赌注的个数。"
+  "en": "The effective number of independent risk directions in the portfolio. For stocks it is usually close to 1, and it is not the number of unrelated holdings.",
+  "zh": "组合承担的有效独立风险方向数。股票组合通常接近 1，它并不等于互不相关的持仓数量。"
  },
  "how": {
   "en": "Principal components split the daily returns of the holdings, over at most {history:,} trading days, into directions that do not move together. Each direction is weighed by its share of the portfolio's variance. The two halves of the history are also given on their own when each is long enough.",

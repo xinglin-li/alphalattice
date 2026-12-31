@@ -202,7 +202,7 @@ def test_a_model_is_read_on_the_names_of_its_list_alone(
     card = status["scorecard"]
     assert card["names_read"] == {"fewest": many, "middle": many, "most": many}
     assert (card["judged_on"]["form"], card["judged_on"]["chosen_today"]) == ("industry", True)
-    assert card["in_words"][0].startswith("Its names were chosen today")
+    assert any(said.startswith("Its names were chosen today") for said in card["in_words"])
 
 
 def _assert_the_guide_and_refusal_list_examples_can_be_ranked(

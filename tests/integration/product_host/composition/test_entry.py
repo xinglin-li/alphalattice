@@ -18,6 +18,8 @@ import pytest
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
     WorkspaceDataRootRefusal,
+    project_asked_in,
+    question_homes,
     recorded_data_root,
 )
 from alphalattice.control.product_host import serving
@@ -25,6 +27,7 @@ from alphalattice.control.product_host.composition import entry
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
     create_research_workspace_manifest,
+    initialize_research_workspace,
     publish_research_workspace_manifest,
 )
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
@@ -48,6 +51,7 @@ from alphalattice.kernel.config import (
     UNNAMED,
     Change,
     current,
+    data_root,
     process_override,
 )
 
@@ -428,11 +432,51 @@ def test_returns_by_day_are_put_to_the_host_in_the_same_line(
     for line, code in (
         (("mine", "--tries", "6"), "strategy_check.only_of_returns"),
         (("gone.csv",), "table.file_missing"),
+        (("mine.csv", "--file", "gone.csv"), "strategy_check.one_file"),
     ):
         capsys.readouterr()
         assert check(*line) != 0
         assert json.loads(capsys.readouterr().out)["failure_code"] == code
     assert len(asked) == 1
+
+
+@pytest.mark.proves("product_host.a_new_strategy_runs_as_it_stands")
+def test_a_table_is_judged_where_no_workspace_was_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The first line anybody types in a folder of their own: its question is kept outside that
+    folder, which stays as it was, by the file's name or by its place; it goes to the workspace
+    above, where the folder lies in one; and nowhere where the file is missing."""
+    for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"):
+        monkeypatch.delenv(name, raising=False)
+    went: list[tuple[Path, bool]] = []
+
+    def sent(args: Any, *_: Any, **__: Any) -> int:
+        went.append((Path(args.workspace), thin_cli.OPENING.get() is not None))
+        return 0
+
+    monkeypatch.setattr(client, "run", sent)
+    begun: list[Path] = []
+    monkeypatch.setattr(
+        cli, "start_host", lambda at: begun.append(at) or thin_cli.HostStartOutcome.READY
+    )
+    mine = _in(tmp_path / "mine", monkeypatch).resolve()
+    (mine / "ret.csv").write_text("day,ret\n", encoding="utf-8")
+
+    def check(*line: str) -> int:
+        capsys.readouterr()
+        return cli.main(["strategy", "check", *line], serve=lambda _: 99, plugin=entry.plugin)
+
+    own, asked = mine / "workspaces" / "my-research", question_homes(mine)[0]
+    assert check("gone.csv") != 0 and not asked.exists()
+    assert json.loads(capsys.readouterr().out)["failure_code"] == "table.file_missing"
+    assert check("--file", "ret.csv", "--tries", "4") == check("ret.csv") == 0
+    assert went == [(asked, True)] * 2 and not begun  # one is started where the question is sent
+    assert project_asked_in(asked) == mine and [*mine.iterdir()] == [mine / "ret.csv"]
+    create_research_workspace_manifest(own, ResearchWorkspaceManifest.research_only("test"))
+    _in(own / "tests", monkeypatch)
+    assert check("--file", str(mine / "ret.csv")) == 0
+    assert went[2:] == [(own, False)]
 
 
 @pytest.mark.proves("product_host.the_example_opens_before_any_folder_is_read")
@@ -507,6 +551,27 @@ def test_a_second_serve_names_the_same_folders(
         "{}", encoding="utf-8"
     )
     assert entry.serve_defaults(["serve"]) == ["--workspace", "./alphalattice-workspace", "serve"]
+
+
+@pytest.mark.proves("product_host.serve_alone_makes_its_own_two_folders")
+@pytest.mark.parametrize("inferred", [True, False], ids=["inferred", "named"])
+def test_the_root_a_workspace_recorded_wins_over_one_only_inferred(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inferred: bool
+) -> None:
+    """Another start may have made `./alphalattice-workspace` under another data root meanwhile;
+    a root the person named is still refused."""
+    workspace, users = tmp_path / "alphalattice-workspace", tmp_path / "users"
+    users.mkdir()
+    monkeypatch.setenv("ALPHALATTICE_DATA_ROOT", str(users))
+    initialize_research_workspace(workspace)
+    own = {"ALPHALATTICE_DATA_ROOT": str(tmp_path / "alphalattice-data")}
+    with process_override(Change("a-start", own, inferred)):
+        if inferred:
+            assert entry._bind_workspace_data_root(workspace, named=False) is None
+            assert data_root() == users.resolve()
+        else:
+            with pytest.raises(WorkspaceDataRootRefusal, match=CONFLICT):
+                entry._bind_workspace_data_root(workspace, named=True)
 
 
 @pytest.mark.proves("product_host.serve_alone_makes_its_own_two_folders")

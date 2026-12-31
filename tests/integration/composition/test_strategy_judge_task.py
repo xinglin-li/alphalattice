@@ -1517,7 +1517,7 @@ class TestOnOneHost:
         found, failed = (asking(live, None).request(one) for one in asked)
         page = asking(live, None).request(asked[0] | {"record_export": True})["html"]
 
-        assert found["conclusion"] == " ".join(card["in_words"][:2])
+        assert found["conclusion"] == " ".join(card["in_words"][:3])
         assert (found["state"], found["word"]) == ("finished", "short")
         assert (failed["state"], failed["word"]) == ("stopped", "none")
         assert (failed["reason"], failed["stopped"]["go_on"]) == (

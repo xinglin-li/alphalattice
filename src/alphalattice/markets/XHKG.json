@@ -16,6 +16,7 @@
       "suffix": ".HK",
       "class_mark": "-",
       "prices": "split_adjusted",
+      "half_day_before_auction": true,
       "page": "https://help.yahoo.com/kb/SLN28256.html"
     }
   },

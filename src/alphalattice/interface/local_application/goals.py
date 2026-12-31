@@ -29,6 +29,7 @@ from pydantic import (
 
 from alphalattice.capabilities.causal_inputs.availability import information_available_at
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.project_layout import project_asked_in
 from alphalattice.capabilities.domain_contracts.sealing import (
     scoped_model_digest,
     seal_scoped_model,
@@ -638,6 +639,14 @@ def first_use_begins(
         "next_command": first_use_command(started, "<their exact sentence>", "<date>"),
         "next_command_launch": first_use_launch(host),
     }
+
+
+def first_use_here(workspace: Path) -> dict[str, str]:
+    """The same for the workspace a Host serves: of one that holds a project's questions alone, the
+    first use begins in the project's own, which takes it over."""
+    if (project := project_asked_in(workspace)) is not None:
+        return first_use_begins(project)
+    return first_use_begins(workspace.parent, workspace)
 
 
 def _first_use_prompt(

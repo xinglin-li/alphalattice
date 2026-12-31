@@ -199,6 +199,7 @@ class Live:
         allowed: Callable[[], bool],
         *,
         transport: object | None = None,
+        count_retry: Callable[[], None] | None = None,
     ) -> None:
         """Open the one session of a run. `allowed`, whether the network is open now, is asked as
         each request leaves; a transport can be supplied for offline tests."""
@@ -209,6 +210,7 @@ class Live:
             transport=transport,
             key=key,
             admitted=allowed,
+            count_retry=count_retry,
         )
 
     @contextmanager

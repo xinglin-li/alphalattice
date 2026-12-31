@@ -34,6 +34,9 @@ pass its publication ID to `--update-publication`.
   then names it, and the expected volatility and the shares of risk are of the
   other holdings only.
 - Holdings are grouped by the correlation of the past year. The page names the
-  ones with a shorter price history, and the pairs whose correlation in the last
-  three months is clearly different.
+  ones with a shorter price history, and the pairs whose correlation rose in the
+  last three months. A pair is named only where its rise, set against what chance
+  brings, is larger than any pair's in other three-month stretches taken from the
+  same year. A smaller rise is not named. In simulated portfolios where nothing
+  changed, about one in twenty still had a pair named.
 - It changes no position. To cap a risk, see [Limits you set](limits.md).

@@ -4126,7 +4126,7 @@
   "STRATEGY_SCORE_PLAN": "Plans scoring of a package's models for a formation session; nothing is scored yet.",
   "STRATEGY_SCORE_READBACK": "Shows a scoring Task, or a strategy's latest, and the score snapshot it published.",
   "STRATEGY_SCORE_RUN": "Runs a planned scoring as a Task, or reuses the identical published score.",
-  "STRATEGY_WATCH": "Compares settled results with each running strategy's history, distinguishes the first warning day from the estimated start, and lists a named strategy's daily results.",
+  "STRATEGY_WATCH": "Compares settled results with each running strategy's history, gives the first threshold crossing and estimated start separately, and lists a named strategy's daily results.",
   "TASKS": "Lists the workspace's Tasks with their states, or one agent session's, a page at a time.",
   "TASK_GUARDIAN": "Reads every unfinished Task: liveness, stages, kept work, incidents and permitted recovery.",
   "TASK_INCIDENTS": "Lists the supervisor's incident records, open first, with what was done about each.",

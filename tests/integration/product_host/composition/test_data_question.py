@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from threading import Event
 from types import MappingProxyType, SimpleNamespace
@@ -15,6 +16,7 @@ from typing import Any, cast
 from unittest.mock import Mock
 
 import httpx
+import numpy as np
 import pytest
 
 from alphalattice.capabilities.data import calendar, market_days
@@ -36,6 +38,7 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     record_evidence_source_consent,
 )
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.calls import tracking_price_reads
 from alphalattice.foundation.market_data_ops.runtime import asked_names
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
@@ -60,7 +63,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
 from alphalattice.markets import asked_market
-from alphalattice.protocols.plugin_contract.readers import NotHeld
+from alphalattice.protocols.plugin_contract.readers import NotHeld, TableRows
 from tests.integration.alternative_evidence.runtime.test_company_figures import Served
 from tests.integration.market_data_ops.runtime.test_asked_names import (
     NOW,
@@ -647,6 +650,26 @@ class Recorded(Source):
     """What its adjusted closes take off for the payment."""
 
 
+@pytest.mark.proves("product_host.an_asked_share_keeps_its_market_day_and_quote_unit")
+@pytest.mark.parametrize(
+    ("sql", "said"),
+    [
+        (
+            "SELECT max(close) / min(close) - 1 AS rose FROM price",
+            True,
+        ),
+        ("SELECT day, close, dividend FROM price", False),
+        ("SELECT exp(sum(ln(1 + total_return))) AS grew FROM price", False),
+        ("SELECT symbol FROM company", False),
+        ("SELECT close FROM price WHERE symbol = 'EURUSD=X'", False),
+        ("SELECT close FROM price WHERE symbol IN ('EURUSD=X', 'VOD.L')", True),
+    ],
+)
+def test_what_is_made_of_closes_says_that_it_holds_no_dividend(sql: str, said: bool) -> None:
+    """Prices are adjusted for splits alone; read as a whole return they leave the dividends out."""
+    assert data_question._reads_closes_alone(sql) is said
+
+
 def _asked_on(workspace: Path, symbol: str, source: Recorded) -> tuple[SimpleNamespace, Any]:
     """A host whose clock stands thirty days after the recorded day, and what a fetch tells."""
     host = _host(workspace, source)
@@ -698,6 +721,52 @@ def test_one_day_that_is_no_price_refuses_no_name(
         assert looked["deceives"][-1] == notes[0]
     else:
         assert " on 1 of the " in notes[0]
+
+
+@pytest.mark.proves("product_host.an_asked_share_keeps_its_market_day_and_quote_unit")
+@pytest.mark.parametrize("symbol", ["0700.HK", "VOD.L"])
+def test_a_half_days_close_from_before_the_auction_is_told_of_where_it_is_read(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, symbol: str
+) -> None:
+    """In Hong Kong, whose source was found so, and by the days a question can reach; not in
+    London, which closes early on the same two eves."""
+    plain = (400.0, 400.0, 400.0, 400.0, 100)
+    monkeypatch.setitem(RECORDED, symbol, (*RECORDED[symbol][:3], "2024-12-31", plain))
+    host, told = _asked_on(workspace, symbol, Recorded())
+
+    def days(said: Any) -> list[str]:
+        return [one.split("first: ")[1] for one in said if "closing auction" in one]
+
+    def asked(statement: str) -> list[str]:
+        sql = f"SELECT {statement} AND symbol = '{symbol}'"
+        read = PortfolioResearchOperationRequest(operation="DATA_ASK", sql=sql)
+        return days(host.execute(read, "HUMAN")["notes"])
+
+    def look(until: str | None = None) -> list[str]:
+        named = {"names": (symbol,), "until": until}
+        request = PortfolioResearchOperationRequest(operation="ANALYZE_LOOK", **named)
+        with tracking_price_reads():
+            answer = tool_calls.route(WorkspaceOperationCall(host, request, "HUMAN"))
+        return days(answer["deceives"])
+
+    def table(first: str) -> list[str]:
+        sessions = np.arange(first, "2025-01-31", dtype="datetime64[D]")
+        rows = TableRows({}, sessions, {"from": "", "do": []}, None)
+        source = f"SELECT symbol, day, close FROM price WHERE symbol = '{symbol}'"
+        early = partial(data_question.half_day_closes, host)
+        return days(tool_calls._rowed(lambda _: rows, lambda _: {}, early, source).notes)
+
+    eve = "close FROM price WHERE day = '2024-12-31'"
+    found = [
+        *(days(told.get("as_read", [])), asked(f"day, {eve}"), asked(f"high AS day, {eve}")),
+        *(look(), look(until="2024-12-31"), table("2024-12-27")),
+    ]
+    every, one = ["2025-01-28, 2024-12-31, 2024-12-24."], ["2024-12-31."]
+    here = [every, one, one, ["2025-01-28."], ["2024-12-31, 2024-12-24."]]
+    here.append(["2025-01-28, 2024-12-31."])
+    assert found == (here if symbol == "0700.HK" else [[]] * 6)
+    assert not asked("day, close FROM price WHERE day IN ('2024-12-27', '2024-12-30')")
+    assert not asked("day, volume FROM price WHERE day = '2024-12-31'"), "no close is read"
 
 
 @pytest.mark.proves("product_host.an_asked_share_keeps_its_market_day_and_quote_unit")

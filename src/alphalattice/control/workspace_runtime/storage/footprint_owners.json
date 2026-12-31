@@ -15,6 +15,7 @@
   ["data-root", "runtime/file-trust.jsonl", "workspace_runtime.verified_facts: file trust", "caches"],
   ["data-root", "runtime/verified-files.jsonl", "workspace_runtime.verified_facts", "caches"],
   ["data-root", "staging/*", "foundation.data_layer.store: admission staging", "scratch"],
+  ["data-root", "questions/*", "product_host: the workspaces of projects that were only asked about, each until its first work moves it into the project", "workspace files"],
   ["backups", "*/generations/*", "product_host.storage.backup: generations", "backups"],
   ["backups", "*/objects/*", "product_host.storage.backup: objects", "backups"],
   ["workspace", "market-data.duckdb", "market_data_ops.storage: the stage's database", "stores"],

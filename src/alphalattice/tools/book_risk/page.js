@@ -112,7 +112,7 @@ const BookRisk = (() => {
   const bare = (x) => !x.without_a_sector ? '' : html`<p class="page-note">${say('without_a_sector', {names: x.without_a_sector.names.join(I18N.zh ? '、' : ', ')})}</p>`;
   const alone = (x) => !x.without_a_group ? '' : html`<p class="page-note">${say('groups_left', {names: x.without_a_group.names.map(({name, weight}) => name + ' ' + share(weight)).join(within())})}</p>`;
   const fewer = (x) => !x.over_fewer_sessions ? '' : html`<p class="page-note">${say('groups_fewer', {names: x.over_fewer_sessions.names.map(({name, sessions}) => name + ' ' + count(sessions)).join(within())})}</p>`;
-  const lately = (x) => !x.changed_lately ? '' : html`<p class="page-note">${say('groups_lately', {n: count(x.changed_lately.count), pairs: x.changed_lately.pairs.slice(0, 3).map(({names: [one, other], year, last_quarter}) => say('groups_pair', {one, other, year: fmt(year, 2), last: fmt(last_quarter, 2)})).join(I18N.zh ? '\uff1b' : '; ')})}</p>`;
+  const lately = (x) => !x.together_lately ? '' : html`<p class="page-note">${say('groups_lately', {n: count(x.together_lately.count), pairs: x.together_lately.pairs.slice(0, 3).map(({names: [one, other], year, last_quarter}) => say('groups_pair', {one, other, year: fmt(year, 2), last: fmt(last_quarter, 2)})).join(I18N.zh ? '\uff1b' : '; ')})}</p>`;
   const fitted = (x) => !x.industries_fitted_on?.both_lists ? '' : html`<p class="page-note">${say('fitted_both', {n: count(x.industries_fitted_on.companies)})}</p>`;
   const sectorOf = (name) => name ? LiveToday.sectorWord(name) : say('no_sector');
   function sectors(x) {

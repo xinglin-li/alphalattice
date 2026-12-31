@@ -180,19 +180,19 @@
     "zh": "按近一年日收益的相关系数分组。"
   },
   "groups_left": {
-    "en": "Compared with no other holding: {names}. More than half of the past year has no price, or it never changed, so whether they move together with others is not known here.",
-    "zh": "未与其他持仓比较：{names}。近一年超过一半的交易日没有价格，或价格从未变动，无法判断是否与其他持仓同涨同跌。"
+    "en": "Compared with no other holding: {names}. The past year holds too few returns shared with any other, or they vary too little, so whether they move together with others is not known here.",
+    "zh": "未与其他持仓比较：{names}。近一年中，与其他持仓共有的收益数据太少，或几乎没有变动，无法判断是否与其他持仓同涨同跌。"
   },
   "groups_fewer": {
     "en": "Compared over a shorter price history, in sessions: {names}.",
     "zh": "按较短价格历史比较的持仓（交易日数）：{names}。"
   },
   "groups_lately": {
-    "en": "The correlation of {n} pairs of holdings changed in the last three months. The largest: {pairs}.",
-    "zh": "近三个月有 {n} 对持仓的相关系数明显变化，权重最大的是：{pairs}。",
+    "en": "The correlation of {n} pairs of holdings rose in the last three months. The largest: {pairs}.",
+    "zh": "近三个月有 {n} 对持仓的相关系数明显上升，权重最大的是：{pairs}。",
     "one": {
       "by": "n",
-      "en": "The correlation of {n} pair of holdings changed in the last three months: {pairs}."
+      "en": "The correlation of {n} pair of holdings rose in the last three months: {pairs}."
     }
   },
   "groups_pair": {
@@ -400,11 +400,11 @@
     "zh": "主成分分析"
   },
   "ways_held": {
-    "en": "{n}, from {sessions} shared sessions. The largest carries {share} of the variance. Close to 1 is usual for stocks, since the market moves them all; it does not count separate bets.",
-    "zh": "{n}，基于 {sessions} 个共同交易日。最大方向占方差的 {share}。股票大多随大盘涨跌，接近 1 很常见，不能据此判断各持仓是否押注同一方向。",
+    "en": "{n}, from {sessions} shared sessions. The largest carries {share} of the variance. Close to 1 is usual for stocks, since the market moves them all; it is not the number of unrelated holdings.",
+    "zh": "{n}，基于 {sessions} 个共同交易日。最大方向占方差的 {share}。股票大多随大盘涨跌，接近 1 很常见，这并不等于互不相关的持仓数量。",
     "one": {
       "by": "sessions",
-      "en": "{n}, from {sessions} shared session. The largest carries {share} of the variance. Close to 1 is usual for stocks, since the market moves them all; it does not count separate bets."
+      "en": "{n}, from {sessions} shared session. The largest carries {share} of the variance. Close to 1 is usual for stocks, since the market moves them all; it is not the number of unrelated holdings."
     }
   },
   "ways_too_little_history": {

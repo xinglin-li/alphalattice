@@ -8,13 +8,14 @@ from collections.abc import Sequence
 from contextlib import suppress
 from itertools import batched
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 from uuid import UUID
 
 import duckdb
 import numpy as np
 import pytest
 
+from alphalattice.capabilities.knowledge.known import known_entries
 from alphalattice.capabilities.knowledge.methods import method_told
 from alphalattice.foundation.data_layer.passages import Passages
 from alphalattice.interface.local_application import (
@@ -1069,7 +1070,9 @@ def test_a_question_about_the_product_is_told_its_page(
     for page, asked in exam:
         told = search_docs.answer(asked, cli.needs)
         ways.add(told["searched_by"])
-        assert len(json.dumps(told, ensure_ascii=False).encode()) <= WHOLE
+        whole = "question" in told["found"][0]  # has the room to be told in full
+        room = WHOLE + whole * (search_docs.SETTLES_BYTES - search_docs.ANSWER_BYTES)
+        assert len(json.dumps(told, ensure_ascii=False).encode()) <= room
         at = [f"/{page}/" in one.get("address", "") for one in told["found"]]
         first += at[:1] == [True]
         if not any(at):
@@ -1436,3 +1439,62 @@ def test_every_example_written_for_a_figure_reads_a_year_or_its_last_day() -> No
     worked |= {"net_margin": 0.2, "tax_rate": 0.2, "return_on_equity": 0.25}
     worked |= {"debt_to_equity": 0.5, "free_cash_flow": 35, "payout_ratio": 0.2}
     assert told == {one: [value] for one, value in (flows | held | worked).items()}
+
+
+JUDGED: Final = """\
+trap/too-short-a-span | How many years of results do I need before I can say the strategy works?
+trap/best-of-many | I let the computer search for the best parameters and it found great ones
+trap/overlapping-returns | my returns overlap, how sure can I be
+trap/only-the-survivors | I downloaded prices for the companies in the index and tested back to 2005
+trap/looking-ahead | could investors have known this at the time
+trap/what-happens-anyway | in 14 of 20 cases the stock went up after the signal
+trap/many-small-wins | my strategy wins on 85% of its trades, is it a good one
+trap/two-rising-lines | the two price charts have a correlation of 0.95, does one follow the other
+trap/a-few-days-made-it | if I take out the best trade the profit is gone, what does that say
+trap/what-a-p-value-says | the t-test gave p = 0.02, how probable is it that I have an edge
+trap/hidden-bets | my account rose 40% while the market rose 35%, am I a good stock picker
+trap/the-wrong-benchmark | is it fair to measure my dividend stocks against the Nasdaq
+trap/after-publication | the factor worked in the paper, will it still work
+"""
+"""What somebody says who has to judge a result and knows no name of what is wrong with it. Each
+stands in no entry's own words."""
+
+
+@pytest.mark.proves("local_application.a_question_finds_what_is_known")
+@pytest.mark.parametrize("store", ["the run's", "none"])
+def test_who_has_to_judge_is_told_the_case_what_to_do_and_the_call(
+    store: str, request: pytest.FixtureRequest
+) -> None:
+    """The entry leads each time with the model and ten times of thirteen by words alone, and says
+    what to do with a call where it names one. Who only looks a figure up or has a thing done
+    on the same subject is shown no such entry first."""
+    if store == "none":
+        request.getfixturevalue("no_model")
+    led, judging = [], [name for name, one in known_entries().items() if one.asks]
+    for line in JUDGED.splitlines():
+        name, asked = line.split(" | ")
+        entry = known_entries()[name]
+        assert asked not in {*entry.asks.en, *entry.asks.zh}
+        answer = search_docs.answer(asked, cli.needs)
+        first, by = answer["found"][0], answer["searched_by"]
+        if first.get("knowledge") == name:
+            led.append(name)
+            assert first["instead"] and ("call" in first) is (entry.call is not None), asked
+    assert len(led) >= (13 if "meaning" in by else 10), (by, led)
+    for asked in (
+        "Here is my account, how am I doing?",
+        "I found this rule online: buy when RSI is under 28. Worth running with 40k?",
+        "Find me something that beats holding them all",
+        "how do i even start with alphalattice",
+    ):
+        assert "needs_to_know" in search_docs.answer(asked, cli.needs)["found"][0], asked
+    for asked in (
+        "How has Nvidia done over the past year?",
+        "Which is better, JPM or BAC?",
+        "what's the win rate of this strategy",
+        "which parameter set gave the highest annual return",
+        "plot the two price lines on one chart",
+        "run the test from 2015 to 2020",
+    ):
+        first = search_docs.answer(asked, cli.needs)["found"][0]
+        assert first.get("knowledge") not in dict.fromkeys(judging), asked

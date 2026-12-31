@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import partial
 from time import monotonic
 from types import SimpleNamespace
 
+import httpcore
 import httpx
 import pytest
 
@@ -31,6 +33,8 @@ class Session:
 
     ends: Exception | str
     sent: list[tuple[str, object]]
+    cookies: object
+    close: Callable[[], None]
 
     def request(self, _method: str, url: str, *, timeout: object, **_: object) -> SimpleNamespace:
         """A redirect to `ends`, or the failure it is."""
@@ -56,23 +60,86 @@ def _session(ends: Exception | str, now: list[float] | None = None) -> Session:
 
 @pytest.mark.proves("egress.a_dead_line_is_told_soon")
 @pytest.mark.parametrize(
-    "error",
-    [ConnectionRefusedError("refused"), TimeoutError("curl: (28) Connection timed out after 5 s")],
-    ids=("refused", "no-connection-in-time"),
+    ("error", "attempts"),
+    [
+        pytest.param(ConnectionRefusedError("refused"), 1, id="refused"),
+        pytest.param(TimeoutError("curl: (28) Connection timed out after 5 s"), 3, id="timeout"),
+        pytest.param(ConnectionResetError("reset"), 3, id="reset"),
+    ],
 )
-def test_a_host_that_is_not_reached_is_tried_once_in_a_while(error: Exception) -> None:
+def test_a_host_that_is_not_reached_is_tried_once_in_a_while(
+    error: Exception, attempts: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Connecting has a bound of its own, shorter for a cookie. The next asker of a chart is told
     at once at either host; the cookie's is still tried, and a little later the first is too."""
+    waited: list[float] = []
+    monkeypatch.setattr(yahoo, "pause", waited.append)
     now = [0.0]
     session = _session(error, now)
     for url in (CHART, OTHER_CHART, COOKIE):
         with pytest.raises(EgressUnreached):
             session.request("GET", url, timeout=9)
-    assert session.sent == [(CHART, (5.0, 4.0)), (COOKIE, (2.0, 7.0))]
+    assert session.sent == [(CHART, (5.0, 4.0))] * attempts + [(COOKIE, (2.0, 7.0))] * attempts
+    assert len(waited) == 2 * (attempts - 1)
     now[0] = 11.0
     with pytest.raises(EgressUnreached):
         session.request("GET", CHART, timeout=1)
-    assert session.sent[2:] == [(CHART, 1)]
+    assert session.sent[2 * attempts :] == [(CHART, 1)] * attempts
+
+
+@pytest.mark.proves("egress.a_dead_line_is_told_soon")
+def test_a_connection_timeout_can_be_followed_by_an_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    original, fresh = Session(), Session()
+    original.ends, original.sent = TimeoutError("Connection timed out"), []
+    fresh.ends, fresh.sent = "", []
+    jar, closed = object(), []
+    original.cookies = SimpleNamespace(jar=jar)
+    fresh.close = lambda: closed.append(True)
+    sessions = iter((original, fresh))
+    waited: list[float] = []
+    monkeypatch.setattr(yahoo, "pause", waited.append)
+    session = yahoo_session(lambda: next(sessions))
+    session.request("GET", CHART)
+    assert len(original.sent) == len(fresh.sent) == 1
+    assert fresh.cookies is jar and closed == [True]
+    assert waited == [0.25]
+
+
+@pytest.mark.proves("egress.a_dead_line_is_told_soon")
+@pytest.mark.parametrize("interrupted", [True, False], ids=["reset", "no-dns"])
+def test_a_public_source_retry_keeps_the_sources_pace_and_count(
+    interrupted: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now, sends, retries = [0.0], [], []
+    monkeypatch.setattr(
+        "alphalattice.kernel.egress.http.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+    pace = Pace(lambda: now[0])
+    source = HttpSource("public", frozenset({"data.example.org"}), 5.0, 30.0, per_second=0.5)
+
+    def read(_: httpx.Request) -> httpx.Response:
+        sends.append(now[0])
+        if len(sends) == 1:
+            if interrupted:
+                raise httpx.ReadError("connection reset by peer")
+            raise httpx.ConnectError("no name")
+        return httpx.Response(200)
+
+    with HttpEgress(
+        source,
+        transport=httpx.MockTransport(read),
+        pace=pace,
+        sleep=lambda seconds: now.__setitem__(0, now[0] + seconds),
+        count_retry=lambda: retries.append(now[0]),
+    ) as client:
+        url = "https://data.example.org/"
+        if interrupted:
+            assert client.get(url).status_code == 200
+            assert sends == [0.0, 2.0] and retries == [2.0]
+        else:
+            with pytest.raises(RuntimeError, match="no name"):
+                client.get(url)
+            assert sends == [0.0] and not retries and now[0] == 0.0
 
 
 @pytest.mark.proves("egress.every_send_of_a_question_ends_by_one_moment")
@@ -95,6 +162,35 @@ def test_a_redirect_and_a_turn_take_what_is_left_of_the_time() -> None:
     assert monotonic() - began < 30.0
     (first,) = bounds
     assert first["connect"] == 0.1 and 0.0 < first["read"] <= 0.3
+
+
+@pytest.mark.proves("egress.every_send_of_a_question_ends_by_one_moment")
+def test_a_connection_does_not_wait_for_a_turn_outside_its_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now, waits, sent = [0.0], [], []
+
+    def clock() -> float:
+        return now[0]
+
+    monkeypatch.setattr("alphalattice.kernel.egress.http.time", SimpleNamespace(monotonic=clock))
+    source = HttpSource("public", frozenset({"a.example.org"}), 12.0, 30.0, per_second=1.0 / 21)
+
+    def wait(seconds: float) -> None:
+        waits.append(seconds)
+        now[0] += seconds
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url)
+        return httpx.Response(200)
+
+    with HttpEgress(
+        source, transport=httpx.MockTransport(respond), pace=Pace(clock), sleep=wait
+    ) as client:
+        assert client.get("https://a.example.org/").status_code == 200
+        with pytest.raises(EgressTimeout):
+            client.get("https://a.example.org/")
+    assert len(sent) == 1 and waits == [] and now[0] == 0.0
 
 
 @pytest.mark.proves("egress.every_send_of_a_question_ends_by_one_moment")
@@ -181,6 +277,42 @@ class _Line:
 
 
 @pytest.mark.proves("egress.every_send_of_a_question_ends_by_one_moment")
+@pytest.mark.parametrize("handshake", [10.0, 5.0], ids=["tls-overruns", "established-response"])
+def test_tcp_and_tls_share_the_connection_window(
+    monkeypatch: pytest.MonkeyPatch, handshake: float
+) -> None:
+    connect_bounds: list[float] = []
+
+    class Connection(_Line):
+        def start_tls(self, *, timeout: float, **_: object) -> _Line:
+            connect_bounds.append(timeout)
+            self.now += min(timeout, handshake)
+            if timeout < handshake:
+                raise httpcore.ConnectTimeout("TLS did not finish")
+            return self
+
+    line = Connection(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+
+    def connect_tcp(*_: object, timeout: float, **_connection: object) -> _Line:
+        connect_bounds.append(timeout)
+        line.now += 12.0
+        return line
+
+    monkeypatch.setattr("httpcore.SyncBackend.connect_tcp", connect_tcp)
+    monkeypatch.setattr("alphalattice.kernel.egress.http.time", line)
+    source = HttpSource("public", frozenset({"a.example.org"}), 12.0, 30.0)
+    with HttpEgress(source, pace=Pace(line.monotonic)) as client:
+        if handshake == 10.0:
+            with pytest.raises(EgressTimeout):
+                client.get("https://a.example.org/")
+            assert line.now == 18.0 and line.bounds == []
+        else:
+            assert client.get("https://a.example.org/").status_code == 200
+            assert line.now == 21.0 and line.bounds == [30.0]
+    assert connect_bounds == [12.0, 6.0]
+
+
+@pytest.mark.proves("egress.every_send_of_a_question_ends_by_one_moment")
 @pytest.mark.parametrize(
     "whole",
     [
@@ -221,7 +353,7 @@ def test_a_send_near_the_end_of_its_time_judges_no_line() -> None:
         session.request("GET", CHART)
     with pytest.raises(EgressUnreached):
         session.request("GET", CHART)
-    assert len(session.sent) == 2
+    assert len(session.sent) == 4
 
 
 @pytest.mark.proves("egress.a_dead_line_is_told_soon")

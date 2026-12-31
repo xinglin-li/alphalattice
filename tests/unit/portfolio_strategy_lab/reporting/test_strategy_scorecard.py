@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from collections.abc import Callable
+from datetime import date, timedelta
 from typing import Any
 
 import numpy as np
@@ -458,6 +459,11 @@ def test_a_lead_of_two_errors_is_better_as_the_first_file_and_not_once_ten_were_
     assert said["kept_shut"]["after"] == "2025-12-23"
 
 
+LESS = {"strategy": KEPT["strategy"] | {"yearly_return": 0.08}}
+"""A book that held less money in the end than its list."""
+TODAYS = {"span": KEPT["span"] | {"todays_members": True}}
+
+
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
 @pytest.mark.parametrize(
     ("lead", "tried", "kept", "verdict", "facts"),
@@ -465,18 +471,21 @@ def test_a_lead_of_two_errors_is_better_as_the_first_file_and_not_once_ten_were_
         pytest.param(0.03, 1, {}, "better", {}, id="better"),
         pytest.param(0.03, 12, {}, "luck", {"times": 4}, id="ahead-as-luck-is"),
         pytest.param(0.01, 12, {}, "luck_often", {}, id="ahead-less-than-luck-mostly-is"),
-        pytest.param(-0.01, 1, {}, "no_better", {}, id="behind"),
-        pytest.param(-0.03, 1, {}, "worse", {}, id="worse"),
-        pytest.param(0.01, 1, {"strategy": KEPT["strategy"] | {"yearly_return": 0.08}}, "no_better",
-                     {}, id="ahead-by-the-day-and-not-in-money"),
-        pytest.param(0.06, 1, {"span": KEPT["span"] | {"todays_members": True}}, "untold", {},
-                     id="todays-list"),
+        pytest.param(0.0219, 12, {}, "luck_often", {}, id="ahead-as-luck-is-three-times-in-five"),
+        pytest.param(-0.01, 1, LESS, "no_better", {}, id="behind"),
+        pytest.param(-0.03, 1, LESS, "worse", {}, id="worse"),
+        pytest.param(0.01, 1, LESS, "earned_less_within_luck", {}, id="ahead-by-luck-and-poorer"),
+        pytest.param(-0.01, 1, {}, "earned_more_within_luck", {}, id="behind-by-luck-and-richer"),
+        pytest.param(0.06, 1, LESS, "earned_less", {}, id="ahead-by-the-day-and-poorer"),
+        pytest.param(-0.03, 1, {}, "earned_more", {}, id="behind-by-the-day-and-richer"),
+        pytest.param(0.06, 1, TODAYS, "untold", {}, id="todays-list"),
     ],
-)  # fmt: skip
+)
 def test_the_first_sentence_is_the_verdict(
     lead: float, tried: int, kept: dict[str, Any], verdict: str, facts: dict[str, int]
 ) -> None:
-    """Before any figure: the word its lead reads today, and how often luck does as well."""
+    """Before any figure: the word its lead reads today, how often luck does as well, and the
+    money first where it says otherwise than the average day."""
     heard: dict[str, dict[str, Any]] = {}
 
     said = read(lead, then=1, now=tried, heard=heard, **kept)
@@ -486,6 +495,79 @@ def test_the_first_sentence_is_the_verdict(
     assert said["in_words"][0] == filled(f"report.strategy.verdict_{verdict}", asked, locale="en")
     earned = kept.get("strategy", KEPT["strategy"])["yearly_return"]
     assert ("part_ways" in heard) is ((earned > KEPT["held_list"]["yearly_return"]) != (lead > 0))
+
+
+def days_of(lead: Callable[[int, float], float], beta: float = 1.0) -> dict[str, Any]:
+    """Nine years of a list that rises, and of a file so many times as rough that `lead`s it by
+    some points on a day, by the year and a number drawn for the day."""
+    rng, first = np.random.default_rng(7), date(2017, 1, 2)
+    days = [first + timedelta(days=n) for n in range(0, 9 * 364) if n % 7 < 5][:2250]
+    listed = rng.normal(0.0005, 0.008, len(days))
+    ours = [
+        beta * one + lead(day.year, drawn)
+        for one, day, drawn in zip(listed, days, rng.normal(0, 0.002, len(days)), strict=True)
+    ]
+    sessions = [day.isoformat() for day in days]
+    return {"daily": {"sessions": sessions, "strategy": ours, "list": listed.tolist()}}
+
+
+GONE = {"yearly_return_if_those_paid_nothing": 0.05, "left": [{"listing_id": "A"}]}
+STAYED = {"yearly_return_if_those_paid_nothing": 0.082, "left": []}
+MINE = {"content": "blake3:t", "known": 0, "begins": "2017-01-03", "without": {}}
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize(
+    ("kept", "said"),
+    [
+        pytest.param(days_of(lambda _year, drawn: 0.0002 + drawn), {}, id="nothing-weighs"),
+        pytest.param(
+            {"strategy": KEPT["strategy"] | GONE, "held_list": KEPT["held_list"] | STAYED},
+            {"left_unpaid": {"count": 1, "earned": "5.0%", "listed": "8.2%"}},
+            id="a-name-left-at-its-last-price",
+        ),
+        pytest.param(
+            days_of(lambda _year, drawn: drawn / 10, beta=1.7),
+            {"better_by_market": {"beta": "1.7"}},
+            id="the-markets-own-rise",
+        ),
+        pytest.param(
+            days_of(lambda year, drawn: drawn + (0.0006 if year < 2022 else -0.0001)),
+            {"better_until": {"year": 2022}},
+            id="a-lead-that-ended",
+        ),
+        pytest.param({"days_cut": 0}, {}, id="the-limit-never-met"),
+        pytest.param({"days_cut": 2000}, {"limit_traded": {"days": "2,000"}}, id="the-limit"),
+        pytest.param(
+            {"tables": {"Mine": MINE | {"of_a_file": True}, "Ours": MINE}},
+            {"table_told": {"tables": "Mine"}},
+            id="a-persons-scores",
+        ),
+    ],
+)
+def test_what_weighs_on_a_better_verdict_stands_beside_it(
+    kept: dict[str, Any], said: dict[str, dict[str, Any]]
+) -> None:
+    """Each by its own facts, and none of them where it does not weigh."""
+    heard: dict[str, dict[str, Any]] = {}
+
+    card = read(0.03, then=1, now=1, heard=heard, **kept)
+
+    keys = {"left_unpaid", "better_by_market", "better_until", "limit_traded", "table_told"}
+    assert card["word"] == "better" and heard.keys() & keys == said.keys()
+    assert all(facts.items() <= heard[key].items() for key, facts in said.items())
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize(("lead", "doubted"), [(0.03, False), (0.2, True)], ids=["fair", "steady"])
+def test_a_lead_too_steady_over_a_persons_scores_says_what_mostly_makes_one(
+    lead: float, doubted: bool
+) -> None:
+    heard: dict[str, dict[str, Any]] = {}
+
+    read(lead, then=1, now=1, heard=heard, tables={"Mine": MINE | {"of_a_file": True}})
+
+    assert ("table_ahead" in heard) is doubted
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")

@@ -19,10 +19,11 @@ from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     TRADING_SESSIONS_PER_YEAR,
 )
 from alphalattice.capabilities.portfolio_backtesting.contracts import (
+    FloatArray,
     PortfolioCostPolicy,
     PortfolioPerSideCostAssumption,
 )
-from alphalattice.capabilities.validation.chance import SPOKEN_FROM
+from alphalattice.capabilities.validation.chance import SPOKEN_FROM, TOGETHER, fell
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import lead
 
 DEARER: Final = (2, 3)
@@ -59,6 +60,39 @@ def at_costs(scorecard: Mapping[str, Any]) -> list[dict[str, Any]]:
         | {"lead": lead(ours - (times - 1) * whole * more, listed)._asdict()}
         for times in DEARER
     ]
+
+
+class Ended(NamedTuple):
+    """A lead or a ranking that stopped: the year from which there is none left, and what it was
+    before and since."""
+
+    year: int
+    before: float
+    since: float
+
+
+def ended(scorecard: Mapping[str, Any]) -> Ended | None:
+    """The year a strategy's lead stopped (`stopped`), and what it was a year before and since."""
+    daily = scorecard["daily"]
+    ahead = np.asarray(daily["strategy"], dtype=np.float64) - np.asarray(daily["list"])
+    found = stopped(daily["sessions"], ahead)
+    if found is None:
+        return None
+    before, since = (part * TRADING_SESSIONS_PER_YEAR for part in (found.before, found.since))
+    return Ended(found.year, before, since)
+
+
+def stopped(days: Sequence[str], values: FloatArray, *, together: int = TOGETHER) -> Ended | None:
+    """The first year from which on the mean of some days is above zero no more, over a year of
+    sessions or longer and by more than luck moves it; None where it still is."""
+    years = np.array([int(day[:4]) for day in days], dtype=np.int64)
+    for year in np.unique(years)[1:]:
+        before, since = values[years < year], values[years >= year]
+        if since.size < TRADING_SESSIONS_PER_YEAR:
+            return None
+        if since.mean() <= 0 and fell(before, since, together=together):
+            return Ended(int(year), float(before.mean()), float(since.mean()))
+    return None
 
 
 def judged_since(
@@ -109,9 +143,12 @@ def since_words(said: Mapping[str, Any], came: str | None) -> str:
 
 __all__ = [
     "DEARER",
+    "Ended",
     "Since",
     "at_costs",
+    "ended",
     "judged_since",
     "lead_since",
     "since_words",
+    "stopped",
 ]

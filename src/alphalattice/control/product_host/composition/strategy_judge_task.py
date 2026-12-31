@@ -776,6 +776,8 @@ class StrategyJudgeCommand:
                 slots = {"tried": f"{tried:,}"}
                 said = filled("strategy_judge.said_in_scripts", slots, locale=locale)
                 read["in_words"] = [*read["in_words"], said]
+        elif judge.kind is STRATEGY and standing.lead is not None:
+            read["in_words"][-1:-1] = [filled("strategy_judge.one_try_here", {}, locale=locale)]
         return {"status": "JUDGED", "trial": trial} | read
 
     def told(self, trial: str, standing: StandingResult) -> dict[str, Any]:

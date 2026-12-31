@@ -262,7 +262,7 @@ alphalattice data show
 
 ```json
 {
-  "market.price.columns.close": "The last price of the market day, in the given quote unit. Share prices are split-adjusted before dividends.",
+  "market.price.columns.close": "The day's last price, adjusted for splits and never for dividends.",
   "market.price.columns.day": "The trading day.",
   "market.price.columns.symbol": "The symbol the share trades under today, or last did, for all its days. Where another company has it now, the earlier one is named by it and its number, as SGEN.US8125781026."
 }
@@ -1818,7 +1818,7 @@ Shows a feature trial's steps and, once complete, its comparison; changes nothin
 
 ### analyze compare
 
-Says which of two or more stocks, funds or strategies did better over the same days, and whether the difference is real or could be chance.
+Says what one stock, fund or strategy came to, or which of several did better over the same days and whether the difference is real or could be chance.
 
 Which did better, and is the difference real?
 
@@ -1835,7 +1835,7 @@ Which did better, and is the difference real?
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Compare returns and risk for several subjects on a shared period.
-- Other cases — `analyze look` for one name alone.
+- Other cases — `analyze look` for more of one name: how it moves, and what an amount put in it is worth.
 
 **Example**
 
@@ -2304,6 +2304,7 @@ Run a strategy's file on a few made-up days in its own guarded process: it passe
 
 - `--output` — Save the full answer.
 - `<name>` — The strategy: its file's name in the workspace's strategies/, without .py. Or the full path of a CSV with a day and a daily return, or what the account was worth, from code of your own: how it stands to what luck gives is answered at once; with a column for each version you tried, how the best of them does. Of any other file somebody handed over, what kind of strategy it is and what to bring for it; left out, every kind's.
+- `--file` — The file of the strategy, by its full path: the same as giving it as NAME. A CSV needs no workspace named.
 - `--beside` — With a CSV of returns, the symbol it is set beside; SPY when omitted.
 - `--tries` — With a CSV of returns, how many versions this one was chosen from, itself counted; the most ever told of a file is what counts. One with a column for each counts them.
 - `--kept` — With a CSV of several versions, the column of the one that was kept; the one that earned the most for its swings when omitted.
@@ -2621,9 +2622,9 @@ Shows a preparation Task or a named strategy's current state and recorded stop r
 
 ### strategy watch
 
-Shows how each running strategy compares with its history and when a warning was first raised.
+Shows how each running strategy compares with its history and when the warning threshold was first crossed in the settled results.
 
-Compares settled results with each running strategy's history, distinguishes the first warning day from the estimated start, and lists a named strategy's daily results.
+Compares settled results with each running strategy's history, gives the first threshold crossing and estimated start separately, and lists a named strategy's daily results.
 
 - Optional `--package`.
   - `--package` — The installed strategy package, by its id.

@@ -11,7 +11,7 @@
    "open": "The first price of the day, in today's shares.",
    "high": "The highest price of the day, in today's shares. Of a currency it is indicative, as `low` is.",
    "low": "The lowest price of the day, in today's shares.",
-   "close": "The last price of the market day, in the given quote unit. Share prices are split-adjusted before dividends.",
+   "close": "The day's last price, adjusted for splits and never for dividends.",
    "volume": "The shares traded that day, in today's shares.",
    "dividend": "Cash paid a share after the previous priced day through this day, in the unit of `close` and today's shares; 0 without a payment.",
    "total_return": "That day's return, dividends in, as a fraction: 0.01 is 1%. For a span, multiply (1 + it) over the days. It runs from the previous priced day, splits in. Empty on the first priced day and for quote-only listings.",

@@ -470,10 +470,20 @@
 "count": 1,
 "description": "The changes of position under which a file that times what it holds is said to have chosen too seldom to tell."
 },
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::_OFTEN::10": {
+"class": "METHOD",
+"count": 1,
+"description": "One day in so many on which the limit on one name traded is often enough to be said."
+},
 "src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::_PRINTED::3": {
 "class": "METHOD",
 "count": 1,
 "description": "The digits a path's figure is printed with, which its lead is worked out from."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::_TOO_STEADY::3": {
+"class": "METHOD",
+"count": 1,
+"description": "The errors of a single year a lead stands above zero from which on a reader is told what mostly makes one so steady."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::_in_words::2": {
 "class": "METHOD",
@@ -484,6 +494,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "Points in a whole return."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::_verdict::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The times out of which luck does as well once, under which it does so more often than not."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::common::1000000.0": {
 "class": "METHOD",
@@ -3446,7 +3461,7 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/capabilities/validation/screening_statistics.py::pairwise_rank_correlations::2": {
+"src/alphalattice/capabilities/validation/screening_statistics.py::counted_pairwise_correlations::2": {
 "class": "METHOD",
 "count": 1,
 "description": "The fewest rows two columns share for a correlation; with fewer, there is none."

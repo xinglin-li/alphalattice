@@ -15,7 +15,7 @@ import zipfile
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import wait
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from threading import RLock
@@ -201,6 +201,8 @@ class Retrieved:
     """Distinct (query, passage) pairs actually scored, including completed pairs on timeout."""
 
     rerank_fallback: Literal["DEADLINE_EXCEEDED"] | None = None
+    asked: np.ndarray | None = field(default=None, repr=False, compare=False)
+    """The query's vector, for whoever goes on to compare it; None without an encoder."""
 
 
 def fuse(
@@ -2322,6 +2324,7 @@ class HybridSearch:
                 score_type,
                 reranked,
                 fallback,
+                query_vector,
             )
 
 

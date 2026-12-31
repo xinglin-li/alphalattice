@@ -1,0 +1,107 @@
+{
+ "title": {
+  "en": "It rises most of the time anyway",
+  "zh": "本来就常涨"
+ },
+ "names": {
+  "en": [
+   "base rate",
+   "hit rate of a pattern",
+   "how often it rose",
+   "event study base rate"
+  ],
+  "zh": [
+   "基准上涨率",
+   "形态胜率",
+   "事件研究基准"
+  ]
+ },
+ "asks": {
+  "en": [
+   "It went up nearly every time this happened, is that a signal?",
+   "How many times out of ten did it rise afterwards, and does that prove the pattern?",
+   "The stock usually recovers after a drop like this, right?",
+   "Seven of the last nine times the price was higher a month later.",
+   "This pattern was right two times out of three, can I trade on it?",
+   "Most Decembers were up, is it a good month to buy?",
+   "In fourteen of twenty cases the share went up after the signal.",
+   "The price mostly rose in the week after such news, is there something to it?",
+   "Whenever this happens the market is up a few months later.",
+   "It worked in most cases, is that better than a coin toss?",
+   "The last five times it recovered soon."
+  ],
+  "zh": [
+   "过去十次里有七次之后都涨了，这算信号吗？",
+   "出现这个形态后上涨的概率是六成，能用吗？",
+   "每次大跌之后一个月基本都涨回来，是规律吗？",
+   "二十次里有十四次涨了，比抛硬币强吗？",
+   "每次出这种消息之后股价大多上涨，有规律吗？",
+   "前五次都反弹了，这次也会吗？"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "How did the share do after its last earnings?",
+   "Find the days on which it fell more than five percent.",
+   "How often did it rise last month?",
+   "What happened to the price after the split?",
+   "List every time it gained ten percent in a week.",
+   "Which stocks fell most last month, and how did they do afterwards?"
+  ],
+  "zh": [
+   "上次财报之后股价涨了多少？",
+   "找出单日跌幅超过 5% 的日子。",
+   "拆股之后股价怎么走的？",
+   "列出一周内涨过一成的次数。"
+  ]
+ },
+ "claim": {
+  "en": "How often a price rose after an event says nothing until it stands beside how often it rises anyway.",
+  "zh": "事件之后上涨的比例，须与平时的上涨比例对照才有意义。",
+  "by": [
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "Eight rises in twelve look like a signal, and are what the stock does without one.",
+  "zh": "十二次中有八次上涨看似信号，其实没有信号时也常常如此。"
+ },
+ "instead": {
+  "en": "Measure the same span after every other day too, and judge the difference and its error. `test` in analyze table gives the difference between the average returns with its error; it counts every day, so events a few days apart are no separate ones.",
+  "zh": "对其余日期计算同样长度的区间收益，再检验两者之差及其误差；analyze table 的 `test` 给出平均收益之差及其误差；它逐日计数，相隔数日的事件并非相互独立。"
+ },
+ "fails": {
+  "en": "Where the size of the move matters and not its direction: compare the average change and the worst cases.",
+  "zh": "关注涨跌幅而非方向时不适用，应比较平均涨跌幅与最差情形。"
+ },
+ "against": {
+  "en": "A dozen events decide nothing either way: a true effect is missed as easily as a false one is found.",
+  "zh": "十来次事件不足以下结论：真实效应同样容易漏掉。"
+ },
+ "enough": {
+  "en": "Set the rate after the event against the rate after all days of the same names and span. With n events that share no days, k rises beat a base rate p0 where the binomial chance of k or more is below 5%: at p0 = 57.5%, 11 of 12 or 29 of 40. Above that the event adds something; its size is the difference between the two rates, or between the two mean returns, with its standard error.",
+  "zh": "应与同一批股票、同一区间内所有日子之后的比例相比。设 n 次事件互不重叠，基准比例为 p0；出现 k 次及以上上涨的二项概率低于 5%，才算超过基准：p0 为 57.5% 时，12 次中须有 11 次，40 次中须有 29 次。达到这一界限，说明事件确有增量；其大小为两个比例之差，或两组平均收益之差，并附标准误。"
+ },
+ "measured": {
+  "en": "In the ten years to 22 December 2026 the fund SPY stood higher 21 sessions later after 69% of all days, and 472 companies of an index list after 57.5%. At the companies' rate, 8 or more rises in 12 events that share no days come by luck in 37 cases of 100. After a fall of 10% in five sessions the companies rose in 63 cases of 100: the fall adds 5 or 6, not 63.",
+  "zh": "截至 2026 年 12 月 22 日的十年中，SPY 在 69% 的交易日之后第 21 个交易日收盘更高；某指数名单中的 472 家公司为 57.5%。按公司的这一比例，12 次互不重叠的事件中至少涨 8 次，纯属偶然的概率为 37/100。五个交易日内下跌 10% 之后，每 100 次有 63 次上涨：下跌带来的增量只有 5 到 6 次，而非 63 次。",
+  "when": "2026-12-31"
+ },
+ "use": [
+  "analyze table"
+ ],
+ "call": {
+  "command": "analyze table",
+  "fields": {
+   "rows_from": "SELECT symbol, day, close FROM price WHERE symbol = 'NVDA'",
+   "steps": [
+    {
+     "do": "test",
+     "when": "close / delay(close, 5) < 0.9",
+     "outcome": "after_21"
+    }
+   ]
+  }
+ },
+ "checked": "2026-12-31"
+}

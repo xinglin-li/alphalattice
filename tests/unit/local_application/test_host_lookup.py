@@ -69,37 +69,41 @@ def test_a_folder_above_is_meant_only_where_it_is_one_projects(tmp_path, monkeyp
 
 @pytest.mark.proves("local_application.a_line_that_reads_finds_the_workspace_that_stands_there")
 @pytest.mark.parametrize(
-    ("command", "given", "keeps"),
+    ("command", "finds"),
     [
-        ("analyze look", {}, False),
-        ("analyze foretell", {}, False),
-        ("analyze gap", {}, False),
-        ("analyze table", {"save_as": None}, False),
-        ("analyze table", {"save_as": "winners"}, True),
-        ("data ask", {}, False),
-        ("data take", {}, True),
-        ("data fetch", {}, True),
-        ("goal open", {}, True),
-        ("task list", {}, False),
-        ("strategy check", {}, True),
-    ],
-    ids=[
-        "look",
-        "foretell",
-        "gap",
-        "table",
-        "table-under-a-name",
-        "ask",
-        "take",
-        "fetch",
-        "goal",
-        "tasks",
-        "check",
+        ("analyze look", True),
+        ("goal open", True),
+        ("strategy new", True),
+        ("strategy activate", False),
+        ("network set", False),
+        ("host stop", False),
+        ("no command", False),
     ],
 )
-def test_a_question_keeps_nothing_and_a_name_given_to_keep_does(command, given, keeps):
-    """Read from the registry of what each command leaves behind, never from its words."""
-    assert tool_lines.keeps(command, given) is keeps
+def test_a_command_finds_its_folder_unless_the_person_decides_it(command, finds):
+    """Read from the registry, never from its words; one that is for a Host already there finds
+    none by itself."""
+    assert tool_lines.finds_its_folder(command) is finds
+
+
+@pytest.mark.proves("local_application.a_line_that_reads_finds_the_workspace_that_stands_there")
+def test_a_call_hands_over_a_table_by_whatever_name_its_field_has(tmp_path, monkeypatch):
+    """Only a table that is there: one that is not opens no folder, and a strategy's own file is
+    checked in the workspace that holds it."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "ret.csv").write_text("day,ret\n", encoding="utf-8")
+    for fields, hands in (
+        ({"file": "ret.csv", "tries": 40}, True),
+        ({"plugin_name": str(tmp_path / "ret.csv")}, True),
+        ({"path": "ret.CSV"}, (tmp_path / "ret.CSV").is_file()),
+        ({"file": "gone.csv"}, False),
+        ({"file": "momentum"}, False),
+        ({}, False),
+    ):
+        call = {"command": "strategy check", "fields": fields}
+        assert tool_lines.hands_a_table(call) is hands
+        assert not tool_lines.hands_a_table({**call, "command": "strategy judge"})
+    assert not tool_lines.hands_a_table({"document": {}})
 
 
 @pytest.mark.proves("local_application.a_line_that_reads_finds_the_workspace_that_stands_there")

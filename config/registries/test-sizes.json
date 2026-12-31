@@ -376,6 +376,12 @@
       "size": "medium"
     },
     {
+      "pattern": "tests/e2e/local_application/test_tool_lines.py*",
+      "owner": "tests.local_application",
+      "size": "medium",
+      "description": "Replays documented first calls and the recoveries they offer through the CLI and MCP entry points."
+    },
+    {
       "pattern": "tests/integration/agent_eval/test_read_audit.py*",
       "owner": "tests.agent_eval",
       "size": "medium"
@@ -1917,6 +1923,18 @@
       "size_contract": "nightly_only"
     },
     {
+      "pattern": "tests/e2e/local_application/test_tool_lines.py::test_first_calls_keep_their_answer_rate*",
+      "owner": "tests.local_application",
+      "reason": "Every registered CLI and MCP example starts in its own project, replaying issued recovery calls through their native process; the matrix is nightly only.",
+      "floor": {
+        "file": "src/alphalattice/interface/local_application/tool_lines.py",
+        "line": "def names() -> set[str]:"
+      },
+      "admitted": "2026-12-31: every registered command and advertised tool is replayed in one nightly table.",
+      "timeout_seconds": 3300,
+      "size_contract": "nightly_only"
+    },
+    {
       "pattern": "tests/integration/product_host/test_input_revisions.py::test_unregistered_or_tampered_versions_refuse_before_work*",
       "owner": "tests.workspace_readiness",
       "reason": "The published Factor anchor and its successor require cross-sectional redundancy and full installed walk-forward support before comparing ownership and readback.",
@@ -2454,6 +2472,11 @@
     }
   ],
   "budget_admissions": [
+    {
+      "budget": "large:tests/e2e/local_application/test_tool_lines.py::test_first_calls_keep_their_answer_rate*",
+      "value": 3300,
+      "admitted": "2026-12-31: one nightly table covers every registered first call in a separate project, including the offered recovery calls."
+    },
     {
       "budget": "large:tests/integration/product_host/data_preparation/test_application.py::*",
       "value": 900,

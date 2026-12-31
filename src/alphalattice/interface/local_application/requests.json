@@ -133,18 +133,24 @@
   },
   "analyze compare": {
    "line": {
-    "en": "Says which of two or more stocks, funds or strategies did better over the same days, and whether the difference is real or could be chance.",
-    "zh": "比较几只股票、基金或策略在相同日期的表现，并判断差异是否显著。"
+    "en": "Says what one stock, fund or strategy came to, or which of several did better over the same days and whether the difference is real or could be chance.",
+    "zh": "查看一只股票、基金或策略的收益，或比较几只在相同日期的表现，并判断差异是否显著。"
    },
    "en": [
     "Did my strategy really do better than the S&P 500?",
     "Which swings more, Nvidia or Tesla?",
-    "From 2024-04-01 through 2024-09-30, which gained more in its local currency, Vodafone in London or Verizon in New York? Does converting both returns to US dollars reverse the order?"
+    "From 2024-04-01 through 2024-09-30, which gained more in its local currency, Vodafone in London or Verizon in New York? Does converting both returns to US dollars reverse the order?",
+    "Between two funds, which returned more over the same period?",
+    "Which ETF did better in those years?",
+    "Of these funds, which is the better one?"
    ],
    "zh": [
     "我的策略真的比标普 500 好吗？",
     "英伟达和特斯拉，谁的波动更大？",
-    "2024 年 4 月 1 日至 9 月 30 日，伦敦上市的沃达丰和纽约上市的威瑞森，按各自本币计算哪只涨得更多？都换算成美元后，收益排名是否改变？"
+    "2024 年 4 月 1 日至 9 月 30 日，伦敦上市的沃达丰和纽约上市的威瑞森，按各自本币计算哪只涨得更多？都换算成美元后，收益排名是否改变？",
+    "两只基金在同一段时间里，哪只收益更高？",
+    "这两只 ETF 哪只表现更好？",
+    "这几只基金里哪只更好？"
    ],
    "tasks": [
     "compare the returns of two or more stocks, funds or an index since a date and test whether the difference is real",
@@ -163,8 +169,8 @@
     }
    },
    "instead": {
-    "en": "`analyze look` for one name alone.",
-    "zh": "只看一个名称时，用 `analyze look`。"
+    "en": "`analyze look` for more of one name: how it moves, and what an amount put in it is worth.",
+    "zh": "想进一步了解单个名称的波动，或一笔投入现在的价值，用 `analyze look`。"
    },
    "reference": {
     "when": {
@@ -199,12 +205,14 @@
    "en": [
     "Where might Apple trade tomorrow?",
     "How much could Nvidia move over the next month?",
-    "Were the ranges you gave me last month right?"
+    "Were the ranges you gave me last month right?",
+    "What range might the price stay in over the coming week?"
    ],
    "zh": [
     "苹果明天大概什么价位？",
     "英伟达下个月会波动多大？",
-    "你上个月说的波动，估得准吗？"
+    "你上个月说的波动，估得准吗？",
+    "未来一周价格大致会落在什么区间？"
    ],
    "tasks": [
     "give the range a stock's price may reach over the next days or months",
@@ -282,12 +290,14 @@
    "en": [
     "If I had put $10,000 in Microsoft three months ago, what is it worth?",
     "Is Nvidia more volatile than usual?",
-    "What would $25,000 put in the Utilities sector at the close on 2024-04-01 have been worth at the close on 2024-09-30?"
+    "What would $25,000 put in the Utilities sector at the close on 2024-04-01 have been worth at the close on 2024-09-30?",
+    "Is a day like today's rare for this share?"
    ],
    "zh": [
     "三个月前买一万美元微软，现在值多少？",
     "英伟达最近的波动比平时大吗？",
-    "若于 2024 年 4 月 1 日收盘时在公用事业行业组合投入 25,000 美元，至 9 月 30 日收盘的价值是多少，其间最大回撤是多少？"
+    "若于 2024 年 4 月 1 日收盘时在公用事业行业组合投入 25,000 美元，至 9 月 30 日收盘的价值是多少，其间最大回撤是多少？",
+    "今天的涨幅对它来说罕见吗？"
    ],
    "tasks": [
     "one stock's total return, volatility and maximum drawdown this year or since a date",
@@ -393,12 +403,16 @@
    "en": [
     "Make a factor: how far a price stands above its lowest close in two years. Do high scores go on to earn more?",
     "Which stocks fell out of this comparison, and which industry fills the highest score group?",
-    "Which of these five banks tends to move first?"
+    "Which of these five banks tends to move first?",
+    "Do the shares my own list rates highest earn more afterwards?",
+    "My spreadsheet scores stocks: do high scores pay later?"
    ],
    "zh": [
     "做一个因子：现价高出两年内最低收盘价多少，得分高的股票后来收益更高吗？",
     "比较时哪些股票缺失了？得分最高的一组主要来自哪个行业？",
-    "这五家银行里，哪一家的走势通常领先？"
+    "这五家银行里，哪一家的走势通常领先？",
+    "我自己打的分，分数高的股票之后收益更高吗？",
+    "我的表格给股票打了分，高分的后来涨得多吗？"
    ],
    "tasks": [
     "rank or group every company of the list by a computed column and measure what happened over the following days or months",
@@ -973,12 +987,16 @@
    "en": [
     "Which sector did best this year?",
     "List the companies that fell more than ten percent last week.",
-    "What were each stock's closing price and factor value on a given day?"
+    "What were each stock's closing price and factor value on a given day?",
+    "What revenue did the company report that year, and on which day did it become public?",
+    "When was this figure first known?"
    ],
    "zh": [
     "今年哪个行业表现最好？",
     "上周跌了百分之十以上的有哪些公司？",
-    "每只股票某一天的收盘价和因子值是多少？"
+    "每只股票某一天的收盘价和因子值是多少？",
+    "公司当年公布的营收是多少，哪一天公开的？",
+    "这个数字最早哪天能看到？"
    ],
    "tasks": [
     "query prices, companies, industries, index lists or company figures with one SQL SELECT",
@@ -2074,12 +2092,22 @@
    "en": [
     "Find what we learned that's most relevant to this question.",
     "Recall the past experiences that match my query.",
-    "Search our past experience for anything about this idea."
+    "Search our past experience for anything about this idea.",
+    "Did we try something like this before?",
+    "Have we tested this idea already?",
+    "Have we done this before, and what came of it?",
+    "Why was this idea given up before?",
+    "We dropped this last time: what was the reason?"
    ],
    "zh": [
     "帮我找找和这个问题最相关的过往经验。",
     "把跟我这句话最对口的经验调出来。",
-    "在过去的经验里搜一下这个想法。"
+    "在过去的经验里搜一下这个想法。",
+    "类似的想法我们以前试过没有？",
+    "这个做法之前研究过吗？",
+    "以前做过这个吗，结果怎么样？",
+    "当初为什么没有采用这个做法？",
+    "上次放弃这个，原因是什么？"
    ],
    "tasks": [
     "search earlier research, lessons and conclusions by a question",
@@ -3095,12 +3123,14 @@
    "en": [
     "Write me a model file that scores each stock every day.",
     "I want to try my own scoring model.",
-    "Start a model file I can fill in."
+    "Start a model file I can fill in.",
+    "Train a model that ranks the stocks."
    ],
    "zh": [
     "给我写一个每天给股票打分的模型文件。",
     "我想试试自己的打分模型。",
-    "建一个模型文件，打分的办法我来填。"
+    "建一个模型文件，打分的办法我来填。",
+    "训练一个给股票排名的模型。"
    ],
    "tasks": [
     "write an Alpha model file of my own from a starter"
@@ -4369,12 +4399,16 @@
    "en": [
     "My Python backtest made money. Could that be chance?",
     "Is my short-selling rule for a single share any good?",
-    "Does this strategy file run without errors? Check it."
+    "Does this strategy file run without errors? Check it.",
+    "Could the returns of this backtest be luck?",
+    "Here are the daily returns in a table: skill or chance?"
    ],
    "zh": [
-    "自己写的回测赚了钱，或从几十个版本里留下最好的，结果可信还是碰运气？",
+    "这个回测是不是运气？自己写的回测赚了钱，或从几十个版本里留下最好的，可信吗？",
     "单只股票做多做空的规则，帮我检验一下。",
-    "策略文件能跑通吗？帮我检查一遍。"
+    "策略文件能跑通吗？帮我检查一遍。",
+    "这份回测是不是只靠运气？",
+    "用每日收益的表格，看看这个策略是不是碰运气。"
    ],
    "tasks": [
     "test whether a backtest of your own in Python or pandas is significant or luck, from a CSV of daily returns or equity",
@@ -4384,7 +4418,7 @@
    ],
    "example": {
     "fields": {
-     "plugin_name": "C:/work/daily-returns.csv",
+     "file": "C:/work/daily-returns.csv",
      "tries": 6
     }
    },
@@ -4622,12 +4656,14 @@
    "en": [
     "Write me a new strategy file I can edit.",
     "I have a trading idea; turn it into a strategy I can test.",
-    "Hold the 20 names my table scores highest and change them every week."
+    "Hold the 20 names my table scores highest and change them every week.",
+    "Write my idea down as exact rules."
    ],
    "zh": [
     "给我写一个新策略文件，我再填规则。",
     "我有个选股的想法，帮我做成能测的策略。",
-    "用我那张表的打分，每周买前 20 名，做成策略。"
+    "用我那张表的打分，每周买前 20 名，做成策略。",
+    "把我的思路写成一份规则明确的策略文件。"
    ],
    "tasks": [
     "turn a trading rule into a strategy file to backtest: which stocks to buy, how many, how often to rebalance, equal or volatility weights and a cap for each",
@@ -4761,18 +4797,22 @@
   },
   "strategy watch": {
    "line": {
-    "en": "Shows how each running strategy compares with its history and when a warning was first raised.",
-    "zh": "比较运行中策略与其历史表现，并显示首次发出异常提示的日期。"
+    "en": "Shows how each running strategy compares with its history and when the warning threshold was first crossed in the settled results.",
+    "zh": "比较运行中策略与其历史表现，并显示按已结算结果计算的异常指标首次超出界限的日期。"
    },
    "en": [
     "Is my strategy still doing what its history promised?",
     "How has my strategy done since it went live, compared with before?",
-    "The strategy lost money lately; is that normal for it?"
+    "The strategy lost money lately; is that normal for it?",
+    "Watch my strategy and warn me once it no longer holds up.",
+    "Tell me if the strategy I use stops working."
    ],
    "zh": [
     "我的策略最近表现正常吗？",
     "上线以来的收益，和它过去的样子比怎么样？",
-    "最近一直在亏，这算正常回撤吗？"
+    "最近一直在亏，这算正常回撤吗？",
+    "持续跟踪这个策略，一旦不灵了就提醒我。",
+    "在用的策略要是失效了，请告诉我。"
    ],
    "tasks": [
     "compare a running strategy's live results with its history"
@@ -8031,7 +8071,7 @@
     {
      "asks": "Which of these did better, is my strategy really better than the S&P 500, or which swings more?",
      "route": "`alphalattice analyze compare <names>`",
-     "note": "Two to five names, as `look` takes them; each is set beside the first. With no day named, what each returned is of the last 252 sessions and the lead is of all the days they share; `--since <day>` counts both from that day. Give the person `sentence`: the lead, its give or take, and whether the two are told apart. `cannot be told` means the strategy ahead was tested on today's companies. A judged file beside `SPY` gets no word here: its verdict is its scorecard's. `not told apart` is an answer, and never becomes \"slightly better\". Asked which swings more, tell `volatility_annualized`. Repeat what `deceives` says. Asked which of two yearly figures is better with nothing behind them, ask how long both ran. It is no advice."
+     "note": "One to five names, as `look` takes them. One alone is told what it came to; of several, each is set beside the first and has a lead. With no day named, what each returned is of the last 252 sessions and the lead is of all the days they share; `--since <day>` counts both from that day. Give the person `sentence`: the lead, its give or take, and whether the two are told apart. `cannot be told` means the strategy ahead was tested on today's companies. A judged file beside `SPY` gets no word here: its verdict is its scorecard's. `not told apart` is an answer, and never becomes \"slightly better\". Asked which swings more, tell `volatility_annualized`. Repeat what `deceives` says. Asked which of two yearly figures is better with nothing behind them, ask how long both ran. It is no advice."
     },
     {
      "asks": "What does a stock or my strategy move with, how much does it fall when the market falls hard, or has that changed?",

@@ -1,0 +1,105 @@
+{
+ "title": {
+  "en": "Wins often, loses big",
+  "zh": "常赢小钱，偶尔巨亏"
+ },
+ "names": {
+  "en": [
+   "high win rate",
+   "high hit ratio",
+   "negative skew",
+   "tail loss"
+  ],
+  "zh": [
+   "高胜率",
+   "负偏",
+   "尾部亏损"
+  ]
+ },
+ "asks": {
+  "en": [
+   "Nine trades out of ten make money, so the strategy must be good.",
+   "It has gained a little every month since it began, is it safe?",
+   "How good is a strategy that is right 80% of the time?",
+   "It almost never loses, what am I missing?",
+   "The returns are so smooth, where is the risk?",
+   "This options selling strategy has made money twenty months in a row.",
+   "Is a system with a very high success rate worth following?",
+   "It earns a little nearly every week, what could go wrong?",
+   "The seller says 95% of the trades are winners.",
+   "It has never had a losing year, is there a catch?",
+   "The profits are small and steady, could it blow up?"
+  ],
+  "zh": [
+   "胜率九成，是不是好策略？",
+   "每个月都小赚，从没大亏过，风险在哪里？",
+   "策略几乎从不亏钱，漏看了什么？",
+   "卖期权的策略连续二十个月赚钱，能一直做吗？",
+   "号称成功率九成五的系统值得跟吗？",
+   "一直小赚，会不会一次全亏回去？"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "What is my win rate?",
+   "How many trades made money and how many lost?",
+   "How large was the largest loss?",
+   "List the losing trades.",
+   "How much premium did I collect this month?",
+   "Show profit and loss by trade."
+  ],
+  "zh": [
+   "我的胜率是多少？",
+   "有多少笔赚钱、多少笔亏钱？",
+   "最大的一笔亏损是多少？",
+   "列出所有亏损的交易。"
+  ]
+ },
+ "claim": {
+  "en": "How often a strategy wins does not say what it earns: many small gains can stand before one large loss.",
+  "zh": "胜率不等于盈利：一连串小额盈利之后，可能是一次大额亏损。",
+  "by": [
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "A smooth record is read as low risk, because the loss that pays for it has not come yet.",
+  "zh": "平滑的历史业绩被当作低风险，只因代价尚未出现。"
+ },
+ "instead": {
+  "en": "Set the average win times its share against the average loss times its share. Then ask what the positions would lose in a fall the record does not hold, as March 2020.",
+  "zh": "用胜率乘平均盈利，与败率乘平均亏损相比；再估算若遇到历史业绩中没有的大跌（如 2020 年 3 月），持仓会亏多少。"
+ },
+ "fails": {
+  "en": "A record that holds a deep fall of its market already shows such a loss.",
+  "zh": "历史业绩已包含市场大跌时，此类亏损多已显现。"
+ },
+ "against": {
+  "en": "A high win rate is no fault in itself: insurance earns so and can be worth its risk, once the risk is priced.",
+  "zh": "胜率高本身并非缺点：保险业即是如此，只要风险定价合理便值得承担。"
+ },
+ "enough": {
+  "en": "What decides is the expectancy a trade, p × average win − (1 − p) × average loss, after costs, and not the win rate p. It is above zero where p exceeds average loss ÷ (average loss + average win): 75% where a loss is three times a win. It is shown where the mean of the trades divided by its standard error (their standard deviation over the square root of their number) exceeds 1.64, with trades that do not overlap, and the span holds at least one of the falls the rule is exposed to.",
+  "zh": "起决定作用的是扣除成本后的每笔期望收益：p × 平均盈利 −（1 − p）× 平均亏损，而不是胜率 p。p 高于“平均亏损 ÷（平均亏损 + 平均盈利）”时期望为正：亏损为盈利的三倍时，胜率须超过 75%。各笔交易互不重叠，平均每笔收益除以其标准误（标准差除以笔数的平方根）超过 1.64，且样本中至少出现过一次该规则所承担的下跌，才算得到证实。"
+ },
+ "measured": {
+  "en": "A made-up strategy that gains 1% in 96 months of 100 and loses 30% in the other four, each month drawn by itself, loses 0.24% a month on average. In 38 of 100 runs its first two years show no loss at all. After ten years 71 of 100 stand below their start.",
+  "zh": "模拟策略：每 100 个月中有 96 个月盈利 1%，其余 4 个月亏损 30%，各月相互独立，平均每月亏 0.24%。每 100 次模拟中有 38 次在头两年从未亏损；十年后有 71 次低于起点。",
+  "when": "2026-12-31"
+ },
+ "use": [
+  "analyze look",
+  "portfolio risk"
+ ],
+ "call": {
+  "command": "analyze look",
+  "fields": {
+   "names": [
+    "SPY"
+   ],
+   "since": "2020-02-19",
+   "until": "2020-03-23"
+  }
+ },
+ "checked": "2026-12-31"
+}

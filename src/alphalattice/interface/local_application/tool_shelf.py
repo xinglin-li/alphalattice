@@ -99,7 +99,7 @@ def _asked(commands: Sequence[str]) -> dict[str, list[str]]:
     said = [runtime_json(REQUESTS_RESOURCE)["commands"][one] for one in commands[:3]]
     return {
         language: [
-            one for turn in zip(*(ways[language] for ways in said), strict=True) for one in turn
+            one for turn in zip(*(ways[language] for ways in said), strict=False) for one in turn
         ][:3]
         for language in ("en", "zh")
     }

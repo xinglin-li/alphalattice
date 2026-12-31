@@ -1166,8 +1166,9 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STRATEGY_WATCH": Command(
         "strategy",
         "watch",
-        "Compares settled results with each running strategy's history, distinguishes the first "
-        "warning day from the estimated start, and lists a named strategy's daily results.",
+        "Compares settled results with each running strategy's history, gives the first "
+        "threshold crossing and estimated start separately, and lists a named strategy's "
+        "daily results.",
         effect="reads",
     ),
     "STRATEGY_LIMITS": Command(

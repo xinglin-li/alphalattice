@@ -387,6 +387,7 @@
 "strategy_new.start_unknown": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "strategy new --like names neither a file that ships nor a strategy of this workspace that reads as one."},
 "strategy_new.outside_workspace": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "strategy new would write through a link out of the workspace; make the strategies folder a plain folder inside it."},
 "strategy_check.file_absent": {"owner": "alphalattice.control.task_control", "category": "NOT_FOUND", "classification_note": "strategy check was given a name with no file in the workspace's strategies folder."},
+"strategy_check.one_file": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "strategy check was given a file by its place and another by --file."},
 "strategy_check.only_of_returns": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "--beside, --tries or --kept was given with something other than a CSV of returns or of an account's worth."},
 "strategy_check.remembers": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "A strategy answered a day differently when asked again in another order and a fresh process: it keeps something between days or draws by chance."},
 "model_new.workspace_absent": {"owner": "alphalattice.control.product_host", "category": "FAILED_PRECONDITION", "message_id": "model.workspace_absent", "classification_note": "Writing or checking a model's file needs a research workspace manifest; serve the folder before retrying."},
@@ -10707,6 +10708,11 @@
 "owner": "local_client",
 "category": "DEADLINE_EXCEEDED",
 "classification_note": "A bounded contact with the Host's published endpoint timed out before dispatch."
+},
+"local_client.question_task_runs": {
+"owner": "local_client",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The first workspace of a project takes over what was asked in it, and a Task of that still runs. Nothing is moved or stopped; the same start passes once the Task has ended."
 },
 "local_client.host_handover_pending": {
 "owner": "local_client",

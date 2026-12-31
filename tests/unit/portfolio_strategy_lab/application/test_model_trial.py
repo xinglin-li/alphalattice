@@ -67,6 +67,19 @@ def test_a_days_first_names_are_what_a_book_would_hold() -> None:
     assert read(order[:30], order[:30]) == DayRead(30, pytest.approx(1.0), None)
 
 
+@pytest.mark.proves("portfolio_strategy_lab.a_models_days_left_out_are_counted")
+def test_a_score_whose_company_was_gone_by_the_end_is_counted() -> None:
+    """Two of a hundred scored names have no price at the end: the day is read without them, and
+    how many they were is kept. A name that was never scored is not one of them."""
+    scores, followed = np.arange(101.0), np.arange(101.0)
+    followed[:2], scores[100] = np.nan, np.nan
+
+    found = read(scores, followed)
+
+    assert (found.names, found.unpriced) == (98, 2)
+    assert days(found, found)["scores_without_a_return"] == 4
+
+
 def days(*read_on: DayRead) -> dict[str, Any]:
     first = date(2024, 1, 1)
     sessions = [first + timedelta(days=place) for place in range(len(read_on))]

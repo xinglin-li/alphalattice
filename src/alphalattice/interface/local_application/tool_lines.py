@@ -186,6 +186,52 @@ def keeps(name: str, given: Mapping[str, Any]) -> bool:
     return effect == "changes" or (effect == "adds" and given.get("save_as") is not None)
 
 
+ASKING: Final = frozenset(
+    {
+        "cpu-budget set",
+        "data fetch",
+        "data take",
+        "decision answer",
+        "evidence quote",
+        "evidence search",
+        "evidence-consent set",
+        "host stop",
+        "network set",
+        "problem report",
+        "strategy check",
+        "task cancel",
+        "usage-reading set",
+        "workbench open",
+    }
+)
+"""The commands that change something for a question or the program alone, and begin no work."""
+
+
+def works(name: str, given: Mapping[str, Any]) -> bool:
+    """Whether a command begins or goes on with a project's own work: it keeps something, and not
+    for a question alone."""
+    return keeps(name, given) and name not in ASKING
+
+
+def persons_own(name: str) -> bool:
+    """Whether a command does what the person alone decides: the registry says so of one of its
+    operations, or its own row asks them."""
+    table, row = command_table(), local_row(name)
+    decided = any(op in table["person_only"] for op in table["commands"].get(name, ()))
+    return decided or (row is not None and row.asks)
+
+
+_OF_ONE_THAT_STANDS: Final = frozenset({"backup restore", "host stop", "recovery run", "serve"})
+"""The commands that are for a workspace or a Host that is there already, or that make one."""
+
+
+def finds_its_folder(name: str) -> bool:
+    """Whether a command that names no workspace goes to the one that stands where it was called,
+    and opens a project's first where none stands. What the person alone decides asks which one is
+    meant, as does a command nobody knows and one that means a workspace already there."""
+    return name in names() and not persons_own(name) and name not in _OF_ONE_THAT_STANDS
+
+
 def asked(arguments: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
     """The command a call names, by its words alone, and the fields it gives. A command asked for
     its help, or for its schema in the same breath, is the one that shows it."""
@@ -197,6 +243,16 @@ def asked(arguments: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
         given["operation_name"] = words.removeprefix("schema show ")
         words = "schema show"
     return words, given
+
+
+def hands_a_table(arguments: Mapping[str, Any]) -> bool:
+    """Whether a call hands `strategy check` a table that is there: a question, which keeps nothing
+    of the caller's and needs no workspace before it."""
+    if "command" not in arguments:
+        return False
+    words, given = asked(arguments)
+    named = [one for one in given.values() if isinstance(one, str) and one.lower().endswith(".csv")]
+    return words == "strategy check" and any(_file_named(one, [Path.cwd()]) for one in named)
 
 
 def _file_named(value: str, roots: Collection[Path]) -> Path | None:

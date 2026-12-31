@@ -40,9 +40,12 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     DATA_ROOT_OPTION,
     INSTALLATION_SETTING,
     LAUNCH_SETTING,
+    RESEARCH_WORKSPACE_MANIFEST_NAME,
     DataRootInvalid,
     installation,
     own_launch,
+    project_of,
+    question_home,
     recorded_data_root,
     resolve_workspace_data_root,
 )
@@ -993,8 +996,9 @@ def start_host(workspace: Path) -> HostStartOutcome:
     It runs the CLI's own `serve --detach` as a child, so this process loads no product module;
     that start returns when the Host serves (its ready signal) or refuses, the root's lock
     deciding whether this workspace may have it. Only an initialized workspace starts a Host
-    from a command, or the new folder a question opens (`OPENING`), once in a console command's
-    scope (`one_command`).
+    from a command, or the new folder a line opens (`OPENING`), once in a console command's
+    scope (`one_command`). Where the caller's shell lets nothing leave it, as an app's may, the
+    Host stays in it and ends with it, and the next line starts another.
     """
     root = data_root().resolve()
     attempts, attempt = _ATTEMPTS.get(), (root, workspace)
@@ -1010,7 +1014,10 @@ def start_host(workspace: Path) -> HostStartOutcome:
             return HostStartOutcome.REFUSED
         attempts.add(attempt)
     if (start := HOST_STARTER.get()) is not None:
-        return start(workspace)
+        outcome = start(workspace)
+        if opening is not None and outcome is HostStartOutcome.READY:
+            opening.made = True
+        return outcome
     command = [
         sys.executable,
         "-m",
@@ -1028,6 +1035,7 @@ def start_host(workspace: Path) -> HostStartOutcome:
     )
     environment = config.child_environment()
     environment[HOST_START_REPLY_VARIABLE] = "1"
+    environment[HOST_HELD_VARIABLE] = HOST_HELD_IF_DENIED
     if leaving_hosts():
         environment[HOST_LEFT_VARIABLE] = "1"
     try:
@@ -1045,7 +1053,7 @@ def start_host(workspace: Path) -> HostStartOutcome:
         return HostStartOutcome.REFUSED
     if report_refusal and started.returncode == HostStartOutcome.REFUSED and started.stderr:
         _read_host_start_refusal(started.stderr, workspace, root)
-    if started.returncode == HostStartOutcome.READY:
+    if started.returncode in {HostStartOutcome.READY, HostStartOutcome.HELD}:
         if opening is not None:
             opening.made = True
         return HostStartOutcome.READY
@@ -1139,6 +1147,13 @@ def _serving(selected: Invocation) -> tuple[dict[str, str], http.client.HTTPConn
     return contact.serving
 
 
+def _give_way(root: Path, workspace: Path) -> tuple[Path, ...]:
+    """Whose departing Host a start of this workspace waits for: its own, and that of the
+    questions its project was asked, which it takes over."""
+    asked = question_home(project_of(workspace), root)
+    return path_spelling(workspace), path_spelling(asked)
+
+
 def _root_contact(
     root: Path,
     workspace: Path | None,
@@ -1166,7 +1181,7 @@ def _root_contact(
             if record is None or (
                 record["instance"] == departing
                 and workspace is not None
-                and resolved_path(record["workspace"]) == path_spelling(workspace)
+                and resolved_path(record["workspace"]) in _give_way(root, workspace)
             ):
                 continue
             remaining = deadline - monotonic()
@@ -1533,6 +1548,8 @@ def connect_current_host(
             if previous is not None:
                 return _other_build_contact(*previous, workspace_key=legacy.stem)
 
+        if may_retire and (asked := _questions_host(root, workspace, timeout)) is not None:
+            return _after_retirement(root, path, workspace, timeout, mode, *asked)
         if may_start and host_lease_held(root):
             deadline = monotonic() + min(timeout, HOST_STOP_SECONDS)
             departing = pending["instance"] if pending is not None else None
@@ -1556,6 +1573,19 @@ def connect_current_host(
             ) as code:
                 return HostContact("REFUSED", failure_code=code)
         return HostContact("REFUSED", failure_code="local_client.connection_unreadable")
+
+
+def _questions_host(
+    root: Path, workspace: Path, timeout: float
+) -> tuple[Path, tuple[dict[str, str], http.client.HTTPConnection]] | None:
+    """The Host that serves what this workspace's project was only asked about, by its record: the
+    project's first own workspace takes that over, so the one gives way to the other."""
+    home = question_home(project_of(workspace), root)
+    if home == workspace or not (home / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file():
+        return None
+    path = endpoint_path(root, home)
+    found = _observe_named(path, home, timeout).serving
+    return None if found is None else (path, found)
 
 
 def _discover_host(

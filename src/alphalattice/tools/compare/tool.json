@@ -11,12 +11,18 @@
     "en": [
       "Did my strategy really do better than the S&P 500?",
       "Which swings more, Nvidia or Tesla?",
-      "From 2024-04-01 through 2024-09-30, which gained more in its local currency, Vodafone in London or Verizon in New York? Does converting both returns to US dollars reverse the order?"
+      "From 2024-04-01 through 2024-09-30, which gained more in its local currency, Vodafone in London or Verizon in New York? Does converting both returns to US dollars reverse the order?",
+      "Between two funds, which returned more over the same period?",
+      "Which ETF did better in those years?",
+      "Of these funds, which is the better one?"
     ],
     "zh": [
       "我的策略真的比标普 500 好吗？",
       "英伟达和特斯拉，谁的波动更大？",
-      "2024 年 4 月 1 日至 9 月 30 日，伦敦上市的沃达丰和纽约上市的威瑞森，按各自本币计算哪只涨得更多？都换算成美元后，收益排名是否改变？"
+      "2024 年 4 月 1 日至 9 月 30 日，伦敦上市的沃达丰和纽约上市的威瑞森，按各自本币计算哪只涨得更多？都换算成美元后，收益排名是否改变？",
+      "两只基金在同一段时间里，哪只收益更高？",
+      "这两只 ETF 哪只表现更好？",
+      "这几只基金里哪只更好？"
     ]
   },
   "takes": [

@@ -304,7 +304,7 @@ def test_holdings_that_moved_together_are_told_as_a_group() -> None:
         np.array([0.1, 0.2, 0.3, 0.1, 0.2, 0.1]),
     )
 
-    known, tie, _ = work._ties(worth)
+    known, tie = work._ties(worth)
 
     chips, oil = work.groups(known, tie, held, np.array([0.2, 0.1, 0.4, 0.1, 0.1, 0.1]))
 
@@ -316,39 +316,68 @@ def test_holdings_that_moved_together_are_told_as_a_group() -> None:
     closest = work._closest(known, tie, held.names, few=1)
     assert closest["A"] == {"C": round(chips["moves_alike"], 3)}
     assert "F" not in closest
-    left = work._without_a_group(worth, known, held)["without_a_group"]
+    left = work._without_a_group(worth, known, tie, held)["without_a_group"]
     assert left["names"] == [{"name": "F", "weight": 0.1, "sessions_without_a_price": 70}]
     assert "F (10.0%)" in left["in_words"]
-    assert work._without_a_group(worth, np.arange(6), held) == {}
+    assert work._without_a_group(worth, np.arange(6), np.ones((6, 6)), held) == {}
     assert work._over_fewer(worth, known, held) == {}
     worth[50, 0] = np.nan  # a session without a price loses no pair that moves as one
-    known, tie, shared = work._ties(worth)
+    known, tie = work._ties(worth)
     (chips, *_) = work.groups(known, tie, held, np.full(6, 0.1))
-    assert chips["names"] == ["C", "A"] and shared[0, 2] == len(came) - 2
+    assert chips["names"] == ["C", "A"]
     fewer = work._over_fewer(worth, known, held)["over_fewer_sessions"]["names"]
     assert fewer == [{"name": "A", "weight": 0.1, "sessions": len(came) - 2}]
-    known, tie, _ = work._ties(worth[:, 1:2])
+    known, tie = work._ties(worth[:, 1:2])
     assert work.groups(known, tie, work.Held(*(one[:1] for one in held)), np.ones(1)) == []
 
 
 @pytest.mark.proves("tools.holdings_that_moved_together_are_told_as_a_group")
-@pytest.mark.parametrize("since", [-63, 63], ids=["one-only-lately", "one-until-then"])
-def test_a_pair_that_became_or_ceased_to_be_one_is_told(since) -> None:
-    """Both correlations are given; a pair that never changed is not told, nor a short history."""
+def test_a_pair_that_became_one_lately_is_told() -> None:
+    """Both correlations are given. A pair that never changed is not told, nor a short history, nor
+    one whose own correlation is not known: it is in no list of the closest either, and two that
+    have no other to be compared with are named."""
     draw = np.random.default_rng(3).normal(0.0, 0.01, (252, 3))
-    now = np.arange(252) >= 252 - 63
-    one = now if since < 0 else ~now
-    draw[one, 1] = draw[one, 0] + draw[one, 2] / 4
+    apart = np.vstack([np.ones(3), np.cumprod(1.0 + draw, axis=0)])
+    draw[-63:, 1] = draw[-63:, 0] + draw[-63:, 2] / 4
     worth = np.vstack([np.ones(3), np.cumprod(1.0 + draw, axis=0)])
     held = work.Held(tuple("ABC"), tuple("ABC"), ("Oil",) * 3, np.array([0.5, 0.3, 0.2]))
-    told = work.changed_lately(worth, held)["changed_lately"]
+    told = work.together_lately(worth, held, *work._ties(worth))["together_lately"]
     assert told["count"] == 1 and told["pairs"][0]["names"] == ["A", "B"]
-    assert (told["pairs"][0]["last_quarter"] > told["pairs"][0]["year"]) == (since < 0)
-    alone = work.Held(*(one[1:] for one in held))
-    draw[:, 2] = np.random.default_rng(4).normal(0.0, 0.01, 252)
-    apart = np.vstack([np.ones(3), np.cumprod(1.0 + draw, axis=0)])[:, 1:]
-    assert work.changed_lately(apart, alone) == {}
-    assert work.changed_lately(worth[-100:], held) == {}
+    assert told["pairs"][0]["last_quarter"] > told["pairs"][0]["year"]
+    assert work.together_lately(apart, held, *work._ties(apart)) == {}
+    assert work.together_lately(worth[-100:], held, *work._ties(worth[-100:])) == {}
+    worth[:120, 0] = worth[130:, 1] = np.nan  # each has half of the year, and they share ten days
+    known, tie = work._ties(worth)
+    assert known.tolist() == [0, 1, 2] and np.isnan(tie[0, 1])
+    assert set(work._closest(known, tie, held.names)["A"]) == {"C"}
+    assert work.together_lately(worth, held, known, tie) == {}
+    assert work._without_a_group(worth, known, tie, held) == {}  # each was compared with C
+    for names, left in ((2, [("A", 120), ("B", 123)]), (1, None)):  # without C, and one by itself
+        own, few = work.Held(*(one[:names] for one in held)), worth[:, :names]
+        told = work._without_a_group(few, *work._ties(few), own).get("without_a_group")
+        assert left == (
+            told and [(one["name"], one["sessions_without_a_price"]) for one in told["names"]]
+        )
+
+
+@pytest.mark.proves("tools.holdings_that_moved_together_are_told_as_a_group")
+def test_many_pairs_raise_the_mark_a_late_change_must_pass(monkeypatch) -> None:
+    """The same two, clearly one of late, are told among three names. Where another pair lay as far
+    apart at another time of the year, nothing is: such a change comes by itself here."""
+    draw = np.random.default_rng(3).standard_t(4, (252, 5)) / 100
+    draw[-63:, 1] = draw[-63:, 0] + draw[-63:, 2] / 4
+    held = work.Held(tuple("ABCDE"), tuple("ABCDE"), ("Oil",) * 5, np.arange(5, 0, -1) / 15)
+
+    def told(names: int) -> dict:
+        worth = np.vstack([np.ones(names), np.cumprod(1.0 + draw[:, :names], axis=0)])
+        own = work.Held(*(one[:names] for one in held))
+        return work.together_lately(worth, own, *work._ties(worth))
+
+    assert told(3)["together_lately"]["pairs"][0]["names"] == ["A", "B"]
+    draw[60:123, 4] = draw[60:123, 3] + draw[60:123, 2] / 50  # one in the spring, and no more
+    assert told(5) == {}
+    monkeypatch.setattr(work, "LOOKED_AT", 3)  # those two are the smallest holdings
+    assert told(5)["together_lately"]["count"] == 1
 
 
 @pytest.mark.proves("tools.a_past_fall_is_told_with_todays_holdings")

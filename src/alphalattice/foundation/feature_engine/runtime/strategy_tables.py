@@ -118,6 +118,8 @@ class TableDays:
         """What the rows of each table hash to."""
         self.known = {one.name: one.known for one in tables}
         """How many sessions after its own a row of each was known."""
+        self.of_files = frozenset(one.name for one in tables if one.by_day)
+        """Those of a person's file, whose rows were known when that person said."""
         self.knowledge_ends = max(
             (one.knowledge_ends for one in tables if one.knowledge_ends is not None), default=None
         )

@@ -20,6 +20,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     hand_on_launch,
     manifest_workspace_id,
     project_data_root,
+    questions_of,
     recorded_workspace,
     resolve_playpen_root,
     resolve_workspace_data_root,
@@ -371,10 +372,10 @@ def meant_workspace(line: list[str]) -> list[str]:
 
 def serve_defaults(line: list[str]) -> list[str]:
     """`serve` alone in a folder that holds or lies in no workspace names its own: the workspace
-    `./alphalattice-workspace` and, unless a data root is given or set, the data root
-    `./alphalattice-data`, both made there at the first start (the release's install line names
-    the same two). A folder with a workspace in it or above it, a line naming a workspace, or a
-    line that is not `serve` is the line as typed."""
+    `./alphalattice-workspace` and, unless a data root is given or set or holds what was
+    asked here before, the data root `./alphalattice-data`, both made there at the first start (the
+    release's install line names the same two). A folder with a workspace in it or above it, a line
+    naming a workspace, or a line that is not `serve` is the line as typed."""
     if not line or line[0] != "serve":
         return line
     if any(item == "--workspace" or item.startswith("--workspace=") for item in line):
@@ -382,11 +383,17 @@ def serve_defaults(line: list[str]) -> list[str]:
     here = Path.cwd().resolve()
     if _workspace_near(here):
         return line
-    if DATA_ROOT_ENV not in process_config().public and not any(
-        item == "--data-root" or item.startswith("--data-root=") for item in line
+    if (
+        DATA_ROOT_ENV not in process_config().public
+        and not any(item == "--data-root" or item.startswith("--data-root=") for item in line)
+        and questions_of(here) is None
     ):
         declare(
-            Change("serve-default-data-root", {DATA_ROOT_ENV: str(here / SERVE_DATA_ROOT)}),
+            Change(
+                "serve-default-data-root",
+                {DATA_ROOT_ENV: str(here / SERVE_DATA_ROOT)},
+                by_default=True,
+            ),
             native=True,
         )
     return ["--workspace", SERVE_WORKSPACE, *line]
@@ -489,7 +496,10 @@ def _bind_workspace_data_root(
             local = project_data_root(workspace, Path.cwd())
             if local is not None:
                 original = copied_from(local)
-                declare(Change("workspace-data-root", {DATA_ROOT_ENV: str(local)}), native=True)
+                declare(
+                    Change("workspace-data-root", {DATA_ROOT_ENV: str(local)}, by_default=True),
+                    native=True,
+                )
                 return original
     chosen, relocate = resolve_workspace_data_root(
         recorded, require_matching_override=named or not restored_and_unopened(workspace)

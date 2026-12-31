@@ -35,6 +35,7 @@ from alphalattice.capabilities.domain_contracts.environment import package_versi
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
     RESEARCH_WORKSPACE_RECORD,
+    question_home,
     record_research_workspace,
 )
 from alphalattice.capabilities.domain_contracts.telemetry_names import EVENT_ARTIFACT_VERIFIED
@@ -1054,8 +1055,21 @@ async def _history_of_wait_arguments(wire) -> None:
 def test_a_question_opens_its_folder_and_says_how_long_the_host_goes_on(
     client: str, ended: int, lives: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The first question makes the workspace; a later one, whose Host has ended, starts it."""
+    """The first question makes a workspace outside the folder; a later one, whose Host has ended,
+    starts it."""
     starts = []
+    for tool, command, opens in (
+        ("read", "data show", True),
+        ("run", "goal list", True),
+        ("run", "strategy check", True),
+        ("read", "goal open", False),
+        ("read", "schema show", False),
+        ("read", "workspace show", False),
+        ("run", "host stop", False),
+        ("run", "road cancel", False),
+        ("run", "unknown command", False),
+    ):
+        assert mcp_stdio._opens_for_command(tool, {"command": command}) is opens, command
 
     def launch(workspace: Path, root: Path | None, **asked: Any) -> tuple[int, str]:
         starts.append((workspace, root, asked["may_leave"]))
@@ -1067,15 +1081,65 @@ def test_a_question_opens_its_folder_and_says_how_long_the_host_goes_on(
     monkeypatch.setattr(mcp_stdio, "serve_held", launch)
     for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.chdir(tmp_path)
+    (project := tmp_path.resolve() / "project").mkdir()
+    monkeypatch.chdir(project)
     first = mcp_stdio.opened_by_a_question(None, None, client)
     again = mcp_stdio.opened_by_a_question(None, None, client)
     assert first is not None and again is not None
-    own, held = tmp_path.resolve() / "workspaces" / "my-research", client != "claude-code"
-    root = tmp_path.resolve() / "alphalattice-data" if held else None
-    assert starts == [(own, root, not held)] * 2
-    assert str(own) in first["opened"] and "opened" not in again
+    held = client != "claude-code"
+    root = project / "alphalattice-data" if held else None
+    home = question_home(project, root or data_root().resolve())
+    assert starts == [(home, root, not held)] * 2
+    assert str(home) in first["opened"] and "opened" not in again
+    assert not (project / "workspaces").exists()
     assert first["lives"] == again["lives"] == str(worded(f"host.lives.{lives}_the_app"))
+    # a table handed over below a workspace goes to that one, and none is made inside it
+    (below := home / "tests").mkdir()
+    monkeypatch.chdir(below)
+    assert mcp_stdio.opened_by_a_question(None, None, client, by_line=True) is None
+    # and a folder nothing can be made in keeps what is asked there elsewhere, as any other does
+    (shut := tmp_path / "shut").mkdir()
+    (shut / "workspaces").write_text("a file stands in the way", encoding="utf-8")
+    monkeypatch.chdir(shut)
+    assert mcp_stdio.opened_by_a_question(None, None, client, by_line=True) is not None
+    assert starts[2:] and starts[-1][0].name == question_home(shut, home).name
+    assert question_workspace(shut) is None
+
+
+@pytest.mark.proves("local_application.a_question_opens_its_folder")
+def test_a_line_that_a_tool_runs_tells_how_the_start_of_its_host_went(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command's own line starts the Host it needs. A launch that is refused is the call's
+    answer, as it is a question's, and no fault of the server; the folder that a start makes a
+    workspace of is told as a terminal's is."""
+    why = {"status": "REFUSED", "failure_code": "local_web.detached_host_exited", "detail": "why"}
+
+    def line(_: list[str]) -> int:
+        raise thin_cli.HostStartRefusal(dict(why))
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "ret.csv").write_text("day,ret\n", encoding="utf-8")
+    called = {"command": "strategy check", "fields": {"file": "ret.csv"}}
+    reply = mcp_stdio._command_answer(
+        *("run", called, None, lambda _: nullcontext()),
+        line=line,
+        thread=None,
+        served=None,
+        arrived=0.0,
+    )
+    assert reply.answer == why
+
+    monkeypatch.setattr(thin_cli, "configured_residency", lambda: True)
+    for outcome in (thin_cli.HostStartOutcome.REFUSED, thin_cli.HostStartOutcome.READY):
+        asked = thin_cli.OPENING.set(opening := thin_cli.Opening(tmp_path / "new"))
+        starter = thin_cli.HOST_STARTER.set(lambda _, told=outcome: told)
+        try:
+            assert thin_cli.start_host(opening.workspace) is outcome
+        finally:
+            thin_cli.HOST_STARTER.reset(starter)
+            thin_cli.OPENING.reset(asked)
+        assert opening.made == (outcome is thin_cli.HostStartOutcome.READY)
 
 
 @pytest.mark.proves("local_application.a_read_opens_the_one_workspace_that_stands")

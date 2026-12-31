@@ -7,12 +7,55 @@
   "en": [
    "survivorship",
    "delisted",
-   "today's index members"
+   "today's index members",
+   "survivorship bias",
+   "survivor bias",
+   "delisted companies"
   ],
   "zh": [
    "幸存者偏差",
    "退市",
-   "今天的指数成分股"
+   "今天的指数成分股",
+   "幸存者偏误"
+  ]
+ },
+ "asks": {
+  "en": [
+   "I tested the stocks that are in the index now over the past fifteen years.",
+   "My universe is the current members, is the backtest still fair?",
+   "Companies that went bankrupt are not in my data.",
+   "I picked today's biggest companies and looked back at how they did.",
+   "Why does my simple backtest beat the index by so much?",
+   "My database only has stocks that still trade today.",
+   "The firms that failed or were bought are missing from the test.",
+   "I used the present list of companies for the past, not the one of back then.",
+   "The test uses companies that exist now.",
+   "Delisted shares are not in my file, does it bias the result?",
+   "Did I pick winners just by using the current list?"
+  ],
+  "zh": [
+   "用现在的成分股回测过去十年，有问题吗？",
+   "退市的公司不在数据里，影响大吗？",
+   "股票池是当前名单，回测结果可信吗？",
+   "数据库里只有现在还在交易的股票。",
+   "用现在还存在的公司去测过去，会不会偏乐观？",
+   "倒闭和被收购的公司没算进去。"
+  ]
+ },
+ "lookups": {
+  "en": [
+   "Which companies joined the index last year?",
+   "List the members of the index in March 2019.",
+   "Which stocks were delisted this year?",
+   "How many companies are in the list?",
+   "Make a list of the fifty largest companies.",
+   "Who left the index and why?"
+  ],
+  "zh": [
+   "去年指数加入了哪些公司？",
+   "列出 2019 年 3 月的成分股。",
+   "今年有哪些股票退市？",
+   "名单里有多少家公司？"
   ]
  },
  "claim": {
@@ -44,9 +87,24 @@
    "shumway99"
   ]
  },
+ "enough": {
+  "en": "It is settled where, on each past day, the rule could choose only from the members of that day, those since removed, bought or bankrupt among them, with their returns up to the last session. Then nothing is left to subtract. With today's list alone the lead is an upper bound: a lead over that same list held equally keeps part of its worth, since both sides share the bias, while a lead over an index does not.",
+  "zh": "若过去每一天只能从当日成分股中选择，且包括后来被剔除、收购或破产的公司，并计入其直至最后交易日的收益，这个问题就已解决，无需再打折扣。只有今天的名单时，超额收益只是上限：相对等权持有同一名单的超额收益仍有一定参考价值，因为两边有同样的偏差；相对指数的则没有。"
+ },
+ "measured": {
+  "en": "The 472 companies of an S&P 500 list of December 2026 that have ten years of prices, held at equal weights and evened out each quarter, made 16.5% a year over those ten years. RSP, a fund that holds the members of each day at equal weights, made 11.3%. The 5.2 points a year between them come with no choice made. They show the size to expect and do not measure the list alone: the fund also has costs, and each company here had to have ten years of prices.",
+  "zh": "取 2026 年 12 月标普 500 名单中有十年价格的 472 家公司，等权持有并按季再平衡，十年年化收益为 16.5%；而按当日成分股等权持有的基金 RSP 为 11.3%。未做任何选股，两者每年就相差 5.2 个百分点。这只表明影响的大致量级，并非名单单独的效果：基金另有成本，且此处每家公司都须有十年价格。",
+  "when": "2026-12-31"
+ },
  "use": [
   "data ask",
   "strategy judge"
  ],
+ "call": {
+  "command": "data ask",
+  "fields": {
+   "sql": "SELECT list, min(since) AS members_known_from, count(*) AS stays FROM member GROUP BY list"
+  }
+ },
  "checked": "2026-12-25"
 }

@@ -185,7 +185,7 @@ def test_warning_tells_its_raised_day_estimated_start_and_recent_range(desk: Des
     assert (said["last_month"]["from"], said["days"]["last"]) == (day_of(43), day_of(65))
     start = said["below_since"]
     assert said["warning"] == {
-        "raised": worded("workbench.page.watch_below", slots={"day": raised}),
+        "raised": f"Warning threshold first crossed on {raised} in settled results",
         "estimated_start": worded("workbench.page.watch_estimated_start", slots={"day": start}),
         "recent_range": worded("workbench.page.watch_recent_in_range"),
     }

@@ -115,7 +115,12 @@ SAID = GoalSubmission.model_validate(
 )
 
 SCORECARD: dict[str, Any] = {
-    "in_words": ["It earned 9.0% a year.", "Its lead is 30.0 points a year.", "It fell 21%."]
+    "in_words": [
+        "Better.",
+        "It earned 9.0% a year.",
+        "Its lead is 30.0 points a year.",
+        "It fell 21%.",
+    ]
 }
 """What a judged file's scorecard says today, as `test_strategy_judge_task` proves of a real one."""
 FAULT = {"what": "It ran out of time.", "change": "Read less each day."}
@@ -1272,7 +1277,7 @@ def test_an_id_opens_its_work_whole(worked: Bench) -> None:
     assert shown("Dropped")["stopped"]["why"] == "The list was the wrong one."
     assert shown("Stuck")["conversation"] is None
     loose = shown("loose", "conclusion")
-    assert loose["conclusion"] == "It earned 9.0% a year. Its lead is 30.0 points a year."
+    assert loose["conclusion"] == "Better. It earned 9.0% a year. Its lead is 30.0 points a year."
     assert loose["found"] == ["It fell 21%."]
     day = shown("day", "conclusion", "conclusion_in_report")
     assert (day["conclusion"], day["found"]) == ("The committee passed it", TODAY["notices"])

@@ -64,7 +64,8 @@ def bar(files: int, sessions: int, *, together: int = TOGETHER, by_luck: float =
 
 def by_luck(errors: float, files: int, sessions: int, *, together: int = TOGETHER) -> float:
     """How often the best of so many files that know nothing stands so many errors above zero over
-    `sessions`, or higher: `bar` asked the other way round."""
+    `sessions`, or higher: `bar` asked the other way round. It takes them as independent, as `bar`
+    does, so of files that are much alike it is more than the truth: an estimate, and no count."""
     from scipy.special import stdtr  # lazy: not at the Host's start
 
     return 1.0 - float(stdtr(sessions / together - 1.0, errors)) ** files

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from contextlib import closing
 from functools import partial
 from time import monotonic
 from typing import Any
@@ -16,10 +17,12 @@ from .http import (
     EgressTimeout,
     EgressUnreached,
     HttpSource,
+    connection_reset,
     direct_session,
     request_leaves,
     require_destination,
     require_network,
+    retry_connection,
     seconds_left,
     whole_wait,
 )
@@ -42,13 +45,19 @@ def _line(host: str) -> str:
     return host if host in _COOKIE_HOSTS else "finance.yahoo.com"
 
 
+def _connection_timeout(error: Exception) -> bool:
+    return any(kind.__name__ == "ConnectTimeout" for kind in type(error).__mro__) or any(
+        words in str(error).casefold()
+        for words in ("connection timed out", "connection timeout", "resolving timed")
+    )
+
+
 def _not_connected(error: Exception) -> bool:
     """Whether a send ended before its host was reached, by the SDK's own error names."""
-    if any(kind.__name__ == "ConnectionError" for kind in type(error).__mro__):
-        return True
-    told = str(error).casefold()
-    return any(
-        words in told for words in ("connection timed out", "connection timeout", "resolving timed")
+    return (
+        any(kind.__name__ == "ConnectionError" for kind in type(error).__mro__)
+        or _connection_timeout(error)
+        or connection_reset(error)
     )
 
 
@@ -58,30 +67,58 @@ def yahoo_session(factory: Callable[[], Any], *, clock: Callable[[], float] = mo
     native_send = session.request
     unreached: dict[str, float] = {}
 
-    def permitted(host: str) -> None:
+    def permitted(host: str, end: float) -> None:
         """Refuse a request that would not be sent, before it takes a turn at its host."""
         require_network(HttpSource.YAHOO_FINANCE)
-        seconds_left(0.0)
+        seconds_left(0.0, end=end)
         if clock() < unreached.get(_line(host), -math.inf):
             raise EgressUnreached(f"{host} could not be reached a moment ago")
 
     def send(method: str, url: str, *, timeout: float, **arguments: Any) -> Any:
-        """One request in what is left of its time; `EgressUnreached` where its host is not
-        reached now."""
-        asked, timeout = timeout, seconds_left(timeout)
+        """Retry a transient interruption before recording this line as unreachable."""
         host = urlsplit(url).hostname or ""
-        bound = HttpSource.YAHOO_FINANCE.connect_seconds
-        connect = _COOKIE_CONNECT_SECONDS if host in _COOKIE_HOSTS else bound
-        # The SDK adds the two up, and the whole request keeps its caller's bound.
-        bounds = (connect, timeout - connect) if connect < timeout else timeout
-        if host not in _COOKIE_HOSTS and not url.endswith("/getcrumb"):
-            request_leaves()  # what the SDK fetches first asks for no company
-        try:
+        connect = (
+            _COOKIE_CONNECT_SECONDS
+            if host in _COOKIE_HOSTS
+            else HttpSource.YAHOO_FINANCE.connect_seconds
+        )
+        short = False
+
+        def ask(attempt: int, end: float) -> Any:
+            nonlocal short
+            PACE.take(
+                host,
+                partial(permitted, host, end),
+                wait=lambda away: pause(whole_wait(away, end=end)),
+            )
+            left = seconds_left(timeout, end=end if attempt else math.inf)
+            connecting = seconds_left(connect, end=end)
+            short = min(left, connecting) < min(connect, timeout)
+            # The SDK adds the two up, and the whole request keeps its caller's bound.
+            bounds = (connecting, left - connecting) if connect < left else min(left, connecting)
+            if host not in _COOKIE_HOSTS and not url.endswith("/getcrumb"):
+                request_leaves()  # what the SDK fetches first asks for no company
+            if attempt:
+                fresh = direct_session(factory)
+                if fresh is not session:
+                    with closing(fresh):
+                        fresh.cookies = getattr(session.cookies, "jar", session.cookies)
+                        return fresh.request(method, url, timeout=bounds, **arguments)
             return native_send(method, url, timeout=bounds, **arguments)
+
+        def interrupted(error: Exception) -> bool:
+            return not short and (_connection_timeout(error) or connection_reset(error))
+
+        try:
+            if method.upper() in {"GET", "HEAD"} and not arguments.get("stream"):
+                return retry_connection(ask, interrupted, lambda away: pause(whole_wait(away)))
+            return ask(0, math.inf)
+        except EgressUnreached:
+            raise
         except Exception as error:
             if not _not_connected(error):
                 raise
-            if timeout < min(connect, asked):  # what was left was too short to tell
+            if short:  # what was left was too short to tell
                 raise EgressTimeout(f"{host}: {error}") from error
             unreached[_line(host)] = clock() + _UNREACHED_SECONDS
             raise EgressUnreached(f"{host}: {error}") from error
@@ -94,9 +131,7 @@ def yahoo_session(factory: Callable[[], Any], *, clock: Callable[[], float] = mo
         arguments.pop("proxy", None)
         for _ in range(_MAX_REDIRECTS + 1):
             require_destination(HttpSource.YAHOO_FINANCE, url)
-            # It has no pace of its own, and waits where another source holds this host to one.
             host = urlsplit(url).hostname or ""
-            PACE.take(host, partial(permitted, host), wait=lambda away: pause(whole_wait(away)))
             # Send an empty proxy to libcurl and override host-specific requests defaults.
             arguments["proxies"] = {"all": "", f"https://{host}": ""}
             response = send(method, url, timeout=timeout, allow_redirects=False, **arguments)

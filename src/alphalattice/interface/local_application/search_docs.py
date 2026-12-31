@@ -38,6 +38,8 @@ from alphalattice.capabilities.knowledge.known import (
     known_entries,
 )
 from alphalattice.capabilities.knowledge.methods import Method, method_told, method_words, methods
+from alphalattice.capabilities.knowledge.needs import Fact
+from alphalattice.capabilities.knowledge.needs import needs as needs_of
 from alphalattice.capabilities.knowledge.shapes import shapes, shelf
 from alphalattice.interface.local_application import tool_lines
 from alphalattice.interface.local_application.cli_contract import (
@@ -50,7 +52,7 @@ from alphalattice.interface.local_application.cli_profile import (
     ROOT_COMMANDS,
     registered_commands,
 )
-from alphalattice.interface.local_application.command_cards import with_a_call
+from alphalattice.interface.local_application.command_cards import sent_as, with_a_call
 from alphalattice.interface.local_application.glossary import word_asked, word_told
 from alphalattice.interface.local_application.stands_here import absent, nearest_only, stands_here
 from alphalattice.interface.local_application.tool_shelf import MethodUse, method_uses
@@ -74,6 +76,10 @@ LEADS: Final = 0.6
 """How near a page's section is to lead an answer (`Passages.nearest`, `passages.alone`), with the
 encoder or by words alone. Of the sentences that a command or an entry of knowledge answers and that
 do not name it, the nearest reads 0.57 by words alone."""
+PAGE_OWN: Final = 0.3
+PAGE_OWN_BY_WORDS: Final = 0.42
+"""How much nearer a page's own question is than a whole one (`needs`) where the page answers it,
+with the encoder and by words alone, where one shared word brings a page near."""
 OF_US: Final = 0.4
 """How much nearer a page is to a sentence that speaks of the product itself: a wish of research
 speaks of its subject."""
@@ -83,6 +89,9 @@ searched: a reader takes in all three, and a wish with a command of its own leav
 NAMED_BYTES: Final = 3_000
 """The room of a command asked for by its bare name, as it is sent, where a sentence's answer has
 2,400 (`ANSWER_BYTES`): its whole card has it, or loses what `_CAUTIONS` names, the first first."""
+SETTLES_BYTES: Final = 4_800
+"""The room of an answer that opens with what a whole question needs to know, or with an entry that
+says what evidence settles its matter (`enough`): that is told in full, in the trade's own terms."""
 _CAUTIONS: Final = ("instead", "next", "more", "page")
 """What of a card tells no field, no call and nobody's yes: when another command is the one, what
 comes next, the longer words for what it does, and its page."""
@@ -92,6 +101,13 @@ command, entry or page, so that a question for what is here is seldom told of on
 ABSENT_BY_WORDS: Final = 0.4
 """The same by words alone, which mistake one more often: a wrong one turns an agent away from what
 is here, which costs more than silence, and the first answer lists every kind."""
+JUDGES: Final = 0.35
+"""How near a sentence is to what is said of an entry by somebody who has to judge it, for the
+entry to lead."""
+JUDGES_BY_WORDS: Final = 0.6
+"""The same by words alone."""
+KEYWORDS: Final = 5
+"""The most words of a search that is taken for a name and no sentence (`_entry_called`)."""
 OWN: Final = 0.0
 """How near a section of the agents' own pages is to be told beside the three."""
 LIBRARY: Final = frozenset({"task graphs", "\u4efb\u52a1\u56fe"})
@@ -322,14 +338,16 @@ def passages(
 class PageSearch(NamedTuple):
     """The pages of one language beside what else is searched: an index over every passage of the
     search, then what people ask of a section, then how they ask for each kind of data that is not
-    built in, then what agents ask of one of their own pages with that section's words, then the
-    pages' own words, and the section or the kind each of those leads to."""
+    built in, then what somebody says who has to judge what an entry is about, then what agents
+    ask of one of their own pages with that section's words, then the pages' own words, and the
+    section, the kind or the entry each of those leads to: "" for what only looks a thing up."""
 
     index: Any
     asked: tuple[str, ...]
     read: tuple[str, ...]
     agents: tuple[str, ...] = ()
     absent: tuple[str, ...] = ()
+    judged: tuple[str, ...] = ()
 
 
 def refusal_words_said() -> dict[str, str]:
@@ -434,9 +452,17 @@ def _paged(store: Path, installed: bool, needs: Needs, language: Language) -> Pa
         for start, words in pages.pieces(section.words)
     }
     kinds = absent(language)  # by what people say alone: a kind's own name also names what is here
-    asked = [*said.values(), *(one.said for one in kinds.values())]
+    judged = {
+        name: getattr(one.asks, language) for name, one in known_entries().items() if one.asks
+    }
+    subjects = (*known_entries().values(), *needs_of().values())
+    looked = [getattr(one.lookups, language) for one in subjects if one.lookups]
+    judged |= {name: getattr(one.asks, language) for name, one in needs_of().items()}
+    asked = [*said.values(), *(one.said for one in kinds.values()), *judged.values(), *looked]
     index = held.index.beside(asked, [*own.values(), *read.values()], others)
-    return PageSearch(index, tuple(said), tuple(read), tuple(own), tuple(kinds))
+    return PageSearch(
+        index, tuple(said), tuple(read), tuple(own), tuple(kinds), (*judged, *("" for _ in looked))
+    )
 
 
 def _search(needs: Needs, language: Language) -> Search:
@@ -466,9 +492,9 @@ def _near_pages(
         return None, None
     from alphalattice.foundation.data_layer.passages import alone  # lazy: the first question
 
-    index, asked, read, agents, kinds = held.pages
+    index, asked, read, agents, kinds, judged = held.pages
     first = len(held.passages)
-    own = first + len(asked) + len(kinds)
+    own = first + len(asked) + len(kinds) + len(judged)
     words = own + len(agents)
     step = next(iter(index.near(sentence, range(own, words), shares)), None) if agents else None
     how = ("page", agents[step[0] - own]) if step is not None and step[1] > OWN else None
@@ -492,6 +518,31 @@ def _kind_asked(sentence: str, held: Search, shares: Mapping[int, float]) -> str
     near = next(iter(held.pages.index.near(sentence, places, shares)), None)
     bar = ABSENT if held.by_meaning else ABSENT_BY_WORDS
     return held.pages.absent[near[0] - first] if near is not None and near[1] > bar else None
+
+
+def _judged(sentence: str, held: Search, shares: Mapping[int, float]) -> tuple[str, float] | None:
+    """The whole question of a person (`needs`), or the entry of knowledge that somebody asks for
+    who has to judge what it is about, and how near, where that is nearer than `JUDGES`, or
+    `JUDGES_BY_WORDS` with no model. Its name is "" where the sentence is nearest
+    to what somebody says who only looks a thing up, and there is none where a page's own question
+    is nearer by `PAGE_OWN`, or `PAGE_OWN_BY_WORDS`, than a whole one."""
+    if held.pages is None or not held.pages.judged:
+        return None
+    first = len(held.passages) + len(held.pages.asked) + len(held.pages.absent)
+    places = range(first, first + len(held.pages.judged))
+    near = next(iter(held.pages.index.near(sentence, places, shares)), None)
+    if near is None:
+        return None
+    name, nearness = held.pages.judged[near[0] - first], near[1]
+    if name in needs_of():  # a page that people ask this very thing of answers it itself
+        asked = range(len(held.passages), len(held.passages) + len(held.pages.asked))
+        page = next(iter(held.pages.index.near(sentence, asked, shares)), None)
+        nearer = PAGE_OWN if held.by_meaning else PAGE_OWN_BY_WORDS
+        if page is not None and page[1] > nearness + nearer:
+            return None
+        nearness += OF_US if _US.search(sentence) else 0.0
+    bar = JUDGES if held.by_meaning else JUDGES_BY_WORDS
+    return (name, nearness) if nearness > bar else None
 
 
 def _library(language: Language) -> dict[str, Any]:
@@ -623,6 +674,28 @@ def _entries_named(words: Sequence[str]) -> list[str]:
     return [covered[one] if one in shipped else one for one in words]
 
 
+def _entry_called(sentence: str) -> str | None:
+    """The entry of knowledge whose name a few words are, or hold where the entry is one somebody
+    asks for who has to judge something (`asks`): the longest name they hold, in Chinese where it
+    stands apart. None where two entries go by it, and for more than `KEYWORDS` words."""
+    words = _SPOKEN.findall(sentence.casefold().replace("-", " "))
+    said, whole = f" {' '.join(words)} ", _bare(sentence).replace("-", " ")
+    apart = whole.split()
+    if len(words) > KEYWORDS:
+        return None
+    held: dict[str, set[str]] = {}
+    for key, entry in known_entries().items():
+        for name in (*entry.names.en, *entry.names.zh):
+            bare = name.casefold().replace("-", " ")
+            inside = f" {bare} " in said if " " in bare else not bare.isascii() and bare in apart
+            if bare == whole or (entry.asks and inside):
+                held.setdefault(bare, set()).add(key)
+    longest = max(held, key=len, default="")
+    judging = [one for one in held.get(longest, ()) if known_entries()[one].asks]
+    found = judging or [*held.get(longest, ())]
+    return found[0] if len(found) == 1 else None
+
+
 def _commands_named(sentence: str, here: Iterable[str]) -> tuple[list[str], list[str], set[str]]:
     """The command of two words the sentence begins with, each other it holds by its name, in the
     order they stand, and those named right after a word of refusal (`_REFUSES`). Of two names that
@@ -713,20 +786,20 @@ def _figures_placed(
 def ranked(sentence: str, held: Search, shares: Mapping[int, float]) -> list[Target]:
     """What the sentence is nearest to, the best first; of what it does not name, the nearest of
     each kind before a second of any (`_BY_KIND`), what is known first where the sentence is about
-    that thing itself (`OF_IT`). A command the sentence begins with comes
-    first; one named right after a word of refusal has no place here and stands in `more` (`told`).
-    A refusal leads where the sentence holds its whole code or a sentence it prints, which is then
-    searched beside it; else the nearest one stands after the nearest command, where something
-    went wrong. It stands alone of its kind, since most share the words of the
-    commands that raise them. An entry of knowledge leads when the sentence holds its name or that
-    of a factor it covers, and a method when it holds its record's name or that of a field of an
-    answer the method gives, or is what the record is asked for, word for word, or asks what a word
-    of the glossary means that the method works out. A page's section stands alone when the sentence
-    holds its address, comes first when it is nearer than `LEADS` and nothing is named, or where a
-    sentence about the product only holds an entry's name in passing, and last when it is within
-    `REACH`. A command named within the sentence comes next. A step the sentence
-    names leads to its whole (`whole_of`). Where it says that nothing should end, the commands that
-    end something come after all else."""
+    that thing itself (`OF_IT`). Where nothing is named, an entry leads whose subject somebody asks
+    of who has to judge it (`_judged`). A command the sentence begins with comes first; one named
+    right after a word of refusal has no place here and stands in `more` (`told`). A refusal leads
+    where the sentence holds its whole code or a sentence it prints, which is then searched beside
+    it; else the nearest one stands after the nearest command, where something went wrong. It stands
+    alone of its kind, since most share the words of the commands that raise them. An entry of
+    knowledge leads when the sentence holds its name or that of a factor it covers, and a method
+    when it holds its record's name or that of a field of an answer the method gives, or is what the
+    record is asked for, word for word, or asks what a word of the glossary means that the method
+    works out. A page's section stands alone when the sentence holds its address, comes first when
+    it is nearer than `LEADS` and nothing is named, or where a sentence about the product only holds
+    an entry's name in passing, and last when it is within `REACH`. A command named within the
+    sentence comes next. A step the sentence names leads to its whole (`whole_of`). Where it says
+    that nothing should end, the commands that end something come after all else."""
     if (opened := pages.named(sentence)) is not None:
         return [("page", opened)]
     begins, within, refused = _commands_named(sentence, held.commands)
@@ -756,8 +829,15 @@ def ranked(sentence: str, held: Search, shares: Mapping[int, float]) -> list[Tar
         ("method", name): None for name in (*typed, *asked_for, *by_library) if name in methods()
     }
     page, how = _near_pages(sentence, held, shares)
+    if not order and (entry := _entry_called(sentence)) is not None:
+        order["knowledge", entry] = None
+    judged = None if order else _judged(sentence, held, shares)
+    looks_up = judged is not None and not judged[0]
+    if judged is not None and not looks_up:
+        order["question" if judged[0] in needs_of() else "knowledge", judged[0]] = None
     of_us = bool(_US.search(sentence)) and all(kind == "knowledge" for kind, _ in order)
-    if page is not None and page[1] > LEADS and (not order or of_us):
+    ahead = judged is None or looks_up or (page is not None and page[1] > judged[1])
+    if page is not None and page[1] > LEADS and (not order or of_us) and ahead:
         order = {page[0]: None} | order
     order |= {("command", whole_of(name)): None for name in within}
     named_here = [*order]
@@ -787,7 +867,7 @@ def ranked(sentence: str, held: Search, shares: Mapping[int, float]) -> list[Tar
             kind = _KINDS.get(held.passages[place].targets[0][0], "")
             most[kind] = max(share, most.get(kind, 0.0))
     of_it = most.get("knowledge", 0.0)
-    about = of_it > OF_IT and of_it > most.get("command", 0.0) + CLEAR
+    about = not looks_up and of_it > OF_IT and of_it > most.get("command", 0.0) + CLEAR
     kinds = sorted(_BY_KIND, key=lambda one: one != "knowledge") if about else _BY_KIND
     lead = [first[one] for one in kinds if one in first and one not in said_already]
     return [*kept, *lead, *(one for one in rest if one not in lead)]
@@ -864,6 +944,33 @@ def _method(name: str, language: Language, parts: Sequence[str] = _WHOLE) -> dic
     }
 
 
+def _needs_told(name: str, language: Language) -> dict[str, Any]:
+    """What a whole question needs to know, each fact with what goes unnoticed without it and the
+    call that brings it, or the words to ask the person with; then the graphs it is like."""
+
+    def told(one: Fact) -> dict[str, Any]:
+        said = {part: getattr(getattr(one, part), language) for part in ("know", "missed")}
+        ask = {} if one.ask is None else {"ask_the_person": getattr(one.ask, language)}
+        call = {} if one.call is None else {"call": sent_as(one.call.command, one.call.fields)}
+        return said | ask | call
+
+    need = needs_of()[name]
+    return {
+        "question": getattr(need.title, language),
+        "needs_to_know": [told(one) for one in need.facts],
+        **({"enough": getattr(need.enough, language)} if need.enough else {}),
+        **({"more": list(need.pages)} if need.pages else {}),
+        "like_the_graphs": list(need.like),
+    }
+
+
+def _call_of(name: str) -> dict[str, Any]:
+    """The call an entry of knowledge names for its question, as it is sent here; none where no
+    command does it."""
+    call = known_entries()[name].call
+    return {} if call is None else {"call": sent_as(call.command, call.fields)}
+
+
 def _first_of(name: str, nearest: Sequence[str], held: Search) -> str:
     """The command a family is told by: its nearest, else its first that is no step of another."""
     verbs = sorted(one for one in held.commands if family(one) == name)
@@ -911,12 +1018,14 @@ def _entry(
         }
     if kind == "source":
         return source_rows(language)[name]
+    if kind == "question":
+        return _needs_told(name, language)
     if kind == "knowledge":
         first, *others = nearest
         entries = [one for one in nearest if one in known_entries()][:FOUND]
         beside = [one for one in others if one not in known_entries()][:1]
         told = (
-            {"knowledge": first, **entry_told(first, language)}
+            {"knowledge": first, **entry_told(first, language), **_call_of(first)}
             if first in entries
             else _method(first, language, parts)
         )
@@ -944,7 +1053,7 @@ def _forms(
     section is cut at a sentence, the longest first; behind another thing it is its first sentence,
     but for one of the agents' own.
     A family's nearest command comes with its card where it is `carded`, whole or the least a call
-    is made from (`_callable`), else in its line.
+    is made from (`_callable`), any later one in its line; at the shortest its line alone.
     """
     if thing[0] == "page":
         cuts = pages.told(thing[1], opened=opened)
@@ -965,20 +1074,30 @@ def _forms(
         first = whole["commands"][0]["command"].removeprefix("alphalattice ")
         card = _carded(first, language, figure=figure)
         cards = [{**whole, "commands": [one]} for one in (card, _callable(card))]
-        return [form for one in cards for form in (one, _without_verbs(one))], []
+        return [form for one in cards for form in (one, _without_verbs(one))], [_line_of(whole)]
+    if thing[0] == "question":
+        return [_needs_told(thing[1], one) for one in dict.fromkeys((language, "en"))], []
     if thing[0] != "knowledge":
-        return [whole], []
+        return [whole], [_line_of(whole)] if thing[0] == "family" else []
     beside = {"also": whole["also"]}
     claims = [
-        {"knowledge": nearest[0], **claim_told(nearest[0], one), **beside}
+        {"knowledge": nearest[0], **claim_told(nearest[0], one), **_call_of(nearest[0]), **beside}
         if nearest[0] in known_entries()
         else {**_method(nearest[0], one, _SHORT), **beside}
         for one in dict.fromkeys((language, "en"))
     ]
     parts = _WHOLE if nearest[0] in known_entries() else _CORE
     forms = [_entry(thing, nearest, held, one, parts) for one in dict.fromkeys((language, "en"))]
+    if nearest[0] in known_entries() and (call := _call_of(nearest[0])):
+        told = claim_told(nearest[0], language, act=True)  # the case, what to do and the call
+        forms.append({"knowledge": nearest[0], **told, **call})
     alone = [{part: told for part, told in one.items() if part != "also"} for one in claims]
     return forms, [*claims, *alone]  # the names beside it take no room of what stands before it
+
+
+def _line_of(entry: dict[str, Any]) -> dict[str, Any]:
+    """A family's nearest command in its line alone, so that one found later is never a name."""
+    return {part: entry[part] for part in ("family", "commands")}
 
 
 def _without_verbs(entry: dict[str, Any]) -> dict[str, Any]:
@@ -1139,7 +1258,9 @@ def _by_word(held: Search, shares: Mapping[int, float]) -> set[str]:
     """The name of each thing some passage of which holds a word of the sentence that says
     something of its subject."""
     kept, first = held.pages, len(held.passages)
-    after = () if kept is None else (*kept.asked, *kept.absent, *kept.agents, *kept.read)
+    after = (
+        () if kept is None else (*kept.asked, *kept.absent, *kept.judged, *kept.agents, *kept.read)
+    )
     inside = {name for at in shares if at < first for _, name in held.passages[at].targets}
     return inside | {after[at - first] for at in shares if at >= first}
 
@@ -1157,7 +1278,7 @@ def _brought(
     def by_nearness(entry: Mapping[str, Any]) -> bool:
         lines = [one["command"].split()[1:3] for one in entry.get("commands", ())]
         names = [" ".join(one) if " ".join(one) in held.commands else one[0] for one in lines]
-        for kind in ("knowledge", "method", "refusal", "not_offered", "source"):
+        for kind in ("question", "knowledge", "method", "refusal", "not_offered", "source"):
             names += [entry[kind]] if kind in entry else []
         names += entry.get("also", ()) if "knowledge" in entry else ()
         if "page" in entry:
@@ -1235,6 +1356,12 @@ def told(
     nearest: dict[Target, list[str]] = {}
     for target in order:
         nearest.setdefault(_thing(target), []).extend(target[1:] if target[0] != "family" else ())
+    opening = things[0] if things else ("", "")
+    first_known = nearest[opening][0] if opening[0] == "knowledge" else ""
+    settles = opening[0] == "question" or (
+        first_known in known_entries() and known_entries()[first_known].enough is not None
+    )
+    room = SETTLES_BYTES if settles else ANSWER_BYTES
 
     def called(thing: Target) -> str:
         if thing[0] == "family":
@@ -1281,8 +1408,8 @@ def told(
     call = {
         thing: _forms(thing, nearest[thing], held, language, carded=True, figure=figure)[0][-1]
         for thing in things[:most]
-        if thing == does and things[0][0] != "knowledge"
-    }  # the room of the first command's call, which only an entry or a method that leads takes
+        if thing == does and things[0][0] not in {"knowledge", "question"}
+    }  # the room of the first command's call, which only what is known and leads takes
 
     def whole(parts: Mapping[str, Any], left: list[str]) -> dict[str, Any]:
         named: dict[str, Any] = {"more": list(dict.fromkeys(left))} if left else {}
@@ -1293,7 +1420,7 @@ def told(
         """Give `name` its place in the answer where the whole still fits."""
         left = list(more)
         left.remove(name)
-        if sent(whole(parts, left)) <= ANSWER_BYTES:
+        if sent(whole(parts, left)) <= room:
             body.update(parts)
             more[:] = left
 
@@ -1315,6 +1442,7 @@ def told(
             and library_guides.named_library(named[0], sentence) is not None
         )
         opened = len(things) == 1 and pages.named(sentence) is not None
+        carded = thing[0] == "family" and not any("commands" in one for one in body["found"])
         forms, short = _forms(
             thing,
             named,
@@ -1323,11 +1451,13 @@ def told(
             named_api=named_api,
             opened=opened,
             primary=primary,
-            carded=thing[0] == "family" and not any("commands" in one for one in body["found"]),
+            carded=carded,
             figure=figure,
         )
         if thing[0] == "knowledge" and not primary:
             forms, short = short, []  # its claim; the whole takes what room is left, at the end
+        if carded and opening[0] != "question":  # whose facts have calls of their own
+            short = []  # the first command has its call, or stands by its name
         ways = [(them, one) for them in (beside, {}) for one in forms]
         ways.extend(({}, one) for one in short)
         if primary and (method := forms[0].get("method")):
@@ -1347,12 +1477,12 @@ def told(
                 for them, one in ways
             ] + ways
         for with_them, one in ways:
-            if sent(whole({**with_them, "found": [*body["found"], one]}, more)) <= ANSWER_BYTES:
+            if sent(whole({**with_them, "found": [*body["found"], one]}, more)) <= room:
                 place(name, found=[*body["found"], one])
                 return
 
     def fits() -> bool:
-        return sent(whole({}, more)) <= ANSWER_BYTES
+        return sent(whole({}, more)) <= room
 
     def before_the_page(name: str, placing: Callable[[], None]) -> None:
         """Place what comes before the rooms held (`kept`), which are given up one by one where all
@@ -1403,7 +1533,7 @@ def told(
             if "also" in entry:
                 fuller["also"] = [one for one in entry["also"] if one != name.partition(" ")[2]]
             found = [*body["found"][:at], fuller, *body["found"][at + 1 :]]
-            if sent(whole({"found": found}, more)) > ANSWER_BYTES:
+            if sent(whole({"found": found}, more)) > room:
                 break
             body["found"], entry = found, fuller
         if not entry.get("also", True):

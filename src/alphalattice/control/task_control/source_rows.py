@@ -202,7 +202,7 @@ def bring(
         elif source.library is not None:
             answering = _library(verified.spec.plugin_id, source, folder, allowed, spent, key)
         else:
-            answering = Live(verified.spec.plugin_id, source, key, allowed)
+            answering = Live(verified.spec.plugin_id, source, key, allowed, count_retry=spent.ask)
         run = SourceRun(source, staging, answering, key, record, spent)
         context = ExecutionContext(
             invocation_id=invocation_id,

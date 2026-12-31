@@ -13,9 +13,11 @@ It answers:
 - If I had put $10,000 in Microsoft three months ago, what is it worth?
 - Is Nvidia more volatile than usual?
 - What would $25,000 put in the Utilities sector at the close on 2024-04-01 have been worth at the close on 2024-09-30?
+- Is a day like today's rare for this share?
 - 三个月前买一万美元微软，现在值多少？
 - 英伟达最近的波动比平时大吗？
 - 若于 2024 年 4 月 1 日收盘时在公用事业行业组合投入 25,000 美元，至 9 月 30 日收盘的价值是多少，其间最大回撤是多少？
+- 今天的涨幅对它来说罕见吗？
 <!-- /use -->
 
 ## What its answer means

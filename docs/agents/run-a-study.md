@@ -30,7 +30,9 @@ research Skill's reference on the research contract.
 ## An Alpha study, a Risk study, a book and a formula factor
 
 **An Alpha study from a Factor study**: the Factor study's offered curation, then the handoff it
-offers → `alphalattice study plan` → `alphalattice study run`.
+offers → `alphalattice study plan` → `alphalattice study run`. Where
+`alphalattice study show` gives `in_words`, say it first: a sentence a candidate, whether its score
+says anything of what the names did next. Where it gives none, say that it gave no verdict.
 
 **A Risk study**: `alphalattice study controls --kind risk.covariance-development` →
 `alphalattice study plan` → `alphalattice study run`.

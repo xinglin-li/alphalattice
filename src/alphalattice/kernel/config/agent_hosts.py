@@ -313,7 +313,7 @@ def project_declared(folder: Path, configuration: str, host: str) -> bool:
     try:
         with marker.open("rb") as stream:
             data = stream.read(64 * 1024 + 1)
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return False
     if len(data) > 64 * 1024:
         raise ValueError("native_bridge.configuration_path_invalid")

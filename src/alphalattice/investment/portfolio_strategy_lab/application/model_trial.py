@@ -119,6 +119,8 @@ class DayRead:
     """What the names a book would hold earned above the rest; None when the list has no rest."""
     left_out: str | None = None
     """Why the day was not read: `too_few_names` or `no_order`."""
+    unpriced: int = 0
+    """How many had a score and no price at the end of what followed, and so no return."""
 
 
 def read_day(reading: RankReading, scored: FloatArray, followed: FloatArray) -> DayRead:
@@ -131,7 +133,7 @@ def read_day(reading: RankReading, scored: FloatArray, followed: FloatArray) -> 
             them has no price.
     """
     both = np.isfinite(scored) & np.isfinite(followed)
-    names = int(both.sum())
+    names, unpriced = int(both.sum()), int(np.isfinite(scored).sum() - both.sum())
     full = reading.policy.minimum_cross_section
     if names < min(full, int(np.ceil(_SHARE * scored.size))):
         return DayRead(names, None, None, "too_few_names")
@@ -140,9 +142,9 @@ def read_day(reading: RankReading, scored: FloatArray, followed: FloatArray) -> 
     if ranking is None:
         return DayRead(names, None, None, "no_order")
     if names <= HELD_NAMES:
-        return DayRead(names, ranking, None)
+        return DayRead(names, ranking, None, unpriced=unpriced)
     reading.hold(mine, theirs)
-    return DayRead(names, ranking, reading.held[-1])
+    return DayRead(names, ranking, reading.held[-1], unpriced=unpriced)
 
 
 def judge_model(
@@ -288,6 +290,7 @@ def facts(
         "months": list(_by(counted, "month", lambda day: day.isoformat()[:7])),
         "years": list(_by(counted, "year", lambda day: day.year)),
         "names_read": {"fewest": names[0], "middle": names[len(names) // 2], "most": names[-1]},
+        "scores_without_a_return": sum(one.unpriced for one in read),
         "days_left_out": {why: left_out[why] for why in ("too_few_names", "no_order")},
         "daily": {
             "sessions": [day.isoformat() for day in days],

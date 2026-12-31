@@ -935,6 +935,7 @@ def tables_read(
             "without": missed[name].names,
             "days_without_a_row": missed[name].days,
             "share_without_a_row": missed[name].share,
+            **({"of_a_file": True} if name in tables.of_files else {}),
         }
         for name, content in tables.contents.items()
     }

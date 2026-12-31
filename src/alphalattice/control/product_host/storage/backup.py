@@ -65,6 +65,7 @@ from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import replace_durably
 from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspaceDataRootRefusal,
+    held_questions_of,
     recorded_data_root,
     resolve_workspace_data_root,
 )
@@ -1149,7 +1150,7 @@ class WorkspaceBackups:
         """
         gone, sealed = set(digests), 0
         for path, generation in self._all():
-            if generation.workspace_path != str(self.workspace):
+            if not self._of_this_folder(generation):
                 continue
             without = self._without(generation, inside, gone)
             if without is not None:
@@ -1617,15 +1618,19 @@ class WorkspaceBackups:
                 size=size,
             )
 
+    def _of_this_folder(self, generation: BackupGeneration) -> bool:
+        """Whether a generation was taken of this workspace's folder, or of the place where it held
+        its project's questions before its first work moved it here."""
+        taken = Path(generation.workspace_path)
+        return taken == self.workspace or held_questions_of(taken, self.workspace)
+
     def generations(self) -> tuple[BackupGeneration, ...]:
         """This workspace directory's kept generations, the newest first.
 
         Returns:
             The generations the root keeps for this directory.
         """
-        return tuple(
-            value for _, value in self._all() if value.workspace_path == str(self.workspace)
-        )
+        return tuple(value for _, value in self._all() if self._of_this_folder(value))
 
     def generation_collection(
         self,
@@ -1679,7 +1684,7 @@ class WorkspaceBackups:
             except (OSError, ValueError, TypeError):
                 refusals.append(self._generation_file_refusal(path.name))
                 continue
-            if value is not None and value.workspace_path == str(self.workspace):
+            if value is not None and self._of_this_folder(value):
                 readable.append(value)
         return (
             tuple(sorted(readable, key=lambda value: value.created_at, reverse=True)),
@@ -1744,7 +1749,7 @@ class WorkspaceBackups:
             except (OSError, ValueError, TypeError):
                 unread = True
         # Only this directory's generations are pruned: a copy never evicts the original's.
-        mine = [pair for pair in readable if pair[1].workspace_path == str(self.workspace)]
+        mine = [pair for pair in readable if self._of_this_folder(pair[1])]
         mine.sort(key=lambda pair: pair[1].created_at, reverse=True)
         for path, _ in mine[generations_kept:]:
             path.unlink()
@@ -1813,8 +1818,7 @@ class WorkspaceBackups:
             # A full hash names its body wherever it was taken; a prefix stays this folder's,
             # since copies of one workspace share its id.
             if value.generation_hash == generation_hash or (
-                value.workspace_path == str(self.workspace)
-                and value.generation_hash.startswith(generation_hash)
+                self._of_this_folder(value) and value.generation_hash.startswith(generation_hash)
             ):
                 found.append(value)
         exact = [value for value in found if value.generation_hash == generation_hash]

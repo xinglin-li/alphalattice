@@ -38,6 +38,8 @@ The US profile uses `yfinance`, USD, the `XNYS_XNAS` calendar and split-adjusted
 
 Yahoo's [terms](https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html) cover automated collection and commercial reuse. For business, [connect an authorized source](https://alphalattice.dev/docs/extend/data-source/). Observations are stored in your workspace. Sector labels are current observations rather than historical GICS. Current membership and historical backfill do not establish a survivorship-free point-in-time universe.
 
+On a half day in Hong Kong, the eve of Christmas, New Year or the lunar New Year, Yahoo's close comes from before the closing auction and can differ from the exchange's. We could check eleven closes on two such days: nine differed, by up to 0.7%. A hundred closes on ten ordinary days all agreed. An answer that reads such a day names it.
+
 ## Market History
 
 When Yahoo Finance temporarily fails on a price question about US shares, the Host sends the requested symbol, and nothing else, to `getmarkethistory.com`. A question that names the share is enough for this, as it is for Yahoo; with the network off, nothing is sent.

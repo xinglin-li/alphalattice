@@ -4646,9 +4646,13 @@ class ResearchExperimentApplication:
             return run_with_hypothesis(self, request, caller, agent_execution)
         if op == "EXPERIMENTS":
             return self.listing()
+        from .research_experiment_projection import with_its_answer  # lazy: not at start
+
         assert request.task_id is not None
         if op == "EXPERIMENT_SUMMARY":
-            return self.summary(request.task_id)
+            summary: dict[str, object] = self.summary(request.task_id)
+            summary = with_its_answer(request.task_id, summary)
+            return summary
         if op == "EXPERIMENT_REPLAY":
             task = self.session.task_control_registry.task(request.task_id)
             self._current(self._of(task)[0], replay=True)
@@ -4657,6 +4661,8 @@ class ResearchExperimentApplication:
             request.portfolio_session,
             current_policy=op == "EXPERIMENT_REPLAY",
         )
+        if op in {"EXPERIMENT_READBACK", "EXPERIMENT_EXPORT"}:
+            body = with_its_answer(request.task_id, body)
         if op in {"EXPERIMENT_CURATION", "EXPERIMENT_CURATE", "EXPERIMENT_HANDOFF_PREVIEW"}:
             if body["status"] != "EXPERIMENT_PUBLISHED":
                 raise AuthoringError("factor_research.completed_experiment_required")

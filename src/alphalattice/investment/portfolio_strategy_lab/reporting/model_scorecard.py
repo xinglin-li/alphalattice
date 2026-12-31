@@ -20,6 +20,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.beside_a_word impo
     Since,
     judged_since,
     since_words,
+    stopped,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
     UNTOLD_SAID,
@@ -257,7 +258,10 @@ def _in_words(
     first = scorecard["first_names"]
     of_names = " to ".join(str(count) for count in sorted({names["fewest"], names["most"]}))
     left_out = sum(scorecard["days_left_out"].values())
+    speak = _in_english if tuning_say is None else tuning_say
+    verdict = _verdict(scorecard, standing.lead, Word(now["word"]), speak)
     sentences = [
+        *verdict,
         *list_words(scorecard),
         f"On {span['sessions']:,} days from {span['first']} to {span['last']} its scores were set"
         f" against what each name earned over the next {_sessions(ahead)}.",
@@ -283,11 +287,46 @@ def _in_words(
     ]
     if now["word"] != then["word"]:
         sentences.insert(
-            2 + len(list_words(scorecard)),
+            2 + len(verdict) + len(list_words(scorecard)),
             f"Now that {standing.files_now:,} files were tried, the same ranking reads:"
             f" {now['word']}.",
         )
     return sentences
+
+
+def _verdict(
+    scorecard: Mapping[str, Any], mean: float, now: Word, say: Callable[..., str]
+) -> list[str]:
+    """What came of it before any figure, as its ranking reads today, and what weighs on that:
+    scores no return was set against, and the year a better one stopped."""
+    sessions = scorecard["span"]["sessions"]
+    key = now.name.lower() if now is not Word.LUCK or mean > 0 else "no_better"
+    said = [say(f"model_{key}", sessions=f"{sessions:,}")]
+    first = scorecard["first_names"]
+    if now is Word.BETTER and first is not None and first["above_the_rest"] < 0:
+        said.append(say("model_first_less", names=first["names"]))
+    if dropped := scorecard.get("scores_without_a_return"):
+        said.append(say("model_unpriced", count=dropped))
+    if now is not Word.BETTER:
+        return said
+    daily = scorecard["daily"]
+    ranked = [
+        (day, one)
+        for day, one in zip(daily["sessions"], daily["ranking"], strict=True)
+        if one is not None
+    ]
+    if ranked:
+        values = np.array([one for _, one in ranked], dtype=np.float64)
+        together = scorecard["ranking"]["sessions_together"]
+        if stop := stopped([day for day, _ in ranked], values, together=together):
+            figures = {"before": f"{stop.before:.3f}", "since": f"{stop.since:.3f}"}
+            said.append(say("model_until", year=stop.year, **figures))
+    return said
+
+
+def _in_english(key: str, **slots: object) -> str:
+    words: str = message_entries()[f"report.strategy.{key}"]["words"]["en"]
+    return words.format(**slots)
 
 
 def _sessions(ahead: int) -> str:
