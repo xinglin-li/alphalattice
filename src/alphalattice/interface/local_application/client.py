@@ -23,7 +23,18 @@ from itertools import count
 from pathlib import Path
 from threading import Lock, Timer
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, BinaryIO, Final, Literal, NamedTuple, Self, TextIO, cast
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    BinaryIO,
+    Final,
+    Literal,
+    NamedTuple,
+    Self,
+    TextIO,
+    TypedDict,
+    cast,
+)
 from urllib.parse import urlencode, urlsplit
 from uuid import UUID, uuid4
 
@@ -60,6 +71,7 @@ from alphalattice.interface.local_application.cli_contract import (
     ROAD_WAIT_EXPIRED,
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
     STEP_FIELDS,
+    STORE_WORK,
     WAIT_EXITS,
     WORKBENCH_LINK_PATH,
     WORKBENCH_OFFER,
@@ -547,12 +559,15 @@ class LocalResearchClient:
         # The recorded loopback port itself: no configured proxy is consulted, and a redirect
         # is an answer, never followed.
         port = urlsplit(connection.url).port
-        wait = self.timeout if timeout is None else max(0.0, min(self.timeout, timeout))
+        named = document or {}
+        operation = str(named.get("operation", ""))
+        if timeout is None:
+            wait = self.timeout
+        else:  # a whole store's work is waited for past what one request usually may take
+            wait = max(0.0, timeout if operation in STORE_WORK else min(self.timeout, timeout))
         wait = cli_invocation.time_left(wait)
         deadline = time.monotonic() + wait
         exchange = loopback_connection(port, wait, deadline)
-        named = document or {}
-        operation = str(named.get("operation", ""))
         progress = None
         if not _ROAD_REQUEST.get() and (
             operation in {"PLAN", "RUN", "EXPERIMENT_PROMOTE"}
@@ -3370,6 +3385,20 @@ def _max_wait(given: float | None) -> float:
     if given is not None and not (math.isfinite(given) and 0 < given <= WAIT_CEILING):
         raise LocalResearchClientError("local_client.max_wait_invalid")
     return WAIT_CEILING if given is None else given
+
+
+class _WorkWait(TypedDict, total=False):
+    """What `exchange` is given beside a request that has a wait of its own."""
+
+    timeout: float
+
+
+def _work_wait(document: dict[str, Any], max_wait: float | None = None) -> _WorkWait:
+    """The `timeout` of a request that does a whole store's work (`STORE_WORK`): the wait every
+    followed command has. Any other request keeps its client's own."""
+    if document.get("operation") not in STORE_WORK:
+        return {}
+    return {"timeout": _deadline(max_wait) - time.monotonic()}
 
 
 def _sleep_before_read(delay: float, deadline: float) -> bool:
@@ -6538,7 +6567,8 @@ def reclaim_storage(
                     "words": words,
                     "decision_hash": decision_hash(offer),
                 },
-            }
+            },
+            **_work_wait(offer),
         )
 
     if confirmation is not None:
@@ -6566,7 +6596,8 @@ def reclaim_storage(
             return {"status": "DECLINED", "plan_hash": plan_hash, "deleted_paths": 0}
         return confirm(str(plan_hash), question, words)
 
-    plan: dict[str, Any] = client.request({"operation": "STORAGE_PLAN", **asked_for})
+    asked_plan = {"operation": "STORAGE_PLAN", **asked_for}
+    plan: dict[str, Any] = client.request(asked_plan, **_work_wait(asked_plan))
     missing, status = plan.get("missing_workspaces") or [], plan.get("status")
     # Nothing to delete, so nothing to ask.
     clean = {"status": status, "plan_hash": plan.get("plan_hash"), "deleted_paths": 0}
@@ -6982,7 +7013,9 @@ def run(
                 body, _raw = (
                     client.report_html(str(document.get("result_hash")))
                     if document.get("operation") in {"REPORT", "EXPORT"} and args.format == "html"
-                    else client.exchange(document)
+                    else client.exchange(
+                        document, **_work_wait(document, getattr(args, "max_wait", None))
+                    )
                 )
             if after_send is not None:
                 observation = after_send(document, body)

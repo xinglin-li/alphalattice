@@ -11307,6 +11307,13 @@
       "seconds": 1,
       "lower_layer": "The test layer places every module under the Host's package at integration, so even its pure road functions are tested there."
     },
+    "product_host.a_whole_stores_work_is_waited_for": {
+      "description": "If a backup, which has no Task to follow, were given up at one request's bound, a person would read that its outcome is unknown.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The holder runs the command against a served Host whose answer comes past the request's bound."
+    },
     "product_host.a_worker_provider_stop_keeps_its_code": {
       "description": "A worker's provider stop reports its registered failure code without showing its exception detail.",
       "owner": "alphalattice.control.product_host",

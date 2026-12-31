@@ -1135,6 +1135,7 @@ class ClientRefusal(NamedTuple):
 _REOPEN = "START_OR_REOPEN_LOCAL_WEB"
 _INSPECT = "RECONNECT_AND_INSPECT_SAME_TASK"
 RESEND_KEYED: Final = "RESEND_THE_SAME_KEYED_SUBMISSION"
+READ_WHAT_IS_DONE: Final = "READ_WHAT_IS_DONE_BEFORE_SENDING_IT_AGAIN"
 _FULL = "USE_FULL_RESPONSE_OR_EXACT_SAVED_EXPORT_FOR_THIS_ACTION"
 _DRAFT = "EXPORT_FRESH_EXPERIMENT_DRAFT"
 _BUNDLE = "CHOOSE_A_NEW_BUNDLE_DIRECTORY"
@@ -2480,6 +2481,16 @@ def _held_start_uses_root(workspace: Path, project: Path, root: Path) -> bool:
         return False
 
 
+STORE_WORK: Final[Mapping[str, tuple[str, str]]] = {
+    "WORKSPACE_BACKUP": ("WORKSPACE_BACKUPS", "local_client.backup_may_still_run"),
+    "STORAGE_PLAN": ("STORAGE_READBACK", "local_client.storage_may_still_run"),
+    "STORAGE_CONFIRM": ("STORAGE_READBACK", "local_client.storage_may_still_run"),
+}
+"""The requests that do a whole store's work before they answer and have no Task to follow. Each is
+waited for as a followed Task is, to `--max-wait`; where its answer is lost all the same, the read
+that says what is done, which waits for no such work, and the words that say so."""
+
+
 def _task_read_after_delivery(document: Mapping[str, Any]) -> dict[str, Any]:
     task = document.get("task_id")
     return {"operation": "STATUS", "task_id": task} if task else {"operation": "TASKS"}
@@ -2559,6 +2570,11 @@ def client_failure(
     refusal = client_refusal(code)
     if code == DELIVERY_LOST and isinstance(cause, TimeoutError):
         refusal = refusal._replace(detail=str(worded("local_client.request_deadline_ambiguous")))
+    if code == DELIVERY_LOST and not answered and document.get("operation") in STORE_WORK:
+        read_of, words = STORE_WORK[str(document["operation"])]
+        refusal = ClientRefusal("NO_HOST", READ_WHAT_IS_DONE, str(worded(words)))
+        known["next_requests"] = {"read": {"operation": read_of}}
+        known["guidance"] = "Read what is done before sending the command again."
     if member_retry:
         refusal = ClientRefusal(
             "NO_HOST",

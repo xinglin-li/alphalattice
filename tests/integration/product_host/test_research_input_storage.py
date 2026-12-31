@@ -1393,7 +1393,7 @@ def _check_reclaim_command(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> 
             vendor=member.vendor, session=member.session_id, goal_id=str(goal_id)
         )
 
-        def request(document):
+        def request(document, **_wait):
             token = REQUEST_PROVENANCE.set(provenance)
             try:
                 return host.execute(
@@ -1934,7 +1934,7 @@ def test_forgetting_a_source_takes_its_rows_from_everywhere_once_the_person_says
                 args = parser.parse_args([*line, *yes])
                 fields = cli._client_fields(parser, args)
                 return client.reclaim_storage(
-                    SimpleNamespace(request=lambda one: request(one, "HUMAN")),
+                    SimpleNamespace(request=lambda one, **_wait: request(one, "HUMAN")),
                     fields["storage_reclaim_confirmation"],
                     fields["source_name"],
                 )

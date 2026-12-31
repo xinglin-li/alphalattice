@@ -18,6 +18,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 )
 from alphalattice.interface.local_application import cli_invocation
 from alphalattice.interface.local_application.cli_contract import (
+    READ_WHAT_IS_DONE,
     RESEND_KEYED,
     ClientRefusal,
     agent_session,
@@ -352,7 +353,10 @@ def failure_with_hosts(
     if (
         code == DELIVERY_LOST
         and isinstance(cause, TimeoutError)
-        and ((keyed := refusal.next_action == RESEND_KEYED) or "next_requests" in facts)
+        and (
+            (own_words := refusal.next_action in {RESEND_KEYED, READ_WHAT_IS_DONE})
+            or "next_requests" in facts
+        )
     ):
         contact = connect_current_host(workspace, LATE_HOST_PROBE_SECONDS, mode="late")
         if contact.status == "SERVING" or contact.failure_code == CONTACT_TIMEOUT:
@@ -361,6 +365,6 @@ def failure_with_hosts(
                 if contact.status == "SERVING"
                 else "local_client.host_check_silent"
             )
-            detail = refusal.detail if keyed else str(worded(words))
+            detail = refusal.detail if own_words else str(worded(words))
             refusal = ClientRefusal("NO_ANSWER", refusal.next_action, detail)
     return refusal, facts

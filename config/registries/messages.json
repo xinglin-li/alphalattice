@@ -56,6 +56,15 @@
         "zh-CN": "request 命令已停用。公开操作请使用对应的命令。内部操作请将原始文档作为 run 工具的 document 参数传入。"
       }
     },
+    "local_client.backup_may_still_run": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The answer did not reach this command. The backup may still be being made, and the Host finishes it without this command. Read the backups, which waits for none being written, before you ask for another.",
+        "zh-CN": "本命令没有收到回答。备份可能仍在制作，Host 会自行完成它，不需要本命令继续等待。再次备份前，请先查看备份列表，这项读取不会等待正在写入的备份。"
+      }
+    },
     "local_client.bundle_preparation_after_retirement": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -922,6 +931,15 @@
       "words": {
         "en": "You can send the offered first-use command again. It continues from the work the Host already accepted.",
         "zh-CN": "可以再次发送回答中的首次使用命令。它会从 Host 已接受的工作继续。"
+      }
+    },
+    "local_client.storage_may_still_run": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The answer did not reach this command. The storage work may still be going on, and the Host finishes it without this command. Read the storage state, which waits for no such work, before you send the command again.",
+        "zh-CN": "本命令没有收到回答。存储整理可能仍在进行，Host 会自行完成它，不需要本命令继续等待。再次发送命令前，请先查看存储状态，这项读取不会等待整理结束。"
       }
     },
     "local_client.workspace_first_use_resume": {
