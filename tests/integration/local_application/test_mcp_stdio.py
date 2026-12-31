@@ -129,7 +129,7 @@ raise SystemExit(main())
 
 ROOT = Path(__file__).resolve().parents[3]
 _TOOLS = {
-    *("lookup", "read", "run", "wait_task", "serve_workspace", "workspace_show", "data_ask"),
+    *("search_docs", "read", "run", "wait_task", "serve_workspace", "workspace_show", "data_ask"),
     *("look", "compare", "relate", "foretell", "goal_show", "research_update_show"),
     *("bundle_submit", "committee_submit"),
 }
@@ -245,7 +245,7 @@ async def _read_workspace(wire, live):
     assert not any(hint.get("openWorldHint") for hint in hints.values())
     # Codex, whose terminal runs the same command unasked, is told that `run` adds alone.
     assert [hints["run"][one] for one in ("readOnlyHint", "destructiveHint")] == [False, False]
-    told = await wire.tool("lookup", sentence="How much could I lose with these positions?")
+    told = await wire.tool("search_docs", sentence="How much could I lose with these positions?")
     assert "portfolio" in [one.get("family") for one in told["found"]]
     malformed = await wire.call("tools/call", name="task_show", arguments={})
     assert malformed["error"]["code"] == -32602

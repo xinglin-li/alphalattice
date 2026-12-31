@@ -368,7 +368,7 @@ A tool is one folder under [tools](../../src/alphalattice/tools/__init__.py), an
 
 ### A record of a method
 
-A record says how a number is worked out: one JSON file in [methods](../../src/alphalattice/methods/__init__.py) for each result reached by one recipe, however many tools give it. The **Plugins** page opens it under each tool that uses it, and `alphalattice lookup "VaR"` answers with it, as it does when asked by the number's name or in a person's own words. [value-at-risk](../../src/alphalattice/methods/value-at-risk.json) is the one to copy, and [`methods.py`](../../src/alphalattice/capabilities/knowledge/methods.py) says each field.
+A record says how a number is worked out: one JSON file in [methods](../../src/alphalattice/methods/__init__.py) for each result reached by one recipe, however many tools give it. The **Plugins** page opens it under each tool that uses it, and `alphalattice search docs "VaR"` answers with it, as it does when asked by the number's name or in a person's own words. [value-at-risk](../../src/alphalattice/methods/value-at-risk.json) is the one to copy, and [`methods.py`](../../src/alphalattice/capabilities/knowledge/methods.py) says each field.
 
 - **Give it an `id`,** which is its file's name. A tool's declaration, another record and a question name it by that, so it stays when the words change.
 - **Write it in both languages,** as a professional report would say it.

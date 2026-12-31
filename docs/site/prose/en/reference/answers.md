@@ -83,7 +83,7 @@ A refusal is not a fault. It says what is missing, or which step is for a person
 The meaning of each code, and the way on, can be looked up:
 
 ```powershell
-alphalattice lookup "asked_names.source_busy"
+alphalattice search docs "asked_names.source_busy"
 ```
 
 ## Keep an answer {#save}

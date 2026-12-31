@@ -1,4 +1,4 @@
-"""Every page of the documentation is one `lookup` reads, or is left out here by name."""
+"""Every page of the documentation is one `search_docs` reads, or is left out here by name."""
 
 from __future__ import annotations
 

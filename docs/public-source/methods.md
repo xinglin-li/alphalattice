@@ -13,7 +13,7 @@ In five lines:
 
 ## Find a testing method
 
-Ask `alphalattice lookup "When should I use a paired t test or a block bootstrap?"` before
+Ask `alphalattice search docs "When should I use a paired t test or a block bootstrap?"` before
 designing a comparison. The `method` entry names the test's assumptions, what its result supports
 and which commands can help, if any. The Workbench shows Testing methods under Knowledge in
 Plugins. Both read the [packaged catalog](../../src/alphalattice/capabilities/knowledge/known.py).

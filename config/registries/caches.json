@@ -4801,10 +4801,10 @@
       "source_commit": "23a571a18",
       "description": "Keeps the packaged table that says which paper or person each installed formula has after its first reading."
     },
-    "src/alphalattice/interface/local_application/lookup.py::_built::sentence-search-of-the-product": {
+    "src/alphalattice/interface/local_application/search_docs.py::_built::sentence-search-of-the-product": {
       "owner": "alphalattice.interface.local_application",
       "defined_by": [
-        "src/alphalattice/interface/local_application/lookup.py::_built"
+        "src/alphalattice/interface/local_application/search_docs.py::_built"
       ],
       "definition_line": 200,
       "key": "the encoder's folder, whether it is installed, and the reader of what each command needs",
@@ -4821,10 +4821,10 @@
       "source_commit": "23a571a18",
       "description": "Keeps the search over what the product offers after the first question, and builds it anew once the encoder is there."
     },
-    "src/alphalattice/interface/local_application/lookup.py::_paged::documentation-search-of-the-product": {
+    "src/alphalattice/interface/local_application/search_docs.py::_paged::documentation-search-of-the-product": {
       "owner": "alphalattice.interface.local_application",
       "defined_by": [
-        "src/alphalattice/interface/local_application/lookup.py::_paged"
+        "src/alphalattice/interface/local_application/search_docs.py::_paged"
       ],
       "definition_line": 253,
       "key": "the encoder's folder, whether it is installed, the reader of what each command needs, and the language",

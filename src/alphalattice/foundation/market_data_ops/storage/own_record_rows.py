@@ -40,12 +40,18 @@ class Kind(NamedTuple):
     moment: str
     """That table's name of when it was observed."""
     key: tuple[str, ...]
-    """What names a row there; of two rows of one name the later stands."""
+    """What names a row there; of two rows of one name the one written later stands."""
+    at: str = "observed_at"
+    """The lake's column of that moment. `observed_at` orders the lake's rows, and a row written
+    where the clock had not moved on stands a little later there (`later`)."""
 
 
 KINDS: Final[Mapping[str, Kind]] = {
     QUALITY: Kind(
-        "current_universe_quality_admission", "evaluated_at", ("onboarding_id", "listing_id")
+        "current_universe_quality_admission",
+        "evaluated_at",
+        ("onboarding_id", "listing_id"),
+        at="measured_at",
     ),
     SERIES: Kind("provider_adjusted_series_revision", "observed_at", ("receipt_hash",)),
     REBASE: Kind("raw_bar_rebase", "observed_at", ("receipt_hash",)),
@@ -75,8 +81,10 @@ def schema(table: str) -> pa.Schema:
 
 def back(table: str) -> dict[str, str]:
     """The earlier releases' name of each column they had, by this table's."""
-    named = {"known_as": "listing_id", "observed_at": KINDS[table].moment}
-    own = (name for name in schema(table).names if name not in {"workspace_id", "listing_id"})
+    kind = KINDS[table]
+    named = {"known_as": "listing_id", kind.at: kind.moment}
+    ours = {"workspace_id", "listing_id", "observed_at"} - {kind.at}
+    own = (name for name in schema(table).names if name not in ours)
     return {name: named.get(name, name) for name in own}
 
 
@@ -155,6 +163,7 @@ def worded(workspace_id: str, table: str, rows: pa.Table, *, asked: bool = False
         "workspace_id": pa.repeat(pa.scalar(workspace_id), len(own)),
         "listing_id": pa.array(ids, pa.string()),
         "known_as": known,
+        "observed_at": rows[KINDS[table].moment],
     }
     kept = schema(table)
     zoned = {

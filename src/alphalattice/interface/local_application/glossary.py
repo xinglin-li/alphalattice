@@ -1,5 +1,5 @@
 """The words the pages and reports use, each explained in one sentence: `glossary.json`, read by
-`lookup` and by the glossary of the documents.
+`search_docs` and by the glossary of the documents.
 
 A word that a page shows is the message registry's own, by its id, so the word on the page and the
 word explained here are one. A word of the trade that no page shows alone gives both languages.

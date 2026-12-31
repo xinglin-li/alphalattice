@@ -278,8 +278,8 @@ def test_what_a_call_does_ends_within_its_deadline(
 
 @pytest.mark.proves("local_application.a_call_is_its_commands_line")
 def test_what_no_call_may_do_is_refused_with_the_way_on(live) -> None:
-    """A terminal's work with its line, a change asked of `read` with the call of `run`, and a
-    command or a field there is none of with the call that finds it."""
+    """A terminal's work with its line, a change asked of `read` with the call of `run`, a command
+    there is none of with the call that finds it, and a field there is none of with the form."""
     for name, fields, way in (
         ("serve", {}, " serve"),
         ("study show", {"output": "kept.json"}, " --output=kept.json"),
@@ -299,10 +299,13 @@ def test_what_no_call_may_do_is_refused_with_the_way_on(live) -> None:
         changed = _by_call(live, name, fields, "read")
         call = changed["next_requests"]["run"]["mcp_tool"]
         assert (changed["failure_code"], call["name"]) == (tool_lines.CALL_BY_RUN, "run"), name
-    for name, fields in (("study shew", {}), ("study show", {"nope": 1})):
-        lost = _by_call(live, name, fields)
-        assert lost["failure_code"] == tool_lines.CALL_INVALID, lost
-        assert lost["next_requests"]["lookup"]["mcp_tool"]["arguments"] == {"sentence": name}
+    lost, wrong = (
+        _by_call(live, *one) for one in (("study shew", {}), ("study show", {"nope": 1}))
+    )
+    assert lost["failure_code"] == wrong["failure_code"] == tool_lines.CALL_INVALID, (lost, wrong)
+    asked = lost["next_requests"]["search_docs"]["mcp_tool"]["arguments"]
+    assert asked == {"sentence": "study shew"}
+    assert wrong["command_form"]["command"] == "study show", wrong
 
 
 @pytest.mark.proves("local_application.a_call_is_its_commands_line")

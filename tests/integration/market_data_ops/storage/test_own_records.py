@@ -22,7 +22,12 @@ from alphalattice.control.workspace_runtime.database import (
 )
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.store_move import Moving
-from alphalattice.foundation.market_data_ops.storage import own_records, own_records_move, world
+from alphalattice.foundation.market_data_ops.storage import (
+    own_records,
+    own_records_move,
+    world,
+    world_reads,
+)
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     declare_market_store,
@@ -50,6 +55,14 @@ def market(tmp_path: Path) -> Iterator[MarketDataRepository]:
         yield store
     finally:
         history.release_history()
+
+
+def _check(run: str, seen: int, at: datetime) -> dict[str, Any]:
+    """A company's check in one bringing in of a list, that saw `seen` of its four sessions."""
+    counted = {"expected_sessions": 4, "observed_sessions": seen, "missing_sessions": 4 - seen}
+    share = {"missing_ratio": 1 - seen / 4, "maximum_consecutive_gap": 4 - seen}
+    named = {"onboarding_id": run, "listing_id": APPLE, "eligible": seen == 4}
+    return {**named, **counted, **share, "reasons_json": "[]", "evaluated_at": at}
 
 
 def _splits(market: MarketDataRepository) -> tuple[RawBarRebase, ...]:
@@ -118,8 +131,8 @@ def test_a_stores_first_publish_takes_what_it_wrote_before(tmp_path: Path) -> No
 def test_the_newest_reading_stands_also_where_its_hour_does_not_move(
     market: MarketDataRepository,
 ) -> None:
-    """Two readings of one moment are ordered by when they were written, before and after each is
-    published; another workspace's reading of the same reference is its own."""
+    """Of two readings of one moment the later written stands, before and after each is published,
+    per workspace; a company's check too, and an update reads none made after its own moment."""
 
     def read(revision: str, at: datetime) -> None:
         with market.writing(), closing(market._connect()) as connection:
@@ -144,6 +157,27 @@ def test_the_newest_reading_stands_also_where_its_hour_does_not_move(
     rows = own_records.worded("w2", own_records.REFERENCE, _table(other, kept))
     own_records.admit(port, "w2", own_records.REFERENCE, rows)
     assert stands() == [("third",)]
+    hour, day = timedelta(hours=1), timedelta(days=1)
+    checks = [
+        ("first", 2, NOW),
+        ("first", 3, NOW),  # its late prices came, and the clock had not moved on
+        ("first", 4, NOW - hour),  # the clock was set back
+        ("first", 4, NOW - 2 * hour),  # and again, with the same numbers
+        ("second", 1, NOW + day),
+        ("third", 2, NOW + hour),  # another list's, by a clock set back
+    ]
+
+    def checked(at: datetime) -> dict[str, int]:
+        inputs = market.quality_governance_inputs(
+            [APPLE], through=at.date(), cutoff_us=world_reads.cutoff(at)
+        )
+        return {listing: one.observed_sessions for listing, one in inputs.admissions.items()}
+
+    for run, seen, at in checks:
+        with market.writing(), closing(market._connect()) as connection:
+            own_records.record(connection, own_records.QUALITY, [_check(run, seen, at)])
+        assert checked(at) == {APPLE: seen}
+    assert (checked(NOW), checked(NOW - day)) == ({APPLE: 4}, {})
 
 
 @pytest.mark.proves("market_data_ops.an_own_record_reads_in_the_earlier_words")

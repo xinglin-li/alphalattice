@@ -55,22 +55,24 @@ def placed(
 ) -> Iterator[str]:
     """The relation, in a session of the workspace's store `database`, of the rows of a kind that
     workspace has and `where` keeps, in the words of the earlier releases' table. A row its update
-    has not published yet is among them; of a research input those there were when it was frozen."""
+    has not published yet stands before the published one of its name; of a research input those
+    there were when it was frozen."""
     kind, kept = KINDS[table], old_schema(table)
-    parts = [_picked(connection, journaled(connection, table), where, params)]
+    waiting = journaled(connection, table)
     if table_columns(connection, kind.old):
-        parts.append(of_old(connection, table, where, params))
+        stands = of_old(connection, table, where, params)
     else:
-        parts.append(_of_lake(database, table, where, params))
+        stands = _of_lake(database, table, where, params)
+    if waiting.num_rows:
+        key = list(kind.key)
+        stands = stands.join(waiting.select(key), key, join_type="left anti")
+    parts = _picked(connection, waiting, where, params), stands
     name = f"own_{table}_{next(_PLACES)}"
     connection.register(
         name, pa.concat_tables([one.select(kept.names).cast(kept) for one in parts])
     )
     try:
-        yield (
-            f"(SELECT * FROM {name} QUALIFY row_number() OVER"
-            f" (PARTITION BY {', '.join(kind.key)} ORDER BY {kind.moment} DESC) = 1)"
-        )
+        yield name
     finally:
         connection.unregister(name)
 
@@ -125,11 +127,11 @@ def in_old_words(table: str, rows: str, *, asked: bool) -> str:
     are of the workspace's lists, or of the names it asked about."""
     kinds, said = schema(table), []
     for name, old in back(table).items():
-        value = name
+        value = name if name != "measured_at" else "coalesce(measured_at, observed_at)"
         if name == "known_as" and asked:
             value = f"substr(known_as, {len(ASKED) + 1})"
         elif pa.types.is_timestamp(kinds.field(name).type):
-            value = f"timezone('UTC', {name})"
+            value = f"timezone('UTC', {value})"
         said.append(f"{value} AS {old}")
     return f"SELECT {', '.join(said)} FROM {rows} WHERE starts_with(known_as, '{ASKED}') = {asked}"
 

@@ -184,7 +184,7 @@ _SERVE_SCHEMA: dict[str, Any] = {
     },
     "additionalProperties": False,
 }
-_LOOKUP_SCHEMA: dict[str, Any] = {
+_SEARCH_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "sentence": {
@@ -223,7 +223,7 @@ _CALL_SCHEMA: dict[str, Any] = {
         },
         "fields": {
             "type": "object",
-            "description": "What it takes, by name, as `lookup` of its words gives them.",
+            "description": "What it takes, by name, as `search_docs` of its words gives them.",
         },
         "deadline_seconds": {
             **_WAIT_SCHEMA["properties"]["deadline_seconds"],
@@ -299,12 +299,12 @@ def _journey() -> dict[str, tuple[str, str, dict[str, Any]]]:
 
 TOOLS = {
     **_journey(),
-    "lookup": (
-        "LOOKUP",
-        "Use to ask anything about AlphaLattice: what it can do, install, update, privacy, a "
-        "refusal, a wish. A plain sentence finds its pages, commands or the way out; a command's "
-        "words give its fields, answer and an example call.",
-        _LOOKUP_SCHEMA,
+    "search_docs": (
+        "SEARCH_DOCS",
+        "Use to ask anything about AlphaLattice: what it does, install, update, privacy, a "
+        "refusal. A plain sentence finds pages, commands or the way out; a command's words give "
+        "its fields and an example.",
+        _SEARCH_SCHEMA,
     ),
     "read": (
         "READ",
@@ -347,7 +347,7 @@ which any command is read or run, the product is asked in a sentence, what the p
 told, a Task is waited on, a data-issue choice asks for the person's grant when it needs one, and
 the Host starts from this server, outside its agent's sandbox (`serve_held`)."""
 LISTED: Final = (
-    "lookup",
+    "search_docs",
     "read",
     "run",
     "wait_task",
@@ -654,8 +654,8 @@ def _command_call(
                 )
             )
         sentence = words[:SENTENCE_CHARACTERS]
-        look = {"name": "lookup", "arguments": {"sentence": sentence}}
-        ways = {"lookup": {"mcp_tool": {"server": tool_lines.SERVER, **look}}}
+        look = {"name": "search_docs", "arguments": {"sentence": sentence}}
+        ways = {"search_docs": {"mcp_tool": {"server": tool_lines.SERVER, **look}}}
         return _OwnerReply(_refusal(tool_lines.CALL_INVALID, command=sentence, next_requests=ways))
     goal, kept = fields.get("goal"), b""
     if resources is not None and "saved_answer" in fields:
@@ -1265,7 +1265,7 @@ def _looked_up(
 ) -> dict[str, Any]:
     """The product's own answer to a sentence, made in this process; the workspace this
     connection reads, where it has one that opens, adds its lessons."""
-    from alphalattice.interface.local_application import lookup  # lazy: the first question
+    from alphalattice.interface.local_application import search_docs  # lazy: the first question
 
     words = " ".join(sentence.split()).removeprefix("alphalattice ")
     if (one := tool_forms.described(words)) is not None:
@@ -1274,8 +1274,8 @@ def _looked_up(
         at = _read_workspace(named, served=served)
         if not isinstance(at, dict):
             with bind(at[0]):
-                return lookup.answer(sentence, needs, workspace=at[0])
-    return lookup.answer(sentence, needs)
+                return search_docs.answer(sentence, needs, workspace=at[0])
+    return search_docs.answer(sentence, needs)
 
 
 def _shown_to(
@@ -1334,7 +1334,7 @@ def _not_taken(name: str, arguments: dict[str, Any]) -> str:
     """Which field of a refused call is wrong and the rule it breaks, since the list a client reads
     says no field's limits. The value is not repeated."""
     if name not in _VALIDATORS:
-        return "No such tool. `lookup` finds the call for what you want."
+        return "No such tool. `search_docs` finds the call for what you want."
     for error in _VALIDATORS[name].iter_errors(arguments):
         if error.validator in ("required", "additionalProperties"):
             return f"Invalid arguments: {error.message}"
@@ -1379,7 +1379,7 @@ _ANNOTATIONS: Final = {
         read_only_hint=False, destructive_hint=False, open_world_hint=False
     ),
     "reflection_read": types.ToolAnnotations(read_only_hint=True),
-    "lookup": types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
+    "search_docs": types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
     "read": types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
     # Marked as the heaviest command it takes, so an app asks as it would for that one's line;
     # Codex, which asks nothing of the line, is told so (`tools_for`).
@@ -1579,7 +1579,7 @@ def _server(
             if answer.get("status") in _SERVING and isinstance(answer.get("workspace"), str):
                 served = Path(answer["workspace"])  # the unbound wait's fallback, never a choice
             return await result(_OwnerReply(answer))
-        if name == "lookup":
+        if name == "search_docs":
             told = await grant.run(
                 _looked_up, named, bind, arguments["sentence"], served=served, control=True
             )

@@ -396,8 +396,11 @@ def catalog_session(
 
 
 def _catalog_surface(root: Path) -> CatalogReader | None:
-    """The process's one current catalog outside a Host, opened under the catalog lock."""
+    """The process's one current catalog outside a Host, opened under the catalog lock, its views
+    bound to the tables that stand now."""
     surface = _catalog_surfaces.get(root)
+    if surface is not None and surface.outgrown():
+        surface.rebind(root)
     if surface is None and (root / "machine" / "catalog.sqlite").is_file():
         identity = FileDigestTrust.identity(root / "machine" / "catalog.sqlite")
         connection = reading_session(root, log=False, owner_lifetime=True)
@@ -415,7 +418,7 @@ def _catalog_held(root: Path) -> Iterator[CatalogReader | None]:
     the log, and a reader of the log may ask for the catalog, so the log reader's lock is first."""
     with _catalog_lock:
         surface = _catalog_surfaces.get(root)
-        if surface is not None:
+        if surface is not None and not surface.outgrown():
             yield surface
             return
     with _committed_guard, _catalog_lock:

@@ -48,6 +48,7 @@ from alphalattice.interface.local_application.cli_profile import (
     reference_words,
     registered_commands,
 )
+from alphalattice.interface.local_application.glossary import word_asked, word_told
 from alphalattice.interface.local_application.tool_shelf import MethodUse, method_uses
 from alphalattice.protocols.plugin_contract.source_reference import named_sources, source_rows
 
@@ -57,7 +58,8 @@ ANSWER_BYTES: Final = 2_000
 """The room one answer takes as it is sent; what does not fit is named in `more`."""
 _SHORT: Final = ("name", "gives", "how")
 _CORE: Final = (*_SHORT, "why", "assumes", "fails", "needs")
-_WHOLE: Final = (*_CORE, "formulas", "library", "checked")
+_BESIDE: Final = ("library", "checked")
+_WHOLE: Final = (*_CORE, "formulas", *_BESIDE)
 """What of a method's record is told where the whole has no room."""
 LEADS: Final = 0.55
 """How near a page's section is to lead an answer (`Passages.nearest`, `passages.alone`), with the
@@ -341,9 +343,10 @@ def ranked(sentence: str, held: Search) -> list[Target]:
     refusal's own words: it comes first, and alone of its kind, since most of them share the words
     of the commands that raise them. So does an entry of knowledge when the sentence holds its
     name or that of a factor it covers, and a method when it holds its record's name or that of a
-    field of an answer the method gives, or is what the record is asked for, word for word. A page's
-    section stands alone when the sentence holds its address, comes first when it is nearer than
-    `LEADS` and nothing is named, and last when it is within `REACH`."""
+    field of an answer the method gives, or is what the record is asked for, word for word, or asks
+    what a word of the glossary means that the method works out. A page's section stands alone when
+    the sentence holds its address, comes first when it is nearer than `LEADS` and nothing is named,
+    and last when it is within `REACH`."""
     if (opened := pages.named(sentence)) is not None:
         return [("page", opened)]
     words = runtime_json(REFUSAL_WORDS_RESOURCE)
@@ -361,6 +364,8 @@ def ranked(sentence: str, held: Search) -> list[Target]:
         for name, one in methods().items()
         if whole in {said.casefold() for said in (*one.asks.en, *one.asks.zh)}
     ]
+    if (word := word_asked(sentence)[0]) is not None and word.method is not None:
+        asked_for.append(word.method)
     found = [held.passages[place].targets for place, _ in held.index.search(asked)]
     methods_ranked = [name for targets in found for kind, name in targets if kind == "method"]
     by_library = library_guides.library_matches(sentence, methods_ranked)
@@ -575,19 +580,28 @@ def _without_verbs(entry: dict[str, Any]) -> dict[str, Any]:
 def _whole_methods(
     entries: list[dict[str, Any]], language: Language, fits: Callable[[], bool], sentence: str
 ) -> None:
-    """Give ordinary method answers their formulas, library and checks where they fit."""
+    """Give ordinary method answers their formulas, library and checks where they fit; else the
+    formulas without the words that say what each symbol is, and last without library and checks."""
     for at, entry in enumerate(entries):
         if "method" not in entry or "assumes" not in entry:
             continue
         method = entry["method"]
         if library_guides.named_library(method, sentence) is not None:
             continue
-        for one in dict.fromkeys((language, "en")):
-            told = _method(method, one)
+        for spoken in dict.fromkeys((language, "en")):
+            told = _method(method, spoken)
             if told["gives"] != entry["gives"]:
                 continue
-            entries[at] = {**entry, **told}
-            if not fits():
+            bare = [
+                {part: one[part] for part in ("gives", "tex")} for one in told.get("formulas", ())
+            ]
+            brief = told | ({"formulas": bare} if bare else {})
+            least = {part: said for part, said in brief.items() if part not in _BESIDE}
+            for form in (told, brief, least):
+                entries[at] = {**entry, **form}
+                if fits():
+                    break
+            else:
                 entries[at] = entry
             break
 
@@ -684,10 +698,11 @@ def told(
 ) -> dict[str, Any]:
     """At most `FOUND` things for one sentence, the nearest first, within `ANSWER_BYTES` as it is
     `sent`: a family of commands, a refusal's way out, an entry of knowledge or a method's record, a
-    section of a page, or that it is not offered. A field of an answer that more than one method
-    works out is told with each of them, its command and when (`worked_out_by`). What the workspace
-    itself learned has room after the nearest, before the others (`_beside`). Each has its name in
-    `more` until it has its place."""
+    section of a page, or that it is not offered. A word of the glossary whose meaning is asked is
+    explained before them (`word`). A field of an answer that more than one method works out is told
+    with each of them, its command and when (`worked_out_by`). What the workspace itself learned has
+    room after the nearest, before the others (`_beside`). Each has its name in `more` until it has
+    its place."""
     order = ranked(sentence, held)
     language = _language(sentence)
     things = list(dict.fromkeys(_thing(one) for one in order))
@@ -704,8 +719,10 @@ def told(
         for field, by in _fields_named(sentence).items()
         if len({name for name, _ in by}) > 1
     }
+    word, explained = word_asked(sentence)
     body: dict[str, Any] = {
-        "status": "FOUND" if things else "NOTHING_FOUND",
+        "status": "FOUND" if things or explained else "NOTHING_FOUND",
+        **({"word": word_told(word, language)} if word and explained else {}),
         **({"worked_out_by": several} if several else {}),
         **({"learned_here": []} if first else {}),
         "found": [],

@@ -83,7 +83,7 @@ description: 每条命令返回同一种 JSON：结果、状态、数据、拒�
 每个拒绝代码都可以查询含义和处理方法：
 
 ```powershell
-alphalattice lookup "asked_names.source_busy"
+alphalattice search docs "asked_names.source_busy"
 ```
 
 ## 保存回答 {#save}

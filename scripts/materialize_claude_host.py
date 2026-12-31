@@ -837,12 +837,12 @@ BUNDLE_LOCAL_METHOD = (
 )
 
 ASK_FIRST = (
-    f'What you do not know of AlphaLattice, ask it: `{COMMAND} lookup "<sentence>"`, '
+    f'What you do not know of AlphaLattice, ask it: `{COMMAND} search docs "<sentence>"`, '
     "before you guess, read this folder's code or search the web for how AlphaLattice works."
 )
 ASK_THE_LEAD = (
     "What you do not know of AlphaLattice, do not guess: say so to the lead, who asks the "
-    "product's `lookup`."
+    "product's `search_docs`."
 )
 """What each card says first, by whether its role may run the command."""
 

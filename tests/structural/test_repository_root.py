@@ -151,11 +151,13 @@ def _text_lines(path: str) -> list[str]:
     ],
 )
 def test_an_agent_reads_first_where_to_ask(files, least) -> None:
-    """Each file an agent works under names `lookup` before its role, its steps and its rules."""
+    """Each file an agent works under names `search_docs` before its role, steps and rules."""
     paths = [path.relative_to(ROOT).as_posix() for path in sorted(ROOT.glob(files))]
     assert len(paths) >= least
-    late = [path for path in paths if "lookup" not in " ".join(_text_lines(path)[:10])]
-    assert late == [], f"say first, in one sentence, that `lookup` answers: {late}"
+    late = [
+        path for path in paths if not re.search("search[_ ]docs", " ".join(_text_lines(path)[:10]))
+    ]
+    assert late == [], f"say first, in one sentence, that `search_docs` answers: {late}"
 
 
 def _guide_faults(guide: bytes) -> list[str]:

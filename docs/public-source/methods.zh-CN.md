@@ -17,7 +17,7 @@ Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b
 
 ## 查找检验方法
 
-设计比较方案前，可运行 `alphalattice lookup "When should I use a paired t test or a block bootstrap?"`。
+设计比较方案前，可运行 `alphalattice search docs "When should I use a paired t test or a block bootstrap?"`。
 `method` 条目说明检验的适用条件、结果可以支持的结论，以及可用于相关步骤的命令。
 工作台的「插件」页面在「知识」下列出「检验方法」，与查询命令共用同一份[内置目录](../../src/alphalattice/capabilities/knowledge/known.py)。
 

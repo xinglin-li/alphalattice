@@ -91,6 +91,10 @@ def reading_session(
     return connection
 
 
+_SHAPE: Final = "SELECT max(schema_version) FROM __ducklake_metadata_lake.main.ducklake_snapshot"
+"""The catalog's count of the times a table of it was made, widened or dropped."""
+
+
 def _configure_reading(
     connection: Any,
     root: Path,
@@ -115,6 +119,8 @@ def _configure_reading(
     held: dict[str, dict[str, tuple[str, bool]]] = {}
     if lake:  # before the ids: a table's is registered before the table is made
         attach_catalog(connection, root, name=alias, read_only=True)
+        if not shared:
+            connection.execute(f"SET VARIABLE catalog_shape = ({_SHAPE})").complete()
         held = catalog_matches(connection, name=alias)
     known: dict[str, Registered] = {}
     if lake and log:
@@ -184,6 +190,24 @@ class CatalogReader:
         self._connection.execute("SET TimeZone = 'UTC'").complete()
         self._lock = Lock()
         self._plans: dict[str, tuple[str, str]] = {}
+
+    def outgrown(self) -> bool:
+        """Whether a table was made or widened since this reader's views were bound, which show
+        nothing of it."""
+        with self._lock:
+            read = self._connection.execute(f"SELECT getvariable('catalog_shape') < ({_SHAPE})")
+            return bool(storage.first(read)[0])
+
+    def rebind(self, root: Path) -> None:
+        """Bind the views anew to `root`'s tables as they stand; no read under way is cut."""
+        with self._lock:
+            run = self._connection.execute
+            run(f"SET VARIABLE catalog_shape = ({_SHAPE})").complete()
+            held = catalog_matches(self._connection)
+            with read_committed_log(root) as log:
+                known = registered(log)
+            ids = next(iter(view_statements({name: at.identity for name, at in known.items()})))
+            run(";\n".join((ids, *views(known, held)))).complete()
 
     def cursor(self) -> Any:
         """Give a caller a separate short-lived cursor for an unprepared read."""

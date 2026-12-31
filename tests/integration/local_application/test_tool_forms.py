@@ -160,7 +160,7 @@ def _answers_before_a_workspace_opens(host: str, tmp_path: Path) -> None:
     for kind in ("read", "run"):
         wrong = ask(kind, "experience record", {"notes": "a path is not a document"})
         assert wrong["failure_code"] == tool_lines.CALL_INVALID
-        assert not (wrong.get("next_requests") or {}).get("lookup")
+        assert not (wrong.get("next_requests") or {}).get("search_docs")
         form = wrong["command_form"]
         example = form["example"]["fields"]
         assert form["takes"]["review_note"]["type"] == "document"
@@ -171,7 +171,7 @@ def _answers_before_a_workspace_opens(host: str, tmp_path: Path) -> None:
                 "review_note": json.loads(example["review_note"]),
             }
         )
-    assert ask("read", "find my imaginary command", {})["next_requests"]["lookup"]
+    assert ask("read", "find my imaginary command", {})["next_requests"]["search_docs"]
     for command, fields in (
         ("schema show", {"command": "experience record"}),
         ("schema show experience record", {}),

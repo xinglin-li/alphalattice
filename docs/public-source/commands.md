@@ -3738,12 +3738,6 @@ Records an event this client declares about its own work in the activity feed.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
-### lookup
-
-Say in a sentence what you want to do or know: the section of the documentation, the commands, the way out of a refusal or the knowledge nearest to it. It needs no Host or workspace and changes nothing.
-
-- `<sentence>` — What you want to do or to know, in your own words.
-
 ### operation list
 
 Lists every operation with its required and allowed fields, and the request schema.
@@ -3784,6 +3778,12 @@ A command's request schema (each branch of a two-operation command), its answer'
 
 - `--output` — Save the full answer.
 - `<command>` — A command as you run it (`study plan`) or an operation's name (`EXPERIMENT_PLAN`, as `operation list` gives it).
+
+### search docs
+
+Say in a sentence what you want to do or know: the section of the documentation, the commands, the way out of a refusal or the knowledge nearest to it. It needs no Host or workspace and changes nothing.
+
+- `<sentence>` — What you want to do or to know, in your own words.
 
 ### serve
 

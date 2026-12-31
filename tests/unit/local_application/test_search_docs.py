@@ -17,6 +17,7 @@ from alphalattice.foundation.feature_engine.catalog.papers import factor_formula
 from alphalattice.interface.local_application import search_docs
 from alphalattice.interface.local_application.cli import needs
 from alphalattice.interface.local_application.cli_contract import refusal_words
+from alphalattice.interface.local_application.glossary import glossary, word_asked, word_told
 from alphalattice.interface.local_application.tool_shelf import method_uses
 from alphalattice.protocols.plugin_contract import source_reference
 
@@ -28,6 +29,7 @@ WAY_OUT = refusal_words(EXPIRED[1])["next_action"]
 """The installed declarations, read once as the module loads: no case reads a file."""
 ENTRIES, SOURCES, SHIPPED = known_entries(), known_sources(), tuple(factor_formulas())
 METHODS, USED = methods(), method_uses()
+WORDS = [word for group in glossary().groups for word in group.words.values()]
 SOURCE_ROWS = {language: source_reference.source_rows(language) for language in ("en", "zh")}
 SOURCE_FILES = {
     path: (source_reference._PACKAGE / path).read_bytes()
@@ -300,6 +302,53 @@ def test_a_method_is_opened_by_whatever_a_person_calls_it(asked: str) -> None:
 
 
 @pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+def test_a_method_with_no_room_for_all_of_it_keeps_its_formulas() -> None:
+    """The words that say what each symbol is go first, then the library and the checks."""
+    first, *_ = _told("open market-beta", ("command", "study plan"))["found"]
+    held = METHODS["market-beta"].formulas
+    assert first["formulas"] == [{"gives": one.gives.en, "tex": one.tex} for one in held]
+    assert first["needs"] and "checked" not in first
+
+
+@pytest.mark.proves("local_application.a_word_is_explained_where_its_meaning_is_asked")
+@pytest.mark.parametrize(
+    "asked, name, method",
+    [
+        ("what does the Sharpe ratio mean?", "Sharpe", "sharpe-ratio"),
+        ("What is IC", "IC", "rank-correlation"),
+        ("Undetermined", "Undetermined", None),
+        (
+            "\u4e34\u754c\u503c\u662f\u4ec0\u4e48\u610f\u601d\uff1f",
+            "\u4e34\u754c\u503c",
+            "bar-for-tries",
+        ),
+        ("\u4ec0\u4e48\u662f\u59d4\u5458\u4f1a", "\u59d4\u5458\u4f1a", None),
+    ],
+)
+def test_a_word_is_explained_before_what_can_be_done(
+    asked: str, name: str, method: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(library_guides, "references", lambda _name, _question: ())
+    told = _told(asked, ("command", "study plan"))
+    assert told["word"]["name"] == name and told["word"]["means"] and told["word"]["shown_on"]
+    first = told["found"][0]
+    assert first.get("method") == method, "how it is worked out comes next, where it has a method"
+    assert search_docs._bytes(told) <= search_docs.ANSWER_BYTES
+
+
+@pytest.mark.proves("local_application.a_word_is_explained_where_its_meaning_is_asked")
+def test_every_word_is_the_one_a_page_shows_and_opens_its_method() -> None:
+    """Each stands in both languages under one name, and a sentence that only holds one asks for no
+    meaning."""
+    for word in WORDS:
+        for language in ("en", "zh"):
+            told = word_told(word, language)
+            assert told["means"] and word_asked(told["name"]) == (word, word.method is None)
+        assert word.method is None or word.method in METHODS
+    assert word_asked("test momentum on my list") == (None, False)
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
 def test_a_field_of_several_recipes_names_each_with_its_command_and_when() -> None:
     """None is chosen for the asker, and each says which command gives it and when."""
     told = _told("what is low_price", ("command", "study plan"))
@@ -525,7 +574,7 @@ def test_what_a_sentence_names_comes_before_a_page() -> None:
     paged = search_docs.PageSearch(_Paged(3.0), (COST,), ())
     told = _told(f"why {EXPIRED[1]}", EXPIRED, *THREE, pages=paged)
     assert told["found"][0]["refusal"] == EXPIRED[1]
-    asked = section_at("guide/handbook/privacy#what-it-still-asks", "en")
-    (only,) = _told(asked, *THREE, pages=paged)["found"]
-    assert only["address"] == asked and len(only["says"]) > 2 * SAID
-    assert only["rest_by_search"].startswith(f"{asked} from ")
+    network = section_at("guide/handbook/privacy#workspace-network-and-consent", "en")
+    (only,) = _told(network, *THREE, pages=paged)["found"]
+    assert only["address"] == network and len(only["says"]) > 2 * SAID
+    assert only["rest_by_search"].startswith(f"{network} from ")

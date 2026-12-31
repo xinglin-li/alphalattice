@@ -157,7 +157,7 @@ alphalattice experience recall --query "momentum after costs" --limit 5
 审阅完一项已结束的尝试或任务，或审阅完一个目标之后，用 `experience record` 记录经验：假设、方法、结果、教训和结论。
 
 - 教训可以引用它所依据的事实：工作区中某个事件的 `event_id`，或某个工件的 `artifact_id`。经验会在每条教训旁边显示这些事实。未引用任何事实的教训，会标为未引用。
-- `about` 说明经验关于什么。每一项包含一个 `kind` 和一个 `name`，例如 `instrument`、`factor` 或 `filing`。关于已知条目的经验，取其名称的两部分：`trap/best-of-many` 的 `kind` 为 `trap`。`lookup` 会把该条目显示在旁边。- `experience about` 用于更正教训的主题。
+- `about` 说明经验关于什么。每一项包含一个 `kind` 和一个 `name`，例如 `instrument`、`factor` 或 `filing`。关于已知条目的经验，取其名称的两部分：`trap/best-of-many` 的 `kind` 为 `trap`。`search_docs` 会把该条目显示在旁边。- `experience about` 用于更正教训的主题。
 - 回答会列出最多三条关于同一事项的早期教训。
 - 后续目标用 `experience weigh` 记录它对早期教训的发现：是否与后来的某条教训相同（`same`）或实际不同（`apart`），以及该教训本身成立（`holds`）或不成立（`fails`）。
 

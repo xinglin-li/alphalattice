@@ -3,7 +3,7 @@
 apiVersion: v3.2.0
 kind: DataContract
 id: quality_measure
-version: "1"
+version: "2"
 status: active
 schema:
   - name: quality_measure
@@ -95,9 +95,16 @@ schema:
         logicalType: timestamp
         physicalType: TIMESTAMPTZ
         required: true
-        description: When it was measured; of two measures the later stands.
+        description: >-
+          What orders two measures of a company: when it was measured, or a microsecond after the one before it
+          where the computer's clock had not moved on since.
         customProperties:
           - {property: compared, value: false}
+      - name: measured_at
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        required: false
+        description: When it was measured, by the computer's clock; empty in the rows of version 1.
     customProperties:
       - {property: knownFrom, value: observed_at}
       - {property: knownLagSeconds, value: 0}
