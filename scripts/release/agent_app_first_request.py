@@ -25,7 +25,14 @@ VERSION = "2.6.7"
 FIVE = {"look", "compare", "relate", "foretell", "search_docs"}
 QUESTION = "Reply with one short sentence."
 GUIDE = ROOT / "AGENTS.md"
+WHERE_TO_ASK = "What you do not know of AlphaLattice, ask it:"
 TRACE = ROOT / "tests/_support/opencode_mcp_clock.py"
+
+
+def where_to_ask() -> str:
+    """The guide's paragraph that says where to ask, by its first words wherever it stands."""
+    paragraphs = GUIDE.read_text(encoding="utf-8").split("\n\n")
+    return next(one for one in paragraphs if one.startswith(f"**{WHERE_TO_ASK}"))
 
 
 @contextmanager
@@ -201,7 +208,7 @@ def record_opencode(
     assert offset_ms < 0, f"tools/list arrived {offset_ms:.3f} ms after the first agent request"
     names = {tool["function"]["name"] for tool in agent.get("tools", [])}
     assert {f"alphalattice_{name}" for name in FIVE} <= names
-    expected = GUIDE.read_text(encoding="utf-8").split("\n\n", 2)[1]
+    expected = where_to_ask()
     paragraphs = [
         " ".join(message["content"].split())
         for message in agent["messages"]
@@ -261,7 +268,7 @@ def offered_tools(body: dict[str, Any]) -> set[str]:
 
 def check_kit_requests(kit: Path) -> dict[str, list[str]]:
     """Verify the other native apps' first requests recorded for this kit."""
-    guide = " ".join(GUIDE.read_text(encoding="utf-8").split("\n\n", 2)[1].split())
+    guide = " ".join(where_to_ask().split())
     reports = {}
     for route, mcp in (
         ("codex", True),

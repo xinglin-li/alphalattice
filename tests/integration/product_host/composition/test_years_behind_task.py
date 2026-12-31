@@ -9,16 +9,19 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, ClassVar
+from uuid import UUID
 
 import numpy as np
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import waits
+from alphalattice.control.product_host.composition import strategy_judge_task
 from alphalattice.control.product_host.composition import years_behind_task as owner
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.control.product_host.composition.strategy_judge_task import enter_example
 from alphalattice.control.task_control.authored_file import keep
+from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.task_control.strategy_authoring import example
 from alphalattice.control.task_control.strategy_file import STRATEGY
 from alphalattice.control.workspace_runtime.network_access import set_network_access
@@ -31,7 +34,11 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     ProviderFetchError,
 )
 from alphalattice.foundation.market_data_ops.storage.filing_price_store import FilingPriceStore
+from alphalattice.interface.local_application.cli_contract import command
 from alphalattice.interface.local_application.goals import NASDAQ_100
+from alphalattice.interface.local_application.portfolio_research import (
+    PortfolioResearchOperationRequest,
+)
 from alphalattice.investment.portfolio_strategy_lab.application import dated_trial, strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.application.dated_trial import YEARS_NOT_IN
 from alphalattice.kernel.execution import Timers
@@ -106,7 +113,9 @@ class _Years:
         self.host: Any = SimpleNamespace(
             workspace_session=live.session,
             dispatcher=dispatcher,
-            goals=SimpleNamespace(store=SimpleNamespace(first_use=lambda: begun)),
+            goals=SimpleNamespace(
+                store=SimpleNamespace(first_use=lambda: begun), preparation_completed=lambda: True
+            ),
             current_manifest=SimpleNamespace(decision_updates=("the example",)),
             market_source=self,
             judge_task=None,
@@ -409,8 +418,84 @@ def test_a_split_after_the_prices_came_sends_the_years_back_before_the_first_ver
     years.owner.idle()
     waits.wait_until(lambda _: years.owner._ended, timeout=30, what="the owner's end")
     assert ran() == whole
+    # The judge that wanted the years names the Task that reads them; where none does yet, the
+    # first use that brings them. Either way the same command goes on after it.
+    tasks = years.session.task_control_registry.tasks()
+    stopped, read = (tasks[at].task_id for at in (1, 2))
+    stands = years.live.operations.status(stopped)
+    assert str(read) in stands["detail"] and "strategy judge" in stands["detail"]
+    status = {"operation": "STATUS", "task_id": str(read)}
+    assert stands["next_requests"] == {"read": status, "wait": status | {"wait_seconds": 20}}
+    monkeypatch.setattr(owner.YearsBehindCommand, "task", lambda _: None)
+    none = years.live.operations.status(stopped)
+    assert "first-use prepare" in none["next_commands"]["first_use"]
+    assert none["next_action"] != stands["next_action"] and "strategy judge" in none["detail"]
     assert len(began) == 2 and began[1] > began[0]
     log, held = ledger()  # and only its first verdict waits so
     assert not judged_before(log, held, example().hash)
     fail(log, held, trial, FileFault.OVER_TIME, actor=("host", "test"))
     assert judged_before(log, held, example().hash)
+
+
+@pytest.mark.proves("composition.a_judgement_is_told_what_brings_its_years")
+def test_a_judgement_without_its_years_is_told_what_brings_them_or_that_nothing_will(
+    years: _Years, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One rule tells it and begins the reading: a Task, a yes or a first use that can bring the
+    years is named, else that nothing here will, and the same command is offered no more."""
+    asked = SimpleNamespace(
+        first_use_list=NASDAQ_100, scope="", target_date=FILED_ON, objective="Show me."
+    )
+    first = SimpleNamespace(goal_id=UUID(int=7), state="OPEN", declaration=asked)
+    ended = SimpleNamespace(state="ABANDONED", declaration=asked)
+    large = SimpleNamespace(state="OPEN", declaration=SimpleNamespace(first_use_list="large"))
+    begun: list[object] = []
+    years.host.dispatcher.submit = begun.append
+    gave_way, no_yes = ("BLOCKED", owner.GAVE_WAY), ("BLOCKED", owner.NOT_PERMITTED)
+    for comes, task, of, stands, offers in (
+        ("read", ("RUNNING", None), first, "portfolio", {"read", "wait"}),
+        ("read", gave_way, first, "portfolio", {"read", "wait"}),
+        ("read", ("RECOVERY_REQUIRED", "a fault"), first, "portfolio", {"read", "wait"}),
+        ("held", no_yes, first, "portfolio, network off", {"network", "read"}),
+        ("begins", None, first, "portfolio", {"tasks"}),
+        ("first_use", None, first, "prepared", {"tasks", "first_use"}),
+        ("first_use", None, None, "", {"tasks", "first_use"}),
+        ("never", None, None, "prepared", {"workspace", "first_use_apart"}),
+        ("never", None, large, "portfolio", {"workspace", "first_use_apart"}),  # the S&P 500
+        ("never", None, ended, "prepared", {"workspace", "first_use_apart"}),
+        ("never", ("CANCELLED", None), first, "portfolio", {"workspace", "first_use_apart"}),
+        ("never", ("BLOCKED", "a fault"), first, "portfolio", {"workspace", "first_use_apart"}),
+    ):
+        read = task and SimpleNamespace(
+            task_id=UUID(int=9), lifecycle=TaskLifecycle(task[0]), failure_code=task[1]
+        )
+        store = SimpleNamespace(first_use=lambda of=of: of)
+        years.host.goals = SimpleNamespace(
+            store=store, preparation_completed=lambda stands=stands: bool(stands)
+        )
+        years.host.current_manifest = SimpleNamespace(decision_updates="portfolio" in stands)
+        yes = "network off" not in stands
+        monkeypatch.setattr(owner.YearsBehindCommand, "permitted", lambda _, yes=yes: yes)
+        monkeypatch.setattr(owner.YearsBehindCommand, "task", lambda _, read=read: read)
+        way, case = years.owner.way_on(), (comes, task, stands)
+        begun.clear()
+        if task is None:
+            years.owner.go_on(None)
+        assert (years.owner.comes(), bool(begun)) == (comes, comes == "begins"), case
+        assert way["next_requests"].keys() | way.get("next_commands", {}).keys() == offers, case
+        assert all(command(asks) for asks in way["next_requests"].values()), case
+        assert ("same command again" in way["detail"]) is (comes != "never"), case
+
+    def lacks(*_: object, **__: object) -> None:
+        raise DataError("prices of 3 companies are still to come in", code=YEARS_NOT_IN)
+
+    # A file on names of the Nasdaq-100 reads the same years before it is entered.
+    monkeypatch.setattr(strategy_judge_task, "checked_file", lambda *_: example())
+    monkeypatch.setattr(strategy_judge_task, "checked_entry", lacks)
+    entry = {"strategy_idea": "Hold them.", "strategy_label": "mine", "strategy_chance": 0.5}
+    request = PortfolioResearchOperationRequest(
+        operation="STRATEGY_JUDGE", strategy_file="mine", **entry
+    )
+    answer = years.live.operations.execute(request, caller="INSTALLED_AGENT")
+    way = years.live.operations.years_behind.way_on()
+    assert answer["failure_code"] == YEARS_NOT_IN and way.items() <= answer.items()

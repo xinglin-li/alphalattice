@@ -258,8 +258,8 @@
  "strategy_judge.no_past_scores": {"detail": "The file asks for a model's scores, which no past day holds.", "next_action": "WORK_FROM_FACTORS_RANKS_AND_RETURNS"},
  "strategy_judge.history_too_short": {"detail": "The workspace holds too little history to judge a file.", "next_action": "FETCH_MORE_HISTORY"},
  "strategy_judge.list_cannot_be_held": {"detail": "The list itself cannot be held over this span, so nothing can be judged beside it.", "next_action": "REPAIR_THE_LISTS_PRICES"},
- "strategy_judge.reference_not_in_yet": {"detail": "The earlier SPY reference prices have not arrived yet. The judgement can continue once they are available.", "next_action": "WAIT_FOR_THE_PREPARATION"},
- "strategy_judge.years_not_in_yet": {"detail": "The prices of the earlier years are still being read, so nothing can be judged on them yet.", "next_action": "WAIT_FOR_THE_PREPARATION"},
+ "strategy_judge.reference_not_in_yet": {"message_id": "strategy_judge.reference_not_in_yet.detail", "detail": "strategy_judge.reference_not_in_yet.detail", "next_action": "READ_WHAT_BRINGS_THE_YEARS_IN", "next_requests": {"tasks": {"operation": "TASKS"}}},
+ "strategy_judge.years_not_in_yet": {"message_id": "strategy_judge.years_not_in_yet.detail", "detail": "strategy_judge.years_not_in_yet.detail", "next_action": "READ_WHAT_BRINGS_THE_YEARS_IN", "next_requests": {"tasks": {"operation": "TASKS"}}},
  "strategy_judge.too_few_prices": {"detail": "Too many of the list's companies have no price in one of its years, so it is not judged.", "next_action": "JUDGE_THE_FILE_ON_ANOTHER_LIST"},
  "strategy_judge.learns_without_sectors": {"detail": "A file that learns reads ranks inside sectors, and the sectors of this list's earlier days are not known.", "next_action": "WORK_FROM_FACTORS_RANKS_AND_RETURNS"},
  "reported_figures.gave_way": {"detail": "Other work is running; the companies' reports are read on after it.", "next_action": "NONE"},
@@ -1665,6 +1665,8 @@
   "detail": "Only a terminal can do this: {why}. Give the person the line in `next_command` to run there.",
   "next_action": "GIVE_THE_PERSON_THE_LINE"
  },
+ "local_client.workspace_one_of_two": {"message_id": "local_client.workspace_one_of_two.detail", "detail": "This change names no workspace, and it could mean either of two, so nothing was sent: this server started {served}, and the project's own is {recorded}. Send the line that binds this session to the one you mean, then send the change again; or name the workspace on the call.", "next_action": "BIND_THE_WORKSPACE_YOU_MEAN"},
+ "local_client.workspace_replaced": {"message_id": "local_client.workspace_replaced.detail", "detail": "This change names no workspace, and the folder this server started, {served}, no longer holds the workspace it held then, so nothing was sent. The project's own is {recorded}. Send the line that binds this session to the one you mean, then send the change again; or name the workspace on the call.", "next_action": "BIND_THE_WORKSPACE_YOU_MEAN"},
  "local_client.workspace_outside_project": {
   "message_id": "local_client.workspace_outside_project.detail",
   "detail": "The workspace named is not a folder inside {project}, the folder the agent opened, so this server starts no Host for it. Name a workspace inside that folder, such as workspaces/my-research.",

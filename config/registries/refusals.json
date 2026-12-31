@@ -10799,6 +10799,9 @@
 "owner": "local_client",
 "category": "NOT_FOUND"
 },
+"local_client.workspace_binding_unverified": {"owner": "local_client", "category": "FAILED_PRECONDITION", "classification_note": "The session's binding could not be read, or belongs to another project, so the workspace it means is not known."},
+"local_client.workspace_one_of_two": {"owner": "local_client", "category": "FAILED_PRECONDITION", "classification_note": "A change named no workspace, and the one this server served is not the one the project records."},
+"local_client.workspace_replaced": {"owner": "local_client", "category": "FAILED_PRECONDITION", "classification_note": "A change named no workspace, and the folder this server served holds another workspace by now."},
 "local_client.workspace_unbound": {
 "owner": "local_client",
 "category": "FAILED_PRECONDITION"

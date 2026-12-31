@@ -5,6 +5,8 @@ Use each command with the `alphalattice` prefix. The
 [CLI guide](cli.md) covers common options and saved answers. Run the command
 with `--help` for argument types and limits.
 
+No command here places a trade: the positions they give are research.
+
 Example answers show selected fields from one offline workspace with synthetic inputs.
 
 ## Find a command

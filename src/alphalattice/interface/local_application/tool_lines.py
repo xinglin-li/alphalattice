@@ -260,8 +260,9 @@ def _written_so(field: Field, value: Any) -> Any:
 
 
 def only_terminal(name: str, fields: Mapping[str, Any]) -> str | None:
-    """Why no call may do this, or None: the command holds a terminal, a field names a file of the
-    caller's, or the wait is longer than an app gives a call."""
+    """Why no call may do this, or None: the command holds a terminal, or a field names a file of
+    the caller's. A wait longer than an app gives a call ends with the call, which has started its
+    work and answers with its Task and the wait that goes on."""
     if name in TERMINAL:
         return TERMINAL[name]
     own = command_of(name)
@@ -275,8 +276,6 @@ def only_terminal(name: str, fields: Mapping[str, Any]) -> str | None:
         return f"{', '.join(held)} is the command line's own"
     if not str(fields.get("saved_answer", ANSWERS_AT)).startswith(ANSWERS_AT):
         return STAYS["saved_answer"]
-    if (wait := wait_asked(fields)) is not None and wait > WAIT_SECONDS:
-        return f"a call waits {WAIT_SECONDS} seconds at most"
     return None
 
 
@@ -424,12 +423,16 @@ class Door(NamedTuple):
     a `run`, which the app asks the person about."""
     goal: str | None = None
     """The goal the answered call named: a printed line says it again, and a bare request cannot."""
+    bound: bool = True
+    """Whether the session is bound to `default`; else it is what an unbound call falls back on,
+    which may be another by the time a wait goes on."""
 
-    def named(self, said: str | None) -> dict[str, str]:
+    def named(self, said: str | None, *, waits: bool = False) -> dict[str, str]:
         """The workspace a call names: the line's own, or this answer's, where a call without one
-        would go elsewhere."""
+        would go elsewhere, or where it `waits` on and no binding keeps it there."""
         at = self.acting if said is None else Path(said)
-        if at is None or (self.default and at.resolve() == self.default.resolve()):
+        falls = self.default if self.bound or not waits else None
+        if at is None or (falls and at.resolve() == falls.resolve()):
             return {}
         return {"workspace": str(at)}
 
@@ -783,7 +786,7 @@ def as_call(line: str, door: Door) -> dict[str, Any] | None:
     if fields is None:
         return None
     wait = wait_asked(fields)
-    return _call(name, fields, door) if wait is None or 0 < wait <= WAIT_SECONDS else None
+    return _call(name, fields, door) if wait is None or wait > 0 else None
 
 
 def names() -> set[str]:
@@ -856,7 +859,7 @@ def _placed(offer: Mapping[str, Any], door: Door) -> dict[str, Any]:
     if tool["name"] not in GOES_WHERE_NAMED:
         return {**offer}
     given = {**tool["arguments"]}
-    given |= door.named(given.pop("workspace", None))
+    given |= door.named(given.pop("workspace", None), waits=tool["name"] == "wait_task")
     return {**offer, "mcp_tool": {**tool, "arguments": given}}
 
 
@@ -879,25 +882,27 @@ def _call(name: str, given: Mapping[str, Any], door: Door) -> dict[str, Any]:
         else:
             fields[key] = value
     table = command_table()
-    workspace = door.named(fields.pop("workspace", None))
+    of = fields.pop("workspace", None)
+    workspace, waits_at = door.named(of), door.named(of, waits=True)
     asked = {field.partition(".")[0] for field in to_give}
     own_tool = None if workspace else _listed(name, {*fields, *asked}, table)
     said = SEVERAL.get(name)
     # What a step leaves unsaid, a place to fill too, is its goal's: the line must name that goal.
     unsaid = {key for key in given if said and said.get(key) == ""} - {"max_wait"}
     goes_on = to_give.keys() <= unsaid and (not unsaid or "goal" in fields)
-    bound = wait_asked(fields) or WAIT_SECONDS  # the wait its line asks for is `wait_task`'s own
+    # The wait its line asks for is `wait_task`'s own, for as long as an app gives a call.
+    bound = min(wait_asked(fields) or WAIT_SECONDS, WAIT_SECONDS)
     if said and goes_on and fields.keys() <= said.keys() and (door.unasked or name == _WAITS):
         to_give = {}
         step = {said[field]: str(value) for field, value in fields.items() if said[field]}
         tool = "wait_task"
         said_so = {"command": name, **step}
-        arguments = {"step": said_so, "deadline_seconds": bound, **workspace}
+        arguments = {"step": said_so, "deadline_seconds": bound, **waits_at}
     elif (
         name == "activity wait" and "task_id" in fields and fields.keys() <= {"task_id", "max_wait"}
     ):
         tool = "wait_task"
-        arguments = {"task_id": fields["task_id"], "deadline_seconds": bound, **workspace}
+        arguments = {"task_id": fields["task_id"], "deadline_seconds": bound, **waits_at}
     elif own_tool:
         tool, arguments = own_tool, {**fields}
     else:

@@ -683,6 +683,7 @@ def test_executor_creation_and_process_start_refusals_publish_nothing(tmp_path: 
 
     import psutil
 
+    from alphalattice.control.task_control import child
     from alphalattice.control.task_control.child import ChildStartFailed
     from alphalattice.foundation.causal_outcomes.execution import publication as owner
 
@@ -754,6 +755,8 @@ def test_executor_creation_and_process_start_refusals_publish_nothing(tmp_path: 
     with (
         patch("multiprocessing.get_context", return_value=spawn) as get_context,
         patch.object(spawn.Process, "start", new=start_then_refuse_second),
+        # The started worker still loads when the refusal comes: how fast it does is not the case.
+        patch.object(child, "CALL_CLOSE_SECONDS", 60.0),
         pytest.raises(ChildStartFailed, match=r"^task_control\.child_start_failed$") as raised,
     ):
         publish()

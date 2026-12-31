@@ -20,7 +20,7 @@ from itertools import count
 from operator import attrgetter, itemgetter
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, Protocol, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, NamedTuple, Protocol, Self
 from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
@@ -314,6 +314,14 @@ class _Sets(Protocol):
     ) -> dict[str, Any]: ...
 
 
+class _Years(Protocol):
+    """The owner of the years behind a first use."""
+
+    def way_on(self) -> dict[str, Any]:
+        """What a judgement that lacks them is told."""
+        ...
+
+
 class _Operations(_Host, Protocol):
     """What the route reads of the Host's operations, which bind this module's owner."""
 
@@ -321,6 +329,8 @@ class _Operations(_Host, Protocol):
     def judge_task(self) -> StrategyJudgeCommand: ...
     @property
     def set_task(self) -> _Sets: ...
+    @property
+    def years_behind(self) -> _Years: ...
     @property
     def goals(self) -> GoalApplication: ...
 
@@ -359,6 +369,8 @@ class StrategyJudgeCommand:
         attrgetter("summary"),
         "strategy_judge.stopped",
     )
+    waits_for_years: ClassVar[frozenset[str]] = frozenset({YEARS_NOT_IN, REFERENCE_NOT_IN})
+    """The stops that prices of the list's earlier years end."""
 
     def __init__(self, host: _Host, entered: Mapping[str, str] | None = None) -> None:
         """Bind the workspace, and the try and file a request entered."""
@@ -508,7 +520,7 @@ class StrategyJudgeCommand:
                 if running.tables and _passed(judge, scorecard, file_result(log, trial)):
                     _tables().keep_for_good(running.tables)
         except DataError as error:
-            if error.failure.code in (YEARS_NOT_IN, REFERENCE_NOT_IN):
+            if error.failure.code in self.waits_for_years:
                 shutil.rmtree(folder)  # it asked nothing: it reads another moment, once they are in
             raise
         except StrategyRefused as error:
@@ -915,6 +927,8 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         code = public_failure(error, "strategy_judge.refused")
         if code == "strategy_judge.search_overrun_reason_required":
             return refused(code) | {"detail": worded(code)}
+        if code in operations.judge_task.waits_for_years:  # its own list reads them to be entered
+            return refused(code) | operations.years_behind.way_on()
         return refused(code) | {"detail": error.failure.message}
 
 

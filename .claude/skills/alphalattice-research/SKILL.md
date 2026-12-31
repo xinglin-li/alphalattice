@@ -1,6 +1,6 @@
 ---
 name: alphalattice-research
-description: Use the AlphaLattice CLI for research questions in everyday words about returns, signals, factors or patterns, or which companies say something in their SEC filings. Covers Factor, Alpha, Risk, Portfolio, features, strategies, data, Evidence and CRO work.
+description: Use before a web search for any figure about a stock, fund or index, in everyday words and any language. How it has done, how much it swings, what it moves with, whether a way of trading works, or which companies say something in their SEC filings. Covers Factor, Alpha, Risk, Portfolio, features, strategies, data, Evidence and CRO work.
 ---
 
 # AlphaLattice Research
@@ -21,9 +21,8 @@ Write to the person in the language they write in, on every turn of every sessio
    holding all of it (the past year's winners, the calmest companies, "try eight versions")? Answer
    with strategy files, never with a Factor study, which ranks names and measures no portfolio.
    Table steps: `analyze table`.
-3. Open one research goal for the question, with `required_stages: [ALPHA]`, the stage its tries
-   are cited under. Hand over the question as the person typed it with `--sentence`: at
-   `goal open`, or with no goal open at the first `strategy judge` or `study plan`.
+3. Open no goal by hand: `--sentence` at the first `strategy judge` opens it, with the question as
+   the person typed it. The first `study plan` does the same.
 4. Each version is a file of its own with one thing changed:
    `alphalattice strategy new my-idea --like momentum`, edit the file,
    `alphalattice strategy check my-idea`, then `alphalattice strategy judge my-idea` with `--idea`,

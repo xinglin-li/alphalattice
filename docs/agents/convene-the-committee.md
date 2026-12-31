@@ -50,9 +50,10 @@ negative on a below-line holding reaches the report's appendix in the CRO's word
 ## What a committee message names, and one that is refused
 
 Messages name holdings, points, components, messages and facts by their floor alias listed in
-`aliases` and type no other digit; a member's role is never a target, so answer its message by M
-alias. A stance may give a holding its own position (H5: OBJECT) beside the agenda points; a
-holding's objection leads the report as a suggestion.
+`aliases`. In a STANCE or a REPLY another figure may stand where the packet or an accepted finding
+holds it, with its reference; no other message types a digit outside an alias. A member's role is
+never a target, so answer its message by M alias. A stance may give a holding its own position (H5:
+OBJECT) beside the agenda points; a holding's objection leads the report as a suggestion.
 
 A refused message names the rule it broke and the aliases it may use, and where only its shape or a
 typed name is wrong, offers the same message corrected: send that as it stands. The research Skill's

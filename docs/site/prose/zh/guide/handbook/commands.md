@@ -5,6 +5,8 @@
 
 每条命令前加 `alphalattice`。通用选项和保存回答的方法见[使用命令行](cli.md)，参数的类型和范围用 `--help` 查看。示例取自一个使用合成数据的离线工作区。
 
+这里的命令都不会下单，给出的持仓只是研究结果。
+
 ## 按用途查找 {#find-a-command}
 
 - 查看、查询和导出市场数据 — [data show](#data-show) → [data ask](#data-ask) → [data take](#data-take)

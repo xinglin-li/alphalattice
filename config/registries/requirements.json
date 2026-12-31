@@ -1180,6 +1180,13 @@
       "layer": "integration",
       "seconds": 10
     },
+    "composition.a_judgement_is_told_what_brings_its_years": {
+      "description": "If a judgement that lacks its earlier years were sent to prepare a prepared workspace, or to wait on what cannot begin, the same command would stop again without end.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The rule reads a live Host's workspace, its Tasks and the answer of its own judge route."
+    },
     "composition.a_loose_file_is_a_work_of_its_own": {
       "description": "If a file judged for no goal were not found again by its id, or its report left out what its scorecard says, what a person asked in one command would be lost.",
       "lower_layer": "The file is entered by the running Host, and the words rest on the scorecard its judgement kept.",
@@ -5831,6 +5838,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The offer is the CLI entry's printed command, parsed and run again through the command parser; the Host is a stub, so no process or socket runs."
+    },
+    "local_application.a_change_goes_where_only_one_workspace_can_be_meant": {
+      "description": "If a change that names no workspace took the first one at hand, not the only one its binding, server and project can mean by manifest id, it would be written into research that was not meant.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "It reads real manifests, records and bindings through the command line's own packaged tables, which no unit test may open."
     },
     "local_application.a_coded_answer_matches_an_open_host_question": {
       "description": "A relayed coded answer is admitted only against an open question the Host issued for its goal and session, or the committee question of that session's completed first use; else refused by name.",

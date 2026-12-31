@@ -206,7 +206,7 @@ def test_a_lines_values_are_what_its_request_has(line: str, sent: dict[str, Any]
 )
 def test_a_wait_keeps_the_bound_its_line_has(line: str) -> None:
     """A shorter one is the call's, where the tool's deadline is the wait itself or beside it; one
-    longer than an app gives a call stays the terminal's."""
+    longer than an app gives a call is that call, for as long as it is given."""
 
     def bounds(said: str) -> tuple[float, float] | None:
         call = as_call(f"alphalattice {line}{said}", Door())
@@ -220,7 +220,23 @@ def test_a_wait_keeps_the_bound_its_line_has(line: str) -> None:
     assert bounds("") == (most, most)
     assert bounds(" --max-wait 60") in ((60, 60), (60, most))
     assert bounds(f" --max-wait {most}") == (most, most)
-    assert bounds(" --max-wait 3000") is None
+    assert bounds(" --max-wait 3000") in ((most, most), (3000, most))
+
+
+@pytest.mark.proves("local_application.a_next_step_is_the_call_that_takes_it")
+@pytest.mark.parametrize("bound", [True, False])
+def test_a_wait_names_its_workspace_where_no_binding_keeps_it(bound: bool) -> None:
+    """An unbound call falls back on a workspace that may be another when its wait goes on, so the
+    wait says which; a read beside it goes where the next call does."""
+    here = Path("/work")
+    line = f"alphalattice --workspace {here.as_posix()} "
+    door = Door(here, here, bound=bound)
+    wait = as_call(f"{line}activity wait --task 1f0c", door)
+    read = as_call(f"{line}task show 1f0c", door)
+    assert wait is not None and read is not None
+    named = wait["mcp_tool"]["arguments"].get("workspace")
+    assert named == (None if bound else str(here))
+    assert "workspace" not in read["mcp_tool"]["arguments"]
 
 
 @pytest.mark.proves("local_application.a_next_step_is_the_call_that_takes_it")

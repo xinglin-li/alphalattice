@@ -195,9 +195,14 @@ def test_a_part_handed_to_a_lone_agent_is_its_own_to_do(body: dict, says: str | 
 
 @pytest.mark.proves("local_application.a_lone_agent_does_every_members_part")
 def test_an_apps_reader_is_started_by_the_call_its_file_declares() -> None:
-    """An app with helpers starts one by its own call; an app without has none to offer."""
+    """An app with helpers starts one by its own call, beside which no advice on running and
+    waiting stands, since no shell runs it; an app without has none to offer."""
     for host, app in AGENT_HOSTS.items():
         call = review_evidence.analyst_dispatch_invocation(host)
+        for line, advised in ((call, False), ("alphalattice review continue", True)):
+            answer = {"next_command": line}
+            goals.launched(answer, host)
+            assert ("next_command_launch" in answer) is advised, (host, line)
         assert (call is None) is one_agent(host) is (app.start_member is None)
         assert call is None or "alphalattice_evidence_analyst" in call
 

@@ -292,6 +292,28 @@ def test_a_refusal_leads_by_its_code_and_else_has_the_place_of_its_words(
     assert [one["family"] for one in found if "family" in one] == ["study"]
 
 
+@pytest.mark.proves("local_application.a_refusal_is_asked_by_its_code_or_its_words")
+@pytest.mark.parametrize(
+    ("code", "onward"),
+    [
+        pytest.param("local_client.workspace_unbound", (), id="the-command-lines-own"),
+        pytest.param("local_client.usage_invalid", (), id="another-of-its-own"),
+        pytest.param("workspace_context.writer_busy", ("activity", "tasks"), id="the-hosts"),
+        pytest.param(
+            "local_client.review_answers_missing:pkg-one", ("last_review",), id="with-its-subject"
+        ),
+    ],
+)
+def test_a_code_is_answered_by_whoever_raises_it(code: str, onward: tuple[str, ...]) -> None:
+    """The command line's own refusals are known by their codes, as the Host's are, and the
+    requests a refusal goes on with come as the commands that send them."""
+    first = _told(code, ("command", "study run"))["found"][0]
+    assert first["refusal"] == code and first["says"] and first["way_out"], first
+    ways, subject = first.get("next_commands", {}), code.partition(":")[2]
+    assert tuple(ways) == onward
+    assert all("alphalattice" in line and subject in line for line in ways.values())
+
+
 @pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
 def test_one_entry_of_knowledge_stands_beside_the_commands() -> None:
     """The nearest entry comes whole, in the sentence's language, with the next two by name, and

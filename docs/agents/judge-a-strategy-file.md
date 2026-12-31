@@ -6,9 +6,9 @@
 all of it (the past year's winners, the calmest companies, "try eight versions")? Answer with
 strategy files, never with a Factor study, which ranks names and measures no portfolio.
 
-Open one research goal for the question, with `required_stages: [ALPHA]`, the stage its tries are
-cited under. Hand over the question as the person typed it with `--sentence`: at `goal open`, or
-with no goal open at the first `strategy judge` or `study plan`.
+Open no goal by hand: `--sentence` at the first `strategy judge` opens it, with the question as the
+person typed it, and the tries are kept under that goal. A goal you do write is a file; its
+`required_stages` stand under `research`.
 
 Each version is a file of its own with one thing changed:
 `alphalattice strategy new my-idea --like momentum`, edit the file,

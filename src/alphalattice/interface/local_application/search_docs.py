@@ -40,8 +40,9 @@ from alphalattice.capabilities.knowledge.methods import Method, method_told, met
 from alphalattice.capabilities.knowledge.shapes import shapes, shelf
 from alphalattice.interface.local_application import tool_lines
 from alphalattice.interface.local_application.cli_contract import (
+    command,
     command_table,
-    refusal_words,
+    refusal_told,
 )
 from alphalattice.interface.local_application.cli_profile import ROOT_COMMANDS, registered_commands
 from alphalattice.interface.local_application.command_cards import with_a_call
@@ -86,7 +87,11 @@ LESSONS: Final = 2
 LESSON_SECONDS: Final = 5.0
 """How long a Host that serves has to tell its lessons; the rest of the answer never needs it."""
 _ROUTE: Final = re.compile(r"`alphalattice ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?")
-_CODE: Final = re.compile(r"\b(?:[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*|[A-Z]+(?:_[A-Z]+)+)\b")
+_CODE: Final = re.compile(
+    r"\b(?:[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*(?::[A-Za-z0-9_.:/\\-]*[A-Za-z0-9_])?"
+    r"|[A-Z]+(?:_[A-Z]+)+)\b"
+)
+"""A refusal's code, with what it names after its colon."""
 _ENTRY: Final = re.compile(r"[a-z0-9_]+(?:/[a-z0-9-]+)?")
 """A whole word that may be an entry's id or a factor's own name."""
 _METHOD: Final = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)+")
@@ -540,8 +545,8 @@ def _is_task(sentence: str) -> bool:
 
 def _refusals_said(sentence: str, held: Search) -> list[str]:
     """Each refusal the sentence holds by its whole code, or by a sentence it alone prints."""
-    said, words = _spoken(sentence), runtime_json(REFUSAL_WORDS_RESOURCE)
-    codes = [code for code in _CODE.findall(sentence) if code in words]
+    said = _spoken(sentence)
+    codes = [code for code in _CODE.findall(sentence) if refusal_told(code)]
     codes += [code for own, code in held.refusals.items() if own in said]
     return list(dict.fromkeys(codes))
 
@@ -562,13 +567,12 @@ def ranked(sentence: str, held: Search) -> list[Target]:
     be done, the command nearest to it comes before what is known of it (`BESIDE`)."""
     if (opened := pages.named(sentence)) is not None:
         return [("page", opened)]
-    words = runtime_json(REFUSAL_WORDS_RESOURCE)
     begins, within, refused = _commands_named(sentence, held.commands)
     held_codes = _refusals_said(sentence, held)
     order: dict[Target, None] = {("refusal", code): None for code in held_codes[:1]}
     order |= {("command", whole_of(name)): None for name in begins}
     order |= dict.fromkeys(("source", name) for name in named_sources(sentence))
-    asked = " ".join([sentence, *(words[code]["detail"] for code in held_codes[:1])])
+    asked = " ".join([sentence, *(refusal_told(code)["detail"] for code in held_codes[:1])])
     named = _entries_named(_ENTRY.findall(sentence))
     order |= {("knowledge", name): None for name in named if name in known_entries()}
     typed = [name for by in _fields_named(sentence).values() for name, _ in by]
@@ -720,8 +724,14 @@ def _entry(
         )
         return {"not_offered": name, "why": row["limit"]}
     if kind == "refusal":
-        words = refusal_words(name)
-        return {"refusal": name, "says": words["detail"], "way_out": words["next_action"]}
+        words = refusal_told(name)
+        ways = {way: command(asks) for way, asks in words.get("next_requests", {}).items()}
+        return {
+            "refusal": name,
+            "says": words["detail"],
+            "way_out": words["next_action"],
+            **({"next_commands": ways} if ways else {}),
+        }
     if kind == "source":
         return source_rows(language)[name]
     if kind == "knowledge":

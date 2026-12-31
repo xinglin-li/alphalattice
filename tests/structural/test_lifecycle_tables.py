@@ -78,6 +78,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): "the stops of the years behind that nothing takes up again, once a pause was told apart",
     (
         "control/product_host/composition/years_behind_task.py",
+        "_GOES_ON",
+        "QUEUED,RECOVERY_REQUIRED,RUNNING,SUCCEEDED",
+    ): "a stopped judgement waits on the Task that brings its years, has just brought them or is "
+    "taken up again; a paused one is told apart, and one that was ended brings none",
+    (
+        "control/product_host/composition/years_behind_task.py",
         "YearsBehind._judged",
         "BLOCKED,CANCELLED",
     ): "the stops of the example's judge that are the person's to take up, once a judge that waits "

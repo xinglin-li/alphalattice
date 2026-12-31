@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import sysconfig
+from collections.abc import Callable
 from contextlib import asynccontextmanager, contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from dataclasses import fields, replace
@@ -20,7 +21,7 @@ from pathlib import Path
 from threading import Event
 from time import monotonic
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Final
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
@@ -61,6 +62,7 @@ from alphalattice.interface.local_application.answer_heads import PRINT_BYTES
 from alphalattice.interface.local_application.cli_contract import (
     BUNDLE_WORKSPACE,
     DELIVERY_LOST,
+    READ_OPERATIONS,
     REQUEST_PROVENANCE,
     RequestProvenance,
     worded,
@@ -91,8 +93,11 @@ from alphalattice.interface.local_application.mcp_stdio import (
 )
 from alphalattice.interface.local_application.native_bridge import (
     BINDING_NAME,
+    PROJECT_BINDING_FOLDER,
     NativeResearchBinding,
 )
+from alphalattice.interface.local_application.native_setup import bind_session, declare_project
+from alphalattice.interface.local_application.native_usage import native_configuration
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
@@ -366,6 +371,13 @@ async def _task_controls(wire, live, monkeypatch, reconnect):
             async with asyncio.timeout(3):
                 waited = await wire.tool("wait_task", **task, deadline_seconds=3)
             assert waited["task_id"] == task["task_id"] and waited["lifecycle"] == "QUEUED"
+            # Its call ended first: the same Task's wait is offered, and starts nothing.
+            assert waited["workspace"] == str(live.workspace)
+            onward = waited["next_requests"]["wait"]["mcp_tool"]
+            assert onward["name"] == "wait_task" and task.items() <= onward["arguments"].items()
+            admitted = len(registry.tasks())
+            again = await wire.tool("wait_task", **{**onward["arguments"], "deadline_seconds": 3})
+            assert again["task_id"] == task["task_id"] and len(registry.tasks()) == admitted
 
             queued_wait.clear()
             await follow(task, 100, _meta={"progressToken": "portfolio"})
@@ -1276,7 +1288,19 @@ def test_a_committee_member_speaks_and_reads_its_floor_through_the_tools(live, t
             )
             taken = spoken["result"]["structuredContent"]
             assert taken["status"] == "COMMITTEE_MESSAGE_ACCEPTED", taken
-            said = await wire.tool("committee_submit", **member, committee_message=stance)
+            # A stance sent with an outcome is offered back without it, as the call that passes.
+            decided = {**stance, "outcome": "REJECT"}
+            fields = {**member, "committee_message": decided}
+            for name, arguments in (
+                ("committee_submit", fields),
+                ("run", {"command": "committee submit", "fields": fields}),
+            ):
+                spoken = await wire.call("tools/call", name=name, arguments=arguments)
+                refused = spoken["result"]["structuredContent"]
+                assert refused["failure_code"].endswith(":SHAPE"), refused
+                assert "next_templates" not in refused["detail"] and "file" not in refused["detail"]
+            offered = refused["next_requests"]["corrected"]["mcp_tool"]
+            said = await wire.tool(offered["name"], **offered["arguments"])
             assert said["status"] == "COMMITTEE_MESSAGE_ACCEPTED", said
             again = await wire.tool("committee_submit", **member, committee_message=stance)
             assert again["message_id"] == said["message_id"]  # a resent keyed turn is one turn
@@ -1939,6 +1963,185 @@ def test_reflection_tools_read_terminal_questions_without_starting_work(
     record_property("reflection_wire", json.dumps({"host": vendor, "fixtures": fixtures}))
 
 
+_STANCE: Final = {
+    "update_task_id": str(uuid4()),
+    "committee_role": "PM",
+    "committee_key": "a" * 32,
+    "committee_message": {"kind": "STANCE", "text": "The book stands."},
+}
+_TWO: Final = "local_client.workspace_one_of_two"
+_REPLACED: Final = "local_client.workspace_replaced"
+_UNVERIFIED: Final = "local_client.workspace_binding_unverified:native_bridge."
+
+
+@pytest.mark.proves("local_application.a_change_goes_where_only_one_workspace_can_be_meant")
+@pytest.mark.parametrize(
+    ("served", "recorded", "binding", "read", "change"),
+    [
+        pytest.param("", "", "", "local_client.workspace_unbound", "same", id="nothing-stands"),
+        pytest.param("a", "", "", "served", "served", id="served"),
+        pytest.param("new", "", "", "served", "served", id="served-a-new-folder"),
+        pytest.param("", "a", "", "recorded", "recorded", id="recorded"),
+        pytest.param("", "=a", "", "recorded", "recorded", id="the-one-that-stands"),
+        pytest.param("a", "=b", "", "served", "served", id="served-beside-another"),
+        pytest.param("a", "a", "", "served", "served", id="both-one-workspace"),
+        pytest.param("a", "b", "", "served", _TWO, id="two-workspaces"),
+        pytest.param("new", "b", "", "served", _TWO, id="a-new-folder-and-another"),
+        pytest.param("a>b", "", "", "served", _REPLACED, id="the-served-folder-replaced"),
+        pytest.param("a>b", "b", "", "served", _REPLACED, id="replaced-by-the-recorded-one"),
+        pytest.param("a>", "a", "", "served", _REPLACED, id="the-served-folder-emptied"),
+        pytest.param(
+            *("a", "unreadable", "", "served"),
+            "local_client.research_workspace_record_unreadable",
+            id="an-unreadable-record",
+        ),
+        pytest.param(
+            *("a", "a", "unreadable", "served", f"{_UNVERIFIED}binding_invalid"),
+            id="an-unreadable-binding",
+        ),
+        pytest.param(
+            *("a", "a", "another project's", "served", f"{_UNVERIFIED}project_mismatch"),
+            id="another-projects-binding",
+        ),
+        pytest.param("a", "a", "own", "bound", "bound", id="bound"),
+        pytest.param("a", "a", "the caller's", "served", "bound", id="bound-by-its-own-thread"),
+    ],
+)
+def test_a_change_that_names_no_workspace_goes_where_only_one_can_be_meant(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    served: str,
+    recorded: str,
+    binding: str,
+    read: str,
+    change: str,
+) -> None:
+    """A read falls back on the workspace this server served, then on the project's. A change does
+    only for a session with no binding, while the two hold one workspace by its id and the folder
+    served still holds it; else it is refused, with each folder's own line that binds."""
+    project, bound = tmp_path / "opened", tmp_path / "bound"
+    folders = {"served": project / "served", "recorded": project / "recorded", "bound": bound}
+    project.mkdir()
+
+    def holds(folder: Path, name: str) -> None:
+        manifest = folder / RESEARCH_WORKSPACE_MANIFEST_NAME
+        manifest.unlink(missing_ok=True)
+        if name:
+            manifest.write_text(json.dumps({"workspace_id": name}), encoding="utf-8")
+
+    for folder in folders.values():
+        folder.mkdir()
+    holds(folders["bound"], "c")
+    started = None
+    if served:
+        first, moved, later = served.partition(">")
+        holds(folders["served"], "" if first == "new" else first)
+        started = mcp_stdio._Served.at(folders["served"])
+        if moved:
+            holds(folders["served"], later)
+            started = mcp_stdio._Served.kept(started, folders["served"])  # a question asked since
+    if recorded == "unreadable":
+        (project / RESEARCH_WORKSPACE_RECORD).parent.mkdir(parents=True)
+        (project / RESEARCH_WORKSPACE_RECORD).write_text("{}", encoding="utf-8")
+    elif recorded:
+        holds(folders["recorded"], recorded.strip("="))
+        if not recorded.startswith("="):  # else it only stands in the project
+            record_research_workspace(project, folders["recorded"])
+    session, sender = str(uuid4()), None
+    for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"):
+        monkeypatch.delenv(name, raising=False)
+    if binding:
+        host = "claude-code" if binding == "another project's" else "codex"
+        settings = project / native_configuration(host)
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text("" if host == "codex" else "{}", encoding="utf-8")
+        declare_project(project, host)
+        if binding == "unreadable":
+            kept = project / PROJECT_BINDING_FOLDER / BINDING_NAME
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_text("[]", encoding="utf-8")
+        elif host == "codex":
+            roles = ("alphalattice_cro",)
+            bind_session(project, host="codex", session_id=session, workspace=bound, roles=roles)
+        if binding == "the caller's":
+            sender = ("codex", session)
+        else:
+            monkeypatch.setenv("CODEX_THREAD_ID", session)
+    monkeypatch.chdir(project)
+    reached: list[Path] = []
+
+    class Reached(Exception):
+        """The workspace a call opened its Host contact in; no Host serves here."""
+
+    @contextmanager
+    def bind(chosen: Path):
+        reached.append(chosen)
+        raise Reached
+        yield
+
+    host_of_any = SimpleNamespace(exchange=lambda _: ({"status": "ADMITTED"}, b"{}"))
+    for name in ("attached", "LocalResearchClient"):
+        monkeypatch.setattr(mcp_stdio, name, lambda *_, **__: host_of_any)
+    monkeypatch.setattr(mcp_stdio, "workspace_connection_key", lambda _: None)
+
+    @contextmanager
+    def serves(chosen: Path):
+        reached.append(chosen)
+        yield
+
+    def goes(send: Callable[[], Any]) -> str:
+        reached.clear()
+        try:
+            reply = send()
+        except Reached:
+            return next(name for name, folder in folders.items() if folder == reached[0])
+        answer = reply.answer
+        if reached:  # a change that named none says where it went
+            went = next(name for name, folder in folders.items() if folder == reached[0])
+            shown = mcp_stdio._tool_result(reply, mcp_stdio._Resources(tmp_path)).structured_content
+            unnamed = reply.sent["operation"] not in READ_OPERATIONS and went != "bound"
+            assert shown.get("workspace") == (str(reached[0]) if unnamed else None)
+            return went
+        ways = answer.get("next_commands") or {}
+        if answer["failure_code"] in (_TWO, _REPLACED):
+            known = {"served"} | ({"recorded"} if recorded else set())
+            assert ways.keys() == known, answer
+            for name, line in ways.items():
+                assert str(folders[name]) in answer["detail"] and line.endswith("session bind")
+                call = tool_lines.as_call(line, tool_lines.Door())["mcp_tool"]
+                assert call["arguments"]["workspace"] == str(folders[name]), call
+        return answer["failure_code"]
+
+    def by_command(tool: str, words: str, fields: dict[str, Any]) -> str:
+        thread = sender[1] if sender else None
+        return goes(
+            lambda: mcp_stdio._command_call(
+                tool,
+                {"command": words, "fields": fields},
+                None,
+                bind,
+                line=run_line,
+                thread=thread,
+                served=started,
+                arrived=monotonic(),
+                host="codex",
+            )
+        )
+
+    def sent(name: str, arguments: dict[str, Any]) -> str:
+        document = tool_request(name, arguments)
+        return goes(
+            lambda: mcp_stdio._request(None, serves, document, served=started, sender=sender)
+        )
+
+    assert sent("workspace_show", {}) == read
+    change = read if change == "same" else change
+    assert sent("committee_submit", _STANCE) == change
+    if served or recorded:  # with neither, the line itself says what it needs one for
+        assert by_command("read", "workspace show", {}) == read
+        assert by_command("run", "committee submit", _STANCE) == change
+
+
 @pytest.mark.proves("local_application.stdio_exchanges_run_on_the_connection_grant")
 def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchange(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -2031,19 +2234,21 @@ def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchang
         yield
 
     wait = tool_request("wait_task", {"task_id": str(uuid4()), "deadline_seconds": 5})
+    started_here = mcp_stdio._Served.at(served)
     for chosen in (None, named):
         with pytest.raises(Reached):
-            mcp_stdio._request(chosen, bind, wait, deadline=monotonic() + 5, served=served)
+            mcp_stdio._request(chosen, bind, wait, deadline=monotonic() + 5, served=started_here)
     assert reached == [served, named]
 
     monkeypatch.chdir(tmp_path)
     overview = tool_request("workspace_show", {})
-    unbound = mcp_stdio._request(None, bind, overview).answer
-    assert unbound["failure_code"] == "local_client.workspace_unbound"
-    assert "serve_workspace" in unbound["detail"]
-    serve = unbound["next_requests"]["serve"]["mcp_tool"]
-    assert serve["name"] == "serve_workspace"  # with the folder it opens: a call without is refused
-    assert serve["arguments"] == {"workspace": str(tmp_path / "workspaces" / "my-research")}
+    for sent in (overview, tool_request("task_cancel", {"task_id": str(uuid4())})):
+        unbound = mcp_stdio._request(None, bind, sent).answer
+        assert unbound["failure_code"] == "local_client.workspace_unbound"
+        assert "serve_workspace" in unbound["detail"]
+        serve = unbound["next_requests"]["serve"]["mcp_tool"]
+        assert serve["name"] == "serve_workspace"  # with the folder it opens, else it is refused
+        assert serve["arguments"] == {"workspace": str(tmp_path / "workspaces" / "my-research")}
     # A sentence needs no workspace, and one that does not open takes nothing from its answer.
     asked = "How much could I lose with these positions?"
     bare = mcp_stdio._looked_up(None, bind, asked, served=None)

@@ -9,6 +9,7 @@ from time import monotonic
 from typing import (
     TYPE_CHECKING,
     Any,
+    Final,
     cast,
 )
 from uuid import UUID
@@ -86,6 +87,11 @@ from alphalattice.kernel.telemetry import resolved_input
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.published_day import PublishedDay
+
+_JUDGES: Final = frozenset(
+    {STRATEGY_JUDGE_TASK_KIND, STRATEGY_REPRODUCE_TASK_KIND, STRATEGY_SET_TASK_KIND}
+)
+"""The Tasks that judge a file on its list's earlier years."""
 
 
 class PortfolioOperationsPlans(_PortfolioOperationsCore):
@@ -363,6 +369,12 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             body |= self.reproduce_task.reproduced(record, projection)
         if projection.task_kind == STRATEGY_SET_TASK_KIND:
             body |= self.set_task.set_status(record, projection, self.goals)
+        if (
+            projection.lifecycle is TaskLifecycle.BLOCKED
+            and projection.task_kind in _JUDGES
+            and projection.latest_failure_code in self.judge_task.waits_for_years
+        ):
+            body |= self.years_behind.way_on()
         if not body.get("next_requests"):
             body.update(self._onward(record))
         return body

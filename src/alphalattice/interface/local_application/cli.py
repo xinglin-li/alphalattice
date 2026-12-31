@@ -2479,13 +2479,16 @@ def _workspace(
         The workspace, its binding (or None), and ``OPTION``, ``BINDING`` or ``BUNDLE``.
 
     Raises:
-        LocalResearchClientError: ``local_client.workspace_unbound`` or
-            ``local_client.workspace_bound_to_another_session`` for a workspace left out.
+        LocalResearchClientError: For a workspace left out, ``local_client.workspace_unbound``
+            where no binding gives this session one, ``local_client.workspace_binding_unverified``
+            with the reason where a binding could not be read or is another project's, or
+            ``local_client.workspace_bound_to_another_session``.
     """
 
     session = agent_session(cli_invocation.environment())
     found = None
     bound: Path | None = None
+    unverified: str | None = None
     if session is not None:
         # Only an agent session reads a binding; a call's imports are its cost (W12).
         from alphalattice.interface.local_application.native_bridge import (
@@ -2495,8 +2498,12 @@ def _workspace(
 
         note_loaded("alphalattice.interface.local_application.native_bridge")
 
-        with suppress(NativeBridgeError, OSError):
+        try:
             found = NativeResearchBinding.find(cli_invocation.cwd(), session=session)
+        except NativeBridgeError as unread:
+            unverified = str(unread)
+        except OSError:
+            unverified = "native_bridge.binding_unreadable"
         if found is not None and found[1].serves(session):
             bound = found[1].workspace.resolve()
     if named is not None and not creates_workspace and workspace_absent(named):
@@ -2528,6 +2535,8 @@ def _workspace(
         return bound, bound, "BINDING"
     if found is not None:
         raise LocalResearchClientError("local_client.workspace_bound_to_another_session")
+    if unverified is not None:
+        raise LocalResearchClientError(f"local_client.workspace_binding_unverified:{unverified}")
     raise LocalResearchClientError("local_client.workspace_unbound")
 
 

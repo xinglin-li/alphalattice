@@ -588,6 +588,17 @@ def first_use_launch(host: object = None) -> str:
     return f"{app.follow[0].upper()}{app.follow[1:]}."
 
 
+def app_call(line: str) -> bool:
+    """Whether a next step is the app's own call, as `Agent(...)`, by its form: no shell runs it."""
+    return re.match(r"\w+\(", line) is not None
+
+
+def launched(answer: dict[str, Any], host: object) -> None:
+    """Say beside an answer's next command, where a shell runs it, how the app runs and waits."""
+    if (line := answer.get("next_command")) and not app_call(line):
+        answer["next_command_launch"] = first_use_launch(host)
+
+
 FIRST_USE_ASK_FIRST: Final = (
     "Ask the person first_use.ask_now's one question now, printed whole, with AskUserQuestion; "
     "without that tool, write it. Asking needs no relay. When the reply comes, relay it, "

@@ -769,14 +769,27 @@ def waited_for(code: str) -> dict[str, Any]:
     if not base.endswith(".finish_or_recover_existing_task"):
         return {}
     try:
-        task = str(UUID(named))
+        return waits_for(str(UUID(named)))
     except ValueError:
         return {}
+
+
+def waits_for(task: str) -> dict[str, Any]:
+    """A Task whose end something else waits for, with its read and its wait."""
     read = {"operation": "STATUS", "task_id": task}
     return {
         "blocking_task_id": task,
         "next_requests": {"read": read, "wait": {**read, "wait_seconds": 20}},
     }
+
+
+def _onward(code: str, words: Mapping[str, Any]) -> dict[str, Any]:
+    """What a refusal goes on with by its code alone: its words' own requests, the read of the
+    network's setting, or the Task it waits for."""
+    if code.partition(":")[0] in NETWORK_ACCESS_REFUSALS:
+        return {"next_requests": {"network": {"operation": "NETWORK_ACCESS"}}}
+    offered = {"next_requests": words["next_requests"]} if "next_requests" in words else {}
+    return offered | waited_for(code)
 
 
 def worded_refusal(
@@ -829,7 +842,7 @@ def worded_refusal(
                     for name, request in (body.get("next_requests") or {}).items()
                     if request.get("operation") != "NETWORK_ACCESS_SET"
                 },
-                "network": {"operation": "NETWORK_ACCESS"},
+                **_onward(code, words)["next_requests"],
             },
         }
     if workspace is not None and code in NEEDS_A_LIST and "command" not in body:
@@ -847,9 +860,7 @@ def worded_refusal(
             else {"next_action": words["next_action"]}
         ),
     }
-    offered = {"next_requests": words["next_requests"]} if "next_requests" in words else {}
-    offered |= waited_for(code)
-    return {**offered, **body, **missing, **error_projection(body)}
+    return {**_onward(code, words), **body, **missing, **error_projection(body)}
 
 
 def _refusal_body_problem(body: dict[str, Any], *, label: str) -> str | None:
@@ -1712,6 +1723,14 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ),
     ),
     (
+        "local_client.workspace_binding_unverified:",
+        ClientRefusal(
+            "INVALID_INPUT",
+            "NAME_THE_WORKSPACE",
+            "local_client.workspace_binding_unverified",
+        ),
+    ),
+    (
         "local_client.workspace_bound_to_another_session",
         ClientRefusal(
             "INVALID_INPUT",
@@ -2012,14 +2031,28 @@ def client_refusal(code: str) -> ClientRefusal:
     return _OTHER
 
 
-def refusal_says(code: str) -> str | None:
-    """What an agent was told by a refusal of this code: the Host's words, else the command line's
-    own; None where neither has any."""
-    if detail := refusal_words(code).get("detail"):
-        return str(detail)
+def refusal_told(code: str) -> dict[str, Any]:
+    """What an agent is told by a refusal of this code, with what stands after its colon: the words,
+    the next action and the requests that go on, by the owner of the refusal itself, the Host's
+    (`worded_refusal`) or the command line's own (`client_failure`); empty where neither has it."""
     base = code.partition(":")[0]
-    own = (client_refusal(one) for one in (base, f"{base}:"))  # some are named with a subject alone
-    return next((one.detail for one in own if one is not _OTHER), None)
+    told: dict[str, Any]
+    if words := refusal_words(code):
+        told = words | _onward(code, words)
+    else:  # some are named with a subject alone
+        own = [one for one in (code, base, f"{base}:") if client_refusal(one) is not _OTHER]
+        if not own:
+            return {}
+        refusal, known = client_failure(own[0], {}, None, 0, answered=False)
+        told = {**known, "detail": refusal.detail, "next_action": refusal.next_action}
+    asks = {way: request for way, request in (told.get("next_requests") or {}).items() if request}
+    kept: dict[str, Any] = {key: told[key] for key in ("detail", "next_action") if key in told}
+    return {**kept, **({"next_requests": asks} if asks else {})}
+
+
+def refusal_says(code: str) -> str | None:
+    """The words alone of `refusal_told`; None where it has none."""
+    return refusal_told(code).get("detail")
 
 
 type Effect = Literal["reads", "adds", "changes"]

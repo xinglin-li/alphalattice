@@ -231,6 +231,7 @@ def test_a_call_is_given_and_refused_what_its_line_is(live, monkeypatch, tmp_pat
     [
         pytest.param("500", 40, 32, 36, id="text-past-the-deadline"),
         pytest.param(500, 40, 32, 36, id="a-number-past-it"),
+        pytest.param(3600, 60, 48, 54, id="longer-than-an-app-gives-a-call"),
         pytest.param("5", 40, 5, 36, id="less-than-the-deadline"),
         pytest.param(None, 30, 24, 27, id="nothing-said"),
         pytest.param("500", None, 45, 120, id="no-deadline"),
@@ -286,8 +287,6 @@ def test_what_no_call_may_do_is_refused_with_the_way_on(live) -> None:
     for name, fields, way in (
         ("serve", {}, " serve"),
         ("study show", {"output": "kept.json"}, " --output=kept.json"),
-        ("activity wait", {"max_wait": 900}, " --max-wait=900"),
-        ("activity wait", {"max_wait": "900"}, " --max-wait=900"),
         ("doctor", {}, "native_setup doctor"),
     ):
         refused = _by_call(live, name, fields)

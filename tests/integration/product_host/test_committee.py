@@ -1274,7 +1274,9 @@ def test_a_refused_floor_message_carries_its_repair(tmp_path, readback, vendor, 
                 body=answer,
                 elapsed_seconds=0,
             )["detail"]
-            if rule in {"REPLY_TO", "SHAPE"} and "next_templates" in answer["detail"]:
+            if rule in {"REPLY_TO", "SHAPE"} and "corrected" in (
+                answer.get("next_templates") or {}
+            ):
                 assert worded("committee.repair.send") in detail
         finally:
             cli_contract.ANSWER_LANGUAGE.reset(token)
@@ -1313,7 +1315,7 @@ def test_a_refused_floor_message_carries_its_repair(tmp_path, readback, vendor, 
         "CRO", "CHALLENGE", "Look again at H1.", reply_to="M1", targets=["H1"], **why
     )
     answer, detail = refused(challenge, "SHAPE")
-    assert "next_templates" in detail
+    assert "`corrected`" in detail  # its name alone, wherever the reader's own answer holds it
     repair = answer["next_templates"]["corrected"]
     assert repair["committee_message"] == challenge["committee_message"] | {
         "reply_to": None,

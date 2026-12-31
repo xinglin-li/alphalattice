@@ -5242,7 +5242,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         NASDAQ_100,
         first_use_ask,
         first_use_asks,
-        first_use_launch,
+        launched,
         target_sessions,
     )
     from alphalattice.protocols.actor_execution.bundles import (  # lazy: first-use roles
@@ -5427,8 +5427,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                         answer["next_command"] = command(run, prefix=tuple(prefix))
                 stood = (answer[chain.name].get("strategy_package_id"), ended.get("activation"))
                 _past_a_short_book(answer, *stood, forwards, prefix, args)
-                if "next_command" in answer:
-                    answer["next_command_launch"] = first_use_launch(vendor)
+                launched(answer, vendor)
                 return continue_at_cap(answer)
         if file_runs:
             words = [*prefix, "research-update", "show", "--package", str(package)]
@@ -5453,8 +5452,7 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
             answer["next_command"] = road[2 if package else 1]["command"].replace(
                 "<package>", str(package)
             )
-    if "next_command" in answer:
-        answer["next_command_launch"] = first_use_launch(vendor)
+    launched(answer, vendor)
     return continue_at_cap(answer)
 
 

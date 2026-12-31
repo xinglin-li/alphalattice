@@ -78,6 +78,8 @@ _REFERENCE_WORDS: dict[str, Any] = {  # the Chinese ones stand in `CHINESE_COMMA
             "[CLI guide](cli.md) covers common options and saved answers. Run the command",
             "with `--help` for argument types and limits.",
             "",
+            "No command here places a trade: the positions they give are research.",
+            "",
             "Example answers show selected fields from one offline workspace with synthetic "
             "inputs.",
         ),
