@@ -566,7 +566,7 @@ const Data = (() => {
   /* Whether the Daily waits for a price only a person can judge: the update its schedule says it ran stopped for one. A
    * person's own update runs the same operation and stops on the same code, so nothing else tells them apart; null while
    * the schedule is not read. */
-  const dailyHeld = ({value, refused}) => !value || refused ? null : value.status !== 'DISABLED' && undecidedTasks().some((v) => v.task_id === value.last_attempt_in_service?.outcome?.task_id && decisionOwed(v));
+  const dailyHeld = ({value, refused}) => !value || refused ? null : value.status !== 'DISABLED' && undecidedTasks().some((v) => Object.values(value.last_attempts || {}).some((one) => one.outcome?.task_id === v.task_id) && decisionOwed(v));
   function runsOf(kind = 'task') {
     if (kind === 'session') return typeof LiveTeam !== 'undefined' && LiveTeam.runs ? LiveTeam.runs() : [];
     const starter = (id) => (typeof LiveActivity !== 'undefined' && LiveActivity.starterOf ? LiveActivity.starterOf(id) : '');

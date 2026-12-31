@@ -459,7 +459,7 @@ verification. The packaged MySQL 5.5 server predates the required read-only tran
 Whatever brought them, prices are asked by the same columns, and so are series:
 
 ```powershell
-alphalattice --workspace "<dir>" data ask "SELECT source, symbol, day, close, currency, prices_are FROM source_price ORDER BY symbol, day"
+alphalattice --workspace "<dir>" data ask --sql "SELECT source, symbol, day, close, currency, prices_are FROM source_price ORDER BY symbol, day"
 ```
 
 | View | One row |

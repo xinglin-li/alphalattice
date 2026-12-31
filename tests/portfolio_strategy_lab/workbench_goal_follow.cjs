@@ -218,7 +218,7 @@ async function check(name,fn){await fn();checks.push(name);}
     // both run one operation and stop on one code: only the schedule's own record tells them apart
     const ctx=context(phase('running'));await ctx.connect();const kind='portfolio_public_watermark_advancement',judged='data.truth_review_required';
     const stopped=(task_id,more={})=>({task_id,task_kind:kind,lifecycle:'BLOCKED',latest_failure_code:judged,attention:{unresolved:true,resolution:'STOPPED'},...more});
-    const schedule=(task_id,status='ENABLED_SERVICE_LIFETIME')=>({value:{status,last_attempt_in_service:task_id?{strategy_package_id:'PACKAGE',outcome:{status:'ADMITTED',task_id}}:null},refused:''});
+    const schedule=(task_id,status='ENABLED_SERVICE_LIFETIME')=>({value:{status,last_attempts:task_id?{OTHER:{outcome:{status:'REFUSED'}},PACKAGE:{outcome:{status:'ADMITTED',task_id}}}:{}},refused:''});
     const held=(daily,...tasks)=>{ctx.p.Data.setTasks(tasks);return ctx.p.Data.dailyHeld(daily);};
     assert.equal(held(schedule('own'),stopped('own'),stopped('by-hand')),true,'the schedule names the stopped update');
     for(const [why,daily,...tasks] of [

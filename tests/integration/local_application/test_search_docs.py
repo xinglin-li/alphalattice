@@ -903,6 +903,27 @@ def test_what_an_agent_wrote_for_a_task_finds_its_command(
         assert shown >= 0.85 * whole and first >= 0.75 * whole, count
 
 
+@pytest.mark.proves("local_application.a_task_leads_to_its_command_as_agents_say_it")
+@pytest.mark.parametrize("store", ["the run's", "none"])
+def test_a_second_strategy_beside_the_first_is_found_and_never_led_to_a_stop(
+    store: str, request: pytest.FixtureRequest
+) -> None:
+    """As a person and an agent said it: the start leads, though what should not stop is named."""
+    if store == "none":
+        request.getfixturevalue("no_model")
+    for asked in (
+        "\u628a\u521a\u624d\u90a3\u4e2a\u6700\u7a33 30 \u53ea\u7684\u7b56\u7565"
+        "\u4e5f\u7528\u8d77\u6765\uff0c\u548c\u73b0\u5728\u7684\u4e00\u8d77\u8dd1\u3002",
+        "\u518d\u52a0\u4e00\u4e2a\u7b56\u7565\uff0c\u539f\u6765\u90a3\u4e2a\u522b\u505c",
+        "\u4e24\u4e2a\u7b56\u7565\u4e00\u8d77\u8dd1",
+        "install a second strategy alongside the running drafted strategy without deactivating it",
+        "Add a second strategy without stopping the first",
+        "Can I have two strategies running at once?",
+    ):
+        first = search_docs.answer(asked, cli.needs)["found"][0]["commands"][0]["command"]
+        assert first == "alphalattice strategy deploy", asked
+
+
 @pytest.mark.proves("local_application.a_question_finds_what_is_known")
 @pytest.mark.parametrize("store", ["the run's", "none"])
 def test_a_research_question_finds_its_entry(store: str, request: pytest.FixtureRequest) -> None:

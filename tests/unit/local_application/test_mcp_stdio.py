@@ -51,6 +51,11 @@ def test_the_reflection_tool_takes_one_read_selector() -> None:
 @pytest.mark.parametrize(
     ("name", "arguments", "expected"),
     [
+        *[
+            ("data_ask", {name: "SELECT 1"}, {"operation": "DATA_ASK", "sql": "SELECT 1"})
+            for name in ("sql", "experience_statement", "statement", "sentence", "query")
+        ],
+        ("data_ask", {"sql": "SELECT 1", "sentence": "SELECT 2"}, None),
         ("activity_list", {}, {"operation": "ACTIVITY_LIST", "limit": 10}),
         ("activity_list", {"limit": 20}, {"operation": "ACTIVITY_LIST", "limit": 20}),
         ("activity_list", {"limit": 21}, None),
@@ -120,6 +125,12 @@ def test_the_reflection_tool_takes_one_read_selector() -> None:
         ("serve_workspace", {"workspace": "w", "resident": True, "no_resident": True}, None),
     ],
     ids=[
+        "data-sql",
+        "data-sql-legacy-field",
+        "data-sql-statement",
+        "data-sql-sentence",
+        "data-sql-query",
+        "data-sql-conflict",
         "activity-default",
         "activity-limit",
         "activity-over-limit",
@@ -171,6 +182,8 @@ def test_mcp_tool_arguments_bind_to_one_declared_read(name, arguments, expected)
     with pytest.raises(MCPError) as refused:
         tool_request(name, arguments)
     assert refused.value.error.code == -32602
+    if name == "data_ask":
+        assert "field_given_twice:sql,sentence" in refused.value.error.message
 
 
 _FIRST_USE = frozenset(

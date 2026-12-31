@@ -364,6 +364,7 @@ class LocalResearchClient:
             host = LEGACY_BINDING_APP if session is None else session[0]
             if agent_app(host).supports_wake and (path := codex_command(host=host)[0]) is not None:
                 document = {**document, "wake_codex_path": path}
+        document = cli_contract.reconcile_sql(document.get("operation"), document)
         return self._exchange(OPERATIONS_PATH, document, timeout=timeout)
 
     def publish_sector_development(self, document: dict[str, Any]) -> dict[str, Any]:
@@ -1342,7 +1343,9 @@ def _request_fields(
     """Fill choices without replacing bound references.
     The owner's None or absent field is open.
     """
-    result = dict(template)
+    operation = template.get("operation") if not path else None
+    result = cli_contract.reconcile_sql(operation, dict(template))
+    supplied = cli_contract.reconcile_sql(operation, supplied)
     for key, value in supplied.items():
         field = f"{path}.{key}" if path else str(key)
         if key in result and result[key] is not None:

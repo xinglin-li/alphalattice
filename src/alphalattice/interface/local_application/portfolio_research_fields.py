@@ -161,13 +161,13 @@ requirements = {
         frozenset({"experience_statement"}),
     ),
     "DATA_SHOW": (frozenset(), frozenset()),
-    "DATA_ASK": (frozenset({"experience_statement"}),) * 2,
+    "DATA_ASK": (frozenset({"sql"}),) * 2,
     "DATA_FETCH": (frozenset({"companies"}),) * 2,
     "DATA_TAKE": (
         frozenset(),
         frozenset(
             {
-                "experience_statement",
+                "sql",
                 "table_names",
                 "table_list",
                 "table_fields",
@@ -539,7 +539,15 @@ requirements = {
     "STRATEGY_ACTIVATE_RUN": (frozenset({"task_id"}), frozenset({"task_id", "bundle_directory"})),
     "STRATEGY_DEPLOY": (
         frozenset({"strategy_name"}),
-        frozenset({"strategy_name", "strategy_replaced", "strategy_beside", "bundle_directory"}),
+        frozenset(
+            {
+                "strategy_name",
+                "strategy_replaced",
+                "strategy_beside",
+                "strategy_off_schedule",
+                "bundle_directory",
+            }
+        ),
     ),
     "STRATEGY_DAYS": (frozenset({"first_day", "last_day"}),) * 2,
     "STRATEGY_JUDGE": (

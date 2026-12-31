@@ -9,6 +9,7 @@ const STRATEGY={key:BOOK,runs_as:RUNS_AS,name:'Trend Rebound',state:'in_use',sta
 const BACKTEST={id:'entry-1',name:'Trend Rebound Book',summary:'',raw:{kind:'INSTALLED_RESULT',status:'SUCCEEDED',entry_id:'entry-1',recorded_at:'2026-12-20T12:00:00Z'}};
 /* A day with no positions, as the Host says why. */
 const STOPPED={status:'NO_BOOK',date:'2026-12-22',days:['2026-12-23','2026-12-21'],said:'The update for Dec 22 was interrupted',why:'A price waits.',ask:'',work:'work-1'},CLOSED={...STOPPED,date:'2026-12-20',days:['2026-12-23','2026-12-21'],said:'No trading on Dec 20',why:'',work:null};
+const FIXTURE_WHY='fixture: refused';
 const OFF={status:'DISABLED',next_due_at:null},NOW=Date.parse('2026-12-23T12:00:00Z'),AGE='8 hours ago';
 
 const answer=value=>{if(value instanceof Error)throw value;return value;};
@@ -41,6 +42,18 @@ run('workbench_today',async()=>{
     const of=(page,html)=>markupNodes(html).filter(n=>n.tag==='a').map(n=>new URLSearchParams((n.attrs.href||'').slice(1))).filter(to=>to.get('page')===page),r=reader({hash:'#page=overview&strategy=try-9',strategies,day:{...RAN,book_task_id:'try-9',strategy:'Calm names',file:true}}),own=await r.open();
     assert.ok(words(own).startsWith('Calm names '),words(own).slice(0,80));assert.deepEqual([...new Set(of('portfolio',own).map(to=>[to.get('strategy'),to.get('book')].join()))],['try-9,']);
     const held=reader({hash:HELD+'&strategy=try-9',strategies,day:{...RAN,book_task_id:'try-9',strategy:'Calm names',file:true}});let opened=0;held.p.Data.openPortfolio=()=>{opened++;};assert.ok(words(await held.open()).includes('Calm names'));assert.equal(opened,0,'there is no whole book to read after it');
+  });
+  await check('two strategies at work stand first, a row each: its day, its changes, its review, and under its name why the next day has not run; one alone has no such list',async()=>{
+    const own={strategy_package_id:'trend',strategy:'Trend Rebound',book_task_id:BOOK,file:false,since:'2026-12-01',date:'2026-12-23',refused_day:null,unread:null,compared:true,counts:RAN.counts,verdict:RAN.verdict,late:[],review:'DELIVERED'},calm={...own,strategy_package_id:'calm',strategy:'Calm names',book_task_id:'try-9',file:true,since:'2026-12-22',date:null,compared:false,counts:{},verdict:null,review:null},open={...calm,date:'2026-12-22',review:'REVIEW_UNFINISHED',review_begun:true,refused_day:{outcome:{failure_code:'x',detail:FIXTURE_WHY}}};
+    const list=async(at_work,more={})=>{const r=reader({day:{...RAN,at_work},...more}),markup=await r.open();return {r,markup,said:r.card(markup,'at_work')};},moved=String(['opened','increased','reduced','exited'].reduce((sum,kind)=>sum+RAN.counts[kind],0));
+    const {r,markup,said}=await list([own,calm]);assert.ok(markup.indexOf('data-part="at_work"')<markup.indexOf('data-part="strategy"'),'before the one told whole');
+    for(const part of ['Trend Rebound','2026-12-23',moved,'Passed, with reservations','Calm names',r.word('overview_no_day',{day:'12-22'})])assert.ok(said.includes(part),part+' | '+said);
+    assert.ok(words(markup).includes(r.word('overview_apart')),'each keeps its own account');
+    const other=await list([own,open]);assert.ok(other.said.includes(FIXTURE_WHY)&&other.said.includes(other.r.word('today_review_unfinished')),other.said);
+    const to=markupNodes(partOf(other.markup,'at_work')).filter(n=>n.tag==='a').map(n=>new URLSearchParams(n.attrs.href.slice(1)));assert.deepEqual(to.map(one=>[one.get('page'),one.get('date'),one.get('strategy')||one.get('book')]),[['portfolio','2026-12-23',BOOK],['portfolio','2026-12-22','try-9']]);
+    const lost=await list([own,{...open,unread:'research_history.entry_unreadable'}]);assert.ok(lost.said.includes(words(vm.runInContext('explainCode',lost.r.c)('research_history.entry_unreadable'))),lost.said);
+    const none=reader({day:{status:'NO_BOOK',date:null,at_work:[{...calm,strategy:'First'},calm]}});assert.ok(none.card(await none.open(),'at_work').includes('Calm names'),'both wait for a first day');
+    assert.ok(!(await reader().open()).includes('data-part="at_work"'));
   });
   await check('a day on a list of the file\'s own names it beside the strategy, on the holdings and the rebalance, and says that the risk is measured on the workspace\'s',async()=>{
     const list={line:'largest: 100',said:'That day the list came to 100 companies, 99 of them held here.'},on=async(hash,day)=>String(await reader({hash,day}).open());

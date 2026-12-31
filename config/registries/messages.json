@@ -1590,6 +1590,7 @@
     "script.failed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The script ended with an error; what it printed above says where.", "zh-CN": "脚本以错误结束，上面的输出写明了位置。"}},
     "script.refused": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The command refused.", "zh-CN": "命令被拒绝。"}},
     "strategy_judge.script_tries_needed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A script of this research read prices: say with `--tried-in-scripts` how many versions your scripts compared before you chose this file, 0 where they chose nothing.", "zh-CN": "本研究的脚本读取过价格：请用 `--tried-in-scripts` 写明选定此文件前脚本比较过多少个版本，未做选择则写 0。"}},
+    "strategy_judge.beside_what_runs": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["name", "running"], "words": {"en": "At work here now: {running}. This file can run in the place of one or beside them: `alphalattice strategy deploy {name}` asks the person which.", "zh-CN": "当前正在运行：{running}。这个文件可以取代其中一个，也可以与它们一起运行：`alphalattice strategy deploy {name}` 会询问用户选择哪一种。"}},
     "strategy_judge.said_in_scripts": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["tried"], "words": {"en": "Its agent says its scripts compared {tried} versions before this one was chosen; they are counted with the files tried.", "zh-CN": "据智能体说明，选定此版本前其脚本比较过 {tried} 个版本，均已计入尝试次数。"}, "one": {"by": "tried", "en": "Its agent says its scripts compared {tried} version before this one was chosen; it is counted with the files tried."}},
     "strategy_judge.changed_from_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Use the earlier try ID, or a strategy file name for the bytes it holds now.", "zh-CN": "请用早先的试验编号，或者用策略文件名指向该文件当前的内容。"}},
     "strategy_judge.changed_from_self": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A strategy file cannot name itself as the source of its change.", "zh-CN": "策略文件不能把自身指定为改动的来源。"}},
@@ -4325,6 +4326,8 @@
     "workbench.page.overview_open_strategy": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Open strategy", "zh-CN": "查看策略"}},
     "workbench.page.overview_open_changes": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Open rebalance", "zh-CN": "查看调仓"}},
     "workbench.page.overview_open_review": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Open risks", "zh-CN": "查看风险提示"}},
+    "workbench.page.overview_no_day": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "In use since {day}, no positions yet", "zh-CN": "{day} 启用，暂无持仓"}},
+    "workbench.page.overview_apart": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Each strategy has its own account, review and report. Limits apply to each strategy separately and are not combined.", "zh-CN": "各策略的账目、复核与报告相互独立；持仓上限按单个策略分别执行，不合并计算。"}},
     "workbench.page.overview_daily_on": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "on", "zh-CN": "已开启"}},
     "workbench.page.overview_daily_off": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "off", "zh-CN": "未开启"}},
     "workbench.page.overview_daily_next": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["when"], "words": {"en": "next {when}", "zh-CN": "下次 {when}"}},
@@ -8753,8 +8756,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "A strategy drafted earlier from this study runs forward, so the later one was not installed: installing it would retire the running one. Ask the person whether to deactivate the running strategy first.",
-        "zh-CN": "由这项研究较早起草的策略正在向前运行，因此较晚的策略没有安装：安装它会使正在运行的策略退役。请先询问用户是否停用正在运行的策略。"
+        "en": "A strategy drafted earlier from this study runs, and installing this later draft of the same study would retire it, so nothing was installed. Two strategies can run at once: a judged strategy file can run beside the one at work: `alphalattice strategy deploy <file>` asks the person which they want. Only to put this draft in the running one's place, ask the person whether to deactivate that one first.",
+        "zh-CN": "由同一项研究较早起草的策略正在运行，安装这份较晚的草稿会使它退役，因此没有安装。两个策略可以同时运行：检验过的策略文件可以与现有策略一起运行：`alphalattice strategy deploy <file>` 会询问用户选择哪一种。只有要用这份草稿取代正在运行的策略时，才需先询问用户是否停用它。"
       }
     },
     "research_strategy.drafted_strategy_retired.detail": {
@@ -12153,8 +12156,8 @@
         "subject"
       ],
       "words": {
-        "en": "Another strategy runs here, and a second one starts only in its place. Run `alphalattice strategy deploy {subject}`: it asks the person, and starts it on their yes.",
-        "zh-CN": "这里已有另一个策略在运行，第二个策略只能取代它才能开始。请运行 `alphalattice strategy deploy {subject}`：它会询问本人，并在其同意后启动。"
+        "en": "Another strategy runs here, and a saved book starts only in its place. Run `alphalattice strategy deploy {subject}`: it asks the person, and starts it on their yes. A judged strategy file may also run beside it.",
+        "zh-CN": "这里已有另一个策略在运行，已保存的组合策略只能取代它才能开始。请运行 `alphalattice strategy deploy {subject}`：它会询问本人，并在其同意后启动。检验过的策略文件也可以与它一起运行。"
       }
     },
     "strategy_activation.only_their_yes": {
@@ -12200,6 +12203,8 @@
         "zh-CN": "无法完整读取这个策略，因此不能就它提问。请打开它的控制项查看缺少什么；现在运行的策略继续运行。"
       }
     },
+    "strategy_deploy.off_schedule_beside": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "Only a strategy that starts beside another can be left off the daily schedule: send `--off-schedule true` together with `--beside true`. `automation set` turns the whole schedule off or on.", "zh-CN": "只有与现有策略一起运行的新策略才能不加入每日计划：请将 `--off-schedule true` 与 `--beside true` 一起使用。`automation set` 可关闭或开启整个每日计划。"}},
+    "strategy_deploy.schedule_may_leave_out": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["name"], "words": {"en": "Beside what runs, {name} can stay off the schedule: tell your agent so with your yes.", "zh-CN": "如与现有策略一起运行，{name} 也可以不加入每日计划：请在同意时告知智能体。"}},
     "strategy_deploy.which_goes": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
@@ -14493,6 +14498,10 @@
     "workbench.tools.look_todays_list": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "A Sector here is made of the companies on today's list; those that have left it are missing, so its past looks better than it was.", "zh-CN": "行业由当前名单中的公司组成，不含已退出名单的公司，因此历史表现偏高。"}},
     "workbench.tools.look_holdings_in_use": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["count", "day", "title"], "words": {"en": "{title} holds {count} stocks for {day}. No trading day has settled yet, so there is no return to show.", "zh-CN": "策略“{title}”{day} 的研究持仓共 {count} 只股票；尚无已结算的交易日，暂无业绩。"}, "one": {"by": "count", "en": "{title} holds {count} stock for {day}. No trading day has settled yet, so there is no return to show."}},
     "workbench.tools.look_holdings_settled": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["count", "day", "title"], "words": {"en": "{title} holds {count} stocks for {day}.", "zh-CN": "策略“{title}”{day} 的研究持仓共 {count} 只股票。"}, "one": {"by": "count", "en": "{title} holds {count} stock for {day}."}},
+    "workbench.tools.look_holdings_several": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["count"], "words": {"en": "Strategies at work: {count}.", "zh-CN": "在用策略：{count} 个。"}},
+    "workbench.tools.look_holdings_put_off": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["title", "why"], "words": {"en": "The next day of {title} has not run: {why}", "zh-CN": "策略“{title}”的下一个交易日尚未完成：{why}"}},
+    "workbench.tools.look_holdings_apart": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Each keeps its own account, review and report. A limit holds for each strategy by itself, and nothing adds them together.", "zh-CN": "各策略的账目、复核与报告相互独立；持仓上限按单个策略分别执行，不合并计算。"}},
+    "workbench.tools.look_holdings_told": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["title"], "words": {"en": "What follows is of {title}, which has run longest of those with holdings.", "zh-CN": "以下为策略“{title}”的内容，它是已有持仓的策略中运行最久的一个。"}},
     "workbench.tools.look_holdings_out_of_use": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["count", "day", "title"], "words": {"en": "The latest research positions are from {title}, for {day}: {count} stocks. This strategy is not in use.", "zh-CN": "最近一份研究持仓来自策略“{title}”（{day}），共 {count} 只股票；该策略目前未启用。"}, "one": {"by": "count", "en": "The latest research positions are from {title}, for {day}: {count} stock. This strategy is not in use."}},
     "workbench.tools.look_holdings_proposed": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "These are the positions proposed for the next entry.", "zh-CN": "以上为下一次建仓的拟定持仓。"}},
     "workbench.tools.look_holdings_none": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "This workspace has no research positions yet. They come with a first use.", "zh-CN": "当前工作区还没有研究持仓，完成首次使用后即可查看。"}},

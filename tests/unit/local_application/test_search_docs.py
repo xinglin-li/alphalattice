@@ -428,6 +428,27 @@ def test_a_command_named_after_a_word_of_refusal_stands_in_more(asked: str) -> N
 
 @pytest.mark.proves("local_application.a_command_is_found_by_its_name")
 @pytest.mark.parametrize(
+    ("asked", "first"),
+    [
+        pytest.param("run a second one without stopping the first", "strategy deploy", id="en"),
+        pytest.param(
+            "\u518d\u52a0\u4e00\u4e2a\uff0c\u539f\u6765\u90a3\u4e2a\u522b\u505c",
+            "strategy deploy",
+            id="zh",
+        ),
+        pytest.param("stop it, but do not delete its record", "strategy deactivate", id="one ends"),
+        pytest.param("stop that strategy", "strategy deactivate", id="no refusal"),
+    ],
+)
+def test_what_ends_something_comes_last_where_nothing_should_end(asked: str, first: str) -> None:
+    """No command is lost by it: the one that ends something stands after the others."""
+    near = ("strategy deactivate", "strategy deploy", "task cancel", "data ask")
+    kept = search_docs.ranked(asked, _held(*(("command", name) for name in near)))
+    assert kept[0] == ("command", first) and {name for _, name in kept} == {*near}
+
+
+@pytest.mark.proves("local_application.a_command_is_found_by_its_name")
+@pytest.mark.parametrize(
     ("asked", "refused", "near"),
     [
         ("do not run book export", "book export", ("family", "book")),

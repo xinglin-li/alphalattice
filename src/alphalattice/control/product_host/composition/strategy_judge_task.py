@@ -38,6 +38,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.composition.strategy_documents import CATEGORY
 from alphalattice.control.product_host.composition.strategy_scorecards import (
+    file_called,
     going_on,
     kept_file,
     kept_line,
@@ -170,6 +171,7 @@ from alphalattice.interface.local_application.portfolio_research_fields import (
 from alphalattice.interface.local_application.record_report import short, spoken, work_name
 from alphalattice.interface.local_application.request_offers import join as command_line
 from alphalattice.interface.local_application.request_offers import shell
+from alphalattice.interface.local_application.strategy_page import strategy_name
 from alphalattice.interface.local_application.strategy_page import worded as catalog_word
 from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.investment.portfolio_strategy_lab.application import model_trial, strategy_trial
@@ -750,6 +752,31 @@ class StrategyJudgeCommand:
             read["in_words"] = [*read["in_words"], said]
         return {"status": "JUDGED", "trial": trial} | read
 
+    def told(self, trial: str, standing: StandingResult) -> dict[str, Any]:
+        """The scorecard as who asked for the judgement is told it now: with what can be done with
+        the file here, in the place of the strategies at work or beside them."""
+        read = self.answer(trial, standing)
+        workspace = self.session.workspace
+        scorecard = strategy_documents.read(workspace, standing.scorecard)
+        rows = [
+            row
+            for row in read_research_workspace_manifest(workspace).decision_updates or ()
+            if row.closes_after is None
+        ]
+        if (
+            judge_of(scorecard).kind is not STRATEGY
+            or not rows
+            or scorecard["file"] in {row.strategy_package_hash for row in rows}
+            or (name := file_called(workspace, scorecard["file"])) is None
+        ):
+            return read
+        locale = "zh-CN" if spoken() == "zh" else "en"
+        running = [strategy_name(row.strategy_package_id, spoken()) for row in rows]
+        named = ("、" if locale == "zh-CN" else ", ").join(running)
+        slots = {"running": named, "name": name}
+        said = filled("strategy_judge.beside_what_runs", slots, locale=locale)
+        return read | {"in_words": [*read["in_words"], said]}
+
     def status(
         self, task: TaskRecord, projection: TaskSafeProjection, goals: GoalApplication
     ) -> dict[str, Any]:
@@ -761,7 +788,7 @@ class StrategyJudgeCommand:
             assert standing is not None  # the Task's one stage ends with it
             goal = goals.attributed_goal(REQUEST_PROVENANCE.get())
             asked = still_asked(goals.store, self.session.workspace, trial, goal)
-            read = self.answer(trial, standing)
+            read = self.told(trial, standing)
             return {"scorecard": read} | going_on(self.session.workspace, trial, read, goal, asked)
         if projection.lifecycle is TaskLifecycle.BLOCKED and projection.latest_failure_code:
             return refused(projection.latest_failure_code)
@@ -1187,7 +1214,7 @@ def _went_on(
         workspace = operations.workspace_session.workspace
         asked, read = (
             still_asked(operations.goals.store, workspace, trial, goal),
-            command.answer(trial, standing),
+            command.told(trial, standing),
         )
         return read | going_on(workspace, trial, read, goal, asked)
     return sent_to_its_task(operations.dispatcher, command, trial=trial) | search_for(

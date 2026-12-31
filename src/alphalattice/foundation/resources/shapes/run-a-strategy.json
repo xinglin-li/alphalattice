@@ -36,8 +36,8 @@
   "u": {
    "kind": "run",
    "says": {
-    "en": "Start the strategy",
-    "zh": "启用策略"
+    "en": "Start the strategy, in place of another or beside it",
+    "zh": "启用策略，取代或并行"
    },
    "option": "daily-update",
    "commands": [

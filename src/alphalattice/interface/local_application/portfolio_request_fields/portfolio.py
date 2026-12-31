@@ -67,6 +67,8 @@ class RequestFields(RequestFieldModel):
     """The strategy that goes, by its name, where the question asks which."""
     strategy_beside: bool | None = Field(default=None, strict=True)
     """true: the strategy file runs beside what runs, and nothing goes."""
+    strategy_off_schedule: bool | None = Field(default=None, strict=True)
+    """true, with `strategy_beside`: the daily schedule leaves this strategy out, as they asked."""
     largest_name: float | None = Field(default=None, gt=0, le=1)
     """The most one company may be of each strategy's book, as a share: 0.1 is a tenth."""
     largest_sector: float | None = Field(default=None, gt=0, le=1)

@@ -1133,7 +1133,13 @@ def _dated_book(
         ),
         None,
     )
-    installed = installed_authority(workspace, manifest, drafted)
+    # A file's book is weighed on the file's own list, whatever is installed beside it.
+    of_a_file = _file_asked(readback) is not None or any(
+        v.runs is not None
+        for v in manifest.decision_updates or ()
+        if v.strategy_package_id == package
+    )
+    installed = None if of_a_file else installed_authority(workspace, manifest, drafted)
     if installed is None:
         listed = _listed_book(workspace, readback, positions)
         given = (
@@ -1204,10 +1210,16 @@ def _dated_book(
     return _DatedSources((*follows, session, sessions[-1], gap, read), book)
 
 
+def _file_asked(readback: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """What a strategy's file was asked for the day of an update; None for any other book."""
+    asked = ((readback.get("publication") or {}).get("pending_proposal") or {}).get("input") or {}
+    return asked if asked.get("kind") == "FileDayAnswer" else None
+
+
 def _listed_book(
     workspace: Path, readback: Mapping[str, Any], positions: PortfolioUpdatePositions
 ) -> _DatedBook | dict[str, Any]:
-    """A strategy file's book where no strategy is installed: beside the returns and the Sectors
+    """A strategy file's book: beside the returns and the Sectors
     of the workspace's own list, as they were known when the file was asked. A name is covered
     once it has traded for the whole stretch the model is fitted on; a younger one stands outside.
 
@@ -1215,8 +1227,7 @@ def _listed_book(
         ValueError: The positions are no file's, or the prices held do not reach back as far as
             the model reads.
     """
-    asked = ((readback.get("publication") or {}).get("pending_proposal") or {}).get("input") or {}
-    if asked.get("kind") != "FileDayAnswer":
+    if (asked := _file_asked(readback)) is None:
         raise ValueError("risk_research.installed_risk_surface_absent")
     day, known_us = positions.schedule.formation_session, int(asked["known_us"])
     recipe_hash, required = risk_desk.day_model()

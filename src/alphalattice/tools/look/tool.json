@@ -189,6 +189,10 @@
       "type": "array",
       "description": "The other strategies running alongside the one whose holdings are shown."
     },
+    "strategies_at_work": {
+      "type": "array",
+      "description": "Each of several at work: its day, `holdings` and what it `waits` for."
+    },
     "stopped_on": {
       "type": "string",
       "description": "The recorded day the strategy stopped."

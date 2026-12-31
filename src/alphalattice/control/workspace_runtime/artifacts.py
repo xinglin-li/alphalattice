@@ -76,6 +76,17 @@ PANEL_LIFECYCLES: Final = "snapshot-lifecycle.json"
 workspace: it is worked out where it is read, and a research input keeps what it said then."""
 
 
+def stated_panel_lifecycles(body: bytes) -> dict[str, object]:
+    """What a document of `feature_panel_lifecycles` says, once its own digest is proved."""
+    payload = json.loads(body)
+    if not isinstance(payload, dict):
+        raise ValueError("feature panel lifecycle projection is invalid")
+    identity = {name: value for name, value in payload.items() if name != "projection_hash"}
+    if payload.get("projection_hash") != canonical_hash(identity, ensure_ascii=False):
+        raise ValueError("feature panel lifecycle projection hash is invalid")
+    return payload
+
+
 def feature_panel_lifecycles(snapshots: Sequence[Mapping[str, object]]) -> bytes:
     """How the snapshots stand, sealed as a document of its own digest.
 
@@ -894,13 +905,7 @@ class ArtifactResolver:
         body = self.panel_files.read(PANEL_LIFECYCLES)
         if body is None:
             raise FileNotFoundError("feature panel lifecycle projection is missing")
-        payload = json.loads(body)
-        if not isinstance(payload, dict):
-            raise ValueError("feature panel lifecycle projection is invalid")
-        identity = {name: value for name, value in payload.items() if name != "projection_hash"}
-        if payload.get("projection_hash") != canonical_hash(identity, ensure_ascii=False):
-            raise ValueError("feature panel lifecycle projection hash is invalid")
-        return payload
+        return stated_panel_lifecycles(body)
 
     @staticmethod
     def _hash_from_uri(uri: str, category: str) -> str:

@@ -54,6 +54,7 @@ _EXAMPLE_FIELDS: Final[dict[str, Any]] = {
     "review_verdict": "inconclusive",
     "review_note": _NOTE,
     "experience_statement": "SELECT 1 AS sample",
+    "sql": "SELECT 1 AS sample",
     "bundle_directory": "output/review/analyst-u01",
     "bundle_root": "output/review",
     "filing_quotes": {"FILING-1": "Risk Factors"},
@@ -182,7 +183,7 @@ def fields_of(name: str, own: argparse.ArgumentParser | None) -> dict[str, Field
     ]
     found: dict[str, Field] = {}
     for action in own._actions:
-        if action.dest in WITHHELD:
+        if action.dest in WITHHELD or action.dest.startswith("_sql_"):
             continue
         said = "" if action.help in (None, argparse.SUPPRESS) else str(action.help)
         if action.dest == "primary_file":

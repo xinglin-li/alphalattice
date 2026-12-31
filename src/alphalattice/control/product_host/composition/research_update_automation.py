@@ -465,6 +465,8 @@ class ResearchUpdateAutomation:
         self._closing = False
         self._next_due: datetime | None = None
         self._last_attempt: dict[str, object] | None = None
+        self._attempts: dict[str, dict[str, object]] = {}
+        """Each strategy's own last attempt since the service started."""
         self._schedule_version = 0
         self._pending: list[str] = []  # Scheduling order only; Tasks remain durable elsewhere.
         self._round: date | None = None
@@ -657,6 +659,7 @@ class ResearchUpdateAutomation:
                 else self._next_due.isoformat(),
                 "failure_code": self.host.last_error_code,
                 "last_attempt_in_service": self._last_attempt,
+                "last_attempts": dict(self._attempts),
                 "refused_days": self.refused_days(),
                 "source_or_fit_authority_granted": False,
                 "detail": (
@@ -1204,6 +1207,7 @@ class ResearchUpdateAutomation:
                 "settings_hash": settings.content_hash,
                 **asked,
             }
+            self._attempts[package] = self._last_attempt
             self._refusals.pop(package, None)
             if _refused(result):
                 words = refusal_words(str(result.get("failure_code")))

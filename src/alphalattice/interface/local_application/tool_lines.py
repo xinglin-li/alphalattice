@@ -19,7 +19,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
-from alphalattice.interface.local_application import cli_invocation, command_forms
+from alphalattice.interface.local_application import cli_contract, cli_invocation, command_forms
 from alphalattice.interface.local_application.answer_heads import ASKS, at, leaves_open
 from alphalattice.interface.local_application.cli_contract import (
     CONTROL_OPERATIONS,
@@ -200,6 +200,7 @@ def settled(name: str, given: Mapping[str, Any], roots: Collection[Path] = ()) -
     option has, the one field still needed under a name of the same meaning, a document's parts
     without it, and a value in another writing of itself. A person's yes is never read into one.
     A path is its document's where it names a file from the `roots` (`documents_read`)."""
+    given = cli_contract.reconcile_sql(cli_contract.SQL_COMMANDS.get(name), dict(given))
     own = fields_of(name)
     by_option = {
         one.option[2:].replace("-", "_"): field for field, one in own.items() if one.option
@@ -932,7 +933,9 @@ def call_of(request: Mapping[str, Any], door: Door) -> dict[str, Any] | None:
                 "arguments": {"document": dict(request), **door.named(None)},
             }
         }
-    fields = {key: value for key, value in request.items() if key != "operation"}
+    fields = cli_contract.reconcile_sql(
+        operation, {key: value for key, value in request.items() if key != "operation"}
+    )
     if operation == "STRATEGY_JUDGE" and fields.get("file_kind") == "model":
         fields = model_judgment_fields(fields)
     if door.goal and "goal_id" not in fields and not named[str(operation)].startswith("goal "):

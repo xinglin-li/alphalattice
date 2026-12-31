@@ -43,7 +43,7 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
     """Take the table a request asks for, or say what to change."""
     request, operations = call.request, call.operations
     # One telling serves every read of this take.
-    waits = cache(partial(told, operations, request.experience_statement or ""))
+    waits = cache(partial(told, operations, request.sql or ""))
     factors = cache(factors_here(operations))
 
     def read(statement: str) -> dict[str, Any]:
@@ -80,7 +80,7 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
         return tuple(dict.fromkeys(stand))
 
     asked = TableAsked(
-        statement=request.experience_statement,
+        statement=request.sql,
         names=request.table_names,
         listed=request.table_list,
         fields=request.table_fields,
@@ -117,7 +117,7 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
     if found is None:
         return refused("experience.history_unavailable")
     if asked.statement is not None:
-        resolved_input("experience_statement", asked.statement, chosen.statement)
+        resolved_input("sql", asked.statement, chosen.statement)
     path = repr(found["file"])
     opens = (
         f"import duckdb; table = duckdb.from_parquet({path})"

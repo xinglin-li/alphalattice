@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any, Final, Literal
@@ -56,6 +56,9 @@ if TYPE_CHECKING:
     )
     from alphalattice.control.product_host.composition.research_experiments import (
         ResearchExperimentApplication,
+    )
+    from alphalattice.control.product_host.composition.research_workspace import (
+        ResearchWorkspaceDecisionUpdate,
     )
     from alphalattice.evidence.alternative_evidence.publication.artifacts import (
         AlternativeEvidenceArtifactStore,
@@ -145,6 +148,45 @@ def strategy_key(book: RunningBook) -> str:
     """What the pages know a running book's strategy by: the saved book it goes on from, or for a
     strategy file the try it was judged under."""
     return str(getattr(book, "entry", None) or getattr(book, "book_task_id", None))
+
+
+def started_at(book: RunningBook) -> datetime | None:
+    """When a person's yes started this book, where its kind records that."""
+    at = getattr(book, "activated_at", None)
+    return at if isinstance(at, datetime) else None
+
+
+def longest_running(
+    rows: Iterable[ResearchWorkspaceDecisionUpdate],
+    running: Collection[str],
+    checkpoint: Callable[[str], RunningBook],
+) -> dict[str, RunningBook]:
+    """The running books by their strategy, the one that has run longest first: whoever tells one
+    of several whole tells the first, which another's later day does not change.
+
+    Args:
+        rows: The strategies one view of the manifest binds.
+        running: Which of them run.
+        checkpoint: The reader of a bound book.
+    """
+    books = {
+        row.strategy_package_id: checkpoint(row.checkpoint_hash)
+        for row in rows
+        if row.strategy_package_id in running
+    }
+    before_any = datetime.min.replace(tzinfo=UTC)
+    return dict(sorted(books.items(), key=lambda one: (started_at(one[1]) or before_any, one[0])))
+
+
+def lost_to(listing: Mapping[str, Any], package: str) -> dict[str, Any]:
+    """The listing as one strategy's day is chosen from it: a record that cannot be read and says
+    it is another strategy's hides nothing of this one."""
+    lost = [
+        one
+        for one in listing["blocked_entries"]
+        if one.get("strategy_package_id") in (None, package)
+    ]
+    return {**listing, "blocked_entries": lost}
 
 
 def damaged_days(listing: Mapping[str, Any]) -> list[dict[str, Any]]:

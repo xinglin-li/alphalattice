@@ -309,7 +309,7 @@ from alphalattice.protocols.plugin_contract.csv_file import fetch
 无论数据从哪里来，行情和时间序列都用同样的列查询：
 
 ```powershell
-alphalattice --workspace "<dir>" data ask "SELECT source, symbol, day, close, currency, prices_are FROM source_price ORDER BY symbol, day"
+alphalattice --workspace "<dir>" data ask --sql "SELECT source, symbol, day, close, currency, prices_are FROM source_price ORDER BY symbol, day"
 ```
 
 | 视图 | 一行是 |

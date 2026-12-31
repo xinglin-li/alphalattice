@@ -68,7 +68,7 @@ def host(
 
 
 def _take(host: Any, **given: str) -> dict[str, Any]:
-    blank = dict.fromkeys((*FIELDS, "experience_statement"))
+    blank = dict.fromkeys((*FIELDS, "sql"))
     request = SimpleNamespace(**(blank | given))
     call = SimpleNamespace(request=request, operations=host, caller="HUMAN")
     return data_take.route(cast(Any, call))
@@ -91,11 +91,11 @@ def test_every_door_asks_the_factors_of_its_own_workspace(
 
     shown = cast(Any, data_question.read_surface(host))["market"]["factor"]
     assert shown["rows"] == 2 and "Formula:" in shown["columns"]["mom_252_21"]
-    asked = SimpleNamespace(experience_statement=statement)
+    asked = SimpleNamespace(operation="DATA_ASK", sql=statement)
     answer = cast(Any, data_question.read_sql(cast(Any, asked), host))
     assert answer["rows"] == [[*key, 0.25] for key in keys]
     assert "the machine's values, which its workspaces share" in answer["notes"][0]
-    taken = _take(host, experience_statement=statement)
+    taken = _take(host, sql=statement)
     assert taken["rows"] == 2 and answer["notes"][0] in taken["notes"]
     assert [*agent_tables.rows_of(host, statement).columns["mom_252_21"].values] == [0.25, 0.25]
     with pytest.raises(NotHeld) as early:
@@ -103,7 +103,7 @@ def test_every_door_asks_the_factors_of_its_own_workspace(
     assert early.value.args[0] == "experience.no_factor_values"
 
     _activate(workspace := host.workspace_session.workspace, _formula("my_rule", "close / open"))
-    asked.experience_statement = "SELECT my_rule FROM factor WHERE my_rule IS NOT NULL"
+    asked.sql = "SELECT my_rule FROM factor WHERE my_rule IS NOT NULL"
     waiting = cast(Any, data_question.read_sql(cast(Any, asked), host))
     assert waiting["failure_code"] == "experience.sql_refused"
     assert waiting["statement_error"].startswith("my_rule ")
@@ -114,7 +114,7 @@ def test_every_door_asks_the_factors_of_its_own_workspace(
     assert answer["rows"] == [[0.5]]
     assert answer["notes"][0].startswith("my_rule: this workspace's own")
 
-    asked.experience_statement = statement
+    asked.sql = statement
     (another := tmp_path / "another").mkdir()
     host.workspace_session.workspace = another
     refused = cast(Any, data_question.read_sql(cast(Any, asked), host))
@@ -191,7 +191,7 @@ def test_nothing_is_written_or_removed_through_a_link(host, tmp_path, linked: st
     else:
         link.symlink_to(target, target_is_directory=True)
 
-    answer = _take(host, experience_statement="SELECT 1 AS n")
+    answer = _take(host, sql="SELECT 1 AS n")
 
     assert (answer["status"], answer["failure_code"]) == ("REFUSED", "data_take.folder_is_a_link")
     assert [one.name for one in left.parent.iterdir()] == [left.name]
@@ -201,7 +201,7 @@ def test_nothing_is_written_or_removed_through_a_link(host, tmp_path, linked: st
 def test_a_take_stopped_while_it_writes_leaves_no_file_and_the_next_one_answers(host) -> None:
     """The Host's stop ends the reading process in the middle of the file."""
     said: list[dict[str, Any]] = []
-    asks = threading.Thread(target=lambda: said.append(_take(host, experience_statement=SLOW)))
+    asks = threading.Thread(target=lambda: said.append(_take(host, sql=SLOW)))
     asks.start()
     waited = threading.Event()
     while not any(name.endswith(".partial") for name in _standing(host)) and asks.is_alive():
@@ -214,7 +214,7 @@ def test_a_take_stopped_while_it_writes_leaves_no_file_and_the_next_one_answers(
     assert [one["failure_code"] for one in said] == ["experience.sql_busy"]
     assert not any(name.startswith("table-") for name in _standing(host))
     history_runtime.release_log_reader()  # as a Host that starts again finds it
-    answer = _take(host, experience_statement="SELECT 1 AS n")
+    answer = _take(host, sql="SELECT 1 AS n")
     assert answer["rows"] == 1 and _standing(host) == [Path(answer["file"]).name]
 
 

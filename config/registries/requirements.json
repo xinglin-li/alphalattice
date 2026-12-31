@@ -11125,6 +11125,13 @@
       "seconds": 5,
       "lower_layer": "The schedule's own cycles over its real settings index refuse and run each strategy's day; no unit owns both."
     },
+    "product_host.every_strategy_at_work_stands_on_the_first_page": {
+      "description": "With several strategies at work, a day of one, its wait or its refusal would show on no first page, or a later day of one would take the place of another's.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The rows are composed by the Host's own operations, and the unit layer may not import product_host.composition.",
+      "seconds": 1
+    },
     "product_host.failed_start_reaps_its_owner": {
       "description": "A refused or timed-out Workbench check reaps the exact launched scene child and clears only that child's current Storage owner record.",
       "owner": "alphalattice.control.product_host",

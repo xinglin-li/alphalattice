@@ -37,6 +37,8 @@ from alphalattice.interface.local_application.cli_contract import (
     AGENT_SESSION_VARIABLES,
     LINE_AGAIN,
     SCHEMA_VERSION,
+    SQL_ALIASES,
+    SQL_COMMANDS,
     Outcome,
     client_failure,
     client_refusal,
@@ -147,7 +149,15 @@ def agent_surface(root: Path) -> dict[str, Any]:
     entries.update(
         {f"command:{name}": {"operations": ops} for name, ops in registry["commands"].items()}
     )
-    entries.update({f"operation:{op}": value for op, value in registry["fields"].items()})
+    for op, field_contract in registry["fields"].items():
+        if op in SQL_COMMANDS.values() and "sql" in field_contract["allowed"]:
+            # This inventory holds what requests can still be read. A field that can be
+            # supplied under any of these names has no single required spelling.
+            field_contract = {
+                "allowed": sorted(set(field_contract["allowed"]) | set(SQL_ALIASES)),
+                "required": [field for field in field_contract["required"] if field != "sql"],
+            }
+        entries[f"operation:{op}"] = field_contract
     document = PortfolioResearchRequestDocument.model_json_schema()
     entries.update(_schema_surface("request:Request", document))
     for operation, model in ANSWERS.items():
@@ -194,7 +204,7 @@ def agent_surface(root: Path) -> dict[str, Any]:
                         if kind == "OUTCOMES"
                         else ast.unparse(value)
                     )
-            case ast.AnnAssign(target=ast.Name(id="ROLES"), value=value):
+            case ast.AnnAssign(target=ast.Name(id="ROLES"), value=value) if value is not None:
                 entries["message:roles"] = {"enum": list(ast.literal_eval(value))}
     for source in [
         committee,

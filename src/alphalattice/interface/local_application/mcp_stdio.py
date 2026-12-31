@@ -69,6 +69,7 @@ from .cli_contract import (
     join,
     operation_schema,
     outcome_of,
+    reconcile_sql,
     refusal_code,
     refusal_words,
     schema_families,
@@ -813,7 +814,10 @@ def _command_call(
     offline = words == "schema show"
     own = None if offline else _own_workspace(named)
     roots = [Path.cwd(), *([own] if own else [])]
-    fields = tool_lines.settled(words, given, roots)
+    try:
+        fields = tool_lines.settled(words, given, roots)
+    except LocalResearchClientError as error:
+        return _OwnerReply(_refusal(str(error)))
     chosen = None if offline else _asked_workspace(arguments, None)
     fields.pop("workspace", None)
     deadline = arguments.get("deadline_seconds")
@@ -1736,6 +1740,16 @@ def _not_taken(name: str, arguments: dict[str, Any]) -> str:
 
 def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     """Check tool input and prepare its registered workspace operation."""
+    try:
+        if name == "data_ask":
+            arguments = reconcile_sql("DATA_ASK", arguments)
+        elif name == "run" and isinstance(document := arguments.get("document"), dict):
+            arguments = {
+                **arguments,
+                "document": reconcile_sql(document.get("operation"), document),
+            }
+    except LocalResearchClientError as error:
+        raise MCPError(types.INVALID_PARAMS, str(error)) from error
     validator = _VALIDATORS.get(name)
     if (
         validator is None

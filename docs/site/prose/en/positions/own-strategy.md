@@ -11,7 +11,7 @@ Put the strategy I just tested to work beside the others.
 
 ![The Strategies page: return and drawdown beside the S&P 500.](../assets/strategies-dark.webp){ .shot data-light="../assets/strategies-light.webp" }
 
-To replace the one that runs, say "Run it in place of the one I have." You are asked once before it starts: from which day, in place of which strategy, and with what verdict. After your yes, it decides its own positions each trading day. Several strategies can run side by side.
+To replace the one that runs, say "Run it in place of the one I have." You are asked once before it starts: from which day, in place of which strategy, and with what verdict. After your yes, it decides its own positions each trading day. Several strategies can run side by side, each with its own account, review and limits. The Overview lists the day of each. A new one joins the daily schedule where that is on; to leave it out, say so with your yes.
 
 ## What happens at the start {#start}
 

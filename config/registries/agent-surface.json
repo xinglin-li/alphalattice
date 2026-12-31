@@ -68870,6 +68870,82 @@
     },
     "view:summary": {
       "const": "summary"
+    },
+    "option:data ask/--sql": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data ask/--experience-statement": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data ask/--statement": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data ask/--sentence": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data ask/--query": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data take/--sql": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data take/--experience-statement": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data take/--statement": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data take/--sentence": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "option:data take/--query": {
+      "choices": null,
+      "nargs": null,
+      "required": false,
+      "type": null
+    },
+    "request:Request.sql": {
+      "required": false,
+      "schema": {
+        "anyOf": [
+          {
+            "maxLength": 8192,
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      }
     }
   },
   "frozen_at": "802c4cda09d4a91472af21cb944c7be0c7f27509",

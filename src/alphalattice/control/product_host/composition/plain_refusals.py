@@ -314,6 +314,9 @@ _STRATEGY_ACTIVATION_WORDS = {
     "strategy_deploy.prices_behind": catalog_words()["strategy_deploy.prices_behind"]["en"],
     "strategy_deploy.list_falls_short": catalog_words()["strategy_deploy.list_falls_short"]["en"],
     "strategy_deploy.which_goes": catalog_words()["strategy_deploy.which_goes"]["en"],
+    "strategy_deploy.off_schedule_beside": catalog_words()["strategy_deploy.off_schedule_beside"][
+        "en"
+    ],
     "strategy_deploy.terms_changed": catalog_words()["strategy_deploy.terms_changed"]["en"],
     "strategy_activation.not_active": catalog_words()["strategy_activation.not_active"]["en"],
     "portfolio_update.checkpoint_activation_invalid": (

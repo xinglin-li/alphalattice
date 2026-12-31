@@ -261,6 +261,7 @@ def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str,
         else "strategy_deploy.schedule_moves"
         if len(terms.replaces) < 2 and not beside
         else "strategy_deploy.schedule_joins",
+        *(("strategy_deploy.schedule_may_leave_out",) if terms.schedule and beside else ()),
     )
     question = person_question(DEPLOY_QUESTION)
 
@@ -352,7 +353,7 @@ def takeover(
     return ResearchWorkspaceTakeover(
         replaced=tuple(agreed["replaced"]),
         closes_after=terms.closes_after,
-        schedule=terms.schedule,
+        schedule=None if agreed.get("off_schedule") else terms.schedule,
         approved_at=agreed["approved_at"],
         relayed=agreed["relayed"],
         delegation=delegation,
@@ -419,6 +420,8 @@ def route(call: WorkspaceOperationCall[_Host]) -> dict[str, Any]:
         if chosen is not None:  # one goes, or none does
             return refused("strategy_deploy.which_goes")
         goes = ()
+    elif request.strategy_off_schedule:  # the schedule goes on without it as it stood before
+        return refused("strategy_deploy.off_schedule_beside")
     if len(goes) > 1 or not set(goes) <= set(terms.replaces):
         return refused("strategy_deploy.which_goes")
     if chosen is not None:
@@ -444,6 +447,7 @@ def route(call: WorkspaceOperationCall[_Host]) -> dict[str, Any]:
             "replaced": list(goes),
             "approved_at": at,
             "relayed": relayed,
+            **({"off_schedule": True} if request.strategy_off_schedule else {}),
         },
     )
 

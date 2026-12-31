@@ -127,6 +127,22 @@
       "en": "{title} holds {count} stock for {day}."
     }
   },
+  "holdings_several": {
+    "en": "Strategies at work: {count}.",
+    "zh": "在用策略：{count} 个。"
+  },
+  "holdings_put_off": {
+    "en": "The next day of {title} has not run: {why}",
+    "zh": "策略“{title}”的下一个交易日尚未完成：{why}"
+  },
+  "holdings_apart": {
+    "en": "Each keeps its own account, review and report. A limit holds for each strategy by itself, and nothing adds them together.",
+    "zh": "各策略的账目、复核与报告相互独立；持仓上限按单个策略分别执行，不合并计算。"
+  },
+  "holdings_told": {
+    "en": "What follows is of {title}, which has run longest of those with holdings.",
+    "zh": "以下为策略“{title}”的内容，它是已有持仓的策略中运行最久的一个。"
+  },
   "holdings_out_of_use": {
     "en": "The latest research positions are from {title}, for {day}: {count} stocks. This strategy is not in use.",
     "zh": "最近一份研究持仓来自策略“{title}”（{day}），共 {count} 只股票；该策略目前未启用。",

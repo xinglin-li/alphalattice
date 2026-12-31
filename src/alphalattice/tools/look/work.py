@@ -477,7 +477,11 @@ def _holdings_only(held: BookNow, say: Say) -> Told:
     line = "holdings_out_of_use"
     if held.in_use:
         line = "holdings_settled" if held.has_settled else "holdings_in_use"
-    words = [say(line, title=held.strategy, day=held.day, count=len(held.weights))]
+    words = (
+        _each_at_work(held, say)
+        if held.at_work
+        else [say(line, title=held.strategy, day=held.day, count=len(held.weights))]
+    )
     if held.stopped_on is not None:
         words.append(say("holdings_stopped", day=held.stopped_on))
     if held.position_basis == "CONDITIONAL_ESTIMATE":
@@ -501,6 +505,22 @@ def _holdings_only(held: BookNow, say: Say) -> Told:
     )
 
 
+def _each_at_work(held: BookNow, say: Say) -> list[str]:
+    """Every strategy at work with its day and what it waits for, that each stands by itself, and
+    which of them the answer goes on to tell whole."""
+    words = [say("holdings_several", count=len(held.at_work))]
+    for one in held.at_work:
+        if one.day is not None:
+            words.append(
+                say("holdings_settled", title=one.strategy, day=one.day, count=one.holdings)
+            )
+            if one.waits:
+                words.append(say("holdings_put_off", title=one.strategy, why=one.waits))
+        else:
+            words.append(one.waits)
+    return [*words, say("holdings_apart"), say("holdings_told", title=held.strategy)]
+
+
 def _holding_figures(held: BookNow) -> dict[str, Figure]:
     """How many companies the book holds, and the largest one's weight."""
     found = {"holdings": Figure(float(len(held.weights)), last=held.day)}
@@ -519,6 +539,22 @@ def _holding_facts(held: BookNow) -> dict[str, Any]:
         **(
             {"other_running_strategies": [title for _, title in held.other_running]}
             if held.other_running
+            else {}
+        ),
+        **(
+            {
+                "strategies_at_work": [
+                    {
+                        "strategy": one.strategy,
+                        "strategy_package_id": one.package,
+                        "positions_for": None if one.day is None else one.day.isoformat(),
+                        "holdings": one.holdings,
+                        "waits": one.waits,
+                    }
+                    for one in held.at_work
+                ]
+            }
+            if held.at_work
             else {}
         ),
         **({"stopped_on": held.stopped_on.isoformat()} if held.stopped_on is not None else {}),
@@ -557,6 +593,7 @@ def _facts(
             "rank": [*held.weights].index(one.name) + 1,
             "of": len(held.weights),
             "positions_for": held.day.isoformat(),
+            **({"strategy": held.strategy} if held.at_work else {}),
         }
     return told
 

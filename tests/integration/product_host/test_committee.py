@@ -302,6 +302,7 @@ def risk_source(
             SimpleNamespace(artifact_key=context.ARTIFACT_KEY, relative_path=relative_path),
         ),
         research_strategies=None,
+        decision_updates=None,
     )
     state.risk = lambda body=readback, held=positions: date_risk(tmp_path, manifest, body, held)
     host = SimpleNamespace(
@@ -609,7 +610,12 @@ def test_a_files_day_is_weighed_again_once_its_returns_are_read_on_another_basis
     monkeypatch.setattr(
         context.risk_desk, "day_risks", lambda *of: made.append(of) or day_risks(*of)
     )
-    manifest: Any = SimpleNamespace(strategy_artifacts=(), research_strategies=None)
+    manifest: Any = SimpleNamespace(
+        strategy_artifacts=(), research_strategies=None, decision_updates=None
+    )
+    monkeypatch.setattr(  # one installed beside the file: its Risk is another book's
+        context, "installed_authority", lambda *_: pytest.fail("the file's own list comes first")
+    )
 
     def press() -> tuple[Any, int]:
         before = len(made)

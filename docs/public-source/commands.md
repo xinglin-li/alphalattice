@@ -165,8 +165,8 @@ Answers a question put to the prices, companies, lists and filings kept here, wr
 
 Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a statement it refuses is told what to change.
 
-- Required `<id>`.
-  - `<id>` — One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return: that day's), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value, until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol, day, a column a factor) and more.
+- Required `--sql`.
+  - `--sql` — One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return: that day's), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value, until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol, day, a column a factor) and more.
 
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
@@ -269,12 +269,12 @@ Writes the prices of the companies named, or a whole table of what is kept here,
 
 Writes a whole table of prices, companies, lists or filings to one CSV file, or Parquet with `--as parquet`: one SELECT's, or that of `--names` or `--list` with the fields and days given.
 
-- Optional `<id>`, `--as`.
+- Optional `--as`.
 - `--fields`, `--first-day`, `--last-day`. Use these only with company names or a list.
-- `<statement>`, `--names`, `--list`. Supply exactly one input: a SELECT, company names, or a list.
-  - `<id>` — One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return: that day's), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value, until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol, day, a column a factor) and more.
+- `--sql`, `--names`, `--list`. Supply exactly one input: a SELECT, company names, or a list.
   - `--first-day` — The span's first day, as YYYY-MM-DD.
   - `--last-day` — The span's last day, as YYYY-MM-DD; for a strategy's days, at the latest a year before the last session held.
+  - `--sql` — One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return: that day's), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value, until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol, day, a column a factor) and more.
   - `--fields` — The table's columns, with commas between, of `price` and `company` as `data show` lists them; every number of a day when absent.
   - `--as` — `csv`, which any Python and any spreadsheet opens, when absent; or `parquet`. one of csv, parquet
   - `--list` — The companies of the table by their index list as it is today: SP500, NASDAQ100, DJIA.
@@ -2313,12 +2313,12 @@ alphalattice strategy deactivate '--person-said=<their words>' \
 
 ### strategy deploy
 
-Puts a tested strategy to work each day, once the person has said yes to what starts and what stops.
+Puts a judged strategy to work each day, in place of the one that runs or beside it, once the person has said yes.
 
-Asks the person one question about putting a strategy to work: what starts, what stops, from which session and what the daily schedule does; their yes starts it.
+Asks the person one question about putting a strategy to work: what starts, what it takes the place of or, for a judged file, whether it runs beside what runs, from which session and what the daily schedule does; their yes starts it.
 
 - Required `<id>`.
-- Optional `--dir`, `--person-said`, `--beside`, `--in-place-of`.
+- Optional `--dir`, `--person-said`, `--beside`, `--off-schedule`, `--in-place-of`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
 - `--output` — Save the owner's full answer, in --format; --from reads it.

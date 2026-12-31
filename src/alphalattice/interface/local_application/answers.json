@@ -10764,6 +10764,12 @@
     "meaning": "The service's latest scheduled attempt (`strategy_package_id`, `settings_hash`, `observed_at`, `outcome`); none before any."
    },
    {
+    "name": "last_attempts",
+    "kind": "object",
+    "required": true,
+    "meaning": "Each strategy's own latest scheduled attempt since the service started, in the same form, by its `strategy_package_id`: one that was refused or waits says so beside the others' runs."
+   },
+   {
     "name": "refused_days",
     "kind": "object",
     "required": true,
@@ -10832,6 +10838,12 @@
     "kind": "object|null",
     "required": true,
     "meaning": "The service's latest scheduled attempt (`strategy_package_id`, `settings_hash`, `observed_at`, `outcome`); none before any."
+   },
+   {
+    "name": "last_attempts",
+    "kind": "object",
+    "required": true,
+    "meaning": "Each strategy's own latest scheduled attempt since the service started, in the same form, by its `strategy_package_id`: one that was refused or waits says so beside the others' runs."
    },
    {
     "name": "refused_days",

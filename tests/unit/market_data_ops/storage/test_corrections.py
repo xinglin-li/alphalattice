@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -61,10 +62,18 @@ def test_corrections_come_back_in_the_order_the_log_was_told_them() -> None:
 
 
 class _Handle:
-    """What a connection is asked to bring before each statement that uses a table."""
+    """A connection to a marked file: what it is asked to bring before each statement that uses a
+    table, and what it runs before the snapshot of that statement begins."""
 
-    def bring_on_use(self, brings: dict[str, Any]) -> None:
-        self.brings = brings
+    def bring_on_use(self, brings: dict[str, Any], *, before: Callable[[], None]) -> None:
+        self.brings, self.before = brings, before
+
+    def market_fact(self, _name: str, _read: Callable[[], bool]) -> bool:
+        return True
+
+    def bring(self, table: str, engine: object, stood: object) -> object:
+        self.before()
+        return self.brings[table](engine, stood)
 
 
 class _Engine:
@@ -97,7 +106,7 @@ def test_a_file_no_publish_owned_keeps_its_own_rows() -> None:
     """It is asked for an owner again at the next read, since the first publish may have come."""
     asked, handle, engine = [], _Handle(), _Engine(None)
     bind(handle, Path("market-data.duckdb"), lambda raw: asked.append(raw))
-    assert [handle.brings["bar_revision"](engine, None) for _ in range(2)] == [None, None]
+    assert [handle.bring("bar_revision", engine, None) for _ in range(2)] == [None, None]
     assert asked == [engine] * 2 and engine.ran == 0
 
 
@@ -105,5 +114,5 @@ def test_a_file_no_publish_owned_keeps_its_own_rows() -> None:
 def test_a_snapshot_marked_as_the_last_one_costs_one_statement() -> None:
     handle, engine, stood = _Handle(), _Engine(7), Told("w1", 7)
     bind(handle, Path("market-data.duckdb"), lambda _: None)
-    assert handle.brings["bar_revision"](engine, stood) == stood
+    assert handle.bring("bar_revision", engine, stood) == stood
     assert engine.ran == 1

@@ -110,5 +110,5 @@ const LiveWatch = (() => {
     if (!value) return error || strategies.some((x) => x.forward) ? '' : undefined;
     return value.length === 1 && !strategies.some((x) => x.runs_as === value[0].strategy_package_id) ? value[0].strategy_package_id : '';
   }
-  return {table, unread, line, card, facts, below, runs, sole, nameOf, again: () => { again++; patchMain(); }};
+  return {table, unread, line, card, facts, below, runs, sole, nameOf, refusedDay, again: () => { again++; patchMain(); }};
 })();

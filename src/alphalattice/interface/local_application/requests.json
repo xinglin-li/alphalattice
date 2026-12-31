@@ -976,7 +976,7 @@
    ],
    "example": {
     "fields": {
-     "experience_statement": "SELECT symbol, close FROM price WHERE day = DATE '2026-12-24' ORDER BY close DESC LIMIT 10"
+     "sql": "SELECT symbol, close FROM price WHERE day = DATE '2026-12-24' ORDER BY close DESC LIMIT 10"
     }
    },
    "instead": {
@@ -4134,10 +4134,11 @@
    "zh": [
     "把正在跑的策略停掉，历史记录保留。",
     "那个策略关掉，现在就停。",
-    "停掉在跑的策略，记录别删。"
+    "这个策略不用了，停掉它。"
    ],
    "tasks": [
-    "stop a running strategy"
+    "stop a running strategy",
+    "turn off a strategy that is no longer wanted"
    ],
    "example": {
     "fields": {
@@ -4151,21 +4152,22 @@
   },
   "strategy deploy": {
    "line": {
-    "en": "Puts a tested strategy to work each day, once the person has said yes to what starts and what stops.",
-    "zh": "在用户同意启用和停用的内容之后，让一个检验过的策略开始每日运行。"
+    "en": "Puts a judged strategy to work each day, in place of the one that runs or beside it, once the person has said yes.",
+    "zh": "在用户同意后，让一个检验过的策略开始每日运行：可以取代现在运行的策略，也可以与它一起运行。"
    },
    "en": [
     "Put this strategy in place of the one that is running now.",
-    "Go back to the strategy I used before.",
-    "I like how that file was judged; start running it instead."
+    "Start this one too, and keep the one that runs.",
+    "Go back to the strategy I used before."
    ],
    "zh": [
     "把现在跑的策略换成这个。",
-    "换回我以前用的那个策略。",
-    "那个文件的成绩不错，改用它来跑。"
+    "把这个策略也启用，和现在的一起跑，原来的不停。",
+    "换回我以前用的那个策略。"
    ],
    "tasks": [
-    "put a judged strategy to work, so it runs forward each day"
+    "put a judged strategy to work, so it runs forward each day",
+    "start or add another strategy beside the one that runs, without stopping or deactivating the first"
    ],
    "example": {
     "fields": {
@@ -7026,14 +7028,14 @@
   },
   "agents/run-a-strategy-forward#a-second-strategy-on-a-studys-own-model": {
    "en": [
-    "Run another strategy beside the first, on the model of a study I promoted",
+    "Make another strategy on the model of a study I promoted",
     "carry the sizing of a portfolio study into a new package",
     "why does the model of that study not refit",
     "study_strategies row with a refusal",
     "which sizing does the new package use"
    ],
    "zh": [
-    "在现有策略之外，用某个研究的模型再运行一个策略",
+    "用某个已采纳研究的模型再做一个策略",
     "把组合研究里选定的仓位方法带进新的策略包",
     "为什么这个研究的模型不能重新训练？",
     "study_strategies 那一行显示拒绝",
@@ -7944,9 +7946,9 @@
      "note": "Outside first-use delegation, wait for that answer before sending; the positional id is the completed book Task, and placeholders are never consent. Discover ids and read the book without extra questions. Activation admits the first update in the same act; read its update answer and follow the offered continuation."
     },
     {
-     "asks": "Use this strategy, or this judged file, instead; go back to the old one.",
+     "asks": "Use this strategy, or this judged file, instead or beside the one that runs; go back to the old one.",
      "route": "Run `alphalattice strategy deploy <package>`, or with the file's name. It starts nothing: it returns one question with what starts, what stops, the session and the schedule. With `on_the_page`, send the person to it in the open Workbench and wait for their click; otherwise ask it as written, and on yes send the same command with `--person-said \"YES_AS_SAID\" --question-id <id>`.",
-     "note": "Always the person's decision. If two run, it asks which one goes: add `--in-place-of <package>` with their choice. If anything it states has changed, the answer carries a new question: ask that one. The schedule moves with the strategy, and what the old one decided still settles under its own name. A file's yes also opens the year its judgement was kept from: when its Task ends, tell them `kept_shut.in_words`, and leave stopping it to them."
+     "note": "Always the person's decision. If two run, it asks which one goes: add `--in-place-of <package>` with their choice, or `--beside true` where they want a judged file to run beside what runs (and `--off-schedule true` where they want it left off the daily schedule). If anything it states has changed, the answer carries a new question: ask that one. The schedule moves with the strategy, and what the old one decided still settles under its own name. A file's yes also opens the year its judgement was kept from: when its Task ends, tell them `kept_shut.in_words`, and leave stopping it to them."
     },
     {
      "asks": "Stop this strategy.",

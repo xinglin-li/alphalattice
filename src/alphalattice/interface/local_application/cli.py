@@ -61,6 +61,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 from alphalattice.interface.local_application import (
     answer_heads,
     call_span,
+    cli_contract,
     cli_invocation,
 )
 from alphalattice.interface.local_application.cli_contract import (
@@ -422,12 +423,32 @@ def read_line(words: Sequence[str]) -> dict[str, Any] | None:
     said, held = _PARSED_CALL.set(observed), _PARSER_LINE.set((parser, line, True))
     try:
         read = vars(parser.parse_args(line))
-        return {name: _written(name, read[name]) for name in read if name in observed.fields}
+        given = {name: read[name] for name in read if name in observed.fields}
+        operation = next(iter(read.get("operations", ())), None)
+        fields = _line_sql(operation, read, given)
+        return {name: _written(name, value) for name, value in fields.items()}
     except (ValueError, SystemExit):  # `LocalResearchClientError` is a ValueError
         return None
     finally:
         _PARSER_LINE.reset(held)
         _PARSED_CALL.reset(said)
+
+
+def _line_sql(
+    operation: object, namespace: dict[str, Any], fields: dict[str, Any]
+) -> dict[str, Any]:
+    """Give the shared SQL reader the CLI's old flags and positional form."""
+    if operation not in cli_contract.SQL_COMMANDS.values():
+        return fields
+    kept = {key: value for key, value in fields.items() if not key.startswith("_sql_")}
+    aliases = [
+        (key, namespace["_sql_alias_" + key])
+        for key in cli_contract.SQL_ALIASES
+        if namespace.get("_sql_alias_" + key) is not None
+    ]
+    if (positional := namespace.get("_sql_positional")) is not None:
+        aliases.append(("statement", positional))
+    return cli_contract.reconcile_sql(operation, kept, aliases)
 
 
 def _written(field: str, value: Any) -> Any:
@@ -1244,6 +1265,14 @@ def command_parser(
             child.add_argument(
                 *_flags(noun, name), dest=name, help=_field_help(name, required), **alone
             )
+        if "sql" in others:
+            child.add_argument("_sql_positional", nargs="?", help=argparse.SUPPRESS)
+            for name in cli_contract.SQL_ALIASES:
+                child.add_argument(
+                    "--" + name.replace("_", "-"),
+                    dest="_sql_alias_" + name,
+                    help=argparse.SUPPRESS,
+                )
         if (noun, verb) == ("strategy", "show"):
             child.add_argument(
                 "--trial", help="Read the fit settings for a judged strategy's trial."
@@ -3398,12 +3427,16 @@ def call_option_fields(command: str) -> frozenset[str]:
         action.dest
         for level in (parser, own)
         for action in level._actions
-        if not isinstance(action, argparse._SubParsersAction) and action.dest != argparse.SUPPRESS
+        if not isinstance(action, argparse._SubParsersAction)
+        and action.dest != argparse.SUPPRESS
+        and not action.dest.startswith("_sql_")
     )
 
 
 def _begin_call(command: str, given: set[str], args: argparse.Namespace | None = None) -> None:
     """Observe the fields the parser consumed, with values only for a parsed command."""
+    if command in cli_contract.SQL_COMMANDS:
+        given = {"sql" if field.startswith("_sql_") else field for field in given}
     supplied: dict[str, Any] = dict.fromkeys(given)
     if args is not None:
         kinds, _selects = call_span.input_kinds(command)
@@ -3754,6 +3787,7 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
         and (getattr(args, "section", None) or "").partition(".")[0] == "storage"
     ):
         given["status_section"] = "storage"
+    given = _line_sql(operation, vars(args), given)
     shown = command_table()["positional"].get(operation)
     if shown == "goal_id" and args.goal is not None:
         given.setdefault("goal_id", args.goal)
@@ -3817,7 +3851,7 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
 
             # The choices fill the offered request's open root fields; a field given twice, by
             # a flag, --file and --choices, is refused by name, never one silently kept.
-            chosen = client._document(args.choices)
+            chosen = cli_contract.reconcile_sql(operation, client._document(args.choices))
             twice = sorted(set(chosen) & set(fields))
             if twice:
                 raise LocalResearchClientError("local_client.field_given_twice:" + ",".join(twice))

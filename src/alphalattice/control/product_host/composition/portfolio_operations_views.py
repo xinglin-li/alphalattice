@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition.local_web_query import TodayUnreadable
 from alphalattice.control.product_host.composition.plain_refusals import (
     explain,
@@ -39,6 +40,7 @@ from alphalattice.control.task_control.registry import (
 from alphalattice.foundation.market_data_ops.storage.listing_markets import own_market
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
+    public_failure,
 )
 from alphalattice.interface.local_application.goals import NASDAQ_100, update_offers
 from alphalattice.interface.local_application.person_report import Language, first_screen
@@ -51,6 +53,7 @@ from alphalattice.interface.local_application.today_page import day_without, tod
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.committee import Floor
+    from alphalattice.control.product_host.composition.research_history import ResearchHistory
     from alphalattice.control.product_host.composition.work_notes import DayWord
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
         RunningBook,
@@ -79,6 +82,40 @@ def _without(
 
 _Stands = tuple[dict[str, Any], str, dict[str, Any] | None]
 """A computed book as History lists it, how it stands and its review."""
+
+
+def _several_at_work(
+    operations: _PortfolioOperationsCore, history: ResearchHistory
+) -> dict[str, RunningBook]:
+    """Two or more strategies at work by their running books, the one that has run longest first;
+    none where one runs or no one does."""
+    from .research_history import longest_running  # lazy: with the History it reads
+
+    activations = operations.activations
+    if activations is None or len(running := activations.running()) < 2:
+        return {}
+    rows = operations.workspace_manifest.decision_updates or ()
+    return longest_running(rows, running, history.checkpoint)
+
+
+def _at_work_row(
+    operations: _PortfolioOperationsCore, package: str, running: RunningBook, language: Language
+) -> dict[str, object]:
+    """One strategy at work as the first page lists it before its day: what it is called, by what
+    its pages know it, since when it runs and the day its schedule could not run."""
+    from .research_history import started_at, strategy_key  # lazy: with the History it reads
+
+    automation, since = operations.automation, started_at(running)
+    refused = {} if automation is None else automation.refused_days()
+    return {
+        "strategy_package_id": package,
+        "strategy": getattr(running, "name", None) or strategy_name(package, language),
+        "book_task_id": strategy_key(running),
+        "file": hasattr(running, "entry"),
+        "since": None if since is None else since.astimezone().date().isoformat(),
+        "date": None,
+        "refused_day": refused.get(package),
+    }
 
 
 class PortfolioOperationsViews(_PortfolioOperationsCore):
@@ -421,6 +458,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         from . import committee  # lazy: this read asks whether a committee closed
         from .research_history import (  # lazy: a dated read opens History
             damaged_days,
+            lost_to,
             refuse_unread,
             strategy_key,
         )
@@ -447,9 +485,41 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             ]
             # the latest holding day first, whenever each was computed; a day's newest book first
             dated = sorted(computed, key=lambda e: str(e["positions_session"]), reverse=True)
+            # With several at work each stands by itself. Where nothing names one, the page tells
+            # the one that has run longest of those with a day that can be read.
+            several = _several_at_work(self, history)
+            own_days = {
+                package: [
+                    e
+                    for e in dated
+                    if e["strategy_package_id"] == package and extends(e) == strategy_key(running)
+                ]
+                for package, running in several.items()
+            }
+
+            def unreadable(package: str) -> str | None:
+                """The code of a record that may hold a later day of this strategy than it shows."""
+                own = own_days[package]
+                after = str(own[0]["recorded_at"]) if own else None
+                try:
+                    refuse_unread(lost_to(whole, package), "update", after=after)
+                except ValueError as error:
+                    return str(error)
+                return None
+
+            whole, with_days = listing, [package for package, own in own_days.items() if own]
+            leading = next((one for one in with_days if unreadable(one) is None), None)
+            leading = leading or next(iter(with_days), None)
+            theirs = dated if leading is None else own_days[leading]
+            unnamed = book is None and update is None
+            if leading is not None and unnamed:
+                if day is None or any(e["positions_session"] == day for e in theirs):
+                    listing = lost_to(whole, leading)
+                else:
+                    leading = None
             books = [
                 e
-                for e in dated
+                for e in (theirs if leading is not None and unnamed else dated)
                 if day in (None, e["positions_session"])
                 and update in (None, e["book"]["update_task_id"])
                 and (book is None or extends(e) == book)
@@ -476,6 +546,12 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             if not books:
                 unread("update")
                 none: dict[str, object] = {"status": "NO_BOOK", "date": day}
+                if several and unnamed:
+                    none["at_work"] = [
+                        _at_work_row(self, package, running, language)
+                        | {"unread": unreadable(package)}
+                        for package, running in several.items()
+                    ]
                 if damage:
                     none["damage"] = damage
                 if day is None:
@@ -528,6 +604,20 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                     return newest, newest
                 return newest, next((read for read in reads if read[1] == "DELIVERED"), newest)
 
+            def newest_day(package: str) -> dict[str, object]:
+                """What the list of those at work says of one's newest day, as that day's own first
+                screen has it; one that cannot be read says so in its own row alone."""
+                said: dict[str, object] = {"unread": unreadable(package)}
+                if not (own := own_days[package]) or said["unread"] is not None:
+                    return said
+                try:
+                    stood = stands(own[0])
+                    shown = self._first_screen(*stood, language, now, floor)
+                    parts = ("date", "compared", "counts", "verdict", "late")
+                    return said | {name: shown[name] for name in parts} | awaited(*stood[:2])
+                except (DataError, ValueError, OSError, KeyError) as error:
+                    return {"unread": public_failure(error, "research_history.entry_unreadable")}
+
             if day is None and update is None:
                 newest, chosen = newest_and_latest(books)
             else:
@@ -551,7 +641,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 if answer.get("waits"):  # an update came since, and its own page says what waits
                     answer |= {"waits": "", "owed": False}
             try:  # a record the unnamed ask cannot read leaves the day standing under its own name
-                answer["latest"] = shown is newest_and_latest(dated)[1][0]
+                answer["latest"] = shown is newest_and_latest(theirs)[1][0]
             except ValueError:
                 answer["latest"] = False
             planned = answer.pop("planned_under", None)
@@ -561,6 +651,11 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 answer["limits_moved"] = moved_since(planned, language)
             if chosen is not newest:
                 answer["newer"] = {"date": newest[0]["positions_session"], **awaited(*newest[:2])}
+            if several and unnamed:
+                answer["at_work"] = [
+                    _at_work_row(self, package, running, language) | newest_day(package)
+                    for package, running in several.items()
+                ]
             return answer
 
     def _first_screen(

@@ -32,7 +32,7 @@ from uuid import UUID
 from pydantic import ConfigDict, create_model, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.interface.local_application.cli_contract import join, shell
+from alphalattice.interface.local_application.cli_contract import join, reconcile_sql, shell
 from alphalattice.interface.local_application.portfolio_export import PortfolioExportManifest
 from alphalattice.interface.local_application.portfolio_research_fields import field_contract
 from alphalattice.interface.local_application.questions import (
@@ -294,6 +294,7 @@ class PortfolioResearchOperationRequest(ToolInputs):
     experience_query: str | None = None
     experience_limit: int | None = None
     experience_statement: str | None = None
+    sql: str | None = None
     companies: tuple[str, ...] | None = None
     table_names: str | None = None
     table_list: str | None = None
@@ -355,6 +356,7 @@ class PortfolioResearchOperationRequest(ToolInputs):
     strategy_name: str | None = None
     strategy_replaced: str | None = None
     strategy_beside: bool | None = None
+    strategy_off_schedule: bool | None = None
     largest_name: float | None = None
     largest_sector: float | None = None
     traded_a_day: float | None = None
@@ -553,6 +555,12 @@ class PortfolioResearchOperationRequest(ToolInputs):
 
     def __post_init__(self) -> None:
         """Validate operation fields and normalize delivery commentary."""
+        if self.experience_statement is not None and self.operation in ("DATA_ASK", "DATA_TAKE"):
+            statements = {"experience_statement": self.experience_statement}
+            if self.sql is not None:
+                statements["sql"] = self.sql
+            object.__setattr__(self, "sql", reconcile_sql(self.operation, statements)["sql"])
+            object.__setattr__(self, "experience_statement", None)
         if self.operation == "DECISION_ANSWER":
             if self.decision_id is not None and not isinstance(self.decision_id, UUID):
                 raise LocalApplicationError("door.decision_id_invalid")
@@ -760,9 +768,10 @@ class PortfolioResearchOperationRequest(ToolInputs):
             )
         ):
             raise LocalApplicationError("experience.recall_query_invalid")
-        if self.experience_statement is not None and (
-            type(self.experience_statement) is not str
-            or not 1 <= len(self.experience_statement) <= 8192
+        if any(
+            statement is not None
+            and (type(statement) is not str or not 1 <= len(statement) <= 8192)
+            for statement in (self.experience_statement, self.sql)
         ):
             raise LocalApplicationError("experience.sql_invalid")
         if self.companies is not None and (
@@ -819,6 +828,13 @@ class PortfolioResearchOperationRequest(ToolInputs):
         return field_contract(operation, _RECOVERY_CONTEXT_OPERATIONS, PERSON_DECISIONS)
 
 
+def _read_sql_aliases(value: object) -> object:
+    """Normalize SQL before the request's field contract sees it."""
+    if isinstance(value, dict):
+        return reconcile_sql(value.get("operation"), value)
+    return value
+
+
 class _RequestDocument(RequestFieldModel):
     """Actor-neutral document; field docstrings feed `alphalattice schema show` (SC3)."""
 
@@ -826,6 +842,8 @@ class _RequestDocument(RequestFieldModel):
 
     operation: PortfolioResearchOperation
     """The operation asked for; `alphalattice schema show <name>` lists its fields."""
+
+    _sql_aliases = model_validator(mode="before")(_read_sql_aliases)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_operation_fields(self) -> Self:
@@ -853,6 +871,7 @@ def _request_document(fields_to_read: frozenset[str]) -> type[_RequestDocument]:
     for name, family in FIELD_OWNER.items():
         if name in fields_to_read:
             field = request_fields(family)[name]
+            assert field.annotation is not None
             definitions[name] = (field.annotation, deepcopy(field))
     return cast(
         type[_RequestDocument],

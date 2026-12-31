@@ -1395,11 +1395,11 @@
         "answer": "alphalattice.interface.local_application.answers.ExperienceSqlAnswer",
         "request": {
           "allowed": [
-            "experience_statement"
+            "sql"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": [
-            "experience_statement"
+            "sql"
           ]
         }
       },
@@ -1669,9 +1669,9 @@
         "answer": "alphalattice.interface.local_application.answers.TakenTableAnswer",
         "request": {
           "allowed": [
-            "experience_statement",
             "first_day",
             "last_day",
+            "sql",
             "table_fields",
             "table_format",
             "table_list",
@@ -5802,7 +5802,7 @@
       "consumers": [
         "cli:strategy deploy"
       ],
-      "description": "Asks the person one question about putting a strategy to work: what starts, what stops, from which session and what the daily schedule does; their yes starts it.",
+      "description": "Asks the person one question about putting a strategy to work: what starts, what it takes the place of or, for a judged file, whether it runs beside what runs, from which session and what the daily schedule does; their yes starts it.",
       "implementations": [
         "alphalattice.control.product_host.composition.strategy_deploy:route"
       ],
@@ -5816,6 +5816,7 @@
             "person_confirmation",
             "strategy_beside",
             "strategy_name",
+            "strategy_off_schedule",
             "strategy_replaced"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",

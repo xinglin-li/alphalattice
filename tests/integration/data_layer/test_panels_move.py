@@ -8,9 +8,13 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import pyarrow.compute as pc
 import pytest
 
-from alphalattice.control.workspace_runtime.artifacts import PANEL_LIFECYCLES
+from alphalattice.control.workspace_runtime.artifacts import (
+    PANEL_LIFECYCLES,
+    feature_panel_lifecycles,
+)
 from alphalattice.foundation.data_layer.history_runtime import held
 from alphalattice.foundation.data_layer.panels import Panels
 from alphalattice.foundation.data_layer.panels_move import FOLDER, moved_family
@@ -40,15 +44,27 @@ def moving(tmp_path: Path, store: Any) -> Iterator[Moving]:
         yield at
 
 
+def lifecycles_told(home: Path, stands: dict[str, str]) -> None:
+    """The earlier release's file of how the snapshots stand, which says this of each; one refused
+    has no files."""
+    files = {"QUARANTINED": "MISSING_OR_TAMPERED"}
+    said = [
+        {"snapshot_hash": one, "lifecycle": state, "reason": "why"}
+        | {"physical_availability": files.get(state, "AVAILABLE")}
+        for one, state in stands.items()
+    ]
+    (home / FOLDER).mkdir(parents=True, exist_ok=True)
+    (home / FOLDER / PANEL_LIFECYCLES).write_bytes(feature_panel_lifecycles(said))
+
+
 def test_every_panel_of_an_older_store_stands_as_it_stood(moving: Moving, tmp_path: Path) -> None:
     """A snapshot of before its Panel's binding was kept has it from the Panel in use. What the log
-    knows already is told no second time."""
+    knows already is told no second time. One refused in the file alone, by a release that stopped
+    before its row, stays refused, and the proof asks for what tells it."""
     moving.folder.mkdir()
-    folder = tmp_path / FOLDER  # the file of how they stand is worked out now, and goes
-    folder.mkdir(parents=True)
-    (folder / PANEL_LIFECYCLES).write_text("{}", encoding="utf-8")
-    family = moved_family()
-    family.carry(replace(moving, home=tmp_path))
+    lifecycles_told(tmp_path, {IN_USE: "ACTIVE", REPLACED: "ACTIVE", REFUSED: "ACTIVE"})
+    moving, family = replace(moving, home=tmp_path), moved_family()
+    family.carry(moving)
     ((was, now),) = family.proof(moving)
     assert was == now and was[0] == sum(len(PANELS[table]) for table in family.tables[:-1])
     family.take(moving)
@@ -72,6 +88,24 @@ def test_every_panel_of_an_older_store_stands_as_it_stood(moving: Moving, tmp_pa
     so_far = held().read(TOLD_SO_FAR, ())
     family.take(moving)
     assert held().read(TOLD_SO_FAR, ()) == so_far
+
+    lifecycles_told(tmp_path, {IN_USE: "QUARANTINED", REPLACED: "QUARANTINED", REFUSED: "ACTIVE"})
+    taken(moving, family)
+    laid = moving.kept(family.name)
+    by_the_file = pc.match_substring(laid["attrs"], PANEL_LIFECYCLES)
+    assert laid.filter(by_the_file)["subject"].to_pylist() == [REPLACED, IN_USE, IN_USE]
+    moving.keep(family.name, laid.filter(pc.invert(by_the_file)))
+    ((was, now),) = family.proof(moving)
+    assert was != now
+    stands = {
+        one["snapshot_hash"]: (one["state"], one["reason"], one["files"])
+        for one in panels.snapshots()
+    }
+    assert stands == {
+        IN_USE: ("QUARANTINED", "why", "MISSING_OR_TAMPERED"),
+        REPLACED: ("QUARANTINED", "why", "EVICTED_BY_RETENTION"),
+        REFUSED: stood[REFUSED][:3],
+    }
 
 
 def test_a_store_that_went_on_after_an_old_backup_adds_what_the_log_lacks(

@@ -133,7 +133,7 @@ alphalattice activity wait --task=01a2bfb2-020
 
 对 `data show` 列出的视图执行一条只读 SELECT 查询，最多返回 1,000 行。被拒绝的语句会说明该如何修改。
 
-- 必填：`<statement>`。
+- 必填：`--sql`。
 
 - 适用情形 — 用一条只读 SQL 查询价格、因子值、公司、名单和公告，结果行数有限。
 - 其他情形 — 超过 1,000 行或需要文件时，用 `data take`。
@@ -220,7 +220,7 @@ alphalattice data show
 
 - 可选：`--as`。
 - `--fields`, `--first-day`, `--last-day`. 这些选项仅适用于按公司或名单导出。
-- `<statement>`, `--names`, `--list`. 请从 SELECT 语句、公司名称或名单中任选一种输入。
+- `--sql`, `--names`, `--list`. 请从 SELECT 语句、公司名称或名单中任选一种输入。
 
 - 适用情形 — 将市场数据查询结果写入 CSV 或 Parquet。
 - 其他情形 — 只看少量结果时，用 `data ask`。
@@ -1597,12 +1597,12 @@ alphalattice strategy deactivate '--person-said=<their words>' \
 
 ### strategy deploy
 
-在用户同意启用和停用的内容之后，让一个检验过的策略开始每日运行。
+在用户同意后，让一个检验过的策略开始每日运行：可以取代现在运行的策略，也可以与它一起运行。
 
-就投入运行某项策略，向你提出一个问题：什么启动、什么停止、由哪个会话启动，以及每日计划做什么。你同意后即启动。
+就投入运行某项策略，向你提出一个问题：什么启动、取代哪个策略或（对检验过的文件）是否与现有策略并行、从哪个交易日开始，以及每日计划做什么。你同意后即启动。
 
 - 必填：`<strategy-name>`。
-- 可选：`--dir`、`--person-said`、`--beside`、`--in-place-of`。
+- 可选：`--dir`、`--person-said`、`--beside`、`--off-schedule`、`--in-place-of`。
 
 - 其他情形 — 尚未检验的策略，先用 `strategy judge`。
 - 后续步骤 — 向用户提出它给出的问题。

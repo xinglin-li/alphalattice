@@ -77,7 +77,7 @@ class Command:
     listed: str | None = None
     """When to use it, for one that every app's list of tools has; None is reached by `read` or
     `run`."""
-    record_select: bool = False
+    record_select: str | None = None
     """Whether this command's positional SELECT belongs in local call history."""
 
     @property
@@ -1037,8 +1037,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "ask",
         "Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a "
         "statement it refuses is told what to change.",
-        "experience_statement",
-        record_select=True,
+        record_select="sql",
         effect="reads",
         listed="Use for any other figure, by one SELECT: price history, market data, "
         "revenue, earnings and filings. `data show` lists the views.",
@@ -1058,8 +1057,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Writes a whole table of prices, companies, lists or filings to one CSV file, or Parquet "
         "with `--as parquet`: one SELECT's, or that of `--names` or `--list` with the fields and "
         "days given.",
-        "experience_statement",
-        record_select=True,
+        record_select="sql",
     ),
     "EXPERIENCE_RECORD": Command(
         "experience",
@@ -1140,8 +1138,9 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STRATEGY_DEPLOY": Command(
         "strategy",
         "deploy",
-        "Asks the person one question about putting a strategy to work: what starts, what stops, "
-        "from which session and what the daily schedule does; their yes starts it.",
+        "Asks the person one question about putting a strategy to work: what starts, what it takes "
+        "the place of or, for a judged file, whether it runs beside what runs, from which session "
+        "and what the daily schedule does; their yes starts it.",
         "strategy_name",
     ),
     "STRATEGY_DAYS": Command(
@@ -1592,6 +1591,7 @@ FLAGS: Final[dict[str, str]] = {
     "decision_answer": "answer",
     "strategy_replaced": "in-place-of",
     "strategy_beside": "beside",
+    "strategy_off_schedule": "off-schedule",
     "limit_removed": "remove",
     "limit_opens": "open-again",
     "table_names": "names",
@@ -2050,17 +2050,14 @@ as its `oneOf` (the review's F4). The gate holds each group to the request's own
 def _conditional_arguments() -> dict[str, dict[str, list[str]]]:
     """Project the field groups shared with the request owners' conditional checks."""
     take = {
-        "statement": "experience_statement",
+        "statement": "sql",
         "names": "table_names",
         "listed": "table_list",
         "fields": "table_fields",
         "first_day": "first_day",
         "last_day": "last_day",
     }
-    names = {
-        field: f"<{flag_name(dest)}>" if field == "statement" else f"--{flag_name(dest)}"
-        for field, dest in take.items()
-    }
+    names = {field: f"--{flag_name(dest)}" for field, dest in take.items()}
     return {
         "strategy judge": {"entry": [f"--{flag_name(one)}" for one in STRATEGY_JUDGE_ENTRY_FIELDS]},
         "data take": {
@@ -2137,7 +2134,7 @@ def table() -> dict[str, Any]:
             )
         },
         "recorded_selects": {
-            op: command.positional
+            op: command.record_select
             for op, command in sorted(GRAMMAR.items())
             if command.record_select
         },

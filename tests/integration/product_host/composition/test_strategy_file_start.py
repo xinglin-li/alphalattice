@@ -13,6 +13,7 @@ from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
 from uuid import UUID, uuid4
@@ -708,6 +709,10 @@ class TestOnOneHost:
         judged(live, "own", EQUAL)
         own = say_yes(live, asked(live, "own"))["activation_result"]["strategy_package_id"]
         judged(live, "largest", EQUAL, universe="largest: 4")
+        told = Agent(live).send(operation="STRATEGY_JUDGE", strategy_file="largest")
+        assert (
+            "beside" in told["in_words"][-1] and "strategy deploy largest" in told["in_words"][-1]
+        )
         question = asked(live, "largest")
         assert "largest: 4" in question["words"] and "comes to 4 companies, 4" in question["words"]
         assert "whole capital" in question["words"] and "4 家公司" in question["words_zh"]
@@ -724,17 +729,29 @@ class TestOnOneHost:
         shown = _json(live, "/api/workbench/strategies")["strategies"]
         named = {one["runs_as"]: one["against"] for one in shown if one["forward"]}
         assert "largest: 4" in named[beside] and "largest" not in named[own]
+        today = _json(live, "/api/workbench/today")
+        assert {row["strategy_package_id"] for row in today["at_work"]} == {own, beside}
         owner.deactivate(beside)
         assert owner.running() == (own,)
+        automation = live.operations.automation
+        assert automation is not None
+        daily = SimpleNamespace(content_hash=fixture_digest("daily"), enabled=True, package_ids=())
+        monkeypatch.setattr(automation, "settings", lambda: daily)
         agent, relayed = Agent(live), {"operation": "STRATEGY_DEPLOY", "strategy_name": "largest"}
         [waits] = agent.send(**relayed)["person_questions"]
+        assert "stay off the schedule" in waits["words"]
         back = {"question": None, "words": "Beside it.", "question_id": waits["question_id"]}
         both = agent.send(back, **relayed, strategy_beside=True, strategy_replaced=own)
         assert both["failure_code"] == "strategy_deploy.which_goes" and owner.running() == (own,)
-        assert "task_id" in agent.send(back, **relayed, strategy_beside=True)
+        off = {"strategy_off_schedule": True}
+        alone = agent.send(back, **relayed, **off, strategy_replaced=own)
+        assert alone["failure_code"] == "strategy_deploy.off_schedule_beside"
+        assert "task_id" in agent.send(back, **relayed, **off, strategy_beside=True)
         live.dispatcher.drain_for_tests(timeout=300)
         assert set(owner.running()) == {own, beside}, "stopped, it starts again by the same yes"
         rows = {v.strategy_package_id: v for v in owner.manifest().decision_updates or ()}
+        assert waits["terms"]["schedule"] == daily.content_hash
+        assert rows[beside].takeover.schedule is None, "the schedule stands as it stood"
         again = owner.ledger.load_running_book(rows[beside].checkpoint_hash)
         assert (again.universe, again.ranks_across) == (books[1].universe, True)
         judged(live, "short", HALF, universe="largest: 4")

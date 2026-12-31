@@ -19,7 +19,7 @@ import itertools
 import json
 import os
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -3013,6 +3013,33 @@ def declaration_operations() -> frozenset[str]:
         The operation set generated from the answer registry.
     """
     return frozenset(declaration_contracts())
+
+
+SQL_COMMANDS: Final = {"data ask": "DATA_ASK", "data take": "DATA_TAKE"}
+SQL_ALIASES: Final = ("experience_statement", "statement", "sentence", "query")
+
+
+def reconcile_sql(
+    operation: object,
+    fields: dict[str, Any],
+    additions: Iterable[tuple[str, Any]] = (),
+) -> dict[str, Any]:
+    """Read the old SQL spellings for both data commands and keep just the canonical field."""
+    if operation not in SQL_COMMANDS.values():
+        return fields
+    supplied: list[tuple[str, Any]] = [
+        (key, fields[key]) for key in ("sql", *SQL_ALIASES) if key in fields
+    ]
+    supplied.extend(additions)
+    if not supplied:
+        return fields
+    value = supplied[0][1]
+    if any(other != value for _, other in supplied[1:]):
+        from .failure_codes import LocalResearchClientError  # lazy: this module owns its words
+
+        names = ",".join(dict.fromkeys(key for key, _ in supplied))
+        raise LocalResearchClientError("local_client.field_given_twice:" + names)
+    return {**{key: val for key, val in fields.items() if key not in SQL_ALIASES}, "sql": value}
 
 
 def flag(field: str) -> str:

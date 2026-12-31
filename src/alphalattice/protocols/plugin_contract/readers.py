@@ -539,6 +539,19 @@ def together(found: Sequence[Course]) -> Together:
 
 
 @dataclass(frozen=True, slots=True)
+class AtWork:
+    """One strategy at work beside others (`BookNow.at_work`)."""
+
+    strategy: str
+    package: str
+    day: date | None = None
+    """The session its newest delivered positions are for; None before its first."""
+    holdings: int | None = None
+    waits: str = ""
+    """What its next day waits for, or why its day cannot be read, in words."""
+
+
+@dataclass(frozen=True, slots=True)
 class BookNow:
     """`book_now()`: the latest delivered holdings of the workspace or its running strategy."""
 
@@ -558,6 +571,8 @@ class BookNow:
     stopped_on: date | None = None
     has_settled: bool = False
     delivery_notes: tuple[str, ...] = ()
+    at_work: tuple[AtWork, ...] = ()
+    """With several strategies at work, each of them, the one that has run longest first."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -574,6 +589,7 @@ class Filing:
 
 __all__ = [
     "LEAST",
+    "AtWork",
     "BookDay",
     "BookNow",
     "Course",

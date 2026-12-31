@@ -126,6 +126,16 @@ _REFUSES: Final = re.compile(
 )
 """A plain word of refusal and what follows it, up to the next mark: a command named there does not
 lead. The rule only orders an answer, so what it misreads costs one place."""
+_ENDS: Final = re.compile(
+    r"\b(?:stop|end(?:s|ing)?\b|deactivat|cancel|revok|remov|delet|unbind|abandon"
+    r"|turn(?:ing)? (?:\w+ )?off|shut(?:ting)? (?:\w+ )?down)|停|关掉|关闭|取消|撤|删",
+    re.IGNORECASE,
+)
+"""What a sentence says when something is to end or to be taken away."""
+_ENDING: Final = frozenset(
+    {"abandon", "cancel", "deactivate", "forget", "revoke", "stop", "take-back", "unbind"}
+)
+"""The last word of each command that ends something or takes it away."""
 _CALLABLE: Final = frozenset(
     {
         *("command", "does", "step_of", "same_as", "needs", "one_of", "only_in_a_terminal"),
@@ -541,6 +551,12 @@ def _commands_named(sentence: str, here: Iterable[str]) -> tuple[list[str], list
     return begins, wanted[len(begins) :], out
 
 
+def _ends_nothing(sentence: str) -> bool:
+    """Whether the sentence asks that something should not end, and that nothing should."""
+    kept = any(_ENDS.search(one) for one in _REFUSES.findall(sentence.lower()))
+    return kept and _ENDS.search(_REFUSES.sub(" ", sentence.lower())) is None
+
+
 def _verbs() -> frozenset[str]:
     """What a sentence that says what is to be done begins with: the word a command does it by, or
     one of `_DOES`."""
@@ -577,7 +593,8 @@ def ranked(sentence: str, held: Search) -> list[Target]:
     sentence about the product only holds an entry's name in passing, and last when it is within
     `REACH`. A command named within the sentence comes next. A step the sentence
     names leads to its whole (`whole_of`). Where nothing is named and the sentence says what is to
-    be done, the command nearest to it comes before what is known of it (`BESIDE`)."""
+    be done, the command nearest to it comes before what is known of it (`BESIDE`). Where it says
+    that nothing should end, the commands that end something come after all else."""
     if (opened := pages.named(sentence)) is not None:
         return [("page", opened)]
     begins, within, refused = _commands_named(sentence, held.commands)
@@ -633,6 +650,8 @@ def ranked(sentence: str, held: Search) -> list[Target]:
             scores |= {one: score for one in held.passages[place].targets if one not in scores}
         if scores.get(things[does], 0.0) >= BESIDE * scores.get(things[0], 1.0):
             things.insert(0, things.pop(does))
+    if _ends_nothing(sentence):
+        things.sort(key=lambda one: one[0] == "command" and one[1].split()[-1] in _ENDING)
     return things
 
 

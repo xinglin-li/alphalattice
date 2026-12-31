@@ -349,13 +349,14 @@ def read_sql(
     """One agent SELECT over the registered views, read only (`history.read_sql`); refused by
     name, with the reader's own words on the statement. A script is told each column's type, since
     it makes a table of the rows, where a day's text and a text like a day read the same."""
-    assert request.experience_statement is not None
-    sent = _sent_for(request.experience_statement, operations, caller)
+    statement = request.sql if request.operation == "DATA_ASK" else request.experience_statement
+    assert statement is not None
+    sent = _sent_for(statement, operations, caller)
     unread = cast(Mapping[str, str] | None, sent.pop("unread", None))  # named, so told by name
-    asked = "" if unread is not None else request.experience_statement
+    asked = "" if unread is not None else statement
     try:
         found = history.read_sql(
-            statement=request.experience_statement,
+            statement=statement,
             waits=partial(told, operations, asked),
             factors=factors_here(operations),
         )
@@ -366,8 +367,8 @@ def read_sql(
         return refused_in_words(error) | used
     if found is None:
         return refused("experience.history_unavailable")
-    statement = request.experience_statement
-    resolved_input("experience_statement", statement, statement)
+    field = "sql" if request.operation == "DATA_ASK" else "experience_statement"
+    resolved_input(field, statement, statement)
     if not runs.asks():
         del found["types"]
     if stopped := sent.pop("stopped", None):

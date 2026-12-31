@@ -297,11 +297,15 @@ def _day(package, session, publication, at):
             ("first", "second"),
             ("daily", "other", "stopped"),
             (),
-            ("other", True),
+            ("daily", True),
             id="a stopped strategy delivered later",
         ),
         pytest.param(
-            ("first", "second"), ("daily", "same-day"), (), ("same-day", True), id="tie by start"
+            ("first", "second"),
+            ("daily", "same-day"),
+            (),
+            ("daily", True),
+            id="the longest running",
         ),
         pytest.param(
             ("first", "second"),
@@ -472,6 +476,34 @@ def test_book_reads_the_latest_eligible_publication(
             assert "2026-12-23" in selected.delivery_notes[0]
         assert selected.in_use == in_use
         assert read == [task]
+        assert set(selected.stands) == (set(running) if len(running) > 1 else set())
+
+
+@pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
+def test_each_strategy_at_work_says_its_own_day_or_what_it_waits_for(host, monkeypatch):
+    """One without a day, one whose day cannot be read and one that was refused its next day each
+    say so in their own row, beside the one that is told."""
+    waits = NotHeld("analysis.strategy_without_a_day", detail="Its first day is still to come.")
+    chosen = named_courses.SelectedBook(
+        {}, True, "reader", stands={"told": {}, "waits": waits, "lost": {"book": {}}}
+    )
+    host.automation = SimpleNamespace(
+        refused_days=lambda: {"told": {"outcome": {"detail": "The prices are not in."}}}
+    )
+
+    def unreadable(*_):
+        raise DataError("lost", code="research_history.entry_unreadable")
+
+    monkeypatch.setattr(company_days, "published_update", unreadable)
+    day = SimpleNamespace(schedule=SimpleNamespace(entry_session=date(2026, 12, 22)))
+    rows = named_courses._each_at_work(host, chosen, "told", day, 20)
+    assert [(one.package, one.day, one.holdings) for one in rows] == [
+        ("told", date(2026, 12, 22), 20),
+        ("waits", None, None),
+        ("lost", None, None),
+    ]
+    assert rows[0].waits == "The prices are not in." and rows[2].waits
+    assert rows[1].waits == "Its first day is still to come."
 
 
 @pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")

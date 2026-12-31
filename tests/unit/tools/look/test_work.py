@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from alphalattice.protocols.plugin_contract.readers import BookNow, Course, NotHeld
+from alphalattice.protocols.plugin_contract.readers import AtWork, BookNow, Course, NotHeld
 from alphalattice.protocols.plugin_contract.tool import Figure
 from alphalattice.tools.look import work
 
@@ -374,6 +374,38 @@ def test_a_book_that_holds_cash_alone_is_told_without_a_largest_holding() -> Non
     assert told.figures["holdings"].value == 0
     assert "largest_weight" not in told.figures and "largest" not in told.facts
     assert told.facts["positions_for"] == "2026-12-22"
+
+
+@pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
+def test_with_several_at_work_each_stands_in_the_first_lines() -> None:
+    """Each with its day or what it waits for, before the one that is told whole."""
+    each = (
+        AtWork("Trend", "trend", date(2026, 12, 22), 2, "Its prices are not in."),
+        AtWork("Calm", "calm", None, None, "Calm has no day yet."),
+    )
+    held = BookNow(date(2026, 12, 22), "day", {"KO": 0.7, "PEP": 0.2}, "Trend", True, at_work=each)
+
+    def courses(_names):
+        raise NotHeld("analysis.strategy_without_a_day", asked="book")
+
+    told = work.answer(
+        names=["book"],
+        say=lambda key, **slots: " ".join([key, *map(str, slots.values())]),
+        courses=courses,
+        book_now=lambda: held,
+        last_filings=lambda _: (),
+    )
+    places = [
+        told.sentence.index(part)
+        for part in (
+            *("holdings_several 2", "holdings_settled Trend 2026-12-22 2"),
+            *("holdings_put_off Trend Its prices", "Calm has no day yet."),
+            *("holdings_apart", "holdings_told Trend"),
+        )
+    ]
+    assert places == sorted(places)
+    (own,) = told.subjects
+    assert [row["positions_for"] for row in own.facts["strategies_at_work"]] == ["2026-12-22", None]
 
 
 @pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")

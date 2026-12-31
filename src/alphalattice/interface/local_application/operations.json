@@ -742,7 +742,7 @@
     "--last-day"
    ],
    "input": [
-    "<statement>",
+    "--sql",
     "--names",
     "--list"
    ]
@@ -959,6 +959,7 @@
   "since": "The day to count from, at its close (YYYY-MM-DD).",
   "source_name": "A data source of the workspace's own, by its name: plan the deletion of every row it brought, in place of the clean-up, or confirm that plan.",
   "spec": "The Portfolio book's controls (`strategy-book controls` lists them); those left out keep their defaults.",
+  "sql": "One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return: that day's), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value, until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol, day, a column a factor) and more.",
   "status_section": "The optional Task status section to compute on an explicit read.",
   "steps": "Steps in order: transform adds columns or declares a model (made_by), describe reads columns, check reads coverage and counts no look, sort groups by a signal, regress tests a signal (on) against a forward return (outcome) with controls (beside), and test compares outcomes or a sort by regime.",
   "storage_cap_bytes": "`auto`, or a positive whole byte cap for managed writes; changes no result identity.",
@@ -972,6 +973,7 @@
   "strategy_idea": "The idea a new file tries, in one sentence in the language the person asked in; kept before its first day.",
   "strategy_label": "A few words for what sets this version apart, in the language the person asked in; no two versions share one.",
   "strategy_name": "The strategy to put to work, by its name.",
+  "strategy_off_schedule": "true, with `strategy_beside`: the daily schedule leaves this strategy out, as they asked.",
   "strategy_package_id": "The installed strategy package, by its id.",
   "strategy_replaced": "The strategy that goes, by its name, where the question asks which.",
   "strategy_trial": "The judged try whose verdict is worked out again, by the id its scorecard shows.",
@@ -1298,10 +1300,10 @@
   },
   "DATA_ASK": {
    "allowed": [
-    "experience_statement"
+    "sql"
    ],
    "required": [
-    "experience_statement"
+    "sql"
    ]
   },
   "DATA_CHANGE_CONFIRM": {
@@ -1402,9 +1404,9 @@
   },
   "DATA_TAKE": {
    "allowed": [
-    "experience_statement",
     "first_day",
     "last_day",
+    "sql",
     "table_fields",
     "table_format",
     "table_list",
@@ -2895,6 +2897,7 @@
     "person_confirmation",
     "strategy_beside",
     "strategy_name",
+    "strategy_off_schedule",
     "strategy_replaced"
    ],
    "required": [
@@ -3311,6 +3314,7 @@
   "since": "since",
   "source_name": "source",
   "spec": "file",
+  "sql": "sql",
   "status_section": "section",
   "steps": "steps",
   "storage_cap_bytes": "cap-bytes",
@@ -3324,6 +3328,7 @@
   "strategy_idea": "idea",
   "strategy_label": "label",
   "strategy_name": "strategy-name",
+  "strategy_off_schedule": "off-schedule",
   "strategy_package_id": "package",
   "strategy_replaced": "in-place-of",
   "strategy_trial": "trial",
@@ -3823,13 +3828,11 @@
   "BOOK_RISK": "task_id",
   "CANCEL": "task_id",
   "CRO_REVIEW_FINDING": "finding_handle",
-  "DATA_ASK": "experience_statement",
   "DATA_FETCH": "companies",
   "DATA_ISSUE_CONFIRM": "data_issue_case_token",
   "DATA_ISSUE_DELEGATE": "data_issue_case_token",
   "DATA_ISSUE_PREVIEW": "data_issue_case_token",
   "DATA_ISSUE_REOPEN": "data_issue_symbol",
-  "DATA_TAKE": "experience_statement",
   "EVIDENCE_SEARCH": "companies",
   "EXPERIMENT_CONTINUE": "task_id",
   "EXPERIMENT_CURATE": "task_id",
@@ -4097,7 +4100,7 @@
   "STRATEGY_CALIBRATION_RUN": "Prepares a package's Portfolio input from a calibration plan as a Task, or reuses it.",
   "STRATEGY_DAYS": "Writes what a strategy's file is given on each day of a span to a folder of Parquet files, for your own research; it ends a year before the last session.",
   "STRATEGY_DEACTIVATE": "Stops the strategy that runs, or the one named; its history stays readable; a person's.",
-  "STRATEGY_DEPLOY": "Asks the person one question about putting a strategy to work: what starts, what stops, from which session and what the daily schedule does; their yes starts it.",
+  "STRATEGY_DEPLOY": "Asks the person one question about putting a strategy to work: what starts, what it takes the place of or, for a judged file, whether it runs beside what runs, from which session and what the daily schedule does; their yes starts it.",
   "STRATEGY_JUDGE": "Judges a checked strategy or model file, or up to thirty versions of a strategy as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.",
   "STRATEGY_LIMITS": "Shows the owner's limits on every strategy's book, with each one's last change, and the strategies that buy nothing because of a fall.",
   "STRATEGY_LIMITS_SET": "Proposes a limit on every strategy's book, or that a strategy buys again after a fall: asks the person one question and does it on their yes; a narrower limit needs none.",
@@ -5353,6 +5356,11 @@
     "kind": "name"
    }
   ],
+  "strategy_off_schedule": [
+   {
+    "kind": "boolean"
+   }
+  ],
   "strategy_package_id": [
    {
     "kind": "name"
@@ -5444,8 +5452,8 @@
   ]
  },
  "recorded_selects": {
-  "DATA_ASK": "experience_statement",
-  "DATA_TAKE": "experience_statement"
+  "DATA_ASK": "sql",
+  "DATA_TAKE": "sql"
  },
  "references": [
   "analysis_context_hash",
@@ -6308,6 +6316,9 @@
   "spec": [
    "object"
   ],
+  "sql": [
+   "string"
+  ],
   "status_section": [
    "string"
   ],
@@ -6347,6 +6358,9 @@
   ],
   "strategy_name": [
    "string"
+  ],
+  "strategy_off_schedule": [
+   "boolean"
   ],
   "strategy_package_id": [
    "string"

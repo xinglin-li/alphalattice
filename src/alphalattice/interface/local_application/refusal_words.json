@@ -1490,7 +1490,7 @@
  },
  "research_strategy.drafted_strategy_active": {
   "message_id": "research_strategy.drafted_strategy_active.detail",
-  "detail": "A strategy drafted earlier from this study runs forward, so the later one was not installed: installing it would retire the running one. Ask the person whether to deactivate the running strategy first.",
+  "detail": "A strategy drafted earlier from this study runs, and installing this later draft of the same study would retire it, so nothing was installed. Two strategies can run at once: a judged strategy file can run beside the one at work: `alphalattice strategy deploy <file>` asks the person which they want. Only to put this draft in the running one's place, ask the person whether to deactivate that one first.",
   "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_YES"
  },
  "research_strategy.drafted_strategy_retired": {

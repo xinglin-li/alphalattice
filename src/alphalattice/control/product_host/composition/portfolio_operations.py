@@ -487,6 +487,7 @@ def route(call: WorkspaceOperationCall[PortfolioResearchOperations]) -> dict[str
             "next_due_at": None,
             "failure_code": None,
             "last_attempt_in_service": None,
+            "last_attempts": {},
             "refused_days": {},
             "source_or_fit_authority_granted": False,
             "detail": "No strategy is installed yet, so nothing runs each day.",

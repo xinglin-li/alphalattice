@@ -474,6 +474,10 @@ def test_each_strategys_refused_day_is_told_until_it_runs(tmp_path: Path) -> Non
     outcome = {**refusal_words(moved), **turns[BOOK]}
     told = {BOOK: {"observed_at": hosts.now.isoformat(), "outcome": outcome}}
     assert running.readback()["refused_days"] == told and outcome["detail"]
+    tries: Any = running.readback()["last_attempts"]
+    assert {name: one["outcome"]["status"] for name, one in tries.items()} == {
+        **{BOOK: "REFUSED", DRAFTED: "NOTHING_DUE"}
+    }
     assert hosts.host(BOTH).refused_days() == {}
     turns.clear()
     running.command_completed()  # the work under way ended: the day is asked again
