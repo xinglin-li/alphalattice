@@ -23,7 +23,8 @@ def told_basis(connection: Any, workspace_id: str) -> None:
     if not table_columns(connection, "market_profile"):
         return
     profiles = connection.sql(
-        "SELECT DISTINCT provider, daily_price_basis FROM market_profile ORDER BY ALL"
+        "SELECT DISTINCT provider, daily_price_basis FROM market_profile"
+        " WHERE daily_price_basis NOT IN ('as_traded', 'indicative', 'vendor_chain') ORDER BY ALL"
     ).fetchnumpy()
     for provider, basis in zip(*(profiles[name].tolist() for name in profiles), strict=True):
         tell_basis(workspace_id, provider, basis)

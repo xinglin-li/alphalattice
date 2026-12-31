@@ -209,13 +209,19 @@ def view_statements(table_ids: Mapping[str, str]) -> Iterator[str]:
 def market_statements() -> Iterator[str]:
     """The market's views in a person's words, for a session that holds the log and the catalog,
     over what the files of `alphalattice.markets` say of each exchange."""
-    declared = ", ".join(
-        f"('{mic}', '{one.id}', '{one.zone.key}', {one is market(None)})"
-        for mic, one in MARKETS.items()
-    )
+    rows = []
+    for mic, one in MARKETS.items():
+        source = one.sources.get("yfinance")
+        basis = f"'{source.prices}'" if source is not None else "NULL"
+        rows.append(
+            f"('{mic}', '{one.id}', '{one.zone.key}', {one is market(None)},"
+            f" {one.quote_scale}, '{one.reach}', '{one.day_ends}', {basis})"
+        )
+    declared = ", ".join(rows)
     yield (
         "CREATE VIEW declared_market AS SELECT * FROM"
-        f" (VALUES {declared}) declared(mic, market, zone, of_the_unnamed)"
+        f" (VALUES {declared}) declared(mic, market, zone, of_the_unnamed,"
+        " quote_scale, reach, day_ends, price_basis)"
     )
     yield from statements(schema_text("market.sql"))
 

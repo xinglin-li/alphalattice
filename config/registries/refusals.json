@@ -1321,6 +1321,11 @@
 "category": "INVALID_ARGUMENT",
 "classification_note": "The day to count from is no date."
 },
+"analysis.market_comparison_unavailable": {
+"owner": "analysis",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A quote-only market cannot enter a comparison. Look at a single quote instead."
+},
 "analysis.kind_not_taken": {
 "owner": "analysis",
 "category": "INVALID_ARGUMENT",

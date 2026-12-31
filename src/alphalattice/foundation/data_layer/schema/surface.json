@@ -3,7 +3,7 @@
 "columns_also": {"ticker": "symbol", "tickers": "symbol", "date": "day", "trade_date": "day", "session_date": "day", "adj_close": "close", "adjusted_close": "close", "price": "close", "return": "total_return", "returns": "total_return", "daily_return": "total_return", "index": "list", "index_name": "list", "valid_from": "since", "valid_to": "until", "from": "since", "to": "until", "filed": "public_day", "filed_at": "public_day", "filing_date": "public_day", "form_type": "form", "company": "name", "company_name": "name", "industry": "sector"},
 "market": {
  "price": {
-  "line": "One row a share a trading day: its prices in today's shares and its return with dividends.",
+  "line": "One row per listing and completed market day, with its quote currency and basis.",
   "columns": {
    "symbol": "The symbol the share trades under today, or last did, for all its days. Where another company has it now, the earlier one is named by it and its number, as SGEN.US8125781026.",
    "sector": "The company's sector today, or the last one held of a company that left; empty for a fund, and where none was held.",
@@ -11,12 +11,15 @@
    "open": "The first price of the day, in today's shares.",
    "high": "The highest price of the day, in today's shares.",
    "low": "The lowest price of the day, in today's shares.",
-   "close": "The last price of the day, in today's shares: splits are taken out, dividends are not.",
+   "close": "The last price of the market day, in the given quote unit. Share prices are split-adjusted before dividends.",
    "volume": "The shares traded that day, in today's shares.",
    "dividend": "Cash paid after the previous priced day through this day, in today's shares; 0 without a payment.",
-   "total_return": "Return from the previous priced day through this day, with splits and dividends, as a fraction: 0.01 is 1%. Empty on a share's first priced day.",
+   "total_return": "Return from the previous priced day through this day, with splits and dividends, as a fraction: 0.01 is 1%. Empty on the first priced day and for quote-only listings.",
    "since": "The share's previous priced day. Compare it with previous_session(symbol, day) to exclude gaps in trading sessions.",
-   "close_as_traded": "What a share cost at that day's close, before the splits since: NVIDIA on 2018-06-29 reads 236.90 here and 5.92 in `close`. Ask a price level, such as under 5 dollars, with this one. It stands on the splits held here; a missing one would leave it too low."
+   "close_as_traded": "What a share cost at that day's close, before the splits since: NVIDIA on 2018-06-29 reads 236.90 here and 5.92 in `close`. Empty for indicative rates and vendor chains.",
+   "currency": "The currency the source named for the listing's prices.",
+   "quote_scale": "Multiply a quoted price by this value to get its amount in the named currency. London pence have a scale of 0.01 GBP.",
+   "price_basis": "The source basis of the daily price, including indicative rates and vendor chains."
   },
   "marks": {"day": "day", "hides": {"sector": ["industry_today"], "open": ["shares_today"], "high": ["shares_today"], "low": ["shares_today"], "close": ["shares_today"], "volume": ["shares_today"], "dividend": ["shares_today"]}},
   "days": ["day", "day"],

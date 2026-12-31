@@ -77,12 +77,20 @@ def bell(of: Market, session: date, which: Literal["open", "close"]) -> datetime
     return rung
 
 
+def session_end(of: Market, session: date) -> datetime:
+    """The exchange close or the next local midnight, as the market declares."""
+    if of.day_ends == "midnight":
+        return day_starts(of, session + timedelta(days=1))
+    return bell(of, session, "close")
+
+
 __all__ = [
     "bell",
     "day_starts",
     "first_session",
     "next_day_starts",
     "session_after",
+    "session_end",
     "session_of",
     "sessions",
 ]

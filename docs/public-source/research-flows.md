@@ -246,8 +246,7 @@ A symbol outside your index lists can be fetched on demand. A price question suc
 `analyze look` or a named export with `data take --names` can fetch the missing prices
 when the workspace allows it. The answer reports the dates covered and any missing
 data. A SELECT reads stored data. Its `notes` can name a missing symbol and give the
-command to fetch it. `data fetch` requests ten years of daily prices from Yahoo for up
-to 20 companies or funds:
+command to fetch it. `data fetch` requests ten years of daily prices from Yahoo for up to 20 symbols.
 
 ```
 alphalattice data fetch RKLB
@@ -257,12 +256,18 @@ Ask by the symbol. A company's name is understood once the workspace has the SEC
 companies, which a research's filings bring; before that, the answer asks for the symbol. Where
 Yahoo has no price of a symbol, the answer says so.
 
+You can also ask about Shanghai and Shenzhen shares and symbols such as BTC-USD,
+EURUSD=X and ES=F. The answer gives the latest completed day in the market's own
+time zone. Currency quotes are indicative rates, and futures chains span contracts.
+Mainland share days with zero reported volume appear as gaps. In the price view,
+`currency` and `quote_scale` tell you how to read the quote amount.
+
 It needs the workspace's network, and asks you once where nobody has turned it on. What
 is here already is not asked for again, and a later fetch brings the days that are
 missing. No list, strategy or daily update reads these companies. When one of your
 index lists takes such a company in, the prices you fetched stay in their own store, apart from the list's prices.
 
-A price is in today's shares and stands under today's symbol. `total_return` holds
+Share prices are in today's shares and stand under today's symbol. `total_return` holds
 dividends. The `close` excludes them. Each return counts from `since`'s day: from that day's close, or from the last close before it when the day has none; a basis that runs open to open counts from the first open after it.
 An index list is known from the day your copy first saw
 it, and the answer says so. A statement it cannot answer is told what to change.

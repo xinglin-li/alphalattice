@@ -1,0 +1,23 @@
+{
+  "id": "XSHE",
+  "name": {"en": "Shenzhen A shares", "zh-CN": "深圳 A 股"},
+  "mics": ["XSHE"],
+  "calendar": "XSHG",
+  "zone": "Asia/Shanghai",
+  "currency": "CNY",
+  "quote_scale": 1,
+  "annual_sessions": 242,
+  "year_sessions": 242,
+  "reference": null,
+  "sources": {
+    "yfinance": {
+      "suffix": ".SZ",
+      "class_mark": "",
+      "prices": "split_adjusted",
+      "zero_volume_missing": true,
+      "page": "https://finance.yahoo.com/quote/000001.SZ/history/"
+    }
+  },
+  "rules": {},
+  "reach": "asked about"
+}

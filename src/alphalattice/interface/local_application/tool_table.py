@@ -790,11 +790,11 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "holding. `positions_for`: The session the book's positions are for. "
                 "`volatility_history`: Complete and omitted earlier 21-session "
                 "windows, with counts above and below the recent one when available. "
-                "`market_quote`: One local daily quote with its market, session day, "
-                "UTC cutoff, currency, quote unit and scale, and price basis. A share "
-                "no index list here holds says so in `in_a_list`, with the first day "
-                "of its prices in `prices_from` and whether they came for this very "
-                "question in `fetched_now`."
+                "`market_quote`: One local daily quote with its market, day, UTC "
+                "exchange close or midnight boundary, currency, quote unit and scale, "
+                "and price basis. A share no index list here holds says so in "
+                "`in_a_list`, with the first day of its prices in `prices_from` and "
+                "whether they came for this very question in `fetched_now`."
             ),
         },
         _FORM["lacks"],

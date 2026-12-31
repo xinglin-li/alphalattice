@@ -83,6 +83,7 @@ from alphalattice.foundation.market_data_ops.storage.universe_workspace import (
     membership_values,
 )
 from alphalattice.kernel import storage
+from alphalattice.markets import MARKETS
 
 from . import market_snapshots, own_record_rows, price_basis
 from .listing_ids import ASKED, asked_listing, world_listing
@@ -2235,13 +2236,27 @@ def _sessions(
     clocks = {}
     for market, named in codes.items():
         schedule = None
+        declaration = MARKETS.get(market)
+        midnight = declaration is not None and declaration.day_ends == "midnight"
         for code in sorted(named):
-            clock = get_calendar(code, start=start, end=end).schedule
+            declared = MARKETS.get(code)
+            calendar_code = (
+                declared.calendar if declared is not None and declared.id == code else code
+            )
+            clock = get_calendar(calendar_code, start=start, end=end).schedule
+            opens, closes = clock["open"], clock["close"]
+            if midnight and declaration is not None:
+                opens = clock.index.tz_localize(declaration.zone).tz_convert("UTC")
+                closes = (
+                    (clock.index + timedelta(days=1))
+                    .tz_localize(declaration.zone)
+                    .tz_convert("UTC")
+                )
             candidate = arrow.table(
                 {
                     "session_date": arrow.array(clock.index).cast(arrow.date32()),
-                    "open_utc": arrow.array(clock["open"]).cast(timestamp, safe=False),
-                    "close_utc": arrow.array(clock["close"]).cast(timestamp, safe=False),
+                    "open_utc": arrow.array(opens).cast(timestamp, safe=False),
+                    "close_utc": arrow.array(closes).cast(timestamp, safe=False),
                 }
             )
             if schedule is None:
@@ -2274,7 +2289,11 @@ def _sessions(
                 known = pc.fill_null(pc.take(times, selected.filter(keep)), reach)
         elif latest is not None:
             known = arrow.repeat(latest, schedule.num_rows)
-        half_day = pc.less(pc.subtract(schedule["close_utc"], schedule["open_utc"]), full_day)
+        half_day = (
+            arrow.repeat(False, schedule.num_rows)
+            if midnight
+            else pc.less(pc.subtract(schedule["close_utc"], schedule["open_utc"]), full_day)
+        )
         session_date = schedule["session_date"].cast(arrow.string())
         schedule = schedule.set_column(0, "session_date", session_date)
         schedule = schedule.append_column("half_day", half_day)

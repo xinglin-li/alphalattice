@@ -1,0 +1,25 @@
+{
+  "id": "FUTURES",
+  "name": {"en": "Futures chains", "zh-CN": "期货连续序列"},
+  "mics": ["FUTURES"],
+  "calendar": "CMES",
+  "zone": "America/New_York",
+  "day_ends": "midnight",
+  "currency": "USD",
+  "quote_scale": 1,
+  "annual_sessions": null,
+  "year_sessions": null,
+  "sessions_why": "The annual session count depends on the product and is unproved for these vendor chains.",
+  "reference": null,
+  "sources": {
+    "yfinance": {
+      "suffix": "=F",
+      "class_mark": "",
+      "instrument_type": "FUTURE",
+      "prices": "vendor_chain",
+      "page": "https://finance.yahoo.com/quote/ES%3DF/history/"
+    }
+  },
+  "rules": {},
+  "reach": "asked about"
+}

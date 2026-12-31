@@ -3,6 +3,18 @@
     "en": "{name} last closed at {price} {unit} on {day} ({basis}).",
     "zh": "{name} 最近收于 {price} {unit}，交易日为 {day}（{basis}）。"
   },
+  "market_day_end": {
+    "en": "{name} ended its day at {price} {unit} on {day} ({basis}).",
+    "zh": "{name} 在 {day} 日终报 {price} {unit}（{basis}）。"
+  },
+  "quote_indicative": {
+    "en": "indicative vendor rate",
+    "zh": "数据源提供的参考汇率"
+  },
+  "quote_vendor_chain": {
+    "en": "vendor chain spanning several contracts",
+    "zh": "数据源拼接多个合约形成的连续序列"
+  },
   "quote_split_adjusted": {
     "en": "split-adjusted price",
     "zh": "按拆股调整的价格"

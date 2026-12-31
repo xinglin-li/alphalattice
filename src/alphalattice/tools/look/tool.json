@@ -183,7 +183,7 @@
     },
     "market_quote": {
       "type": "object",
-      "description": "One local daily quote with its market, session day, UTC cutoff, currency, quote unit and scale, and price basis."
+      "description": "One local daily quote with its market, day, UTC exchange close or midnight boundary, currency, quote unit and scale, and price basis."
     }
   },
   "readers": [

@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection
+from contextlib import closing
 
+from alphalattice.control.workspace_runtime.database import WorkspaceDatabase
 from alphalattice.foundation.data_layer.history import catalog_session, opened_log
 from alphalattice.kernel import storage
 from alphalattice.markets import Market, market
@@ -49,6 +51,21 @@ def listing_market(listings: Collection[str]) -> Market:
     return next(iter(found.values()), market(None))
 
 
+def quote_currencies(database: WorkspaceDatabase, listings: Collection[str]) -> dict[str, str]:
+    """Read the native currencies held for the requested quotes in the asked-name store."""
+    currencies: dict[str, str] | None
+    with closing(database.connect(read_only=True)) as connection:
+        (currencies,) = storage.first(
+            connection.execute(
+                "SELECT map(list(l.listing_id), list(p.currency))"
+                " FROM listing l JOIN market_profile p USING (market_profile_id)"
+                " WHERE l.listing_id IN (SELECT unnest(?))",
+                [list(listings)],
+            )
+        )
+    return currencies or {}
+
+
 def list_market(workspace_id: str, profile: str) -> Market:
     """The market of a workspace's list, by the calendar its registered profile names; that of a
     listing naming no market where the workspace has registered none."""
@@ -67,4 +84,4 @@ def own_market(profile: str) -> Market:
     return market(None) if opened is None else list_market(opened[1], profile)
 
 
-__all__ = ["list_market", "listing_market", "own_market"]
+__all__ = ["list_market", "listing_market", "own_market", "quote_currencies"]

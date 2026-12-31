@@ -35,11 +35,12 @@ class MarketQuote:
     market: str
     day: date
     through: date
-    closed_at: datetime
+    ends_at: datetime
     price: float
     currency: str
     scale: float
-    basis: Literal["split_adjusted", "unadjusted"]
+    basis: str
+    day_ends: str
 
 
 @dataclass(frozen=True, slots=True)

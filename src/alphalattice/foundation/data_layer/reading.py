@@ -967,7 +967,7 @@ FORWARD_DISCLOSURE: Final = (
     " days and never across a break, and not annualized under a year."
 )
 """What a forward record is, said with every read of it (GIPS 2020 for Firms, 4.C theoretical)."""
-YEAR_SESSIONS: Final = market(None).annual_sessions
+YEAR_SESSIONS: Final = market(None).session_count("annual_sessions")
 """The sessions a year's return compounds over when a period held a year is annualized."""
 _BOOKS = (
     "SELECT json_extract_string(p.target, '$.chain') AS chain, p.target, p.horizon_us,"

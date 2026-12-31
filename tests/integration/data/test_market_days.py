@@ -72,3 +72,22 @@ def test_a_cash_market_does_not_end_at_lunch(
     assert (begins, resumes, market_days.bell(of, day, "close")) == tuple(
         datetime(2026, 5, 11, *hour, tzinfo=UTC) for hour in (first, last, closes)
     )
+
+
+def test_a_quote_day_uses_the_declared_midnight_and_calendar() -> None:
+    """Christmas is a weekday for rates, weekends are coin days, and count rules are explicit."""
+    coin, fx, futures = (market(mic) for mic in ("COIN", "FX", "FUTURES"))
+    days = (date(2026, 12, 25), date(2026, 12, 27))
+    assert list(market_days.sessions(coin, *days).astype(object)) == [
+        days[0],
+        date(2026, 12, 26),
+        days[1],
+    ]
+    assert list(market_days.sessions(fx, *days).astype(object)) == [days[0]]
+    assert market_days.session_end(coin, days[1]) == datetime(2026, 12, 28, tzinfo=UTC)
+    assert coin.session_count("annual_sessions") == 365
+    for of in (fx, futures):
+        for name in ("annual_sessions", "year_sessions"):
+            with pytest.raises(ValueError, match=rf"market.rule_unknown: {of.id} {name}"):
+                of.session_count(name)
+    assert market("XSHE").calendar == market("XSHG").calendar == "XSHG"

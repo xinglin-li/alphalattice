@@ -1,0 +1,25 @@
+{
+  "id": "COIN",
+  "name": {"en": "Cryptocurrency", "zh-CN": "加密货币"},
+  "mics": ["COIN"],
+  "calendar": "24/7",
+  "zone": "UTC",
+  "day_ends": "midnight",
+  "currency": null,
+  "quote_scale": 1,
+  "annual_sessions": 365,
+  "year_sessions": 365,
+  "reference": null,
+  "sources": {
+    "yfinance": {
+      "suffix": "",
+      "suffixes": ["-USD", "-EUR", "-GBP", "-JPY"],
+      "class_mark": "-",
+      "instrument_type": "CRYPTOCURRENCY",
+      "prices": "as_traded",
+      "page": "https://finance.yahoo.com/quote/BTC-USD/history/"
+    }
+  },
+  "rules": {},
+  "reach": "asked about"
+}

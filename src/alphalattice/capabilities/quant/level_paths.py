@@ -16,7 +16,7 @@ from alphalattice.markets import market
 
 type FloatArray = NDArray[np.floating]
 
-YEAR_OF_SESSIONS: Final = market(None).year_sessions
+YEAR_OF_SESSIONS: Final = market(None).session_count("year_sessions")
 """One year of history, counted back in sessions: the span a figure is taken over, or needs. What a
 daily figure is scaled to a year by is another thing, `active_metrics.TRADING_SESSIONS_PER_YEAR`."""
 

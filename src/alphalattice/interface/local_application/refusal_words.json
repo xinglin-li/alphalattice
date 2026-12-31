@@ -3184,6 +3184,10 @@
   "detail": "No table here is called `asked`; `tables` lists those kept, the newest first. To begin from the data, give a SELECT or the full path of a CSV or Parquet file.",
   "next_action": "NAME_A_KEPT_TABLE_OR_GIVE_A_SELECT"
  },
+ "analysis.market_comparison_unavailable": {
+  "detail": "Comparison is unavailable for the quote-only market in the answer. Use analyze look with a single symbol.",
+  "next_action": "LOOK_AT_ONE_QUOTE"
+ },
  "analysis.kind_not_taken": {
   "detail": "This tool is not asked about the kind of thing in `asked`; `takes` lists the kinds it is asked about.",
   "next_action": "ASK_ABOUT_A_KIND_IT_TAKES"

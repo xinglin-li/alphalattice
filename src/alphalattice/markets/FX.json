@@ -1,0 +1,25 @@
+{
+  "id": "FX",
+  "name": {"en": "Foreign exchange", "zh-CN": "外汇"},
+  "mics": ["FX"],
+  "calendar": "24/5",
+  "zone": "Europe/London",
+  "day_ends": "midnight",
+  "currency": null,
+  "quote_scale": 1,
+  "annual_sessions": null,
+  "year_sessions": null,
+  "sessions_why": "The source's indicative rates have no proved annual session count.",
+  "reference": null,
+  "sources": {
+    "yfinance": {
+      "suffix": "=X",
+      "class_mark": "",
+      "instrument_type": "CURRENCY",
+      "prices": "indicative",
+      "page": "https://finance.yahoo.com/quote/EURUSD%3DX/history/"
+    }
+  },
+  "rules": {},
+  "reach": "asked about"
+}

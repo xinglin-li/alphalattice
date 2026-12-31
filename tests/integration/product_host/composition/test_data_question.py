@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -28,7 +28,10 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     record_evidence_source_consent,
 )
 from alphalattice.foundation.data_layer import history
-from alphalattice.foundation.market_data_ops.sources.contracts import ProviderAdjustedClosePoint
+from alphalattice.foundation.market_data_ops.sources.contracts import (
+    CorporateActionEvent,
+    ProviderAdjustedClosePoint,
+)
 from alphalattice.foundation.market_data_ops.sources.providers import HydrationEvidence
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.answers import ANSWERS
@@ -248,6 +251,136 @@ def test_an_asked_share_uses_its_market_day_and_quote_unit(workspace: Path) -> N
         statement="SELECT symbol, day, close FROM price WHERE symbol = 'VOD.L'"
     )
     assert price is not None and price["rows"] == [["VOD.L", "2026-08-06", 101.0]]
+
+
+@pytest.mark.proves("product_host.an_asked_share_keeps_its_market_day_and_quote_unit")
+def test_asked_quotes_follow_their_day_and_keep_their_source_basis(workspace: Path) -> None:
+    """These prices are invented. The Yahoo instrument types and quote zones match the chart."""
+    august = ("2026-08-05", "2026-08-06", "2026-08-07")
+    fixtures = {
+        "BTC-USD": ("USD", "CRYPTOCURRENCY", "UTC", ("2026-08-08", "2026-08-09", "2026-08-10")),
+        "ETH-USD": ("USD", "CRYPTOCURRENCY", "UTC", ("2026-08-09",)),
+        "EURUSD=X": (
+            "USD",
+            "CURRENCY",
+            "Europe/London",
+            ("2026-08-06", "2026-08-07", "2026-08-10"),
+        ),
+        "HKD=X": ("HKD", "CURRENCY", "Europe/London", august),
+        "ES=F": ("USD", "FUTURE", "America/New_York", august),
+        "CL=F": ("USD", "FUTURE", "America/New_York", august),
+        "600519.SS": ("CNY", "EQUITY", "Asia/Shanghai", august),
+        "000001.SZ": ("CNY", "EQUITY", "Asia/Shanghai", august),
+        "FAKE-USD": ("USD", "EQUITY", "UTC", ("2026-08-09",)),
+    }
+
+    class ChartSource(Source):
+        def fetch_hydration(
+            self, *, listing_id: str, provider_symbol: str, start: date, end: date
+        ) -> HydrationEvidence:
+            if provider_symbol == "SPY":
+                return super().fetch_hydration(
+                    listing_id=listing_id, provider_symbol=provider_symbol, start=start, end=end
+                )
+            self.asked.append((provider_symbol, end))
+            unit, kind, zone, days = fixtures[provider_symbol]
+            mainland = zone == "Asia/Shanghai"
+            split_day = date(2026, 8, 7)
+            return HydrationEvidence(
+                daily_rows=tuple(
+                    {
+                        "session_date": day,
+                        "open": 3.0,
+                        "high": 4.0,
+                        "low": 2.0,
+                        "close": 3.5,
+                        "volume": 0 if mainland and day == "2026-08-06" else 120,
+                        "split_ratio": 2.0 if mainland and day == split_day.isoformat() else 0.0,
+                        "cash_dividend": 0.0,
+                        "capital_gain": 0.0,
+                    }
+                    for day in days
+                ),
+                actions=(
+                    (CorporateActionEvent(listing_id, self.name, split_day, "SPLIT", 2.0, None),)
+                    if mainland
+                    else ()
+                ),
+                adjusted_closes=tuple(
+                    ProviderAdjustedClosePoint(listing_id, self.name, date.fromisoformat(day), 3.5)
+                    for day in days
+                ),
+                quote_unit=unit,
+                instrument_type=kind,
+                quote_zone=zone,
+            )
+
+    host = _host(workspace, ChartSource())
+    # Friday's London date ends at 23:00 UTC in August. Sunday's coin date ends at midnight UTC.
+    host.goals.clock = lambda: datetime(2026, 8, 10, 8, tzinfo=UTC)
+    host.execute = lambda request, caller: data_question.route(
+        WorkspaceOperationCall(host, request, caller)
+    )
+    answer = _fetch(host, *fixtures)
+    ANSWERS["DATA_FETCH"].model_validate(answer)
+    btc, eth, eur, hkd, es, cl, shanghai, shenzhen, fake = answer["companies"]
+    assert (btc["market"], btc["last_day"], btc["ended_at"], btc["price_basis"]) == (
+        "COIN",
+        "2026-08-09",
+        "2026-08-10T00:00:00+00:00",
+        "as_traded",
+    )
+    assert eth["last_day"] == btc["last_day"]
+    assert (eur["market"], eur["last_day"], eur["ended_at"], eur["currency"], hkd["currency"]) == (
+        "FX",
+        "2026-08-07",
+        "2026-08-07T23:00:00+00:00",
+        "USD",
+        "HKD",
+    )
+    assert eur["price_basis"] == hkd["price_basis"] == "indicative"
+    assert (es["market"], es["last_day"], es["ended_at"], es["price_basis"]) == (
+        "FUTURES",
+        "2026-08-07",
+        "2026-08-08T04:00:00+00:00",
+        "vendor_chain",
+    )
+    assert cl["ended_at"] == es["ended_at"]
+    assert (shanghai["market"], shenzhen["market"]) == ("XSHG", "XSHE")
+    for share in (shanghai, shenzhen):
+        assert (share["currency"], share["days_without_a_price"], share["price_basis"]) == (
+            "CNY",
+            1,
+            "split_adjusted",
+        )
+    assert fake["why"] == "asked_names.no_such_company"
+    assert "market" not in fake
+    assert (data_question._symbol("BRK-B"), data_question._symbol("BF-B")) == ("BRK.B", "BF.B")
+
+    look = PortfolioResearchOperationRequest(operation="ANALYZE_LOOK", names=("ES=F",))
+    looked = tool_calls.route(WorkspaceOperationCall(host, look, "HUMAN"))
+    (subject,) = looked["subjects"]
+    assert subject["market_quote"]["ended_at"] == es["ended_at"]
+    assert "ended its day at" in looked["sentence"]
+    assert looked["sentence"].count("vendor chain spanning several contracts") == 1
+    compare = PortfolioResearchOperationRequest(operation="ANALYZE_COMPARE", names=("ES=F", "CL=F"))
+    refused = tool_calls.route(WorkspaceOperationCall(host, compare, "HUMAN"))
+    assert (refused["failure_code"], refused["market"], refused["step"]) == (
+        "analysis.market_comparison_unavailable",
+        "FUTURES",
+        "compare",
+    )
+    price = history.read_sql(
+        statement="SELECT symbol, day, close, currency, price_basis, total_return FROM price"
+        " WHERE symbol IN ('600519.SS', 'HKD=X') ORDER BY symbol, day"
+    )
+    assert price is not None and price["rows"] == [
+        ["600519.SS", "2026-08-05", 3.5, "CNY", "split_adjusted", None],
+        ["600519.SS", "2026-08-07", 3.5, "CNY", "split_adjusted", None],
+        ["HKD=X", "2026-08-05", 3.5, "HKD", "indicative", None],
+        ["HKD=X", "2026-08-06", 3.5, "HKD", "indicative", None],
+        ["HKD=X", "2026-08-07", 3.5, "HKD", "indicative", None],
+    ]
 
 
 @pytest.mark.proves("product_host.a_questions_companies_bring_their_prices")

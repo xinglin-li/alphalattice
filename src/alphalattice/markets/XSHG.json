@@ -1,0 +1,23 @@
+{
+  "id": "XSHG",
+  "name": {"en": "Shanghai A shares", "zh-CN": "上海 A 股"},
+  "mics": ["XSHG"],
+  "calendar": "XSHG",
+  "zone": "Asia/Shanghai",
+  "currency": "CNY",
+  "quote_scale": 1,
+  "annual_sessions": 242,
+  "year_sessions": 242,
+  "reference": null,
+  "sources": {
+    "yfinance": {
+      "suffix": ".SS",
+      "class_mark": "",
+      "prices": "split_adjusted",
+      "zero_volume_missing": true,
+      "page": "https://finance.yahoo.com/quote/600519.SS/history/"
+    }
+  },
+  "rules": {},
+  "reach": "asked about"
+}

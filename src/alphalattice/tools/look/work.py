@@ -134,11 +134,20 @@ def answer(
 
 
 def _quote(one: MarketQuote, say: Say) -> Told:
-    """Give the observed close and its source basis, with the market's requested cutoff."""
+    """Give the completed interval's price and source basis in the market's terms."""
     unit = "GBp" if (one.currency, one.scale) == ("GBP", 0.01) else one.currency
-    basis = say("quote_split_adjusted") if one.basis == "split_adjusted" else say("quote_as_traded")
+    basis = say(
+        {
+            "split_adjusted": "quote_split_adjusted",
+            "unadjusted": "quote_as_traded",
+            "as_traded": "quote_as_traded",
+            "indicative": "quote_indicative",
+            "vendor_chain": "quote_vendor_chain",
+        }[one.basis]
+    )
+    exchange_close = one.day_ends == "exchange_close"
     sentence = say(
-        "market_close",
+        "market_close" if exchange_close else "market_day_end",
         name=one.symbol,
         price=one.price,
         unit=unit,
@@ -151,7 +160,7 @@ def _quote(one: MarketQuote, say: Say) -> Told:
     facts = {
         "market": one.market,
         "day": str(one.day),
-        "closed_at": one.closed_at.isoformat(),
+        "closed_at" if exchange_close else "ended_at": one.ends_at.isoformat(),
         "through": str(one.through),
         "price": one.price,
         "quote_unit": unit,
@@ -161,7 +170,7 @@ def _quote(one: MarketQuote, say: Say) -> Told:
     }
     return Told(
         sentence,
-        "CLOSE_TO_CLOSE",
+        "CLOSE_TO_CLOSE" if exchange_close else "DAY_END",
         [Subject(one.symbol, one.symbol, {}, {"market_quote": facts})],
         deceives=caveats,
     )

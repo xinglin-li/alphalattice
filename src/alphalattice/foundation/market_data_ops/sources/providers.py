@@ -42,6 +42,7 @@ from alphalattice.foundation.market_data_ops.sources.price_integrity import (
 )
 from alphalattice.kernel.egress import EgressRefusal, HttpSource, require_network, yahoo_session
 from alphalattice.kernel.identity import canonical_hash
+from alphalattice.markets import asked_market
 
 YFINANCE_PRICE_POLICY: Mapping[str, object] = {
     "actions": True,
@@ -164,6 +165,10 @@ class HydrationEvidence:
     the source had not settled it: its open, range and volume move once more."""
     quote_unit: str | None = None
     """The unambiguous unit on the daily chart, including a provider's minor-currency spelling."""
+    instrument_type: str | None = None
+    """The vendor's security kind, when it named one on the daily chart."""
+    quote_zone: str | None = None
+    """The timezone Yahoo attached to its daily labels."""
 
 
 @runtime_checkable
@@ -400,7 +405,9 @@ class YFinanceMarketDataProvider:
         yf: Any,
         symbol: str,
         provisional: list[date] | None = None,
-        quote_units: set[str] | None = None,
+        quotes: set[tuple[str | None, str | None, str | None]] | None = None,
+        *,
+        midnight: bool = False,
     ) -> Iterator[Any]:
         """Coalesce native GETs and check daily chart bodies before normalization.
 
@@ -446,11 +453,21 @@ class YFinanceMarketDataProvider:
 
         def bounded(document: Any) -> None:
             verify(document)
-            if quote_units is not None:
+            if quotes is not None:
                 with suppress(KeyError, TypeError, IndexError):
-                    unit = document["chart"]["result"][0]["meta"]["currency"]
-                    if isinstance(unit, str) and unit:
-                        quote_units.add(unit)
+                    meta = document["chart"]["result"][0]["meta"]
+                    unit = meta.get("currency")
+                    instrument = meta.get("instrumentType")
+                    zone = meta.get("exchangeTimezoneName")
+                    quotes.add(
+                        (
+                            unit if isinstance(unit, str) else None,
+                            instrument if isinstance(instrument, str) else None,
+                            zone if isinstance(zone, str) else None,
+                        )
+                    )
+            if midnight:
+                return  # There is no regular-hours close to recover from intraday prices.
             became, session = settle(document, hours, quote)
             if became is NewestRow.PROVISIONAL and provisional is not None and session is not None:
                 provisional.append(session)
@@ -530,10 +547,11 @@ class YFinanceMarketDataProvider:
         end: date,
         provisional: list[date] | None = None,
         *,
-        quote_units: set[str] | None = None,
+        quotes: set[tuple[str | None, str | None, str | None]] | None = None,
         repair: bool = True,
+        midnight: bool = False,
     ) -> Any:
-        with self._ticker(yf, symbol, provisional, quote_units) as ticker:
+        with self._ticker(yf, symbol, provisional, quotes, midnight=midnight) as ticker:
             return ticker.history(
                 start=start.isoformat(),
                 end=(end + timedelta(days=1)).isoformat(),
@@ -592,10 +610,20 @@ class YFinanceMarketDataProvider:
             raise ValueError("hydration provider range start is after end")
         yf = self._module()
         provisional: list[date] = []
-        quote_units: set[str] = set()
+        quotes: set[tuple[str | None, str | None, str | None]] = set()
+        market = asked_market(provider_symbol)
+        midnight = market is not None and market.day_ends == "midnight"
+        repair = repair and not midnight
         try:
             frame = self._daily_history(
-                yf, provider_symbol, start, end, provisional, quote_units=quote_units, repair=repair
+                yf,
+                provider_symbol,
+                start,
+                end,
+                provisional,
+                quotes=quotes,
+                repair=repair,
+                midnight=midnight,
             )
         except ProviderFetchError:
             raise
@@ -615,6 +643,7 @@ class YFinanceMarketDataProvider:
             )
         columns = _HistoryColumns.read(frame, (*_DAILY_COLUMNS, "Adj Close", "Repaired?"))
         daily_rows = self._checked_daily_rows(columns, symbol=provider_symbol, start=start, end=end)
+        unit, instrument, zone = next(iter(quotes)) if len(quotes) == 1 else (None, None, None)
         return HydrationEvidence(
             daily_rows=daily_rows,
             actions=self._actions_from_columns(
@@ -638,7 +667,9 @@ class YFinanceMarketDataProvider:
             ),
             provider_policy_hash=_POLICY_HASHES[repair],
             provisional_sessions=tuple(sorted(set(provisional))),
-            quote_unit=next(iter(quote_units)) if len(quote_units) == 1 else None,
+            quote_unit=unit,
+            instrument_type=instrument,
+            quote_zone=zone,
         )
 
     @spanned("network", "yfinance_adjusted_closes")

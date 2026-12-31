@@ -26,6 +26,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 type Reach = Literal["asked about", "compared", "held"]
 """How far the product goes with a market: each step holds the ones before it."""
 
+type DayEnd = Literal["exchange_close", "midnight"]
+type PriceBasis = Literal["split_adjusted", "unadjusted", "as_traded", "indicative", "vendor_chain"]
+type SessionCount = Literal["annual_sessions", "year_sessions"]
+
 
 @dataclass(frozen=True, slots=True)
 class Rule:
@@ -48,8 +52,18 @@ class Source:
     """What it adds to every symbol of the market."""
     class_mark: str
     """What it writes between a symbol and its share class."""
-    prices: Literal["split_adjusted", "unadjusted"]
+    prices: PriceBasis
     page: str
+    suffixes: tuple[str, ...] = ()
+    instrument_type: str | None = None
+    zero_volume_missing: bool = False
+
+    def matches(self, symbol: str) -> bool:
+        """Whether this declaration admits the spelling for a source lookup."""
+        return any(
+            suffix and len(symbol) > len(suffix) and symbol.endswith(suffix)
+            for suffix in (self.suffix, *self.suffixes)
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,12 +80,13 @@ class Market:
     """Its calendar's code in the exchange_calendars package."""
     zone: ZoneInfo
     """Where its day is counted."""
-    currency: str
+    currency: str | None
+    """The declared quote currency, or None where the source must name it per instrument."""
     quote_scale: float
     """How much of the currency a price of 1 is: a hundredth where prices are written in pence."""
-    annual_sessions: int
+    annual_sessions: int | None
     """What a daily figure is scaled to a year by."""
-    year_sessions: int
+    year_sessions: int | None
     """One year of history, counted back in its sessions."""
     reference: str | None
     """The fund that stands for the market beside a share; None where none does."""
@@ -79,6 +94,15 @@ class Market:
     rules: Mapping[str, tuple[Rule, ...]]
     """Each rule in the order its values began."""
     reach: Reach
+    day_ends: DayEnd = "exchange_close"
+    sessions_why: str | None = None
+
+    def session_count(self, name: SessionCount) -> int:
+        """Return a proved count or name the market and the missing convention."""
+        value = self.annual_sessions if name == "annual_sessions" else self.year_sessions
+        if value is None:
+            raise ValueError(f"market.rule_unknown: {self.id} {name}: {self.sessions_why}")
+        return value
 
     def rule(self, name: str, on: date) -> float:
         """What a rule is on a day.
@@ -108,7 +132,12 @@ def _market(path: Path) -> tuple[Market, bool]:
     said["zone"] = ZoneInfo(said["zone"])
     said["mics"] = tuple(said["mics"])
     said["name"] = MappingProxyType(said["name"])
-    said["sources"] = MappingProxyType({one: Source(**its) for one, its in said["sources"].items()})
+    said["sources"] = MappingProxyType(
+        {
+            one: Source(**{**its, "suffixes": tuple(its.get("suffixes", ()))})
+            for one, its in said["sources"].items()
+        }
+    )
     said["rules"] = MappingProxyType(
         {
             one: tuple(
@@ -123,13 +152,27 @@ def _market(path: Path) -> tuple[Market, bool]:
     wrong = {
         "id": market.id != path.stem or market.mics[:1] != (market.id,),
         "name": set(market.name) != {"en", "zh-CN"} or not all(market.name.values()),
-        "currency": re.fullmatch("[A-Z]{3}", market.currency) is None,
+        "currency": (
+            market.reach != "asked about"
+            if market.currency is None
+            else re.fullmatch("[A-Z]{3}", market.currency) is None
+        ),
         "quote_scale": not market.quote_scale > 0,
-        "annual_sessions": not 0 < market.annual_sessions <= 366,
-        "year_sessions": not 0 < market.year_sessions <= 366,
-        "sources": not market.sources,
+        "day_ends": market.day_ends not in get_args(DayEnd.__value__),
+        "sources": not market.sources
+        or any(
+            source.prices not in get_args(PriceBasis.__value__)
+            for source in market.sources.values()
+        ),
         "reach": market.reach not in get_args(Reach.__value__),
     } | {f"rules.{one}": not row.page or (row.value is None) != bool(row.why) for one, row in rules}
+    for field in get_args(SessionCount.__value__):
+        value = getattr(market, field)
+        wrong[field] = (
+            market.reach != "asked about" or not market.sessions_why
+            if value is None
+            else not 0 < value <= 366
+        )
     if named := [field for field, bad in wrong.items() if bad]:
         raise ValueError(f"does not hold in {', '.join(named)}")
     return market, bool(unnamed)
@@ -162,6 +205,18 @@ def declared_markets(folder: Path) -> tuple[Mapping[str, Market], Market]:
 MARKETS, _OF_THE_UNNAMED = declared_markets(Path(__file__).parent)
 """The markets of this release, by exchange code."""
 
+_VENUE_SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9.=-]{0,23}")
+
+
+def asked_market(symbol: str) -> Market | None:
+    """A declared source route for this spelling, still subject to its chart's metadata."""
+    if _VENUE_SYMBOL.fullmatch(symbol):
+        for mic, of in MARKETS.items():
+            source = of.sources.get("yfinance")
+            if mic == of.id and source and source.matches(symbol):
+                return of
+    return None
+
 
 def market(mic: str | None) -> Market:
     """The market of a listing or a list, by its exchange's code.
@@ -183,4 +238,15 @@ def market(mic: str | None) -> Market:
     return found
 
 
-__all__: Final = ["MARKETS", "Market", "Rule", "Source", "declared_markets", "market"]
+__all__: Final = [
+    "MARKETS",
+    "DayEnd",
+    "Market",
+    "PriceBasis",
+    "Rule",
+    "SessionCount",
+    "Source",
+    "asked_market",
+    "declared_markets",
+    "market",
+]

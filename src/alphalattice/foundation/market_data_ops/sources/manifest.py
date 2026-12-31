@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, replace
 from datetime import date
@@ -21,7 +20,7 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
     membership_fingerprint,
 )
 from alphalattice.kernel.identity import canonical_hash
-from alphalattice.markets import MARKETS, Market
+from alphalattice.markets import asked_market
 from alphalattice.protocols.research_authoring.selection import load_safe_yaml_document
 
 _LISTING_NAMESPACE = UUID("1d8862b4-a419-4d1a-999d-cf70583f9957")
@@ -365,31 +364,15 @@ def build_current_index_acquisition_manifest(
     )
 
 
-_VENUE_SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9.=-]{0,23}")
-
-
-def asked_market(symbol: str) -> Market | None:
-    """Resolve a source-qualified symbol using the installed market declarations."""
-    if _VENUE_SYMBOL.fullmatch(symbol):
-        for mic, of in MARKETS.items():
-            source = of.sources.get("yfinance")
-            if (
-                mic == of.id
-                and source
-                and source.suffix
-                and symbol.endswith(source.suffix)
-                and len(symbol) > len(source.suffix)
-            ):
-                return of
-    return None
-
-
-def asked_name_manifest(profile_path: Path, symbol: str) -> UniverseManifest:
+def asked_name_manifest(
+    profile_path: Path, symbol: str, *, quote_currency: str | None = None
+) -> UniverseManifest:
     """The manifest of one company that no list holds, under the id every list would give it.
 
     Args:
         profile_path: The market profile the lists of the workspace are of.
         symbol: Its symbol, a share class behind a full stop.
+        quote_currency: The provider's validated currency for a source-priced instrument.
     """
     profile = _market_profile(read_market_profile(profile_path), manifest_as_of=_ASKED_AS_OF)
     mic, provider_symbol = "US_INDEX_CANDIDATE", symbol.replace(".", "-")
@@ -400,7 +383,7 @@ def asked_name_manifest(profile_path: Path, symbol: str) -> UniverseManifest:
             market_profile_id=f"{profile.market_profile_id}-asked-{of.id.lower()}",
             display_name=of.name["en"],
             market=of.id,
-            currency=of.currency,
+            currency=of.currency or "",
             calendar_id=of.id,
             daily_price_basis=source.prices,
         )
@@ -411,6 +394,12 @@ def asked_name_manifest(profile_path: Path, symbol: str) -> UniverseManifest:
         mic=mic,
         provider_symbol=provider_symbol,
     )
+    if of is not None and of.currency is None and quote_currency is not None:
+        profile = replace(
+            profile,
+            market_profile_id=f"{profile.market_profile_id}-{quote_currency.lower()}",
+            currency=quote_currency,
+        )
     revision = _canonical_hash(
         {
             "kind": "asked-name",

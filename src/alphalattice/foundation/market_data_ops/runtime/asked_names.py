@@ -7,6 +7,7 @@ reads that store, and nothing here writes the lists'.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
@@ -24,7 +25,6 @@ from alphalattice.control.workspace_runtime.database import (
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     UniverseManifest,
-    asked_market,
     asked_name_manifest,
 )
 from alphalattice.foundation.market_data_ops.sources.price_integrity import BAR_SESSION_NOT_TRADING
@@ -41,8 +41,10 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     market_store,
 )
+from alphalattice.foundation.market_data_ops.storage.listing_markets import quote_currencies
 from alphalattice.foundation.market_data_ops.storage.world_companies import name_asked
 from alphalattice.kernel.execution import execution_port
+from alphalattice.markets import Market, asked_market
 
 from .filing_prices import exchange_sessions
 from .hydration import acquire_hydration
@@ -52,6 +54,8 @@ AT_ONCE: Final = 4
 """How many companies are asked of the price source at one time."""
 NO_PRICES: Final = "asked_names.no_prices"
 """The source has no such symbol, or no price under it."""
+NO_SUCH_COMPANY: Final = "asked_names.no_such_company"
+"""The candidate did not match the name offered by the source."""
 PRICES_UNUSABLE: Final = "asked_names.prices_unusable"
 """What the source gave of a company did not pass the lists' own sanitizing or audit."""
 
@@ -80,6 +84,7 @@ class AskedName:
     failure_code: str | None = None
     again: bool = False
     """Whether the same ask may succeed a little later: the source was busy or did not answer."""
+    currency: str | None = None
 
 
 class AskedNames:
@@ -114,6 +119,12 @@ class AskedNames:
         last = max(each[-1] for each in found.values())
         schedules: dict[str, Sequence[date]] = {}
         chosen = {symbol: asked_market(symbol) for symbol in found}
+        dependent = [
+            listings[symbol]
+            for symbol, of in chosen.items()
+            if of is not None and of.currency is None
+        ]
+        currencies = quote_currencies(store.database, dependent) if dependent else {}
         for of in chosen.values():
             key = "" if of is None else of.id
             if key not in schedules:
@@ -131,6 +142,7 @@ class AskedNames:
                 len(each),
                 sum(each[0] <= day <= each[-1] for day in schedules[of.id if of else ""])
                 - len(each),
+                currency=None if of is None else of.currency or currencies.get(listings[symbol]),
             )
             for symbol, each in found.items()
             for of in (chosen[symbol],)
@@ -180,12 +192,14 @@ class AskedNames:
             owed = [one for one in self._owed(symbols, held, through) if one not in refused]
             if owed:
                 profile = self._manifest(owed[0]).profile
-                name_asked(profile, {})  # a statement reads no price whose basis is not said
+                if profile.daily_price_basis in {"split_adjusted", "unadjusted"}:
+                    name_asked(profile, {})  # the share prices' existing provider basis
                 refused |= self._bring(owed, held, provider, through, observed_at)
                 held = self.held(symbols)
-                name_asked(
-                    profile, {held[one].listing_id: names[one] for one in held if one in names}
-                )
+                if profile.daily_price_basis in {"split_adjusted", "unadjusted"}:
+                    name_asked(
+                        profile, {held[one].listing_id: names[one] for one in held if one in names}
+                    )
         return {
             one: replace(
                 each,
@@ -269,11 +283,22 @@ class AskedNames:
                         symbol = waiting.pop(done)
                         try:
                             evidence, start = done.result(timeout=0)
+                            previous = held.get(symbol)
+                            market = asked_market(symbol)
+                            if (
+                                previous is not None
+                                and market is not None
+                                and market.currency is None
+                                and evidence.quote_unit != previous.currency
+                            ):
+                                raise ValueError(f"{symbol}: the chart changed its quote currency")
                             self._write(
                                 symbol, evidence, start, through, provider.name, observed_at
                             )
                         except ProviderFetchError as error:
-                            if names_no_symbol(error):
+                            if error.code == NO_SUCH_COMPANY:
+                                refused[symbol] = NO_SUCH_COMPANY, False
+                            elif names_no_symbol(error):
                                 if symbol not in held:  # else it has no price since, as in a halt
                                     refused[symbol] = NO_PRICES, False
                             elif error.retryable or error.code == "data.provider_fetch_failed":
@@ -305,24 +330,10 @@ class AskedNames:
         listing = manifest.listings[0].listing_id
         of = asked_market(symbol)
         if of is not None:
-            units = (
-                {"GBp", "GBX"} if (of.currency, of.quote_scale) == ("GBP", 0.01) else {of.currency}
-            )
-            if evidence.quote_unit not in units:
-                raise ValueError(f"{symbol}: the chart does not use the declared quote unit")
-            if unfinished := frozenset(evidence.provisional_sessions):
-                evidence = replace(
-                    evidence,
-                    daily_rows=tuple(
-                        row
-                        for row in evidence.daily_rows
-                        if date.fromisoformat(str(row["session_date"])) not in unfinished
-                    ),
-                    adjusted_closes=tuple(
-                        point
-                        for point in evidence.adjusted_closes
-                        if point.session_date not in unfinished
-                    ),
+            evidence = _market_prices(symbol, of, evidence, through)
+            if of.currency is None:
+                manifest = asked_name_manifest(
+                    self._profile, symbol, quote_currency=evidence.quote_unit
                 )
         batch = sanitize_payload(manifest, provider, {symbol: evidence.daily_rows}, (symbol,))
         days = [bar.session_date for bar in batch.bars]
@@ -343,6 +354,8 @@ class AskedNames:
                 observed_at=observed_at,
                 _connection=connection,
             )
+            if of is not None and of.day_ends == "midnight":
+                return  # The share-adjustment audit does not apply to these quote-only markets.
             audited = self._store.complete_action_audit(
                 manifest,
                 ActionAuditObservation(
@@ -367,3 +380,42 @@ class AskedNames:
         if (found := self._manifests.get(symbol)) is None:
             found = self._manifests[symbol] = asked_name_manifest(self._profile, symbol)
         return found
+
+
+def _market_prices(
+    symbol: str, of: Market, evidence: HydrationEvidence, through: date
+) -> HydrationEvidence:
+    """Admit only the declared instrument and its completed, usable source prices."""
+    source = of.sources["yfinance"]
+    if source.instrument_type is not None and source.instrument_type != evidence.instrument_type:
+        raise ProviderFetchError(NO_SUCH_COMPANY, symbol, retryable=False)
+    if of.day_ends == "midnight" and evidence.quote_zone != of.zone.key:
+        raise ValueError(f"{symbol}: the chart does not use the declared day boundary")
+    unit = evidence.quote_unit
+    if of.currency is None:
+        if unit is None or re.fullmatch("[A-Z]{3}", unit) is None:
+            raise ValueError(f"{symbol}: the chart does not name its quote currency")
+    else:
+        units = {"GBp", "GBX"} if (of.currency, of.quote_scale) == ("GBP", 0.01) else {of.currency}
+        if unit not in units:
+            raise ValueError(f"{symbol}: the chart does not use the declared quote unit")
+    unfinished = frozenset(evidence.provisional_sessions)
+    rows = tuple(
+        row
+        for row in evidence.daily_rows
+        if (day := date.fromisoformat(str(row["session_date"]))) <= through
+        and day not in unfinished
+        and (not source.zero_volume_missing or row.get("volume") != 0)
+    )
+    if not rows:
+        raise ProviderFetchError("data.empty_payload", symbol, retryable=False)
+    if of.day_ends == "midnight" and evidence.actions:
+        raise ValueError(f"{symbol}: the chart carries actions for a quote-only series")
+    usable = {date.fromisoformat(str(row["session_date"])) for row in rows}
+    return replace(
+        evidence,
+        daily_rows=rows,
+        adjusted_closes=tuple(
+            point for point in evidence.adjusted_closes if point.session_date in usable
+        ),
+    )

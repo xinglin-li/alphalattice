@@ -44,6 +44,7 @@ from alphalattice.interface.local_application.tool_table import (
     WORK,
 )
 from alphalattice.kernel.identity import change_xxh3_128_hex
+from alphalattice.markets import asked_market
 from alphalattice.protocols.plugin_contract.readers import (
     Course,
     NotHeld,
@@ -311,6 +312,17 @@ def _taken(
             companies.append(INDEX)
     if companies:
         brought |= ask(companies)
+    for name in asks:
+        one = brought.get(name)
+        if one is not None and one.first is not None and one.symbol is not None:
+            of = asked_market(one.symbol)
+            if of is not None and of.reach == "asked about":
+                raise NotHeld(
+                    "analysis.market_comparison_unavailable",
+                    asked=name,
+                    market=of.id,
+                    step="compare",
+                )
     stand = [
         str(brought[name].symbol) if name in brought else name
         for name in asks
