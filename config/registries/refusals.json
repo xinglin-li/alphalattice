@@ -1366,7 +1366,7 @@
 "analysis.nothing_at_work": {
 "owner": "analysis",
 "category": "FAILED_PRECONDITION",
-"classification_note": "No strategy runs, so `book` names nothing."
+"classification_note": "The workspace has no delivered positions to answer for `book`."
 },
 "analysis.prices_not_held": {
 "owner": "analysis",
@@ -1381,7 +1381,7 @@
 "analysis.strategy_without_a_day": {
 "owner": "analysis",
 "category": "FAILED_PRECONDITION",
-"classification_note": "The strategy has no finished day beside the index."
+"classification_note": "The strategy has no settled returns or saved replay to answer a performance question."
 },
 "analysis.gap_coincident": {
 "owner": "analysis",

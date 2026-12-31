@@ -528,7 +528,7 @@ def together(found: Sequence[Course]) -> Together:
 
 @dataclass(frozen=True, slots=True)
 class BookNow:
-    """`book_now()`: what the strategy at work holds on its last day."""
+    """`book_now()`: the latest delivered holdings of the workspace or its running strategy."""
 
     day: date
     """The session the positions are for."""
@@ -536,6 +536,15 @@ class BookNow:
     """The dated update that published them."""
     weights: Mapping[str, float]
     """Each holding's weight by its ticker, the largest first."""
+    strategy: str = ""
+    in_use: bool = True
+    position_basis: Literal["CONDITIONAL_ESTIMATE", "OBSERVED_RESEARCH_ENTRY"] | None = None
+    readback_operation: Literal["RESEARCH_UPDATE_READBACK", "PORTFOLIO_UPDATE_READBACK"] | None = (
+        None
+    )
+    other_running: tuple[tuple[str, str], ...] = ()
+    stopped_on: date | None = None
+    has_settled: bool = False
 
 
 @dataclass(frozen=True, slots=True)

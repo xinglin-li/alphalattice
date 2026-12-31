@@ -456,6 +456,29 @@ class LogObservations:
         rows = self._events(f"{where} ORDER BY seq DESC LIMIT ?", (*args, limit + 1), scoped=False)
         return self._page("TAIL", head, list(reversed(rows[:limit])), len(rows) > limit)
 
+    def strategy_stop(self, package: str, after: datetime) -> datetime | None:
+        """The first recorded stop of this strategy or of all strategies after its start."""
+        rows = self._rows(
+            """SELECT occurred_us FROM event
+            WHERE workspace_id = ? AND type = 'product.operation' AND phase = 'completed'
+              AND occurred_us >= ?
+              AND json_extract(attrs, '$.operation') = 'STRATEGY_DEACTIVATE'
+              AND json_extract(attrs, '$.status') = 'DEACTIVATED'
+              AND (
+                  json_extract(attrs, '$.subject.strategy_package_id') = ?
+                  OR (
+                      json_type(attrs, '$.request_fields') = 'array'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM json_each(event.attrs, '$.request_fields')
+                          WHERE value = 'strategy_package_id'
+                      )
+                  )
+              )
+            ORDER BY occurred_us, seq LIMIT 1""",
+            (self._workspace, int(after.timestamp() * 1_000_000), package),
+        )
+        return None if not rows else datetime.fromtimestamp(rows[0][0] / 1_000_000, UTC)
+
     def read(self, observation_id: str) -> ObservationRecord:
         """One observation by its id, the id of the event that keeps it.
 

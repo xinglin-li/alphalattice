@@ -16,6 +16,7 @@ from numpy.typing import NDArray
 
 from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.observation_runtime.log_reads import LogObservations
 from alphalattice.control.product_host.composition.company_name_display import (
     company_names,
     listed_companies,
@@ -44,6 +45,7 @@ from alphalattice.control.product_host.composition.day_facts import (
     worth_at_opens,
 )
 from alphalattice.control.product_host.composition.record_operations import spoken
+from alphalattice.control.product_host.composition.task_kinds import PORTFOLIO_UPDATE_TASK_KIND
 from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.register_asked import (
@@ -65,9 +67,13 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 from alphalattice.foundation.market_data_ops.storage.issuers import listing_issuers
 from alphalattice.foundation.market_data_ops.storage.listing_markets import listing_market
 from alphalattice.interface.local_application.company_page import sector_word
+from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.portfolio_research import OperationCaller
 from alphalattice.interface.local_application.strategy_page import strategy_name
+from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
+    ADVANCEMENT_TASK_KIND,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     HELD_WEIGHT_EPSILON,
 )
@@ -91,6 +97,9 @@ if TYPE_CHECKING:
         _PortfolioOperationsCore,
     )
     from alphalattice.foundation.market_data_ops.publication.projection import ProjectedColumns
+    from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+        RunningBook,
+    )
 
 _PROFILE: Final = "us-current-index-research"
 _FILINGS: Final = 3
@@ -99,6 +108,21 @@ _LANGUAGES: Final[tuple[Language, ...]] = ("en", "zh")
 
 type Floats = NDArray[np.float64]
 type Days = NDArray[np.datetime64]
+type BookReadback = Literal["RESEARCH_UPDATE_READBACK", "PORTFOLIO_UPDATE_READBACK"]
+
+
+@dataclass(frozen=True, slots=True)
+class SelectedBook:
+    """The most recent eligible delivery and how this answer can use it."""
+
+    body: Mapping[str, Any]
+    in_use: bool
+    readback_operation: BookReadback | None = None
+    other_running: tuple[tuple[str, str], ...] = ()
+    stopped_on: date | None = None
+
+
+type BookDelivery = Callable[[], SelectedBook]
 
 
 class _Clock(NamedTuple):
@@ -253,6 +277,7 @@ def courses(
     *,
     beside: bool = False,
     outside: Collection[str] = (),
+    read_book: BookDelivery | None = None,
 ) -> tuple[Course, ...]:
     """What a dollar in each thing named came to, each on its own sessions and all on one clock.
 
@@ -276,7 +301,7 @@ def courses(
         if name not in runs and name.upper() != INDEX:
             held[name] = _members(known, name, outside)
     # Before a price is read: one that is not here costs the others none of theirs.
-    ran = {name: _run(known, name) for name in asked if name in runs}
+    ran = {name: _run(known, name, read_book) for name in asked if name in runs}
     fund = index_listing(known.workspace)
     wanted = (*(() if fund is None else (fund,)), *(one for _, own in held.values() for one in own))
     apart = {one for name, own in held.values() if name in outside for one in own}
@@ -596,20 +621,30 @@ def _strategy_words(package: str) -> set[str]:
     return {package.casefold(), *(strategy_name(package, one).casefold() for one in _LANGUAGES)}
 
 
-def _run(known: _Names, name: str) -> Course:
+def _run(known: _Names, name: str, read_book: BookDelivery | None = None) -> Course:
     """A strategy's own result, after its costs: its saved book's replay, and for the one at work
     the days it has been held for real in their place. It reads no price: SPY is not beside it."""
     from .strategy_board import book_series, saved_books  # lazy: for a strategy alone
 
     operations, at_work = known.operations, name.casefold() == BOOK
     settled: Sequence[Mapping[str, Any]] = ()
+    next_requests: dict[str, dict[str, Any]] = {}
     if at_work:
-        body = _at_work(operations)
+        selected = _at_work(operations) if read_book is None else read_book()
+        if not selected.in_use:
+            raise NotHeld("analysis.nothing_at_work", asked=BOOK)
+        body = selected.body
         package, performance = str(body["strategy_package_id"]), body["realized_performance"]
         running = operations._research_history().checkpoint(body["publication"]["checkpoint_hash"])
         settled = settled_days(operations, body, running) or ()
         task = performance["source_book_task_id"]
         saved = None if task is None else UUID(str(task))
+        next_requests = {"current_holdings": {"operation": "ANALYZE_LOOK", "names": [BOOK]}}
+        if selected.readback_operation == "RESEARCH_UPDATE_READBACK":
+            next_requests["the_books_risk"] = {
+                "operation": "BOOK_RISK",
+                "task_id": str(body["task_id"]),
+            }
     else:
         asked, books = name[len(STRATEGY) :].strip().casefold(), saved_books(operations)
         package = next((one for one in books if asked in _strategy_words(one)), "")
@@ -619,7 +654,7 @@ def _run(known: _Names, name: str) -> Course:
     cost = file_cost() if saved is None else book_cost(operations, str(saved))
     replayed = () if saved is None else book_series(operations, saved)
     first = settled[0]["formation_session"] if settled else None
-    through = max(index_sessions(known.workspace), default=None)
+    through = max(index_sessions(known.workspace), default=None) if replayed else None
     days = [
         *(
             day
@@ -629,7 +664,15 @@ def _run(known: _Names, name: str) -> Course:
         *settled,
     ]
     if not days:
-        raise NotHeld("analysis.strategy_without_a_day", asked=name)
+        code = "analysis.strategy_without_a_day"
+        if next_requests:
+            raise NotHeld(
+                code,
+                asked=name,
+                next_action="ASK_ABOUT_CURRENT_HOLDINGS",
+                next_requests=next_requests,
+            )
+        raise NotHeld(code, asked=name)
     ends = [days[0]["entry_session"], *(day["holding_end_session"] for day in days)]
     sessions = np.array(ends, dtype="datetime64[D]")
     came = np.array([day["net_simple_return"] for day in days], dtype=np.float64)
@@ -646,57 +689,205 @@ def _run(known: _Names, name: str) -> Course:
     )
 
 
-def _at_work(operations: _PortfolioOperationsCore) -> Mapping[str, Any]:
-    """The latest published day of a strategy that runs, whether its review has come or not, read
-    once for all an ask wants of it."""
-    from .company_days import published_update  # lazy: for the book alone
-    from .research_history import refuse_unread, strategy_key  # lazy: with the History
+def _at_work(
+    operations: _PortfolioOperationsCore, *, include_stopped: bool = False
+) -> SelectedBook:
+    """Choose the book once from the activation bindings and final History deliveries."""
+    from .company_days import published_update  # lazy: for the chosen book alone
+    from .research_history import strategy_key  # lazy: with the History
 
     activations, manifest = operations.activations, operations.workspace_manifest
-    running = () if activations is None else activations.running()
-    if manifest is None or not running:
-        raise NotHeld("analysis.nothing_at_work", asked=BOOK)
+    running = set() if activations is None else set(activations.running())
+    if manifest is None or (not running and not include_stopped):
+        raise _no_delivery(operations)
     records = operations._research_history()
-    at_work = {
-        strategy_key(records.checkpoint(row.checkpoint_hash))
-        for row in manifest.decision_updates or ()
-        if row.strategy_package_id in running
-    }
+    bindings = {row.strategy_package_id: row for row in manifest.decision_updates or ()}
+    active = {package: records.checkpoint(bindings[package].checkpoint_hash) for package in running}
+    lineages = {package: strategy_key(checkpoint) for package, checkpoint in active.items()}
+    starts = {package: _started_at(checkpoint) for package, checkpoint in active.items()}
+    earliest = datetime.min.replace(tzinfo=UTC)
+
+    def eligible(row: Mapping[str, Any]) -> bool:
+        if not active:
+            return True
+        lineage = lineages.get(row["strategy_package_id"])
+        return lineage is not None and lineage == strategy_key(
+            records.checkpoint(row["checkpoint_hash"])
+        )
+
     listing = records.listing(limit=None)
-    own = [
-        one
-        for one in cast(list[dict[str, Any]], listing["entries"])
-        if one["kind"] == "CONTINUOUS_UPDATE"
-        and one["final_delivery"]
-        and strategy_key(records.checkpoint(one["checkpoint_hash"])) in at_work
-    ]
-    newest = max(own, key=lambda one: str(one["positions_session"]), default=None)
-    # one that cannot be read may hold a later day
-    refuse_unread(listing, "update", after=None if newest is None else str(newest["recorded_at"]))
+    newest = max(
+        (
+            row
+            for row in cast(list[dict[str, Any]], listing["entries"])
+            if row.get("final_delivery")
+            and row.get("positions_session")
+            and row.get("book")
+            and eligible(row)
+        ),
+        key=lambda row: (
+            *_delivery_order(row["positions_session"], starts.get(row["strategy_package_id"])),
+            row["recorded_at"],
+        ),
+        default=None,
+    )
+    _refuse_lost_delivery(
+        listing,
+        lineages,
+        starts,
+        None
+        if newest is None
+        else _delivery_order(
+            newest["positions_session"], starts.get(newest["strategy_package_id"])
+        ),
+        records.checkpoint,
+    )
     if newest is None:
-        raise NotHeld("analysis.strategy_without_a_day", asked=BOOK)
-    key = ("at work", newest["book"]["update_publication_hash"])
-    if (held := operations.todays.get(key)) is None:
-        held = operations.todays[key] = published_update(operations, newest["book"])
-    return cast(Mapping[str, Any], held)
+        if active:
+            package = max(sorted(active), key=lambda name: starts[name] or earliest)
+            raise _waiting_for_delivery(package, _started_at(active[package]))
+        raise _no_delivery(operations)
+
+    package = newest["strategy_package_id"]
+    others = tuple((name, strategy_name(name, spoken())) for name in sorted(running - {package}))
+    stopped = None
+    if not active:
+        binding = bindings.get(package)
+        stopped = binding.closes_after if binding is not None else None
+        if stopped is None and (opened := history.opened_log()) is not None:
+            checkpoint = records.checkpoint(newest["checkpoint_hash"])
+            if (since := _started_at(checkpoint)) is not None:
+                at = LogObservations(*opened).strategy_stop(package, since)
+                stopped = None if at is None else at.astimezone().date()
+
+    producer = newest.get("producer_kind")
+    reader: BookReadback | None = None
+    if producer == ADVANCEMENT_TASK_KIND:
+        reader = "RESEARCH_UPDATE_READBACK"
+    elif producer == PORTFOLIO_UPDATE_TASK_KIND:
+        reader = "PORTFOLIO_UPDATE_READBACK"
+    held = published_update(operations, newest["book"])
+    return SelectedBook(held, bool(active), reader, others, stopped)
 
 
-def book_now(operations: _PortfolioOperationsCore) -> BookNow:
-    """What the strategy at work holds on its last day.
+def _started_at(checkpoint: RunningBook) -> datetime | None:
+    """Read the activation moment where the concrete checkpoint records one."""
+    at = getattr(checkpoint, "activated_at", None)
+    return at if isinstance(at, datetime) else None
 
-    Raises:
-        NotHeld: No strategy is at work.
-    """
-    body = _at_work(operations)
+
+def _delivery_order(day: str, started: datetime | None) -> tuple[str, datetime]:
+    """A later holdings day wins, then the more recently activated strategy."""
+    return day, started or datetime.min.replace(tzinfo=UTC)
+
+
+def _refuse_lost_delivery(
+    listing: Mapping[str, Any],
+    lineages: Mapping[str, str],
+    starts: Mapping[str, datetime | None],
+    winner: tuple[str, datetime] | None,
+    checkpoint: Callable[[str], Any],
+) -> None:
+    """A possible winner that History cannot read is still a possible winner."""
+    from .research_history import strategy_key  # lazy: with the History
+
+    for lost in listing["blocked_entries"]:
+        if lost.get("kind") not in {None, ADVANCEMENT_TASK_KIND, PORTFOLIO_UPDATE_TASK_KIND}:
+            continue
+        days = lost.get("positions_sessions")
+        newest = max(days) if days else None
+        package = lost.get("strategy_package_id")
+        if winner is not None and newest is not None:
+            # Unknown activation could still outrank a readable delivery of the same day.
+            latest = starts.get(package) or datetime.max.replace(tzinfo=UTC)
+            if _delivery_order(newest, latest) < winner:
+                continue
+        cause: Exception | None = None
+        if lineages and package:
+            if package not in lineages:
+                continue
+            if (sealed := lost.get("checkpoint_hash")) is not None:
+                try:
+                    lineage = strategy_key(checkpoint(sealed))
+                except (ValueError, OSError, KeyError) as error:
+                    cause = error
+                else:
+                    if lineage != lineages[package]:
+                        continue
+        raise NotHeld(
+            lost["failure_code"],
+            asked=BOOK,
+            **({"positions_for": newest} if newest else {}),
+            **{name: lost[name] for name in ("task_id", "next_requests") if name in lost},
+        ) from cause
+
+
+def _waiting_for_delivery(package: str, at: datetime | None) -> NotHeld:
+    language = spoken()
+    slots = {"title": strategy_name(package, language)}
+    key = "holdings_waiting"
+    if at is not None:
+        slots["day"] = at.astimezone().date().isoformat()
+        key = "holdings_waiting_since"
+    return NotHeld(
+        "analysis.strategy_without_a_day",
+        asked=BOOK,
+        detail=filled(
+            f"workbench.tools.look_{key}", slots, locale="zh-CN" if language == "zh" else "en"
+        ),
+        next_requests={
+            "strategy_status": {
+                "operation": "RESEARCH_UPDATE_READBACK",
+                "strategy_package_id": package,
+            }
+        },
+    )
+
+
+def _no_delivery(operations: _PortfolioOperationsCore) -> NotHeld:
+    from alphalattice.interface.local_application.goals import first_use_begins  # lazy: recovery
+
+    first = operations.goals.first_use()
+    if first is not None:
+        return NotHeld(
+            "analysis.nothing_at_work",
+            asked=BOOK,
+            next_requests={"goal": {"operation": "GOAL_SHOW", "goal_id": str(first.goal_id)}},
+        )
+    if operations.goals.preparation_completed():
+        return NotHeld("analysis.nothing_at_work", asked=BOOK)
+    workspace = operations.workspace_session.workspace
+    return NotHeld(
+        "analysis.nothing_at_work",
+        asked=BOOK,
+        next_action="BEGIN_A_FIRST_USE",
+        next_command=first_use_begins(workspace.parent, workspace)["next_command"],
+    )
+
+
+def book_now(
+    operations: _PortfolioOperationsCore, *, read_book: BookDelivery | None = None
+) -> BookNow:
+    """The delivered holdings, with their day and whether the strategy is in use."""
+    selected = _at_work(operations) if read_book is None else read_book()
+    body = selected.body
     value = PortfolioUpdatePublication.model_validate(body["publication"])
     earlier = tuple(PortfolioUpdatePublication.model_validate(v) for v in body.get("history", ()))
     positions = portfolio_update_positions(value, earlier)
     labels = cast(Mapping[str, str], body["listing_labels"])
     held = sorted(zip(labels.values(), positions.weights, strict=True), key=lambda one: -one[1])
+    package = str(body["strategy_package_id"])
     return BookNow(
         day=positions.schedule.entry_session,
         task=str(body["task_id"]),
         weights={ticker: weight for ticker, weight in held if weight > HELD_WEIGHT_EPSILON},
+        strategy=strategy_name(package, spoken()),
+        in_use=selected.in_use,
+        position_basis=positions.basis,
+        readback_operation=selected.readback_operation,
+        other_running=selected.other_running,
+        stopped_on=selected.stopped_on,
+        has_settled=bool(body["realized_performance"]["observation_count"]),
     )
 
 

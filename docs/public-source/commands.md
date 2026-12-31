@@ -1886,7 +1886,7 @@ Which did better, and is the difference real?
 
 - Required `<name>`.
 - Optional `--since`.
-  - `<name>` — One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.
+  - `<name>` — 1-5 symbols, company names, `SPY`, `book` (the strategy in use), `strategy:<name>` or `sector:<name>`.
   - `--since` — The day to count from, at its close (YYYY-MM-DD).
 
 - `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
@@ -1926,7 +1926,7 @@ How far may it move next, and how sure is that?
 - Required `<name>`.
 - Optional `--ahead`.
   - `--ahead` — How far: `day` (the next session), `week` (5 sessions) or `month` (21).
-  - `<name>` — One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.
+  - `<name>` — 1-5 symbols, company names, `SPY`, `book` (the strategy in use), `strategy:<name>` or `sector:<name>`.
 
 - `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
@@ -1986,7 +1986,7 @@ How has it done, and how does it move?
 - Required `<name>`.
 - Optional `--amount`, `--since`.
   - `--amount` — Dollars put in at that close, to say what they are worth now. above 0
-  - `<name>` — One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.
+  - `<name>` — 1-5 symbols, company names, `SPY`, `book` (your latest research positions), `strategy:<name>` or `sector:<name>`.
   - `--since` — The day to count from, at its close (YYYY-MM-DD).
 
 - `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
@@ -2029,7 +2029,7 @@ What does it move with, and has that changed?
 
 - Required `<name>`.
 - Optional `--since`.
-  - `<name>` — One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.
+  - `<name>` — 1-5 symbols, company names, `SPY`, `book` (the strategy in use), `strategy:<name>` or `sector:<name>`.
   - `--since` — The day to count from, at its close (YYYY-MM-DD).
 
 - `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.

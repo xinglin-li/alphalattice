@@ -4229,6 +4229,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.a_candidates_plugin_is_made_as_a_release_is": {
+      "description": "If an exam sat a plugin cut from the private tree or built another way, its marks would be of a product no user gets, or our own questions would lie in the examinee's reach.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The command and the release tools it is made of import subprocess and cannot load in a unit test."
+    },
     "evaluation.a_fault_case_holds_only_when_its_road_ends_in_positions": {
       "description": "A fault table's case holds only when its fault acted, no printed command was refused after it, and the walk published positions leaving no Task blocked.",
       "owner": "devtools.evaluation",

@@ -111,6 +111,38 @@
     "en": "A Sector here is made of the companies on today's list; those that have left it are missing, so its past looks better than it was.",
     "zh": "行业由当前名单中的公司组成，不含已退出名单的公司，因此历史表现偏高。"
   },
+  "holdings_in_use": {
+    "en": "{title} holds {count} stocks for {day}. No trading day has settled yet, so there is no return to show.",
+    "zh": "策略“{title}”{day} 的研究持仓共 {count} 只股票；尚无已结算的交易日，暂无业绩。",
+    "one": {
+      "by": "count",
+      "en": "{title} holds {count} stock for {day}. No trading day has settled yet, so there is no return to show."
+    }
+  },
+  "holdings_settled": {
+    "en": "{title} holds {count} stocks for {day}.",
+    "zh": "策略“{title}”{day} 的研究持仓共 {count} 只股票。",
+    "one": {
+      "by": "count",
+      "en": "{title} holds {count} stock for {day}."
+    }
+  },
+  "holdings_out_of_use": {
+    "en": "The latest research positions are from {title}, for {day}: {count} stocks. This strategy is not in use.",
+    "zh": "最近一份研究持仓来自策略“{title}”（{day}），共 {count} 只股票；该策略目前未启用。",
+    "one": {
+      "by": "count",
+      "en": "The latest research positions are from {title}, for {day}: {count} stock. This strategy is not in use."
+    }
+  },
+  "holdings_proposed": {
+    "en": "These are the positions proposed for the next entry.",
+    "zh": "以上为下一次建仓的拟定持仓。"
+  },
+  "holdings_none": {
+    "en": "This workspace has no research positions yet. They come with a first use.",
+    "zh": "当前工作区还没有研究持仓，完成首次使用后即可查看。"
+  },
   "replayed": {
     "en": "All of {title}'s days are a backtest, after costs of {bps} basis points a side; none was held for real.",
     "zh": "{title}的全部数据来自回测（已扣单边 {bps} 个基点的成本），并非实际持有。",
@@ -134,5 +166,21 @@
   "no_limit": {
     "en": "The worst month is the worst of {months} so far, not the worst there can be.",
     "zh": "最差月份是已有 {months} 个月中的最差值，不代表损失上限。"
+  },
+  "holdings_waiting_since": {
+    "en": "{title} has been active since {day}. Its holdings will be available after its next update.",
+    "zh": "策略“{title}”自 {day} 启用，持仓将在下一次更新后可查看。"
+  },
+  "holdings_waiting": {
+    "en": "{title} is active. Its holdings will be available after its next update.",
+    "zh": "策略“{title}”已启用，持仓将在下一次更新后可查看。"
+  },
+  "holdings_stopped": {
+    "en": "This strategy stopped on {day}.",
+    "zh": "该策略已于 {day} 停止。"
+  },
+  "holdings_none_held": {
+    "en": "This workspace has no research positions yet.",
+    "zh": "当前工作区还没有研究持仓。"
   }
 }

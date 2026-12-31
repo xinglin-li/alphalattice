@@ -95,6 +95,7 @@ from alphalattice.interface.local_application.cli_contract import (
     host_checked,
     join,
     offered_requests,
+    operation_field_words,
     operation_schema,
     outcome_of,
     printed_json,
@@ -1162,7 +1163,7 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
                 nargs="*" if many else "?",
                 default=None,
                 metavar="NAME" if many else "ID",
-                help=_field_help(positional, required),
+                help=_field_help(positional, required, operations[0]),
             )
         if documents:
             child.add_argument(
@@ -1424,13 +1425,15 @@ _NOUN_WORDS: Final = (
 )
 
 
-def _field_help(name: str, required: set[str] | frozenset[str]) -> str | None:
+def _field_help(
+    name: str, required: set[str] | frozenset[str], operation: str | None = None
+) -> str | None:
     """A field's meaning and limits from its contract (SC3), for its flag's help."""
     table = command_table()
     kinds = _types(name)
     parts = [
         "required unless --from supplies it;" if name in required else "",
-        table["descriptions"].get(name, ""),
+        operation_field_words(name, table["descriptions"].get(name, ""), operation),
         f"({table['limits'][name]})" if name in table["limits"] else "",
         "A list: JSON, or @<file>."
         if "array" in kinds

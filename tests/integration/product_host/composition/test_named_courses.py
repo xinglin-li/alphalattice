@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from types import SimpleNamespace
 
 import numpy as np
@@ -11,6 +11,9 @@ import pytest
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition import company_days, named_courses
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
+    ADVANCEMENT_TASK_KIND,
+)
 from alphalattice.protocols.plugin_contract.readers import NotHeld
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/named_courses.py"
@@ -65,7 +68,7 @@ def host(monkeypatch, tmp_path):
         "MarketDataRepository": lambda _workspace: market,
         "market_store": lambda found: found,
         "prepared_index": lambda _workspace: (market, "spy"),
-        "history": SimpleNamespace(read_sql=_two_at_a_time),
+        "history": SimpleNamespace(read_sql=_two_at_a_time, opened_log=lambda: None),
         "company_names": lambda *_: {},
         "listed_companies": lambda _m, _r, _e, language: {
             listed[one]: (one, title) for one, title in titles[language].items()
@@ -81,6 +84,11 @@ def host(monkeypatch, tmp_path):
         workspace_session=SimpleNamespace(workspace=tmp_path),
         activations=SimpleNamespace(running=lambda: ()),
         workspace_manifest=SimpleNamespace(decision_updates=()),
+        goals=SimpleNamespace(first_use=lambda: None, preparation_completed=lambda: False),
+        _research_history=lambda: SimpleNamespace(
+            listing=lambda limit: {"entries": [], "blocked_entries": []},
+            checkpoint=lambda _: SimpleNamespace(activated_at=None),
+        ),
         todays={},
     )
 
@@ -231,34 +239,174 @@ def _day(package, session, publication, at):
 
 
 @pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
-def test_the_book_is_the_running_strategys_latest_day_and_is_read_once(host, monkeypatch):
-    """A stopped one's later day is not it, nor is an earlier day whose review has come."""
+@pytest.mark.parametrize(
+    ("running", "additions", "blocked", "expected"),
+    [
+        pytest.param((), (), (), ("first-use", False), id="first use alone"),
+        pytest.param(("first",), (), (), ("first-use", True), id="at work before a settled day"),
+        pytest.param(("first",), ("daily",), (), ("daily", True), id="after a day"),
+        pytest.param(
+            ("first", "second"),
+            ("daily", "other", "stopped"),
+            (),
+            ("other", True),
+            id="a stopped strategy delivered later",
+        ),
+        pytest.param(
+            ("first", "second"), ("daily", "same-day"), (), ("same-day", True), id="tie by start"
+        ),
+        pytest.param(
+            ("first", "second"),
+            ("same-day",),
+            ("same day of the earlier strategy",),
+            ("same-day", True),
+            id="unreadable same day of the earlier strategy",
+        ),
+        pytest.param(("first",), ("new-list",), (), ("new-list", True), id="list revised"),
+        pytest.param(("first",), (), ("unread",), None, id="latest delivery unreadable"),
+        pytest.param(
+            ("first",),
+            ("daily",),
+            ("later day ended earlier",),
+            None,
+            id="unreadable later holdings day",
+        ),
+        pytest.param(
+            ("first",),
+            ("daily",),
+            ("old day ended later",),
+            ("daily", True),
+            id="unreadable earlier holdings day",
+        ),
+        pytest.param(
+            ("first",),
+            ("daily",),
+            ("unknown kind",),
+            None,
+            id="unreadable unknown holdings day",
+        ),
+        pytest.param(
+            ("second",), ("stopped",), (), "running-without-delivery", id="running without delivery"
+        ),
+        pytest.param(("second",), ("stopped",), (), "open-goal", id="running with an open goal"),
+        pytest.param(
+            ("first",), ("daily",), ("same unreadable day",), None, id="unreadable chosen day"
+        ),
+        pytest.param((), ("restored",), (), ("restored", False), id="restored without activation"),
+    ],
+)
+def test_book_reads_the_latest_eligible_publication(
+    host, monkeypatch, running, additions, blocked, expected
+):
+    """Activity and restoration affect selection, and the delivery is read once."""
     read = []
-    days = [
-        _day("old", "2026-12-24", "stopped", "3"),
-        _day("new", "2026-12-23", "latest", "2"),
-        _day("new", "2026-12-22", "reviewed", "1"),
-    ]
-    listing = {"entries": days, "blocked_entries": []}
+    first = _day("first", "2026-12-21", "first-use", "2026-12-18T22:00:00+00:00")
+    later = {
+        "daily": _day("first", "2026-12-22", "daily", "2026-12-21T22:00:00+00:00"),
+        "other": _day("second", "2026-12-23", "other", "2026-12-22T22:00:00+00:00"),
+        "same-day": _day("second", "2026-12-22", "same-day", "2026-12-20T22:00:00+00:00"),
+        "stopped": _day("old", "2026-12-24", "stopped", "2026-12-23T22:00:00+00:00"),
+        "new-list": _day("first", "2026-12-22", "new-list", "2026-12-21T22:00:00+00:00"),
+        "restored": _day("first", "2026-12-22", "restored", "2026-12-21T22:00:00+00:00"),
+    }
+    later["new-list"]["checkpoint_hash"] = "same-try-new-list"
+    unread = {
+        "unread": {"kind": ADVANCEMENT_TASK_KIND},
+        "later day ended earlier": {
+            "kind": ADVANCEMENT_TASK_KIND,
+            "ended_at": "2026-12-20T22:00:00+00:00",
+            "positions_sessions": ["2026-12-23"],
+        },
+        "old day ended later": {
+            "kind": ADVANCEMENT_TASK_KIND,
+            "ended_at": "2026-12-23T22:00:00+00:00",
+            "positions_sessions": ["2026-12-21"],
+        },
+        "same unreadable day": {
+            "kind": ADVANCEMENT_TASK_KIND,
+            "positions_sessions": ["2026-12-22"],
+        },
+        "same day of the earlier strategy": {
+            "kind": ADVANCEMENT_TASK_KIND,
+            "strategy_package_id": "first",
+            "checkpoint_hash": "first",
+            "positions_sessions": ["2026-12-22"],
+        },
+        "unknown kind": {},
+    }
+    listing = {
+        "entries": [first, *(later[name] for name in additions)],
+        "blocked_entries": [
+            {"failure_code": "research_history.entry_unreadable", **unread[one]} for one in blocked
+        ],
+    }
     host._research_history = lambda: SimpleNamespace(
-        listing=lambda limit: listing, checkpoint=lambda named: SimpleNamespace(entry=named)
+        listing=lambda limit: listing,
+        checkpoint=lambda named: SimpleNamespace(
+            entry="first" if named == "same-try-new-list" else named,
+            activated_at=datetime.fromisoformat(
+                "2026-12-18T19:00:00+00:00" if named == "second" else "2026-12-18T18:00:00+00:00"
+            ),
+        ),
     )
     monkeypatch.setattr(
         company_days,
         "published_update",
         lambda _operations, chosen: read.append(chosen["update_task_id"]) or {"chosen": chosen},
     )
-    host.activations.running = lambda: ("new",)
+    host.activations.running = lambda: running
     host.workspace_manifest.decision_updates = [
-        SimpleNamespace(strategy_package_id=one, checkpoint_hash=one) for one in ("old", "new")
+        SimpleNamespace(strategy_package_id=one, checkpoint_hash=one) for one in running
     ]
-    first, again = named_courses._at_work(host), named_courses._at_work(host)
-    assert first is again
-    assert read == ["latest"]
+    if expected is None:
+        with pytest.raises(NotHeld, match=r"research_history\.entry_unreadable") as refused:
+            named_courses._at_work(host)
+        if blocked == ("same unreadable day",):
+            assert refused.value.said["positions_for"] == "2026-12-22"
+        assert read == []
+    elif expected in ("running-without-delivery", "open-goal"):
+        goal = SimpleNamespace(goal_id="open") if expected == "open-goal" else None
+        host.goals = SimpleNamespace(first_use=lambda: goal)
+        with pytest.raises(NotHeld, match=r"analysis\.strategy_without_a_day") as refused:
+            named_courses._at_work(host)
+        assert refused.value.said["next_requests"] == {
+            "strategy_status": {
+                "operation": "RESEARCH_UPDATE_READBACK",
+                "strategy_package_id": "second",
+            }
+        }
+        assert "next_command" not in refused.value.said
+        assert read == []
+    else:
+        task, in_use = expected
+        selected = named_courses._at_work(host, include_stopped=not in_use)
+        assert selected.in_use == in_use
+        assert read == [task]
 
-    del days[1:]
-    with pytest.raises(NotHeld, match=r"analysis\.strategy_without_a_day"):
-        named_courses._at_work(host)
-    host.activations.running = lambda: ()
+
+@pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
+def test_a_stopped_strategy_has_no_performance_for_book(host, monkeypatch):
+    """A stopped strategy can have returns in its delivery without answering this question."""
+    delivered = {
+        "strategy_package_id": "first",
+        "task_id": "day",
+        "publication": {"checkpoint_hash": "first"},
+        "realized_performance": {"source_book_task_id": None},
+    }
+    host._research_history = lambda: SimpleNamespace(checkpoint=lambda _: object())
+    monkeypatch.setattr(
+        named_courses,
+        "settled_days",
+        lambda *_: [
+            {
+                "formation_session": "2026-12-16",
+                "entry_session": "2026-12-17",
+                "holding_end_session": "2026-12-18",
+                "net_simple_return": 0.01,
+            }
+        ],
+    )
     with pytest.raises(NotHeld, match=r"analysis\.nothing_at_work"):
-        named_courses._at_work(host)
+        named_courses.courses(
+            host, ["book"], read_book=lambda: named_courses.SelectedBook(delivered, False, None)
+        )

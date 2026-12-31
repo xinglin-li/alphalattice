@@ -39,7 +39,7 @@
         },
         "minItems": 1,
         "maxItems": 5,
-        "description": "One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`. A name is read once the SEC's file of companies is here. A company no index list here holds is fetched from Yahoo as it is asked about, where the workspace's network allows it. If Yahoo is temporarily unavailable, Market History can answer for a complete recent US share price window. The answer names its source and excludes dividends, index comparisons and dollar volume."
+        "description": "1-5 symbols, company names, `SPY`, `book` (your latest research positions), `strategy:<name>` or `sector:<name>`. A name is read once the SEC's file of companies is here. A company no index list here holds is fetched from Yahoo as it is asked about, where the workspace's network allows it. If Yahoo is temporarily unavailable, Market History can answer for a complete recent US share price window. The answer names its source and excludes dividends, index comparisons and dollar volume."
       },
       "since": {
         "type": "string",
@@ -167,7 +167,7 @@
     },
     "in_the_book": {
       "type": "object",
-      "description": "Its `weight` in the book, its `rank` by weight and `of` how many; absent when the book does not hold it."
+      "description": "Its observed `weight` and `rank` by weight in the running strategy's book, and `of` how many positions."
     },
     "largest": {
       "type": "string",
@@ -176,6 +176,26 @@
     "positions_for": {
       "type": "string",
       "description": "The session the book's positions are for."
+    },
+    "positions_strategy": {
+      "type": "string",
+      "description": "The strategy whose delivered positions are being described."
+    },
+    "positions_in_use": {
+      "type": "boolean",
+      "description": "Whether that strategy was at work when the holdings were requested."
+    },
+    "other_running_strategies": {
+      "type": "array",
+      "description": "The other strategies running alongside the one whose holdings are shown."
+    },
+    "stopped_on": {
+      "type": "string",
+      "description": "The recorded day the strategy stopped."
+    },
+    "position_basis": {
+      "type": "string",
+      "description": "The delivery's basis: a conditional estimate for the next entry or an observed research entry."
     },
     "volatility_history": {
       "type": "object",

@@ -66,6 +66,7 @@ from .agent_tables import (
     rows_of,
 )
 from .data_question import (
+    BOOK,
     INDEX,
     NO_LIST,
     Brought,
@@ -81,6 +82,9 @@ from .day_facts import day_ranks, prepared_index, price_history, study_record
 from .experience_read import kept_directions
 from .kept_forecasts import keep, said_ranges, session_after
 from .named_courses import (
+    BookDelivery,
+    SelectedBook,
+    _at_work,
     book_now,
     compare_markets,
     courses,
@@ -216,13 +220,35 @@ def _worked_out(
     """The work's answer, its readers read only when it asks for them, and whether it is whole:
     every reader held what it was asked for, and the work names no part as `not_held`."""
     work, lacked = _work_of(tool), []
+    names = given.get("names") or ()
+    asks_book = "courses" in named and any(name.strip().casefold() == BOOK for name in names)
+    stopped = tool == "look" and work.holdings_question(
+        names, since=given.get("since"), amount=given.get("amount")
+    )
+    delivery: SelectedBook | NotHeld | None = None
+
+    def read_book() -> SelectedBook:
+        nonlocal delivery
+        if delivery is None:
+            try:
+                delivery = _at_work(operations, include_stopped=stopped)
+            except NotHeld as error:
+                delivery = error
+            except (ValueError, OSError, KeyError, DataError) as error:
+                delivery = NotHeld(public_failure(error, "services.unanswered"))
+        if isinstance(delivery, NotHeld):
+            raise delivery
+        return delivery
 
     def reader(name: str) -> Callable[..., Any]:
         def read(*asked: Any, **how: Any) -> Any:
+            if name == "book_now" or (name == "courses" and (asks_book or "book_now" in named)):
+                how["read_book"] = read_book
             try:
                 return READERS[name](operations, *asked, **how)
-            except NotHeld:
-                lacked.append(name)
+            except NotHeld as error:
+                if name != "book_now" or asks_book or str(error) != "analysis.nothing_at_work":
+                    lacked.append(name)
                 raise
             except (ValueError, OSError, KeyError, DataError) as error:
                 lacked.append(name)
@@ -278,6 +304,8 @@ def _worked_out(
                     brought,
                     operations,
                     second=second,
+                    read_book=read_book,
+                    allow_missing_book=tool == "look",
                 )
             told = work.answer(**given, **readers, say=partial(_said, tool))
             answered = tool_answer(operation, _beside_the_lists(told, brought))
@@ -351,6 +379,8 @@ def _taken(
     operations: Any,
     names: Sequence[str],
     *,
+    read_book: BookDelivery,
+    allow_missing_book: bool,
     every: bool = False,
     second: Callable[..., PriceWindows | None] | None = None,
     **asked: bool,
@@ -361,9 +391,14 @@ def _taken(
     `every` one or none stands, refuses the question.
     The index they all stand beside comes with them where no list's preparation has brought it."""
     asks = tuple(dict.fromkeys(name.strip() for name in names))
+    mentions_book = any(name.casefold() == BOOK for name in asks)
+    if mentions_book and (not allow_missing_book or len(asks) == 1) and not read_book().in_use:
+        raise NotHeld("analysis.nothing_at_work", asked=BOOK)
     companies = [name for name in asks if is_company(name)]
     if prepared_index(operations.workspace_session.workspace) is None:
-        if (of_lists := [*filter(of_a_list, asks)]) and not _a_book_stands(operations):
+        if (of_lists := [*filter(of_a_list, asks)]) and not (
+            mentions_book or _a_book_stands(operations, read_book)
+        ):
             brought |= {name: _no_list(operations, name) for name in of_lists}
         run = next((one.lack for name, one in brought.items() if not is_sector(name)), None)
         if run is not None:
@@ -442,17 +477,15 @@ def _barred(
     return bars(*asked, **how)
 
 
-def _a_book_stands(operations: Any) -> bool:
+def _a_book_stands(operations: Any, read_book: BookDelivery) -> bool:
     """Whether a strategy's book was made here, so there has been a list, whatever is lost of it:
     then what is asked of it is read, and says itself what it lacks."""
     from .strategy_board import saved_books  # lazy: for a workspace whose list is not here
 
     try:
-        READERS["book_now"](operations)
+        read_book()
     except NotHeld as error:
         return str(error) != "analysis.nothing_at_work" or bool(saved_books(operations))
-    except (ValueError, OSError, KeyError, DataError):
-        pass  # a book that cannot be read is one that stands
     return True
 
 

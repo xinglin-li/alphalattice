@@ -101,7 +101,7 @@ class Told:
     """A tool's answer."""
 
     sentence: str
-    basis: Literal["CLOSE_TO_CLOSE", "OPEN_TO_OPEN", "DAY_END"]
+    basis: Literal["CLOSE_TO_CLOSE", "OPEN_TO_OPEN", "DAY_END", "POSITIONS"]
     subjects: Sequence[Subject]
     lacks: Sequence[Lack] = ()
     deceives: Sequence[str] = ()

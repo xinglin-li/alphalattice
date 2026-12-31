@@ -2883,6 +2883,15 @@ def schema_request(operation: str | None = None) -> dict[str, str]:
     return {"operation": "OPERATION_LIST", **({"schema_operation": operation} if operation else {})}
 
 
+def operation_field_words(name: str, words: str, operation: str | None) -> str:
+    """Use the meaning of a shared field for the operation taking it."""
+    if name == "names" and operation in {"ANALYZE_COMPARE", "ANALYZE_RELATE", "ANALYZE_FORETELL"}:
+        return words.replace(
+            "`book` (your latest research positions)", "`book` (the strategy in use)"
+        )
+    return words
+
+
 def operation_schema(
     schema: dict[str, Any],
     fields: list[str],
@@ -2892,6 +2901,10 @@ def operation_schema(
 ) -> dict[str, Any]:
     """Keep the selected fields and their transitive definitions."""
     properties = {name: schema["properties"][name] for name in fields}
+    if "names" in properties and (words := properties["names"].get("description")):
+        properties["names"] = properties["names"] | {
+            "description": operation_field_words("names", words, operation)
+        }
     if operation is not None:
         properties["operation"] = {
             "type": "string",

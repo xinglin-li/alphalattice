@@ -59,6 +59,16 @@ def test_the_list_is_short_and_each_tool_says_when_to_use_it() -> None:
         assert "additionalProperties" not in json.dumps(tool.output_schema), tool.name
     named = [tool.name for tool in tools]
     assert [tool.name for tool in mcp_stdio.tools_for("claude-code")] == named
+    book_words = {
+        "ANALYZE_LOOK": "`book` (your latest research positions)",
+        "ANALYZE_COMPARE": "`book` (the strategy in use)",
+        "ANALYZE_RELATE": "`book` (the strategy in use)",
+        "ANALYZE_FORETELL": "`book` (the strategy in use)",
+    }
+    assert book_words.keys() <= {mcp_stdio.TOOLS[name][0] for name in named}
+    for tool in tools:
+        if words := book_words.get(mcp_stdio.TOOLS[tool.name][0]):
+            assert words in tool.input_schema["properties"]["names"]["description"]
 
 
 @pytest.mark.proves("local_application.an_app_is_given_a_few_tools_that_say_what_they_give")

@@ -619,6 +619,14 @@ def test_an_agents_home_is_its_own_and_its_sign_in_the_persons(tmp_path, monkeyp
     assert real.own_home(env | {"CLAUDE_CONFIG_DIR": "named"})["CLAUDE_CONFIG_DIR"] == "named"
 
 
+def test_an_examinees_scratch_is_in_its_own_local_data_and_never_in_the_exams_run(tmp_path):
+    local, run = tmp_path / "leg/local", str(tmp_path / "run/child-temp")
+    given = {real.LOCAL_DATA: str(local), "KEPT": "yes", "TEMP": run, "TMP": run, "TMPDIR": run}
+    env = real.own_scratch(given)
+    assert {env[name] for name in ("TEMP", "TMP", "TMPDIR")} == {str(local / "Temp")}
+    assert (local / "Temp").is_dir() and env["KEPT"] == "yes"
+
+
 def test_an_examinee_is_fenced_and_remembers_in_a_home_of_its_own(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "person")
     given = real.guards(None, {"HOME": str(tmp_path / "leg/home")})

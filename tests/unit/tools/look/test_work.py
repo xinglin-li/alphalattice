@@ -207,7 +207,13 @@ def test_each_strategys_days_are_told_with_the_cost_they_bear() -> None:
 def test_with_the_book_among_the_names_all_are_counted_from_the_next_open() -> None:
     """A strategy asked from a close buys at the open after it, so the others start there too."""
     book = _course("book", kind="BOOK", clock="OPEN", price=None, traded=None)
-    held = BookNow(day=date(2026, 12, 22), task="day", weights={"KO": 0.7, "PEP": 0.3})
+    held = BookNow(
+        day=date(2026, 12, 22),
+        task="day",
+        weights={"KO": 0.7, "PEP": 0.3},
+        position_basis="OBSERVED_RESEARCH_ENTRY",
+        readback_operation="RESEARCH_UPDATE_READBACK",
+    )
     told = _look(_course(clock="OPEN"), book, held=held)
     share, own = told.subjects
     assert told.basis == "OPEN_TO_OPEN"
@@ -221,6 +227,72 @@ def test_with_the_book_among_the_names_all_are_counted_from_the_next_open() -> N
         "of": 2,
         "positions_for": "2026-12-22",
     }
+    assert told.following["the_books_risk"] == {"operation": "BOOK_RISK", "task_id": "day"}
+
+
+@pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
+@pytest.mark.parametrize(
+    ("in_use", "basis", "known"),
+    [
+        (True, "OBSERVED_RESEARCH_ENTRY", True),
+        (False, "OBSERVED_RESEARCH_ENTRY", False),
+        (True, "CONDITIONAL_ESTIMATE", False),
+    ],
+)
+def test_a_shares_answer_only_names_an_observed_position_of_the_running_book(in_use, basis, known):
+    held = BookNow(date(2026, 12, 22), "day", {"KO": 0.5}, "Trend", in_use, position_basis=basis)
+    (one,) = _look(_course(name="KO"), held=held).subjects
+    assert ("in_the_book" in one.facts) == known
+
+
+@pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
+@pytest.mark.parametrize("in_use", [True, False])
+def test_the_first_delivery_tells_its_holdings_and_offers_the_dated_risk(in_use):
+    """The book is known even when it has no returns to calculate."""
+
+    def courses(_names):
+        raise NotHeld("analysis.strategy_without_a_day", asked="book")
+
+    held = BookNow(
+        date(2026, 12, 22),
+        "day",
+        {"KO": 0.7, "PEP": 0.2},
+        "Trend",
+        in_use,
+        position_basis="OBSERVED_RESEARCH_ENTRY",
+        readback_operation="RESEARCH_UPDATE_READBACK",
+        other_running=(("second", "Another Strategy"),) if in_use else (),
+        stopped_on=None if in_use else date(2026, 12, 23),
+    )
+    told = work.answer(
+        names=["book"],
+        say=lambda key, **_: key,
+        courses=courses,
+        book_now=lambda: held,
+        last_filings=lambda _: (),
+    )
+    (own,) = told.subjects
+    assert (told.basis, own.title) == ("POSITIONS", "Trend")
+    assert _values(own) == {"holdings": 2, "largest_weight": 0.7}
+    assert own.facts == {
+        "largest": "KO",
+        "positions_for": "2026-12-22",
+        "positions_strategy": "Trend",
+        "positions_in_use": in_use,
+        "position_basis": "OBSERVED_RESEARCH_ENTRY",
+        **(
+            {"other_running_strategies": ["Another Strategy"]}
+            if in_use
+            else {"stopped_on": "2026-12-23"}
+        ),
+    }
+    if in_use:
+        assert told.following["other_strategy_1"] == {
+            "operation": "RESEARCH_UPDATE_READBACK",
+            "strategy_package_id": "second",
+        }
+    else:
+        assert "holdings_stopped" in told.sentence
     assert told.following["the_books_risk"] == {"operation": "BOOK_RISK", "task_id": "day"}
 
 
@@ -302,3 +374,37 @@ def test_a_book_that_holds_cash_alone_is_told_without_a_largest_holding() -> Non
     assert told.figures["holdings"].value == 0
     assert "largest_weight" not in told.figures and "largest" not in told.facts
     assert told.facts["positions_for"] == "2026-12-22"
+
+
+@pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
+@pytest.mark.parametrize("check", ["legacy reader", "proposal basis"])
+def test_a_holdings_answer_reads_its_own_delivery_and_names_its_basis(check):
+    """A legacy delivery has its old reader, and a proposal is identified as such."""
+    held = BookNow(
+        day=date(2026, 12, 22),
+        task="legacy-day",
+        weights={"KO": 1.0},
+        strategy="Trend",
+        in_use=True,
+        position_basis="CONDITIONAL_ESTIMATE",
+        readback_operation="PORTFOLIO_UPDATE_READBACK",
+    )
+
+    def courses(_names):
+        raise NotHeld("analysis.strategy_without_a_day", asked="book")
+
+    told = work.answer(
+        names=["book"],
+        say=lambda key, **_: key,
+        courses=courses,
+        book_now=lambda: held,
+        last_filings=lambda _: (),
+    )
+    if check == "legacy reader":
+        assert told.following == {
+            "dated_positions": {"operation": "PORTFOLIO_UPDATE_READBACK", "task_id": "legacy-day"},
+        }
+    else:
+        (own,) = told.subjects
+        assert own.facts.get("position_basis") == "CONDITIONAL_ESTIMATE"
+        assert "holdings_proposed" in told.sentence

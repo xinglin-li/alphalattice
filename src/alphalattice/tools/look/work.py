@@ -50,6 +50,18 @@ FEW: Final = 63
 """The sessions below which a return says little."""
 
 
+def holdings_question(
+    names: Sequence[str], *, since: str | None = None, amount: float | None = None
+) -> bool:
+    """Whether the question asks only for the book's delivered positions."""
+    return (
+        len(names) == 1
+        and names[0].strip().casefold() == "book"
+        and since is None
+        and amount is None
+    )
+
+
 def answer(
     *,
     names: Sequence[str],
@@ -67,12 +79,25 @@ def answer(
         names: One to five of them.
         say: The tool's words in the language asked.
         courses: What a dollar in each came to.
-        book_now: What the strategy at work holds.
+        book_now: The research positions selected for this answer.
         last_filings: A company's last filings.
         since: The day to count from, at its close; the last 252 sessions where left out.
         amount: Dollars put in at that close.
         market_quote: The local close of a single name on an asked-about market, where applicable.
     """
+    if holdings_question(names, since=since, amount=amount):
+        try:
+            delivered = book_now()
+        except NotHeld as error:
+            if str(error) == "analysis.nothing_at_work":
+                key = (
+                    "holdings_none"
+                    if error.said.get("next_action") == "BEGIN_A_FIRST_USE"
+                    else "holdings_none_held"
+                )
+                raise NotHeld(str(error), **(error.said | {"detail": say(key)})) from error
+            raise
+        return _holdings_only(delivered, say)
     if len(names) == 1 and market_quote is not None and (quote := market_quote(names[0])):
         return _quote(quote, say)
     found = courses(names)
@@ -120,7 +145,12 @@ def answer(
         lacks += short
     held = _held(book_now) if any(one.kind in {"SHARE", "BOOK"} for one in own) else None
     subjects = [
-        Subject(told.name, told.title, told.figures | _of_the_book(one, held), facts | told.facts)
+        Subject(
+            told.name,
+            told.title,
+            told.figures | (_holding_figures(held) if one.kind == "BOOK" and held else {}),
+            facts | told.facts,
+        )
         for one, told in zip(own, subjects, strict=True)
         for facts in [_facts(one, held, last_filings)]
     ]
@@ -442,14 +472,57 @@ def _held(book_now: Callable[[], BookNow]) -> BookNow | None:
         return None
 
 
-def _of_the_book(one: Course, held: BookNow | None) -> dict[str, Figure]:
+def _holdings_only(held: BookNow, say: Say) -> Told:
+    """Describe the positions the selected publication delivered."""
+    line = "holdings_out_of_use"
+    if held.in_use:
+        line = "holdings_settled" if held.has_settled else "holdings_in_use"
+    words = [say(line, title=held.strategy, day=held.day, count=len(held.weights))]
+    if held.stopped_on is not None:
+        words.append(say("holdings_stopped", day=held.stopped_on))
+    if held.position_basis == "CONDITIONAL_ESTIMATE":
+        words.append(say("holdings_proposed"))
+    following = {
+        f"other_strategy_{index}": {
+            "operation": "RESEARCH_UPDATE_READBACK",
+            "strategy_package_id": package,
+        }
+        for index, (package, _) in enumerate(held.other_running, 1)
+    }
+    if held.readback_operation:
+        following["dated_positions"] = {"operation": held.readback_operation, "task_id": held.task}
+    if held.readback_operation == "RESEARCH_UPDATE_READBACK":
+        following["the_books_risk"] = {"operation": "BOOK_RISK", "task_id": held.task}
+    return Told(
+        sentence=" ".join(words),
+        basis="POSITIONS",
+        subjects=[Subject("book", held.strategy, _holding_figures(held), _holding_facts(held))],
+        following=following,
+    )
+
+
+def _holding_figures(held: BookNow) -> dict[str, Figure]:
     """How many companies the book holds, and the largest one's weight."""
-    if one.kind != "BOOK" or held is None:
-        return {}
     found = {"holdings": Figure(float(len(held.weights)), last=held.day)}
     if held.weights:
         found["largest_weight"] = Figure(max(held.weights.values()), last=held.day)
     return found
+
+
+def _holding_facts(held: BookNow) -> dict[str, Any]:
+    largest = {"largest": next(iter(held.weights))} if held.weights else {}
+    return largest | {
+        "positions_for": held.day.isoformat(),
+        "positions_strategy": held.strategy,
+        "positions_in_use": held.in_use,
+        "position_basis": held.position_basis,
+        **(
+            {"other_running_strategies": [title for _, title in held.other_running]}
+            if held.other_running
+            else {}
+        ),
+        **({"stopped_on": held.stopped_on.isoformat()} if held.stopped_on is not None else {}),
+    }
 
 
 def _facts(
@@ -458,8 +531,7 @@ def _facts(
     """What is told beside the numbers: of a share its Sector, its last filings and its place in
     the book, and of the book its largest holding."""
     if one.kind == "BOOK" and held is not None:
-        largest = {"largest": next(iter(held.weights))} if held.weights else {}
-        return largest | {"positions_for": held.day.isoformat()}
+        return _holding_facts(held)
     if one.kind != "SHARE":
         return {}
     told: dict[str, Any] = {} if one.sector is None else {"sector": one.sector}
@@ -474,7 +546,12 @@ def _facts(
     ]
     if filings or one.listed:
         told["filings"] = filings
-    if held is not None and (weight := held.weights.get(one.name)) is not None:
+    if (
+        held is not None
+        and held.in_use
+        and held.position_basis == "OBSERVED_RESEARCH_ENTRY"
+        and (weight := held.weights.get(one.name)) is not None
+    ):
         told["in_the_book"] = {
             "weight": round(weight, 6),
             "rank": [*held.weights].index(one.name) + 1,
@@ -579,6 +656,17 @@ def _following(own: Sequence[Course], held: BookNow | None, base: int) -> dict[s
     elif only and first.sector is not None:
         names = [first.name, f"sector:{first.sector}"]
         found["beside_its_sector"] = {"operation": "ANALYZE_COMPARE", "names": names}
-    if held is not None and any(one.kind == "BOOK" or one.name in held.weights for one in own):
+    if (
+        held is not None
+        and held.readback_operation == "RESEARCH_UPDATE_READBACK"
+        and (
+            any(one.kind == "BOOK" for one in own)
+            or (
+                held.in_use
+                and held.position_basis == "OBSERVED_RESEARCH_ENTRY"
+                and any(one.name in held.weights for one in own)
+            )
+        )
+    ):
         found["the_books_risk"] = {"operation": "BOOK_RISK", "task_id": held.task}
     return found

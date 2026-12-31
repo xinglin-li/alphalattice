@@ -25,6 +25,7 @@ import pytest
 from alphalattice.capabilities.data.calendar import exchange_calendar
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition import (
+    company_days,
     company_prices,
     data_question,
     data_take,
@@ -38,6 +39,10 @@ from alphalattice.control.product_host.composition.data_question import Brought
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.control.product_host.composition.operation_route_families import (
     WorkspaceOperationCall,
+)
+from alphalattice.control.product_host.composition.research_history import ResearchHistory
+from alphalattice.control.product_host.composition.research_workspace import (
+    ResearchWorkspaceDecisionUpdate,
 )
 from alphalattice.control.workspace_runtime.network_access import set_network_access
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
@@ -174,14 +179,17 @@ def test_a_tools_answer_gives_each_number_its_unit_and_its_days(day, monkeypatch
     """A figure says what it is, from when and through when; a name nothing has, the nearest."""
     days = np.arange(np.datetime64("2025-12-29"), np.datetime64("2026-01-09"))
 
-    def courses(_operations, names):
+    def courses(_operations, names, *, read_book):
+        assert callable(read_book)
         if names[0] == "NVDIA":
             raise tool_calls.NotHeld("analysis.name_unknown", asked="NVDIA", nearest=["NVDA"])
         return tuple(_course(name, "SHARE", days) for name in names)
 
     readers = {
         "courses": courses,
-        "book_now": lambda _operations: BookNow(date(2026, 1, 9), "task", {"KO": 1.0}),
+        "book_now": lambda _operations, *, read_book: BookNow(
+            date(2026, 1, 9), "task", {"KO": 1.0}
+        ),
         "last_filings": lambda _operations, _symbol: (),
     }
     monkeypatch.setattr(tool_calls, "READERS", {**tool_calls.READERS, **readers})
@@ -375,6 +383,8 @@ def _served(folder: Path) -> Any:
     """A Host over the folder that keeps every operation it carries out."""
     made = _host(folder, Source())
     made.done, made.activations, made.workspace_manifest = [], None, None
+    made.goals.first_use = lambda: None
+    made.goals.preparation_completed = lambda: False
     made.workspace_session.task_control_registry = SimpleNamespace(tasks=tuple)
 
     def execute(request: Any, *, caller: Any) -> dict[str, Any]:
@@ -509,14 +519,30 @@ def test_what_only_a_list_gives_is_refused_with_the_first_use(bare: Any) -> None
     """A strategy at work, its book and an industry need one; beside a company they are left out,
     or stop the question where the tool would run them, and the source is not asked for them."""
     workspace = bare.workspace_session.workspace
-    for name in ("book", "strategy:trend", "sector:Energy"):
+    for name in ("strategy:trend", "sector:Energy"):
         refused = worded_refusal(_ask(bare, "look", name), workspace=workspace, now=NOW)
         assert refused["failure_code"] == "analysis.no_list_prepared"
         assert "first-use prepare" in refused["command"]
+    empty = _ask(bare, "look", "book")
+    assert empty["failure_code"] == "analysis.nothing_at_work"
+    assert (
+        empty["detail"]
+        == "This workspace has no research positions yet. They come with a first use."
+    )
+    assert empty["next_action"] == "BEGIN_A_FIRST_USE"
     assert not bare.done and not bare.data_update.provider.asked
     told = _ask(bare, "look", "RKLB", "sector:Energy")
     assert [one["name"] for one in told["subjects"]] == ["RKLB"]
     assert _why(told, "sector:Energy") == ["analysis.no_list_prepared"]
+
+
+@pytest.mark.proves("product_host.a_question_needs_no_list")
+@pytest.mark.parametrize("tool", ["compare", "relate", "foretell"])
+def test_the_book_has_no_performance_without_a_running_strategy(bare: Any, tool: str) -> None:
+    """An inactive book does not ask for prices or register a forecast."""
+    refused = _ask(bare, tool, "book", "KO")
+    assert refused["failure_code"] == "analysis.nothing_at_work"
+    assert not bare.done and not bare.data_update.provider.asked
 
 
 @pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
@@ -806,7 +832,24 @@ def _check(name: str, state: str) -> Callable[[Any], bool]:
     )
 
 
-def _test_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
+def _delivered_positions() -> dict[str, Any]:
+    """One final delivery in the History listing read by the tools."""
+    return {
+        "entries": [
+            {
+                "strategy_package_id": "trend",
+                "checkpoint_hash": "blake3:" + "1" * 64,
+                "final_delivery": True,
+                "positions_session": "2026-12-22",
+                "recorded_at": "2026-12-21T22:00:00+00:00",
+                "book": {"update_publication_hash": "2" * 64},
+            }
+        ],
+        "blocked_entries": [],
+    }
+
+
+def _test_inputs(monkeypatch: pytest.MonkeyPatch, live: LocalPortfolioWebSession) -> None:
     """Feed the Host deterministic data at the market-read boundary, leaving tool work live."""
     calendar = exchange_calendar("XNYS")
     sessions = np.asarray(
@@ -919,6 +962,24 @@ def _test_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
         }
 
     monkeypatch.setattr(tool_calls, "bring", brought)
+    operations = live.operations
+    assert operations is not None and operations.activations is not None
+    running = ResearchWorkspaceDecisionUpdate(
+        strategy_package_id="trend",
+        checkpoint_hash="blake3:" + "1" * 64,
+        strategy_package_hash="blake3:" + "0" * 64,
+    )
+    monkeypatch.setattr(
+        operations,
+        "workspace_manifest",
+        operations.workspace_manifest.model_copy(update={"decision_updates": (running,)}),
+    )
+    monkeypatch.setattr(operations.activations, "running", lambda: ("trend",))
+    monkeypatch.setattr(ResearchHistory, "listing", lambda *_args, **_how: _delivered_positions())
+    monkeypatch.setattr(
+        ResearchHistory, "checkpoint", lambda _, key: SimpleNamespace(entry=key, activated_at=NOW)
+    )
+    monkeypatch.setattr(company_days, "published_update", lambda *_: {})
     monkeypatch.setattr(
         tool_calls,
         "READERS",
@@ -927,7 +988,7 @@ def _test_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
             "courses": courses,
             "table_rows": rows,
             "table_bars": bars,
-            "book_now": lambda _: BookNow(sessions[-1].item(), "book", {}),
+            "book_now": lambda _, **__: BookNow(sessions[-1].item(), "book", {}),
             "last_filings": lambda *_: (),
         },
     )
@@ -952,7 +1013,7 @@ def test_bounded_answers_name_where_a_conclusion_can_go_wrong(
     request: pytest.FixtureRequest,
 ) -> None:
     """The command's first answer carries its limitations under each synthetic condition."""
-    _test_inputs(monkeypatch)
+    _test_inputs(monkeypatch, live)
     request_file = tmp_path / "request.json"
 
     def ask(document: dict[str, Any], language: str = "en") -> dict[str, Any]:
@@ -1080,7 +1141,7 @@ def test_bounded_answers_name_where_a_conclusion_can_go_wrong(
         ),
         WarningCase(
             "young strategy",
-            look | {"names": ["book"]},
+            look | {"names": ["book"], "since": "2025-01-01"},
             ("data", "warnings"),
             _warning("live_history_under_one_year"),
         ),
@@ -1196,3 +1257,93 @@ def test_every_library_a_tool_imports_late_is_named_with_it() -> None:
         wanted = {one for one in late if one.partition(".")[0] in packages}
         lacked = wanted - set(tool_calls._LIBRARIES.get(folder.name, ()))
         assert not lacked, f"{folder.name} imports {lacked} late: name it in _LIBRARIES"
+
+
+@pytest.mark.proves("product_host.a_tools_answer_has_one_form")
+@pytest.mark.parametrize("check", ["one selection", "no prices"])
+def test_look_book_uses_one_delivery_without_a_price_request(day, monkeypatch, check):
+    """The first holdings answer needs one choice and no index on a restored workspace."""
+    chosen, prices = [], []
+
+    def listing(*, limit):
+        assert limit is None
+        chosen.append("delivery")
+        return _delivered_positions()
+
+    day.host.activations = None
+    day.host.workspace_manifest = SimpleNamespace(decision_updates=())
+    day.host.todays = {}
+    day.host._research_history = lambda: SimpleNamespace(
+        listing=listing, checkpoint=lambda _: SimpleNamespace(activated_at=None)
+    )
+
+    def book(_operations, *, read_book):
+        delivery = read_book()
+        return BookNow(date(2026, 12, 22), "day", {"KO": 1.0}, "Trend", delivery.in_use)
+
+    def courses(_operations, _names, *, read_book):
+        read_book()
+        raise tool_calls.NotHeld("analysis.strategy_without_a_day", asked="book")
+
+    def bring(names, **asked):
+        prices.extend(names)
+        return _all_held(names, **asked)
+
+    monkeypatch.setattr(company_days, "published_update", lambda *_: {})
+    monkeypatch.setattr(tool_calls, "prepared_index", lambda _: None)
+    monkeypatch.setattr(tool_calls, "bring", bring)
+    monkeypatch.setattr(
+        tool_calls, "READERS", {**tool_calls.READERS, "courses": courses, "book_now": book}
+    )
+    request = PortfolioResearchOperationRequest(operation="ANALYZE_LOOK", names=("book",))
+    answer = tool_calls.route(WorkspaceOperationCall(day.host, request, "HUMAN"))
+
+    assert answer["basis"] == "POSITIONS"
+    if check == "one selection":
+        assert chosen == ["delivery"]
+    else:
+        assert prices == []
+
+
+@pytest.mark.proves("product_host.a_tools_answer_has_one_form")
+def test_a_share_leaves_a_stopped_and_unreadable_book_unread(day, monkeypatch):
+    """The share's answer is whole even when the stopped book could not be read."""
+    days = np.arange(np.datetime64("2025-12-29"), np.datetime64("2026-01-09"))
+    reads = []
+
+    def listing(*, limit):
+        reads.append(limit)
+        return {
+            "entries": [],
+            "blocked_entries": [{"failure_code": "research_history.entry_unreadable"}],
+        }
+
+    day.host.activations = None
+    day.host.workspace_manifest = SimpleNamespace(decision_updates=())
+    day.host.goals = SimpleNamespace(first_use=lambda: None, preparation_completed=lambda: True)
+    day.host._research_history = lambda: SimpleNamespace(listing=listing, checkpoint=lambda _: None)
+    monkeypatch.setattr(tool_calls, "bring", _all_held)
+    monkeypatch.setattr(
+        tool_calls,
+        "READERS",
+        {
+            **tool_calls.READERS,
+            "courses": lambda _host, names, **_: tuple(
+                _course(name, "SHARE", days) for name in names
+            ),
+            "last_filings": lambda *_: (),
+            "market_quote": lambda *_args, **_kwargs: None,
+        },
+    )
+
+    answer, whole = tool_calls._worked_out(
+        day.host,
+        "look",
+        ("courses", "book_now", "last_filings", "market_quote"),
+        {"names": ("KO",)},
+        "HUMAN",
+    )
+
+    assert [one["name"] for one in answer["subjects"]] == ["KO"]
+    assert reads == []
+    assert whole

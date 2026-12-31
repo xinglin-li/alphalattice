@@ -172,7 +172,9 @@ def damaged_days(listing: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def refuse_unread(
-    listing: Mapping[str, Any], what: Literal["review", "update"], after: str | None = None
+    listing: Mapping[str, Any],
+    what: Literal["review", "update"],
+    after: str | None = None,
 ) -> None:
     """Refuse, by the record's own code, a choice the listing could not offer whole.
 
@@ -192,9 +194,10 @@ def refuse_unread(
     """
     kinds = ("CRO_REVIEW",) if what == "review" else _UPDATES
     for lost in listing["blocked_entries"]:
+        if lost.get("kind") not in kinds:
+            continue
         at = lost.get("ended_at")
-        older = after and at and datetime.fromisoformat(at) < datetime.fromisoformat(after)
-        if lost.get("kind") in kinds and not older:
+        if not (after and at and datetime.fromisoformat(at) < datetime.fromisoformat(after)):
             raise ValueError(lost["failure_code"])
 
 
@@ -218,9 +221,10 @@ def _bind_unread_dates(
     if unread_reviews and by_publication and (held := history.opened_log()):
         reviewed = reviewed_publications(*held, unread_reviews)
     for lost in failures:
-        if lost.get("kind") in _UPDATES and (dates := by_task.get(lost.get("task_id", ""))):
+        kind = lost.get("kind")
+        if (kind is None or kind in _UPDATES) and (dates := by_task.get(lost.get("task_id", ""))):
             lost["positions_sessions"] = sorted(dates)
-        elif lost.get("kind") == "CRO_REVIEW":
+        elif kind == "CRO_REVIEW":
             publication_id = reviewed.get(lost["record_id"])
             if publication_id and (session := by_publication.get(publication_id)):
                 lost["positions_sessions"] = [session]
@@ -295,6 +299,8 @@ class HistoryEntry:
     """The checkpoint an update's plan sealed, which names the saved book it extends."""
     decision_sessions: tuple[date, ...] = ()
     """The sessions an update that has not brought its positions is to decide."""
+    producer_kind: str | None = None
+    """The task kind that supplies its exact publication reader."""
 
     def body(self, *, whole: bool = False) -> dict[str, Any]:
         """Serialize history metadata with an explicit timestamp and non-null book selector.
@@ -308,7 +314,7 @@ class HistoryEntry:
         value: dict[str, Any] = json.loads(json.dumps(asdict(self), default=str))
         value["recorded_at"] = self.recorded_at.isoformat()
         if not whole:
-            del value["checkpoint_hash"], value["decision_sessions"]
+            del value["checkpoint_hash"], value["decision_sessions"], value["producer_kind"]
         if value["book"] is not None:
             # Only a history row with a book needs the review selector projection.
             from .evidence_review_projection import (  # lazy: on use
@@ -585,6 +591,7 @@ class ResearchHistory:
                     }
                 )
         for task in task_batch.records:
+            package, checkpoint = None, None
             try:
                 produced: list[HistoryEntry] = []
                 if task.task_kind == EXPERIMENT_TASK_KIND:
@@ -640,6 +647,7 @@ class ResearchHistory:
                     and (owner := self.research_updates()) is not None
                 ):
                     advance_plan = owner._plan_of(task, current=False)
+                    package, checkpoint = advance_plan.package_id, advance_plan.checkpoint_hash
                     if task.lifecycle is TaskLifecycle.SUCCEEDED:
                         # A successful update opens its selected publication model.
                         from ....investment.portfolio_strategy_lab.application import (  # lazy:row
@@ -686,6 +694,10 @@ class ResearchHistory:
                     and (updates := self.updates()) is not None
                 ):
                     update_plan = updates._plan_of(task, current=False)
+                    package, checkpoint = (
+                        update_plan.strategy_package_id,
+                        update_plan.checkpoint_hash,
+                    )
                     single_publication = (
                         updates._publication(
                             update_plan, self.checkpoint(update_plan.checkpoint_hash)
@@ -700,6 +712,7 @@ class ResearchHistory:
                                 update_plan.strategy_package_id,
                                 single_publication,
                                 update_plan.checkpoint_hash,
+                                producer_kind=PORTFOLIO_UPDATE_TASK_KIND,
                             )
                         )
                     else:
@@ -749,6 +762,8 @@ class ResearchHistory:
                         "status": "REFUSED",
                         "task_id": task_id_text,
                         "recorded_at": task.admitted_at.isoformat(),
+                        **({"strategy_package_id": package} if package is not None else {}),
+                        **({"checkpoint_hash": checkpoint} if checkpoint is not None else {}),
                         "ended_at": task.updated_at.isoformat()
                         if task.lifecycle in _ENDED
                         else None,
@@ -901,6 +916,7 @@ class ResearchHistory:
         checkpoint_hash: str,
         *,
         final_delivery: bool = True,
+        producer_kind: str = ADVANCEMENT_TASK_KIND,
     ) -> HistoryEntry:
         # Each publication is dated by its own publication, never by its Task's
         # admission: a continuous Task publishes many, newest last.
@@ -923,6 +939,7 @@ class ResearchHistory:
                 value.pending_proposal or value.book
             ).schedule.entry_session.isoformat(),
             checkpoint_hash=checkpoint_hash,
+            producer_kind=producer_kind,
         )
 
     @staticmethod

@@ -324,6 +324,14 @@ def own_home(env: Mapping[str, str]) -> dict[str, str]:
     return {**env, **own}
 
 
+def own_scratch(env: Mapping[str, str]) -> dict[str, str]:
+    """The environment with its scratch where a person's is, in the local data folder. An exam's
+    run folder names the exam and holds its marks, and an examinee reads the path of its scratch."""
+    scratch = Path(env[LOCAL_DATA]) / "Temp"
+    scratch.mkdir(parents=True, exist_ok=True)
+    return {**env, **dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(scratch))}
+
+
 def unconfined(env: Mapping[str, str], journey: Path, persons: Iterable[Path]) -> list[str]:
     """Name each unset root, root outside the journey, or root overlapping the person's data."""
     held = [Path(p).resolve() for p in persons]

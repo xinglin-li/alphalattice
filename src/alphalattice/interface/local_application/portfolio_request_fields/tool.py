@@ -67,10 +67,10 @@ class RequestFields(RequestFieldModel):
     names: tuple[str, ...] | None = Field(
         default=None,
         description=(
-            "One to five: a company's symbol or name, `SPY`, `book` (the strategy "
-            "at work), `strategy:<name>`, `sector:<name>`. A name is read once "
-            "the SEC's file of companies is here. A company no index list here "
-            "holds is fetched from Yahoo as it is asked about, where the "
+            "1-5 symbols, company names, `SPY`, `book` (your latest research "
+            "positions), `strategy:<name>` or `sector:<name>`. A name is read "
+            "once the SEC's file of companies is here. A company no index list "
+            "here holds is fetched from Yahoo as it is asked about, where the "
             "workspace's network allows it. If Yahoo is temporarily unavailable, "
             "Market History can answer for a complete recent US share price "
             "window. The answer names its source and excludes dividends, index "
