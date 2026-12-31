@@ -342,7 +342,7 @@ Records the person's answer to a question an agent asked or to a pending plugin 
 
 ```sh
 alphalattice decision answer --decision=01a2bfb2-020 --answer=approve \
-  '--person-said=<their words>' '--asked=May AlphaLattice turn on this plugin?'
+  '--person-said=<their words>' '--asked=<the question as put>'
 ```
 
 ### decision list
@@ -1448,6 +1448,12 @@ Try a model on a copy of the workspace at rest: one Alpha study, every saved obj
 - `--file` — An Alpha study declaration to run, with this model in place of the one it names; when omitted, the workspace's latest completed Alpha study that names a model.
 - `--keep` — Keep the copy for inspection.
 
+**Example**
+
+```sh
+alphalattice model sandbox calm-ranker
+```
+
 ### model scaffold
 
 Write a new Alpha model's adapter, declaration and contract test from its YAML declaration.
@@ -1455,6 +1461,12 @@ Write a new Alpha model's adapter, declaration and contract test from its YAML d
 - `--output` — Save the full answer.
 - `--file` — The model's YAML declaration.
 - `--save-declaration` — Write a declaration to edit, from the contract and an installed model's; scaffold nothing.
+
+**Example**
+
+```sh
+alphalattice model scaffold --save-declaration=calm-ranker.yaml
+```
 
 ### model show
 
@@ -1481,6 +1493,12 @@ Say which packages a data plugin's library takes from PyPI, how many megabytes a
 - `--person-said` — With --confirm, the person's own approval.
 - `--asked` — With --confirm, the question as asked to the person.
 
+**Example**
+
+```sh
+alphalattice plugin library fed-rates
+```
+
 ### plugin list
 
 Lists each installed capability: its plugin, effect, state and input schema.
@@ -1502,12 +1520,24 @@ Write a plugin's manifest, entry module, sample and test into the workspace's pl
 - `<name>` — The plugin: its folder under the workspace's plugins/.
 - `--kind` — What it is: a value for each name and day (factor), or a source of prices or figures that asks its own addresses (data).
 
+**Example**
+
+```sh
+alphalattice plugin new --kind=data fed-rates
+```
+
 ### plugin record
 
 Ask a data plugin's real addresses once for what its sample names and keep their answers beside it; it names the addresses first and needs the workspace's network open.
 
 - `--output` — Save the full answer.
 - `<name>` — The plugin: its folder under the workspace's plugins/.
+
+**Example**
+
+```sh
+alphalattice plugin record fed-rates
+```
 
 ### plugin run
 
@@ -1529,6 +1559,12 @@ Run a workspace plugin in its guarded child on its sample, never on the network:
 
 - `--output` — Save the full answer.
 - `<name>` — The plugin: its folder under the workspace's plugins/.
+
+**Example**
+
+```sh
+alphalattice plugin verify fed-rates
+```
 
 ### study compare
 
@@ -1737,6 +1773,12 @@ Checks a saved study still matches the installed code and evidence; recomputes n
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice study verify 01a2bfb2-020
+```
 
 ### study verify-all
 
@@ -2617,7 +2659,7 @@ Proposes a limit on every strategy's book, or that a strategy buys again after a
 **Example**
 
 ```sh
-alphalattice strategy set-limit --largest-name=0.05 --largest-sector=0.3
+alphalattice strategy set-limit --largest-name=0.05
 ```
 
 ### strategy show
@@ -2709,6 +2751,12 @@ Run or reuse an installed strategy's whole-support book, or with --update read a
 - `--max-wait` — The only timer, in seconds, at most an hour (3600); omitted, it is the hour.
 - `--notify` — At the first running Task, register its wake with the Host for this Codex thread (CODEX_THREAD_ID) and return; the wake names this command to run again, which reuses each finished step.
 
+**Example**
+
+```sh
+alphalattice strategy-book review --package=strongest-twenty-f7f044115561 --dir=output/review
+```
+
 ### strategy-book run
 
 Runs an installed strategy's book from its controls, or reuses an identical saved result.
@@ -2739,6 +2787,13 @@ Relays the person's answer on who reads a review's Analyst bundles; it stands fo
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice analyst-reads set --mode=SUBAGENTS --bundles=8 '--person-said=<their words>' \
+  '--asked=<the question as put>' --question-code=review.analyst_reads --question-id=01a2bfb2-020
+```
 
 ### analyst-reads show
 
@@ -2837,6 +2892,13 @@ Sets the person's relayed committee choice for later Daily dates without a floor
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice committee daily --enabled=true '--person-said=<their words>' \
+  --question-code=committee.daily --question-id=01a2bfb2-020
+```
 
 ### committee open
 
@@ -3216,6 +3278,13 @@ Sets the consent to official SEC acquisition: documents per issuer, in all, and 
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice evidence-consent set --per-issuer=3 '--person-said=<their words>' \
+  --question-code=network.daily_updates --question-id=01a2bfb2-020
+```
 
 ### evidence-consent show
 
@@ -3871,6 +3940,13 @@ Revokes a data-issue grant by its hash.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+**Example**
+
+```sh
+alphalattice issue revoke --grant=blake3:9c02e7d1b6a4 '--person-said=<their words>' \
+  '--asked=Shall I take back the permission to decide this data issue?'
+```
+
 ### portfolio-update plan
 
 Plans a Portfolio update that settles observed sessions for an installed package; fits nothing.
@@ -4191,6 +4267,12 @@ Restore a backup generation of the held state onto a new directory, from the bac
 - `--workspace-id` — The workspace's identity, when its manifest cannot be read.
 - `--root` — The backup root, when not ALPHALATTICE_BACKUP_ROOT or the default.
 
+**Example**
+
+```sh
+alphalattice backup restore --dir=restored
+```
+
 ### backup run
 
 Backs up what the workspace cannot rebuild, outside it, keeping the newest generations.
@@ -4216,6 +4298,12 @@ Sets the CPU budget (auto or a core count) or how many Tasks may wait.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice cpu-budget set --cores=8
+```
 
 ### cpu-budget show
 
@@ -4288,12 +4376,12 @@ Turns this workspace's network access on or off.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `network show` to see how it stands.
+- Next — Without their yes it is answered with the question to ask them and its id. Ask it, and send the call again with their words, the question's code and its id.
 
 **Example**
 
 ```sh
-alphalattice network set --enabled=true '--person-said=<their words>' \
-  --question-code=network.workspace_access
+alphalattice network set --enabled=true
 ```
 
 ### network show
@@ -4327,6 +4415,12 @@ Show what a data source of yours has brought and ask before deleting it, its cop
 - `--person-said` — With --confirm, the person's own approval.
 - `--asked` — With --confirm, the question as asked to the person.
 
+**Example**
+
+```sh
+alphalattice source forget fed-rates
+```
+
 ### storage cap
 
 Shows the operator storage cap, its automatic estimate and free disk.
@@ -4354,6 +4448,13 @@ Applies a storage plan: deletes the Panel chunks, missing workspace or source's 
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice storage confirm --plan=blake3:4109b7592132 '--person-said=<their words>' \
+  '--asked=Shall I delete what this plan names?'
+```
 
 ### storage pin
 
@@ -4418,6 +4519,12 @@ Sets the workspace storage cap to auto or a positive whole byte count; preserves
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+**Example**
+
+```sh
+alphalattice storage set --cap-bytes=50000000000
+```
+
 ### storage show
 
 Shows storage use, evidence bytes, pending clean-up and missing workspaces.
@@ -4443,6 +4550,12 @@ Records the installed identities you saw on the upgrade overview, by their set h
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice upgrade acknowledge blake3:4109b7592132
+```
 
 ### upgrade show
 
@@ -4471,6 +4584,13 @@ Turns reading the bound agent Sessions' usage on or off for this workspace.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice usage-reading set --enabled=true '--person-said=<their words>' \
+  '--asked=May AlphaLattice read how much this app'"'"'s own session used?'
+```
 
 ### usage-reading show
 

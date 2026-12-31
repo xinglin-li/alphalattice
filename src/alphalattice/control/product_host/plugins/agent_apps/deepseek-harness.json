@@ -6,6 +6,7 @@
     "tools": "explicit",
     "overlay": ".dsh/alphalattice-mcp.patch.yml"
   },
+  "patch": "cordis",
   "title": "DeepSeek Harness",
   "session_variable": "DSH_SESSION_ID",
   "configuration": ".dsh/settings.json",

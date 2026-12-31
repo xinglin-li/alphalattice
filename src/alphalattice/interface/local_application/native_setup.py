@@ -159,7 +159,7 @@ class _AppFileRefused(NativeBridgeError):
         self.problems = problems
 
 
-def check_app(file: Path) -> dict[str, Any]:
+def check_app(file: Path, *, require_first_request: bool = True) -> dict[str, Any]:
     """Read the file that declares an agent app, before anything of it is installed.
 
     Raises:
@@ -172,7 +172,9 @@ def check_app(file: Path) -> dict[str, Any]:
 
     others = [app for name, app in AGENT_HOSTS.items() if name != file.stem]
     body = file.read_bytes()
-    if problems := app_file_problems(file.stem, body, others):
+    if problems := app_file_problems(
+        file.stem, body, others, require_first_request=require_first_request
+    ):
         raise _AppFileRefused(problems)
     app = HostProfile.model_validate_json(body)
     return {
@@ -1309,9 +1311,9 @@ def _own_server(profile: HostProfile) -> dict[Path, tuple[bytes, bytes | None]]:
 
 
 def _project_mcp_overlay(profile: HostProfile) -> dict[Path, tuple[bytes, bytes | None]]:
-    """Show the installed server as an explicit project patch, owned by setup."""
+    """Write the project patch understood by DeepSeek Harness."""
     relative = profile.first_request.overlay
-    if relative is None:
+    if profile.patch != "cordis" or relative is None:
         return {}
     command, *args = _server_launch()
     patch = [
@@ -2576,7 +2578,7 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
         if generated is None:
             raise NativeBridgeError("native_bridge.configuration_path_invalid")
         host = "agent"
-    check_app(AGENT_APPS / f"{host}.json")
+    check_app(AGENT_APPS / f"{host}.json", require_first_request=False)
     servers = {}
     profile = native_profile(host)
     overlay = _project_mcp_overlay(profile)
@@ -2683,7 +2685,7 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
             ),
             "continue_here": continuation,
         }
-        if (relative := profile.first_request.overlay) is not None:
+        if overlay and (relative := profile.first_request.overlay) is not None:
             command = join(["dsh", "--patch", relative], profile.shell)
             result["detail"] = worded("native_setup.mcp_overlay_launch", slots={"command": command})
         if (folder := goes_with_its_task(workspace or ROOT)) is not None:

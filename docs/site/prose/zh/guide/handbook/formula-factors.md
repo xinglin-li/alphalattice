@@ -2,7 +2,9 @@
 
 可将价格或成交量方面的设想写成因子，检验它对研究结果的影响。提交给智能体的示例问题见[新增因子](https://alphalattice.dev/docs/zh/extend/factor/)。
 
-## 公式可以使用哪些数据？ {#formula-and-preprocessing}
+<a id="formula-and-preprocessing"></a>
+
+## 公式可以使用哪些数据？ {#what-can-a-formula-use}
 
 公式按上市标的计算，可组合使用价格和成交量。完整窗口含当日及滞后期，最多读取该标的的 276 条记录。
 
@@ -12,11 +14,15 @@
 
 公式计算后可对结果进行标准化。可消除行业差异、保留行业差异，或按各标的近期历史进行标准化。后两种方式仅用于研究。
 
-## 如何解读公式试验？ {#trial-and-review}
+<a id="trial-and-review"></a>
+
+## 如何解读公式试验？ {#how-do-i-interpret-a-trial}
 
 使用同一批研究输入，以已完成因子筛选和模型检验的结果为基准，也可与该模型生成的组合比较。请核查公式的计算结果和有效观测数量，再确认比较是否得出结论。
 
-## 公式何时纳入每日更新？ {#daily-use}
+<a id="daily-use"></a>
+
+## 公式何时纳入每日更新？ {#when-is-a-formula-included-in-the-daily-update}
 
 计算检验通过、试验完成，且输入及预处理方式符合每日更新要求后，方具备启用资格。上述方式中，行业中性处理可满足预处理要求。启用资格与是否测得改善分别判断。
 

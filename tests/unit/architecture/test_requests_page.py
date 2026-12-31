@@ -59,6 +59,21 @@ def _declared(**changed: Any) -> dict[str, Any]:
             "the tasks of",
             id="a-task-twice",
         ),
+        pytest.param(
+            {"commands": dict.fromkeys(COMMANDS, SAID) | {"serve": SAID | {"step_of": "data ask"}}},
+            None,
+            id="a-step",
+        ),
+        pytest.param(
+            {"commands": dict.fromkeys(COMMANDS, SAID) | {"serve": SAID | {"same_as": "serve"}}},
+            "`serve` is a part of `serve`",
+            id="round",
+        ),
+        pytest.param(
+            {"commands": dict.fromkeys(COMMANDS, SAID) | {"serve": SAID | {"step_of": "gone"}}},
+            "`serve` is a part of `gone`",
+            id="a-step-of-nothing",
+        ),
         pytest.param({"families": {"serve": "It starts."}}, "family `data`", id="no-clause"),
         pytest.param(
             {"families": {"data": " ", "serve": "It starts."}}, "family `data`", id="blank-clause"

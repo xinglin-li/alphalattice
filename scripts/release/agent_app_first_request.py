@@ -1,20 +1,24 @@
-"""Measure OpenCode's real first user-task request against the release MCP boot."""
+"""Run the deliberate Windows release witness against its revision-bound kit."""
 
+import argparse
 import json
 import os
 import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 from typing import Any
 
-from scripts.release.install_smoke import local_boot
+from scripts.release.install_smoke import local_boot, sha256
+from scripts.release.wheel_bundle import SIDECARS, release_bundle
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.kernel.config import maintainer_entry
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = "2.6.7"
@@ -52,14 +56,16 @@ def model_recorder(requests: list[tuple[int, dict[str, Any]]]):
             self.end_headers()
             self.wfile.write(payload)
 
-    with HTTPServer(("127.0.0.1", 0), Model) as server:
+    with ThreadingHTTPServer(("127.0.0.1", 0), Model) as server:
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
             yield f"http://127.0.0.1:{server.server_port}/v1"
         finally:
             server.shutdown()
-            worker.join()
+            worker.join(timeout=5)
+            if worker.is_alive():
+                raise RuntimeError("agent_app.recorder_did_not_stop")
 
 
 def isolated_home(scratch: Path, base_url: str, uv: str) -> dict[str, str]:
@@ -118,14 +124,12 @@ def frames(path: Path) -> list[tuple[int, dict[str, Any]]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
-def record_opencode(tmp_path: Path, record_property) -> None:
-    """A title request does not count. The app must already have tools/list when answering."""
-    kit_path = os.environ.get("ALPHALATTICE_AGENT_APP_TEST_KIT")
-    assert kit_path, "agent_app.test_kit_missing: set ALPHALATTICE_AGENT_APP_TEST_KIT"
-    kit = Path(kit_path).resolve()
+def record_opencode(
+    tmp_path: Path, kit: Path, wheel: Path, record_property: Callable[[str, str], None]
+) -> None:
+    """Measure the tools/list reply against the first answer request."""
     app = kit / f"opencode-{VERSION}" / "opencode.exe"
     assert app.is_file(), f"agent_app.opencode_missing: {app}"
-    (wheel,) = sorted(kit.glob("alphalattice-*.whl"))
     uv = shutil.which("uv")
     assert uv is not None, "agent_app.uv_missing"
     project = tmp_path / "project"
@@ -206,3 +210,103 @@ def record_opencode(tmp_path: Path, record_property) -> None:
     assert any(" ".join(expected.split()) in paragraph for paragraph in paragraphs), (
         "The full where-to-ask paragraph is missing from the first agent request."
     )
+
+
+def wheel_at_revision(kit: Path, head: str) -> Path:
+    """Refuse a kit for another source before starting any app."""
+    receipt = json.loads((kit / "release.json").read_bytes())
+    if receipt["source_commit"] != head:
+        raise ValueError(
+            f"agent_app.wheel_source_mismatch: {receipt['source_commit']} expected {head}"
+        )
+    (wheel,) = (
+        path
+        for path in kit.iterdir()
+        if path.name.startswith("alphalattice-") and path.suffix == ".whl"
+    )
+    checksums = (kit / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+    if f"{sha256(wheel.read_bytes())} *{wheel.name}" not in checksums:
+        raise ValueError(f"agent_app.wheel_checksum_mismatch: {wheel.name}")
+    embedded, _, _ = release_bundle(wheel)
+    for name in SIDECARS:
+        asset = f"alphalattice-{name}"
+        if (kit / asset).read_bytes() != embedded[asset]:
+            raise ValueError(f"agent_app.runtime_asset_mismatch: {asset}")
+    return wheel
+
+
+def request_text(body: Any) -> Iterator[str]:
+    """Visit the text content in the model protocol's input."""
+    if isinstance(body, str):
+        yield body
+    elif isinstance(body, list):
+        for item in body:
+            yield from request_text(item)
+    elif isinstance(body, dict):
+        for item in body.values():
+            yield from request_text(item)
+
+
+def offered_tools(body: dict[str, Any]) -> set[str]:
+    """Read AlphaLattice tool names in native or namespace form."""
+    names: set[str] = set()
+    for tool in body.get("tools", ()):
+        name = tool.get("name", tool.get("function", {}).get("name", ""))
+        if name == "mcp__alphalattice" and tool.get("type") == "namespace":
+            names.update(one["name"] for one in tool["tools"])
+        elif name.startswith("mcp__alphalattice__"):
+            names.add(name.removeprefix("mcp__alphalattice__"))
+    return names
+
+
+def check_kit_requests(kit: Path) -> dict[str, list[str]]:
+    """Verify the other native apps' first requests recorded for this kit."""
+    guide = " ".join(GUIDE.read_text(encoding="utf-8").split("\n\n", 2)[1].split())
+    reports = {}
+    for route, mcp in (
+        ("codex", True),
+        ("orca-codex", True),
+        ("claude-code", False),
+        ("deepseek-harness", False),
+        ("deepseek-harness-mcp", True),
+    ):
+        path = kit / "requests" / f"{route}.json"
+        request = json.loads(path.read_bytes())
+        messages = (request.get(field) for field in ("input", "instructions", "messages", "system"))
+        if not any(
+            guide in " ".join(text.split()) for part in messages for text in request_text(part)
+        ):
+            raise ValueError(f"agent_app.guide_missing: {path}")
+        names = offered_tools(request)
+        if (mcp and not names >= FIVE) or (not mcp and names):
+            raise ValueError(f"agent_app.tools_differ: {path}: {sorted(names)}")
+        reports[route] = sorted(names)
+    return reports
+
+
+@maintainer_entry
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--kit", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    args = parser.parse_args()
+    head = spawn.check_output(
+        ["git", "rev-parse", "--verify", "HEAD"],
+        cwd=ROOT,
+        encoding="utf-8",
+        timeout=10,
+    ).strip()
+    kit = args.kit.resolve()
+    wheel = wheel_at_revision(kit, head)
+    reports = check_kit_requests(kit)
+    args.out.mkdir()
+    clock: dict[str, str] = {}
+    record_opencode(args.out.resolve(), kit, wheel, clock.__setitem__)
+    report = {"source": head, "opencode": clock, "other_apps": reports}
+    (args.out / "first-request-receipt.json").write_text(
+        json.dumps(report, indent=2), encoding="utf-8"
+    )
+
+
+if __name__ == "__main__":
+    main()

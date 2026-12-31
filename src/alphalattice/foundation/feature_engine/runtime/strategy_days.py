@@ -465,10 +465,15 @@ def closed_sessions(
 
 
 def known_at(
-    workspace: Path, days: Sequence[date], *, now_us: int, lived: Mapping[date, int]
+    workspace: Path,
+    days: Sequence[date],
+    *,
+    now_us: int,
+    lived: Mapping[date, int],
+    of: Market | None = None,
 ) -> dict[date, int]:
     """The moment `strategy_days` reads each day at, in microseconds."""
-    return dict(read_at(workspace, days, now_us=now_us, lived=lived).known)
+    return dict(read_at(workspace, days, now_us=now_us, lived=lived, of=of).known)
 
 
 def read_at(
@@ -691,7 +696,12 @@ def sectors_over(workspace: Path, listings: Sequence[str], *, known_us: int) -> 
 
 
 def open_returns(
-    workspace: Path, listings: Sequence[str], sessions: Sequence[date], *, known_us: int
+    workspace: Path,
+    listings: Sequence[str],
+    sessions: Sequence[date],
+    *,
+    known_us: int,
+    of: Market | None = None,
 ) -> FloatArray:
     """Each session's return on each listing, from the open of the session before to its own, by
     the rules of a day's `returns` and as known at the moment."""
@@ -701,7 +711,7 @@ def open_returns(
         raise _not_kept()
     _named(held[0], listings)
     return close_returns(
-        held[0], listings, sessions, split_prices=_split_prices(workspace_manifest(market))
+        held[0], listings, sessions, split_prices=_split_prices(workspace_manifest(market, of=of))
     )
 
 

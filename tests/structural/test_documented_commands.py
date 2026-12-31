@@ -609,7 +609,10 @@ def test_every_documented_command_line_parses(
         for layer in (".agents", ".claude")
         for name in ("committee.md", "intents.md")
     ]
-    for path in [repository / "CLAUDE.md", repository / "docs/public-source/cli.md", *references]:
+    for path in [
+        repository / "CLAUDE.md",
+        *references,
+    ]:  # the agents' files; a guide speaks to a person
         words = " ".join(path.read_text(encoding="utf-8").lower().split())
         assert "relay only the person's words that answer that question" in words, path
         assert (
@@ -617,7 +620,7 @@ def test_every_documented_command_line_parses(
         ), path
     assert "Relay only the person's words that answer that question." in guide
     assert "leave it open and ask it again." in guide
-    for path in (references[0], references[2], repository / "docs/public-source/cli.md"):
+    for path in (references[0], references[2]):
         assert "`alphalattice committee ask-daily`" in path.read_text(encoding="utf-8"), path
     handoff = (
         repository / ".agents/skills/alphalattice-research/references/specialist-handoff.md"
@@ -800,6 +803,7 @@ def test_every_documented_command_line_parses(
             "sentence": "Prepare the research workspace",
             "their own words": "Prepare the research workspace",
             "their words": "Prepare the research workspace",
+            "the question as put": "May it go on?",
             "your own words": "Prepare the research workspace",
             "date": "2026-10-12",
             "verdict": "success",

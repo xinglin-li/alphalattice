@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
@@ -13,6 +13,7 @@ from typing import Any, NamedTuple
 
 import numpy as np
 import pyarrow as pa
+from numpy.typing import NDArray
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.data.market_days import session_after
@@ -28,6 +29,7 @@ from alphalattice.foundation.causal_outcomes.execution.contracts import (
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
 from alphalattice.foundation.market_data_ops.storage.listing_terms import HeldListingTerms
+from alphalattice.foundation.market_data_ops.storage.world_reads import settlement_days
 from alphalattice.markets import Market, market
 
 _ZERO = Decimal(0)
@@ -280,6 +282,33 @@ def _affordable(count: int, price: Decimal, budget: Decimal, fees: _Fees, taxabl
     return low
 
 
+def _settlement_of(market: Market, first: date, last: date) -> Callable[[date], date]:
+    """Read the clearing axis once per walk, when a sale first needs it."""
+
+    recorded: NDArray[np.datetime64] | None = None
+
+    def settle(day: date) -> date:
+        nonlocal recorded
+        lag = int(market.rule("settlement_days", day))
+        if not lag:
+            return day
+        if "half_day_settlement" not in market.rules:
+            ordinary: date = session_after(market, day, lag)
+            return ordinary
+        if recorded is None:
+            recorded = settlement_days(market, first, last)
+        following = int(recorded.searchsorted(np.datetime64(day, "D"), side="right")) + lag - 1
+        if following >= len(recorded):
+            raise DataError(
+                f"The recorded {market.id} calendar ends before the sale on {day} settles.",
+                code="data.snapshot_incomplete",
+            )
+        due: date = recorded[following].item()
+        return due
+
+    return settle
+
+
 def fill_paper_book(
     market: Market,
     day: date,
@@ -289,8 +318,9 @@ def fill_paper_book(
     target: Mapping[str, float],
     opens: Mapping[str, Decimal],
     lots: Mapping[str, LotSchedule],
+    settle: Callable[[date], date] | None = None,
 ) -> PaperFill:
-    """Fill only observed exchange opens, with board lots and sale settlement in market sessions."""
+    """Fill at observed exchange opens and hold sale proceeds until the clearing date."""
     fees = _Fees.of(market, day)
     shares = dict(book.shares)
     cash = book.cash + sum((amount for due, amount in book.sales_due.items() if due <= day), _ZERO)
@@ -327,8 +357,7 @@ def fill_paper_book(
             bids[name] = (count, price * lot.shares, max(quoted, delta * price))
 
     if sale:
-        lag = int(market.rule("settlement_days", day))
-        due = session_after(market, day, lag) if lag else day
+        due = (settle or _settlement_of(market, day, day))(day)
         if due == day:
             cash += sale
         else:
@@ -414,13 +443,21 @@ class PaperMarket:
         target: FloatArray,
         *,
         eligible: Collection[str],
+        settle: Callable[[date], date] | None = None,
     ) -> tuple[PaperFill, Decimal]:
         """Trade the same native book in judgment and daily settlement."""
         value = book.value(self.marks(day, book.shares.keys()))
         orders = dict(zip(self.listings, target, strict=True))
         opens = paper_opens(self.prices, day, eligible)
         filled = fill_paper_book(
-            self.venue, day, book, equity=value, target=orders, opens=opens, lots=self.lots
+            self.venue,
+            day,
+            book,
+            equity=value,
+            target=orders,
+            opens=opens,
+            lots=self.lots,
+            settle=settle,
         )
         recorded = replace(filled.book, marks=self.marks(day, filled.book.shares.keys()))
         return filled._replace(book=recorded), value
@@ -505,6 +542,13 @@ class PaperWalk:
     ) -> None:
         """Carry the native book and a log of its entries across the execution axis."""
         self.market = market
+        self.settle = (
+            _settlement_of(
+                market.venue, market.points[0].entry_session, market.points[-1].entry_session
+            )
+            if market.points
+            else None
+        )
         self.leaves = leaves
         self.pays = Decimal(str(exits_pay))
         self.book = book or PaperBook.with_capital(market.venue, capital=market.capital)
@@ -527,10 +571,11 @@ class PaperWalk:
         before = self.before(day)
         target = decision.target_weights
         eligible = market.listings if decision.decision_mode == "REBALANCE" else ()
-        fill, value = market.fill(before, day, target, eligible=eligible)
+        fill, value = market.fill(before, day, target, eligible=eligible, settle=self.settle)
         self.at, self.book = day, fill.book
         self.charges += fill.charges
-        self.cash_left_by_lots = fill.cash_left_by_lots
+        if fill.traded:
+            self.cash_left_by_lots = fill.cash_left_by_lots
         executed, cash = market.weights(fill.book, day)
         if leaving := self.leaves.get(row):
             self.book = market.payout(fill.book, day, leaving, pays=self.pays)

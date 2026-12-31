@@ -15,7 +15,7 @@ from alphalattice.capabilities.knowledge.known import entry_told, known_entries,
 from alphalattice.capabilities.knowledge.methods import methods
 from alphalattice.capabilities.knowledge.pages import SAID, page_sections, section_at
 from alphalattice.foundation.feature_engine.catalog.papers import factor_formulas
-from alphalattice.interface.local_application import search_docs
+from alphalattice.interface.local_application import command_cards, search_docs, tool_lines
 from alphalattice.interface.local_application.cli import needs
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.command_cards import command_card
@@ -39,6 +39,13 @@ SOURCE_FILES = {
     path: (source_reference._PACKAGE / path).read_bytes()
     for name, owner in source_reference._OWNERS.items()
     if (path := Path(owner).with_name(f"{name}.source.json"))
+}
+SHELF = search_docs.shelf()
+CARDS = {name: command_cards.with_a_call(name) or {} for name in COMMANDS}
+NAMED = {
+    asked: search_docs._own_line(asked) or {}
+    for name in COMMANDS
+    for asked in (name, f"{name} --\u80a1\u7968")
 }
 
 
@@ -181,7 +188,7 @@ def test_an_answer_is_short_and_says_what_each_family_does_not_answer() -> None:
     assert not {"judge", "deactivate"} & {*strategy["also"]} and "new" in strategy["also"]
     assert (said[stop]["changes"], said[stop]["decides"]) == (True, "the person")
     assert told["searched_by"] == "words alone"
-    more = [*near, ("command", "study plan"), ("command", "task show")]
+    more = [*near, ("command", "study run"), ("command", "task show")]
     assert [one["family"] for one in _told("a wish", *more)["found"]] == [
         "strategy",
         "data",
@@ -201,7 +208,7 @@ def test_an_answer_keeps_its_room_in_the_form_it_is_sent() -> None:
     def sent(body: dict[str, Any]) -> int:
         return len(json.dumps({"data": body, "timing": "x" * 300}))
 
-    wishes = [("command", name) for name in ("strategy judge", "data ask", "study plan")]
+    wishes = [("command", name) for name in ("strategy judge", "data ask", "study run")]
     own = [{"lesson": "成本" * n, "state": "verified", "experience": "e1"} for n in (4, 5)]
     told = _told("a wish", *wishes, learned=own, sent=sent)
     assert sent(told) <= search_docs.ANSWER_BYTES and told["learned_here"] == own
@@ -239,10 +246,11 @@ def test_a_command_is_answered_with_what_it_needs(command: str, needs: list[str]
 @pytest.mark.parametrize(
     ("asked", "nearest", "first"),
     [
-        pytest.param("it expired", [EXPIRED, UNBOUND, ("command", "study plan")], True, id="words"),
-        pytest.param(f"{EXPIRED[1]}: what now?", [("command", "study plan")], True, id="code"),
-        pytest.param("plan a study", [("command", "study plan"), EXPIRED], False, id="a-wish"),
-        pytest.param("plan a study", [EXPIRED, ("command", "study plan")], False, id="a-near-wish"),
+        pytest.param("it expired", [EXPIRED, UNBOUND, ("command", "study run")], True, id="words"),
+        pytest.param("it failed", [EXPIRED, ("command", "study run")], False, id="trouble-alone"),
+        pytest.param(f"{EXPIRED[1]}: what now?", [("command", "study run")], True, id="code"),
+        pytest.param("plan a study", [("command", "study run"), EXPIRED], False, id="a-wish"),
+        pytest.param("plan a study", [EXPIRED, ("command", "study run")], False, id="a-near-wish"),
     ],
 )
 def test_a_refusal_is_answered_first_or_not_at_all(
@@ -262,7 +270,7 @@ def test_one_entry_of_knowledge_stands_beside_the_commands() -> None:
     """The nearest entry comes whole, in the sentence's language, with the next two by name, and
     leaves the other places to what can be done."""
     beta, *others = (name for name in ENTRIES if name.startswith("factor/"))
-    near = [("knowledge", name) for name in (beta, *others[:3])] + [("command", "study plan")]
+    near = [("knowledge", name) for name in (beta, *others[:3])] + [("command", "study run")]
     for asked, language in (("do winners go on", "en"), ("涨的还会涨吗", "zh")):
         found = _told(asked, *near)["found"]
         said = {"knowledge": beta, **entry_told(beta, language), "also": others[:2]}
@@ -281,7 +289,7 @@ def test_one_entry_of_knowledge_stands_beside_the_commands() -> None:
 )
 def test_a_refusal_said_again_is_answered_first(asked: str) -> None:
     """What an agent copied from a refusal finds it, though the search stands nearer to a wish."""
-    first = _told(asked, ("command", "study plan"))["found"][0]
+    first = _told(asked, ("command", "study run"))["found"][0]
     assert first["refusal"] == "goal.first_use_already_opened"
 
 
@@ -297,7 +305,7 @@ def test_a_refusal_said_again_is_answered_first(asked: str) -> None:
 )
 def test_a_commands_own_line_is_answered_by_that_command_alone(asked: str) -> None:
     """With or without the program's name and its options, it is one command and its whole card."""
-    told = search_docs._own_line(asked, _held(EXPIRED))
+    told = search_docs._own_line(asked)
     assert told is not None
     ((one,),) = [found["commands"] for found in told["found"]]
     assert one == {
@@ -305,12 +313,79 @@ def test_a_commands_own_line_is_answered_by_that_command_alone(asked: str) -> No
         "command": "alphalattice strategy judge",
         "changes": True,
     }
-    assert search_docs._own_line("strategy judge and what it costs", _held(EXPIRED)) is None
+    assert search_docs._own_line("strategy judge and what it costs") is None
+
+
+@pytest.mark.proves("local_application.a_command_is_found_by_its_name")
+def test_a_commands_own_name_is_answered_before_anything_is_searched() -> None:
+    """Every command's whole card stands in its own room, in both languages, and no index or model
+    is opened for it."""
+    unread = lambda: pytest.fail("a search was built")
+    assert search_docs.answer("strategy judge", unread) == NAMED["strategy judge"]
+    for name in COMMANDS:
+        opened = name if name in tool_lines.names() else search_docs.whole_of(name)
+        for told in (NAMED[name], NAMED[f"{name} --\u80a1\u7968"]):
+            assert told["found"][0]["commands"][0]["command"] == f"alphalattice {opened}"
+            assert search_docs._bytes(told) <= search_docs.NAMED_BYTES, name
+
+
+@pytest.mark.proves("local_application.a_command_is_found_by_its_name")
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "Do not run network set. Show the setting with network show",
+        "don't use `network set`; network show",
+        "see how the network stands with network show, never with network set or strategy judge",
+        "\u4e0d\u8981\u8fd0\u884c network set\uff0c\u7528 network show \u67e5\u770b",
+        "do not call network set",
+    ],
+)
+def test_a_command_a_sentence_rules_out_never_leads(asked: str) -> None:
+    """The one it asks for does, or what is nearest."""
+    near = (("command", "network set"), ("command", "network show"), ("command", "data ask"))
+    told = json.dumps(_told(asked, *near)["found"])
+    assert _told(asked, *near)["found"][0]["commands"][0]["command"] == "alphalattice network show"
+    assert "alphalattice network set" not in told and "alphalattice strategy judge" not in told
+
+
+@pytest.mark.proves("local_application.a_command_is_found_by_its_name")
+@pytest.mark.parametrize(
+    ("asked", "ruled_out", "near"),
+    [
+        ("do not run book export", "book export", ("family", "book")),
+        ("do not run model judge", "strategy judge", ("command", "strategy judge")),
+    ],
+    ids=["by-its-family", "by-its-second-name"],
+)
+def test_a_command_ruled_out_comes_by_no_other_road(
+    asked: str, ruled_out: str, near: tuple[str, str]
+) -> None:
+    """Neither as what its family opens with nor as the command its second name stands for."""
+    told = _told(asked, near, ("command", "data ask"))["found"]
+    assert told and f"alphalattice {ruled_out}" not in json.dumps(told)
+
+
+@pytest.mark.proves("local_application.a_command_is_found_by_its_name")
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "I do not know how to run network set",
+        "do not forget to run network set",
+        "\u522b\u5fd8\u4e86\u8fd0\u884c network set",
+        "\u7279\u522b\u662f network set",
+        "I did not find network set",
+    ],
+)
+def test_a_doubt_about_a_command_is_no_ban_on_it(asked: str) -> None:
+    """A sentence that asks how, reminds or says what happened still means the command it names."""
+    first = _told(asked, ("command", "network show"))["found"][0]["commands"][0]
+    assert first["command"] == "alphalattice network set"
 
 
 @pytest.mark.proves("local_application.a_command_is_found_by_its_name")
 def test_the_first_command_of_an_answer_carries_its_card() -> None:
-    """The others keep their line, and where its card has no room so does the first."""
+    """The others keep their line; where no call of it has room it is told by its name alone, and
+    never as a line without its call."""
     near = (("command", "strategy judge"), ("command", "data ask"))
     first, other = (one["commands"][0] for one in _told("is my result luck", *near)["found"])
     assert (
@@ -319,7 +394,60 @@ def test_the_first_command_of_an_answer_carries_its_card() -> None:
     )
     assert first["example"] and not {"example", "whole"} & other.keys()
     tight = _told("is it luck", near[0], sent=lambda body: 9_999 if "example" in str(body) else 1)
-    assert "example" not in tight["found"][0]["commands"][0]
+    assert tight["found"] == [] and tight["more"] == ["strategy"]
+
+
+@pytest.mark.proves("local_application.a_command_is_found_by_its_name")
+def test_no_command_is_told_first_without_its_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Behind an entry or a method that is the nearest thing, and keeps its room, it comes with
+    its call or by its name alone."""
+    monkeypatch.setattr(library_guides, "references", lambda _name, _question: ())
+    behind = (("command", "goal open"), ("command", "goal list"), ("command", "serve"))
+    leading = [f"open {name}" for name in (*METHODS, *tuple(ENTRIES)[::4])]
+    shown = [[one for one in _told(it, *behind)["found"] if "commands" in one] for it in leading]
+    first = [found[0]["commands"][0] for found in shown if found]
+    assert first and all("example" in one for one in first)
+
+
+@pytest.mark.proves("local_application.a_command_is_found_by_its_name")
+@pytest.mark.parametrize("part", [0, 1, 2, 3], ids=["one", "two", "three", "four"])
+def test_the_first_command_keeps_its_call_whatever_stands_beside_it(part: int) -> None:
+    """Beside the longest of what is known, lessons and a page of the agents' own, what gives way is
+    what stands beside it, whatever command a sentence leads to."""
+    learned = [
+        {"experience": f"E{at}", "lesson": "x" * 300, "state": "unverified"} for at in (1, 2)
+    ]
+    longest = max(ENTRIES, key=lambda name: len(json.dumps(entry_told(name, "en"))))
+    for name in [one for one in COMMANDS if search_docs.whole_of(one) == one][part::4]:
+        beside = (
+            ("command", name),
+            ("knowledge", longest),
+            ("page", STEP),
+            ("command", "data ask"),
+        )
+        told = _told("is my result luck", *beside, learned=learned)
+        assert search_docs._bytes(told) <= search_docs.ANSWER_BYTES, name
+        first = next(one["commands"][0] for one in told["found"] if "commands" in one)
+        assert first["command"] == f"alphalattice {name}"
+        assert first.keys() >= {"example"} | CARDS[name].keys() & {"needs", "one_of"}, name
+
+
+@pytest.mark.proves("local_application.a_task_leads_to_its_command")
+def test_a_step_is_folded_into_the_command_that_does_the_whole() -> None:
+    """Its words lead there; its own name opens it, and its card says of what it is a step."""
+    targets = [one.targets for one in search_docs.passages(COMMANDS, {}, {}, {})]
+    led = {name for of in targets for kind, name in of if kind == "command"}
+    folded = {name for name in COMMANDS if search_docs.whole_of(name) != name}
+    families = {name for of in targets for kind, name in of if kind == "family"}
+    assert families <= {search_docs.family(name) for name in COMMANDS.keys() - folded}
+    assert len(folded) == 120 and led.isdisjoint(folded)
+    assert {search_docs.whole_of(name) for name in folded} <= led
+    said = "review the book with strategy-book review"
+    step = _told(said, ("command", "review continue"))["found"][0]["commands"][0]
+    assert (step["command"], step["step_of"]) == (
+        "alphalattice strategy-book review",
+        "review continue",
+    )
 
 
 @pytest.mark.proves("local_application.a_command_is_found_by_its_name")
@@ -369,15 +497,15 @@ def test_an_entry_is_opened_by_its_name_and_advises_commands_that_exist() -> Non
     """An entry named by another one, or by a factor it covers, is told first and whole, in room
     for one answer; each command its advice needs is one this product has."""
     for name, entry in ENTRIES.items():
-        told = _told(f"open {name}", ("command", "study plan"))
+        told = _told(f"open {name}", ("command", "study run"))
         assert told["found"][0]["knowledge"] == name
         assert len(json.dumps(told, ensure_ascii=False).encode()) <= search_docs.ANSWER_BYTES, name
         assert {*entry.use} <= COMMANDS.keys(), name
     for factor in SHIPPED:
         for asked in (f"is {factor} any good", f"{factor}好用吗"):
-            (entry, *_) = _told(asked, ("command", "study plan"))["found"]
+            (entry, *_) = _told(asked, ("command", "study run"))["found"]
             assert factor in ENTRIES[entry["knowledge"]].names.en, asked
-    assert "family" in _told("momentum", ("command", "study plan"))["found"][0]
+    assert "family" in _told("momentum", ("command", "study run"))["found"][0]
 
 
 @pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
@@ -394,7 +522,7 @@ def test_an_entry_is_opened_by_its_name_and_advises_commands_that_exist() -> Non
 def test_a_method_is_opened_by_whatever_a_person_calls_it(asked: str) -> None:
     """It is told first, in the sentence's language, with the command whose answer rests on it; a
     field whose name is a plain word opens nothing."""
-    first, *_ = _told(asked, ("method", "risk-model-check"), ("command", "study plan"))["found"]
+    first, *_ = _told(asked, ("method", "risk-model-check"), ("command", "storage show"))["found"]
     language = "zh" if asked[0] > "z" else "en"
     assert (first["method"], first["name"]) == (
         "value-at-risk",
@@ -406,7 +534,7 @@ def test_a_method_is_opened_by_whatever_a_person_calls_it(asked: str) -> None:
     ]
     assert first["also"] == ["risk-model-check"] and first["sources"]
     assert first["formulas"] and first["checked"], "whole, where it has room"
-    assert "family" in _told("is the return high", ("command", "study plan"))["found"][0]
+    assert "family" in _told("is the return high", ("command", "study run"))["found"][0]
 
 
 @pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
@@ -416,7 +544,7 @@ def test_a_method_with_no_room_for_all_of_it_keeps_its_formulas() -> None:
     def beside(front: int) -> dict[str, Any]:
         """The method where the front puts so many bytes around the answer."""
         sent = lambda body: search_docs._bytes(body) + front
-        return _told("open market-beta", ("command", "study plan"), sent=sent)["found"][0]
+        return _told("open market-beta", ("command", "storage show"), sent=sent)["found"][0]
 
     first = next(one for one in map(beside, range(0, 1000, 20)) if "checked" not in one)
     held = METHODS["market-beta"].formulas
@@ -443,7 +571,7 @@ def test_a_word_is_explained_before_what_can_be_done(
     asked: str, name: str, method: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(library_guides, "references", lambda _name, _question: ())
-    told = _told(asked, ("command", "study plan"))
+    told = _told(asked, ("command", "study run"))
     assert told["word"]["name"] == name and told["word"]["means"] and told["word"]["shown_on"]
     first = told["found"][0]
     assert first.get("method") == method, "how it is worked out comes next, where it has a method"
@@ -465,7 +593,7 @@ def test_every_word_is_the_one_a_page_shows_and_opens_its_method() -> None:
 @pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
 def test_a_field_of_several_recipes_names_each_with_its_command_and_when() -> None:
     """None is chosen for the asker, and each says which command gives it and when."""
-    told = _told("what is low_price", ("command", "study plan"))
+    told = _told("what is low_price", ("command", "study run"))
     analyze = {"command": "alphalattice analyze foretell"}
     assert told["worked_out_by"]["low_price"] == [
         {"method": "own-past-range", **analyze, "when": "For the next session."},
@@ -477,7 +605,7 @@ def test_a_field_of_several_recipes_names_each_with_its_command_and_when() -> No
     ]
     assert told["found"][0]["method"] == "own-past-range"
     assert told["found"][0]["also"] == ["range-over-a-longer-span"]
-    assert "worked_out_by" not in _told("loss_one_day_in_twenty", ("command", "study plan"))
+    assert "worked_out_by" not in _told("loss_one_day_in_twenty", ("command", "study run"))
 
 
 @pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
@@ -486,7 +614,7 @@ def test_a_method_names_the_command_that_gives_its_result(
 ) -> None:
     """A study's figures are in its summary, never in the plan that comes first in the tool."""
     monkeypatch.setattr(library_guides, "references", lambda _name, _question: ())
-    (first, *_) = _told("open rank-correlation", ("command", "study plan"))["found"]
+    (first, *_) = _told("open rank-correlation", ("command", "study run"))["found"]
     given = {row["command"]: row["fields"] for row in first["given_by"]}
     assert given["alphalattice study summary"] == ["result"]
     assert given["alphalattice trial show"] == ["comparison"]
@@ -509,14 +637,14 @@ def test_each_method_is_opened_by_its_records_name_in_room_for_one_answer(
 
     for name in METHODS:
         for asked in (f"open {name}", f"\u6253\u5f00 {name}"):
-            told = _told(asked, ("command", "study plan"), sent=sent)
+            told = _told(asked, ("command", "study run"), sent=sent)
             first = told["found"][0]
             assert first["method"] == name and first["how"]
             assert first["library_reference"] == reference
             assert not first.get("formulas") or first["needs"], "what it assumes goes last"
             assert sent(told) <= search_docs.ANSWER_BYTES, name
 
-    api = _told("What does scipy.stats.spearmanr measure?", ("command", "study plan"))
+    api = _told("What does scipy.stats.spearmanr measure?", ("command", "study run"))
     assert api["found"][0]["method"] == "rank-correlation"
 
 
@@ -539,7 +667,7 @@ def test_an_entry_is_told_whole_where_a_front_escapes_chinese() -> None:
     assert languages == {"zh", "en"}
     forms = set()
     for name, entry in ENTRIES.items():
-        before = (("command", "data ask"), ("command", "study plan"))
+        before = (("command", "data ask"), ("command", "study run"))
         told = _told("能用吗", *before, ("knowledge", name), sent=sent)
         assert sent(told) <= search_docs.ANSWER_BYTES, name
         behind = [one for one in told["found"] if "knowledge" in one]
@@ -562,7 +690,7 @@ def test_what_the_workspace_learned_has_room_and_is_first_once_borne_out(
     on = lesson | {"about": [{"kind": "factor", "name": "mom_252_21"}]}
     other = [{"kind": "factor", "name": "beta_252"}]
     unfit = {"lesson": "Of beta.", "state": "verified", "experience": "e0", "about": other}
-    near = [("knowledge", "factor/momentum"), ("command", "study plan")]
+    near = [("knowledge", "factor/momentum"), ("command", "study run")]
     told = _told("do winners go on", *near, learned=[unfit, unfit, on])
     assert told["learned_here"] == [lesson]
     for name, entry in ENTRIES.items():
@@ -709,7 +837,7 @@ def test_an_agents_page_stands_right_after_the_nearest_thing(
 ) -> None:
     """In a place of its own beside the three, of which a page of the documentation is one."""
     paged = search_docs.PageSearch(_Paged(search_docs.OWN + over), (COST,), (), (STEP,))
-    near = [("command", name) for name in ("study plan", "backup run", "data show")]
+    near = [("command", name) for name in ("storage show", "backup run", "data show")]
     found = _told("start the service", *near, pages=paged)["found"]
     assert [one.get("address") for one in found] == told
 

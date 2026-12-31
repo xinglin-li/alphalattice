@@ -30,6 +30,7 @@ AlphaLattice 在你已经在用的智能体应用中运行。每个应用对应�
   "title": "My Agent",
   "session_variable": "MY_AGENT_SESSION_ID",
   "configuration": ".my-agent/settings.json",
+  "first_request": {"guidance": "unmeasured", "tools": "unmeasured"},
   "follow": "on My Agent, run this command in the foreground with --max-wait 90 and act on its printed answer; at its cap, run the continuation it prints"
 }
 ```
@@ -43,6 +44,8 @@ AlphaLattice 在你已经在用的智能体应用中运行。每个应用对应�
 | `follow` | 应用如何等待长时间的工作，用一句话写明。智能体每次等待时都会读取它。写明命令在该应用中最长可运行的时间，并把 `--max-wait` 设为低于它的值。等待结束后，工作仍会继续。 |
 
 文件中没有 `start_member` 时，这一个智能体会自己完成每位专员的工作。下文第 4 步是能看出整个过程的首次使用：从提问到经过复核的报告。
+
+首次请求项记录智能体何时收到项目指南和工具。没有录制记录时，填入 `unmeasured`。
 
 ## 文件还能声明什么 {#what-more-a-file-can-say}
 
@@ -63,6 +66,7 @@ AlphaLattice 在你已经在用的智能体应用中运行。每个应用对应�
 | `continuation` | 辅助智能体的卡片只在会话启动时读取。这里写的是在该文件夹中开启新会话的命令。 |
 | `home_variable`, `default_home`, `session_directory` | 应用把设置和会话记录保存在一个主目录中。这三项分别是：移动该目录的变量、它的常用名称，以及其中记录所在的文件夹。 |
 | `local_settings` | 项目中另有一个仅属于本机的设置文件。 |
+| [`patch`](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/deepseek-harness.json) | 安装需要写入 Cordis 项目配置。DeepSeek Harness 使用 `cordis`，路径见首次请求项。 |
 | `setup`, `toml` | 安装需要写入应用的设置文件。参照 Claude Code 的文件（JSON）或 Codex 的文件（TOML）。 |
 | `provider`, `telemetry`, `usage_channel`, `producer_id`, `exporter_fields` | 应用通过 OpenTelemetry 导出其 token 用量，而你可能希望把它显示出来。 |
 | `supports_wake`, `wake_transport`, `queue_reach`, `rollout` | 其他程序可以把一行内容放进正在运行的会话，因此服务可以在工作结束时唤醒该会话。 |

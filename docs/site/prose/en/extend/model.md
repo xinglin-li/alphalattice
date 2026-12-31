@@ -9,7 +9,7 @@ description: A file that scores every stock each day, and the test of whether it
 Write a ridge regression that predicts next month's returns from every factor and learns again each quarter.
 ```
 
-Each day a model gives every stock on the list a score. A higher score means that a higher return is expected. It buys and sells nothing: how much to hold is for a strategy to decide.
+Each day a model gives every stock on the list a score. A higher score means that a higher return is expected. How much to hold is for a strategy to decide.
 
 ## What the file holds {#file}
 

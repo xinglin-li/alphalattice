@@ -38,8 +38,7 @@ never start a second writer.
 
 Then check the network.
 
-See [`references/operating.md`](../../.agents/skills/alphalattice-research/references/operating.md) for shutdown and
-residency.
+When the work is done, `host stop` ends the service; `search_docs` with that name tells what it keeps.
 
 ## Open the Workbench for the person
 
@@ -64,4 +63,5 @@ Session's own goal as usual.
 Read `agent-notes/INDEX.md` if present when resuming. With no target of the person's own, take
 `workspace show`'s first intent.
 
-Use the [`references/operating.md`](../../.agents/skills/alphalattice-research/references/operating.md).
+How an answer is read and saved: `search_docs` with
+`agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it`.

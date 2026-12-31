@@ -82,6 +82,7 @@ Leave out what the app does not do. Each field adds one thing:
 | `continuation` | A helper's card is read only when a session starts: the command that opens a new session in the folder. |
 | `home_variable`, `default_home`, `session_directory` | The app keeps its settings and its sessions' records in a home folder: the variable that moves it, its usual name, and the records' folder inside it. |
 | `local_settings` | It has a second settings file in the project for this computer alone. |
+| [`patch`](../../src/alphalattice/control/product_host/plugins/agent_apps/deepseek-harness.json) | Setup writes a Cordis project patch. DeepSeek Harness uses `cordis` with the path recorded for the first request. |
 | `setup`, `toml` | Setup has to write into the app's settings file. Follow Claude Code's file (JSON) or Codex's (TOML). |
 | `provider`, `telemetry`, `usage_channel`, `producer_id`, `exporter_fields` | The app exports its token use by OpenTelemetry, and the person may want it shown. |
 | `supports_wake`, `wake_transport`, `queue_reach`, `rollout` | Another program can put a line into a running session, so the Host can wake it when work ends. |

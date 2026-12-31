@@ -1,4 +1,5 @@
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import Future, ProcessPoolExecutor
 from itertools import count
@@ -224,9 +225,15 @@ def test_a_failed_task_worker_stop_leaves_only_that_pool_owned(monkeypatch):
 
     first, second, lease = object(), Pool(), object()
     monkeypatch.setattr(child, "task_resource_owner", lambda: lease)
-    monkeypatch.setattr(child, "RETIRING_WAIT_SECONDS", 0.5)
+    monkeypatch.setattr(child, "RETIRING_WAIT_SECONDS", 20.0)
     monkeypatch.setattr(child, "RETIRING_RETRY_SECONDS", 0.05)
     tried = []
+
+    def clock():
+        """The bound passes once the stop was tried twice, however slowly this machine runs."""
+        return time.monotonic() + (child.RETIRING_WAIT_SECONDS if len(tried) > 1 else 0.0)
+
+    monkeypatch.setattr(child, "time", SimpleNamespace(**{**vars(time), "monotonic": clock}))
 
     def stop(pool, *, deadline):
         assert deadline > 0

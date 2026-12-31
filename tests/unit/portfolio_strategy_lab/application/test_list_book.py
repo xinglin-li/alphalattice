@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -18,6 +19,7 @@ from alphalattice.foundation.causal_outcomes.execution.contracts import (
     LocalQAMarketSnapshot,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
+from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     PortfolioEntryBook,
     PortfolioObservedSettlement,
@@ -29,7 +31,11 @@ from alphalattice.investment.portfolio_strategy_lab.application.list_book import
     list_market,
     walk_with_exits,
 )
-from alphalattice.investment.portfolio_strategy_lab.application.lot_execution import ListingLot
+from alphalattice.investment.portfolio_strategy_lab.application.lot_execution import (
+    ListingLot,
+    PaperBook,
+    fill_paper_book,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import LastBook
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_judge import (
     JudgedFile,
@@ -527,5 +533,66 @@ def test_the_hong_kong_list_keeps_native_lots_cash_and_dividends():
     assert path.paper.shares == {name: 10}
     assert path.paper.cash == Decimal("1002.91")
     assert path.native_charges == Decimal("2.09")
+    assert path.cash_left_by_lots == Decimal("997.91")
     np.testing.assert_allclose(path.net_simple_returns(5), [-2.09 / 2000, 0, 0])
     assert path.one_way_turnovers.tolist() == [0.25, 0.0, 0.0]
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_list_and_the_daily_share_one_rule")
+@pytest.mark.parametrize(
+    ("sale_day", "later_sessions", "due_day"),
+    [
+        pytest.param("2024-12-20", "12-23 12-24* 12-27", "12-27", id="before-a-half-day"),
+        pytest.param("2024-12-24", "12-27 12-30", "12-30", id="on-a-half-day"),
+        pytest.param("2024-12-23", "12-24* 12-27 12-30", "12-30", id="before-a-holiday"),
+        pytest.param("2025-01-24", "01-27 01-28* 02-03", "02-03", id="lunar-new-year"),
+        pytest.param("2024-09-05", "09-09 09-10", "09-10", id="typhoon-closure"),
+        pytest.param("2024-11-13", "11-14 11-15", "11-15", id="typhoon-open"),
+        pytest.param("2027-02-03", "02-04 02-05*", "02-05", id="half-days-now-settle"),
+    ],
+)
+def test_hong_kong_sale_can_only_be_spent_on_its_settlement_day(
+    monkeypatch, sale_day, later_sessions, due_day
+):
+    year = sale_day[:4]
+    sold_on, due = date.fromisoformat(sale_day), date.fromisoformat(f"{year}-{due_day}")
+    rows = [
+        (date.fromisoformat(f"{year}-{day.removesuffix('*')}"), day.endswith("*"))
+        for day in later_sessions.split()
+    ]
+
+    class Calendar:
+        def sql(self, query, *, params):
+            assert "s.half_day" in query and "m.mic = ?" in query
+            assert params[:2] == ("XHKG", sold_on) and params[2] >= due
+            return self
+
+        def to_arrow_table(self):
+            dates, half_days = zip(*rows, strict=True)
+            return pa.table({"session_date": dates, "half_day": half_days})
+
+    @contextmanager
+    def recorded():
+        yield Calendar()
+
+    monkeypatch.setattr(world_reads, "session", recorded)
+    venue = market("XHKG")
+    target = {"0005.HK": 1.0}
+    lots = dict.fromkeys(("0700.HK", "0005.HK"), ListingLot(1, False))
+    opens = {"0700.HK": Decimal(10), "0005.HK": Decimal(10)}
+    start = PaperBook({"0700.HK": 100}, Decimal(0), {})
+    sold = fill_paper_book(
+        venue, sold_on, start, equity=Decimal(1000), target=target, opens=opens, lots=lots
+    ).book
+    assert sold.cash == 0 and not sold.shares
+    assert list(sold.sales_due) == [due]
+    proceeds = sold.sales_due[due]
+    assert proceeds > 0 and sold.value({}) == proceeds
+    before = fill_paper_book(
+        venue, rows[0][0], sold, equity=proceeds, target=target, opens=opens, lots=lots
+    ).book
+    assert before == sold
+    cleared = fill_paper_book(
+        venue, due, before, equity=proceeds, target=target, opens=opens, lots=lots
+    ).book
+    assert not cleared.sales_due and cleared.shares["0005.HK"] > 0

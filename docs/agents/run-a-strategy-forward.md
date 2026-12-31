@@ -53,8 +53,9 @@ Past the horizon, about eleven months, request a newer book.
 Give the PM view from the positions, Risk and CRO review, and suggest changes for the person to
 decide.
 
-Report each position with its basis, dates and the publication's `claim` ([`references/research-lead.md`](../../.agents/skills/alphalattice-research/references/research-lead.md)): research positions, not
-trade advice or orders.
+Report each position with its basis, dates and the publication's `claim`: research positions, not
+trade advice or orders. What limits such a claim is at
+https://alphalattice.dev/docs/guide/handbook/#read-results-within-their-scope.
 
 On request, convene a later date with `committee open --update <task>`. Complete from the offered
 read or report.

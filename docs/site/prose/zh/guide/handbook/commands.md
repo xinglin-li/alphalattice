@@ -212,7 +212,7 @@ alphalattice data take "SELECT symbol, day, close FROM price WHERE symbol = 'EXA
 
 ```sh
 alphalattice decision answer --decision=01a2bfb2-020 --answer=approve \
-  '--person-said=<their words>' '--asked=May AlphaLattice turn on this plugin?'
+  '--person-said=<their words>' '--asked=<the question as put>'
 ```
 
 ### decision list
@@ -913,11 +913,23 @@ alphalattice model new --like=tuned-ranker calm-ranker
 
 - 接受的参数：`--output`、`<id>`、`--file`、`--keep`。
 
+**示例**
+
+```sh
+alphalattice model sandbox calm-ranker
+```
+
 ### model scaffold
 
 根据 YAML 声明，生成新 Alpha 模型的适配器、声明和约定测试。
 
 - 接受的参数：`--output`、`--file`、`--save-declaration`。
+
+**示例**
+
+```sh
+alphalattice model scaffold --save-declaration=calm-ranker.yaml
+```
 
 ### model show
 
@@ -939,6 +951,12 @@ alphalattice model show --trial=01a2bfb2-020
 
 - 接受的参数：`--output`、`<name>`、`--confirm`、`--person-said`、`--asked`。
 
+**示例**
+
+```sh
+alphalattice plugin library fed-rates
+```
+
 ### plugin list
 
 列出每项已安装能力：所属插件、作用、状态和输入格式。
@@ -951,11 +969,23 @@ alphalattice model show --trial=01a2bfb2-020
 
 - 接受的参数：`--output`、`<name>`、`--kind`。
 
+**示例**
+
+```sh
+alphalattice plugin new --kind=data fed-rates
+```
+
 ### plugin record
 
 向数据插件的真实地址请求一次样本中列出的内容，并把回答保存在插件旁。执行前会先列出地址，并需要工作区允许联网。
 
 - 接受的参数：`--output`、`<name>`。
+
+**示例**
+
+```sh
+alphalattice plugin record fed-rates
+```
 
 ### plugin run
 
@@ -969,6 +999,12 @@ alphalattice model show --trial=01a2bfb2-020
 在受限的子进程中，用样本运行一个工作区插件，全程不联网。全部检查通过，或指出第一处问题和修改方法。
 
 - 接受的参数：`--output`、`<name>`。
+
+**示例**
+
+```sh
+alphalattice plugin verify fed-rates
+```
 
 ### study compare
 
@@ -1087,6 +1123,12 @@ alphalattice study show 01a2bfb2-020
 检查已保存的研究是否仍与已安装的代码和证据相符。不重新计算，也不创建任务。
 
 - 必填：`<task>`。
+
+**示例**
+
+```sh
+alphalattice study verify 01a2bfb2-020
+```
 
 ### study verify-all
 
@@ -1655,7 +1697,7 @@ alphalattice strategy reproduce 01a2bfb2-020
 **示例**
 
 ```sh
-alphalattice strategy set-limit --largest-name=0.05 --largest-sector=0.3
+alphalattice strategy set-limit --largest-name=0.05
 ```
 
 ### strategy show
@@ -1708,6 +1750,12 @@ alphalattice strategy watch
 
 - 接受的参数：`--output`、`--package`、`--dir`、`--cro-dir`、`--update`、`--as-of`、`--preparation`、`--max-wait`、`--notify`。
 
+**示例**
+
+```sh
+alphalattice strategy-book review --package=strongest-twenty-f7f044115561 --dir=output/review
+```
+
 ### strategy-book run
 
 依据控件运行已安装策略的持仓，或复用完全相同的已保存结果。
@@ -1723,6 +1771,13 @@ alphalattice strategy watch
 
 - 必填：`--bundles`、`--mode`。
 - 可选：`--person-said`。
+
+**示例**
+
+```sh
+alphalattice analyst-reads set --mode=SUBAGENTS --bundles=8 '--person-said=<their words>' \
+  '--asked=<the question as put>' --question-code=review.analyst_reads --question-id=01a2bfb2-020
+```
 
 ### analyst-reads show
 
@@ -1785,6 +1840,13 @@ alphalattice bundle submit --dir=output/review/cro --file=agent-answer.json
 
 - 必填：`--enabled`。
 - 可选：`--person-said`。
+
+**示例**
+
+```sh
+alphalattice committee daily --enabled=true '--person-said=<their words>' \
+  --question-code=committee.daily --question-id=01a2bfb2-020
+```
 
 ### committee open
 
@@ -2020,6 +2082,13 @@ alphalattice evidence show --update=01a2bfb2-020
 
 - 必填：`--per-issuer`。
 - 可选：`--bytes`、`--documents`、`--person-said`。
+
+**示例**
+
+```sh
+alphalattice evidence-consent set --per-issuer=3 '--person-said=<their words>' \
+  --question-code=network.daily_updates --question-id=01a2bfb2-020
+```
 
 ### evidence-consent show
 
@@ -2403,6 +2472,13 @@ alphalattice issue reopen '--person-said=<their words>' \
 - 必填：`--grant`。
 - 可选：`--person-said`。
 
+**示例**
+
+```sh
+alphalattice issue revoke --grant=blake3:9c02e7d1b6a4 '--person-said=<their words>' \
+  '--asked=Shall I take back the permission to decide this data issue?'
+```
+
 ### portfolio-update plan
 
 规划一次组合更新，以结算某个已安装软件包已观察到的交易日。不拟合任何内容。
@@ -2591,6 +2667,12 @@ alphalattice research-update show --task=01a2bfb2-020
 
 - 接受的参数：`--output`、`--dir`、`--generation`、`--workspace-id`、`--root`。
 
+**示例**
+
+```sh
+alphalattice backup restore --dir=restored
+```
+
 ### backup run
 
 把工作区无法重建的内容备份到工作区之外，并保留最新的若干代。
@@ -2602,6 +2684,12 @@ alphalattice research-update show --task=01a2bfb2-020
 设定 CPU 预算（auto 或核心数），或设定可同时等待的任务数。
 
 - 可选：`--cores`、`--running`、`--queue`。
+
+**示例**
+
+```sh
+alphalattice cpu-budget set --cores=8
+```
 
 ### cpu-budget show
 
@@ -2638,12 +2726,12 @@ alphalattice research-update show --task=01a2bfb2-020
 - 可选：`--person-said`。
 
 - 其他情形 — 查看当前状态，用 `network show`。
+- 后续步骤 — 没有用户的同意时，回答会给出要问的问题和它的编号。问过用户后，带上用户的原话、问题代码和编号再发一次。
 
 **示例**
 
 ```sh
-alphalattice network set --enabled=true '--person-said=<their words>' \
-  --question-code=network.workspace_access
+alphalattice network set --enabled=true
 ```
 
 ### network show
@@ -2666,6 +2754,12 @@ alphalattice network show
 
 - 接受的参数：`--output`、`<name>`、`--confirm`、`--person-said`、`--asked`。
 
+**示例**
+
+```sh
+alphalattice source forget fed-rates
+```
+
 ### storage cap
 
 显示运营方设定的存储上限、其自动估算值，以及可用磁盘空间。
@@ -2678,6 +2772,13 @@ alphalattice network show
 
 - 必填：`--plan`。
 - 可选：`--person-said`、`--source`。
+
+**示例**
+
+```sh
+alphalattice storage confirm --plan=blake3:4109b7592132 '--person-said=<their words>' \
+  '--asked=Shall I delete what this plan names?'
+```
 
 ### storage pin
 
@@ -2710,6 +2811,12 @@ alphalattice network show
 
 - 必填：`--cap-bytes`。
 
+**示例**
+
+```sh
+alphalattice storage set --cap-bytes=50000000000
+```
+
 ### storage show
 
 显示存储占用、证据字节数、待清理项目和缺失的工作区。
@@ -2721,6 +2828,12 @@ alphalattice network show
 按集合哈希，记录你在升级概览中看到的已安装标识。
 
 - 必填：`<upgrade-set>`。
+
+**示例**
+
+```sh
+alphalattice upgrade acknowledge blake3:4109b7592132
+```
 
 ### upgrade show
 
@@ -2734,6 +2847,13 @@ alphalattice network show
 
 - 必填：`--enabled`。
 - 可选：`--person-said`。
+
+**示例**
+
+```sh
+alphalattice usage-reading set --enabled=true '--person-said=<their words>' \
+  '--asked=May AlphaLattice read how much this app'"'"'s own session used?'
+```
 
 ### usage-reading show
 

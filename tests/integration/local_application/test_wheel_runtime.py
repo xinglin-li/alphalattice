@@ -147,8 +147,11 @@ def _assert_guidance_links_resolve(
                 f"{name}: {href!r} does not resolve to a shipped file: {target}"
             )
             if url.fragment:
-                anchors, repetitions = set(), {}
-                headings = parser.parse(target.read_text(encoding="utf-8"))
+                page, repetitions = target.read_text(encoding="utf-8"), {}
+                # A name set by hand holds on GitHub and on the site; `{#name}` shows as text there.
+                anchors = set(re.findall(r'(?m)^<a id="([\w-]+)"></a>$', page))
+                assert not re.search(r"(?m)^#.*\{#", page) or "docs/site/" in target.as_posix()
+                headings = parser.parse(page)
                 for index, heading in enumerate(headings):
                     if heading.type != "heading_open":
                         continue

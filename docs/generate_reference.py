@@ -655,17 +655,15 @@ def agent_app_status(language: Language) -> str:
         table.append(f"| {app['title']} | {host} | {result} | {date} |")
     profiles = ROOT / "src/alphalattice/control/product_host/plugins/agent_apps"
     first = [
-        (app["title"], json.loads((profiles / f"{key}.json").read_bytes())["first_request"])
+        (app["title"], json.loads((profiles / f"{key}.json").read_bytes()))
         for key, app in rows.items()
         if (profiles / f"{key}.json").is_file()
     ]
-    first += [
-        (app["title"], app["first_request"]) for app in rows.values() if "first_request" in app
-    ]
+    first += [(app["title"], app) for app in rows.values() if "first_request" in app]
     return "\n".join([*table, "", agent_app_first_request(language, first)])
 
 
-def agent_app_first_request(language: Language, apps: list[tuple[str, dict[str, str]]]) -> str:
+def agent_app_first_request(language: Language, apps: list[tuple[str, dict[str, Any]]]) -> str:
     """Show the recorded first-request routes, including the app launch option when needed."""
     if language == "en":
         section = "### First request after setup"
@@ -692,9 +690,10 @@ def agent_app_first_request(language: Language, apps: list[tuple[str, dict[str, 
             "unmeasured": "未测量",
         }
     rendered = []
-    for title, request in apps:
+    for title, app in apps:
+        request = app["first_request"]
         tools = routes[request["tools"]]
-        if overlay := request.get("overlay"):
+        if app.get("patch") == "cordis" and (overlay := request.get("overlay")):
             tools += f" ({chr(96)}dsh --patch {overlay}{chr(96)})"
         rendered.append([title, request.get("version", "—"), routes[request["guidance"]], tools])
     return section + "\n\n" + grid(columns, rendered)

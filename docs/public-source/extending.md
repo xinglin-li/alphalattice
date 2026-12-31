@@ -173,9 +173,21 @@ own list held in equal shares. `2800.HK` is shown alongside it.
 
 The paper book starts with HKD 1,000,000. It buys in whole board lots and says
 what that left in cash. It uses the exchange's recorded open, applies each fee
-and stamp-duty rate in force that day, and releases sale proceeds two Hong Kong
-sessions later. Historical fills use today's published board lots. Filings and
-Committee review are unavailable for these listings.
+and stamp-duty rate in force that day, and releases sale proceeds on the second
+Hong Kong settlement day after the trade. Half days traded without settling
+through 28 January 2027. The earliest exchange notice we verified is from
+2007, and the replay applies the same rule to earlier dates. Half days
+count for settlement starting 29 January 2027.
+[2007 CCASS notice](https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/HKSCC/2007/cc305_2007.pdf)
+[2027 rule change](https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/HKSCC/2026/ce_HKSCC_SET_044_2026.pdf)
+
+Before 23 September 2024, days the exchange closed for severe weather counted
+for neither trading nor settlement. Starting on that date, trading and
+settlement continue during severe weather.
+[HKEX severe weather arrangements](https://www.hkex.com.hk/News/Market-Communications/2024/240618news?sc_lang=en)
+
+Historical fills use today's published board lots. Filings and Committee
+review are unavailable for these listings.
 
 ### Judge it beside its own list
 

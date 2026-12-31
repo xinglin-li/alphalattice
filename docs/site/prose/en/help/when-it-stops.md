@@ -29,8 +29,8 @@ Only you can decide these. Your agent cannot agree for you:
 
 | Step | What to know |
 | --- | --- |
-| Using the network | Off in a new workspace. You can close it again at any time |
-| Reading filings and figures from the SEC | Asked once, before the first time |
+| Using the network | Off in a new workspace, but for the public data of what a question names. You can turn all of it off at any time |
+| Reading the SEC's filings and figures for a whole list | Asked once, before the first time |
 | Starting a strategy | Asked for each strategy file |
 | Deleting data | You see what will go, then you are asked |
 

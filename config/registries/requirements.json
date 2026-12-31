@@ -6771,11 +6771,11 @@
       "lower_layer": "One Node invocation uses the built catalog projection and Workbench reader while Python calls the terminal reader on the same rows."
     },
     "local_application.first_request_carries_mcp_tools_and_guidance": {
-      "description": "OpenCode gets the product guidance and five tools on its first answer request, with the boot's MCP response time and margin recorded.",
+      "description": "Recorded first requests preserve the guide and product tool names for each measured app.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
-      "seconds": 30,
-      "lower_layer": "The app's request and MCP wire order depend on a real native process and cannot be verified from a configuration fixture."
+      "seconds": 5,
+      "lower_layer": "The replay compares native captures against the shipped guide and actual MCP catalog together."
     },
     "local_application.first_use_carries_the_road": {
       "description": "One first-use call carries its preparation as an agent would, through the build, book, activation and the date's update, to the review road the Host started on that update, joined at its next checkpoint, asking the person's questions once.",

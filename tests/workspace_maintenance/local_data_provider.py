@@ -17,7 +17,6 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     ProviderFetchError,
     SectorObservation,
 )
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from tests.researcher_methodology_surface.real_workspace import (
     HISTORY_START,
     SYMBOLS,
@@ -25,6 +24,7 @@ from tests.researcher_methodology_surface.real_workspace import (
     _bootstrap,
     ordered_window,
 )
+from tests.workspace_maintenance.registries import market_on_log
 
 NOW = datetime(2026, 8, 3, 23, tzinfo=UTC)
 """The as-of the Data update suite plans against: sessions through 2026-08-03."""
@@ -119,7 +119,7 @@ class HeldDataProvider:
     fetches_locally = True
 
     def __init__(self, workspace: Path, *, through: date, window_days: int = 70) -> None:
-        market = MarketDataRepository(workspace)
+        market = market_on_log(workspace)  # a copy tells this log of its list first
         # The admitted source root, every held member beside the research subset, as held
         # Friday serves it: a candidate's raw retry reads its own held history.
         manifest = market.source_admission_manifest(market_profile_id="us-current-index-research")

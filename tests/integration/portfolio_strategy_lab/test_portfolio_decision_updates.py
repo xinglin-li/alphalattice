@@ -59,6 +59,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
 )
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.portfolio_book_fixtures import entry_book_without_paper
 from tests.portfolio_strategy_lab.local_web_support import TEST_PACKAGE
 from tests.portfolio_strategy_lab.synthetic_numerical import (
     HASH,
@@ -1166,7 +1167,11 @@ def _assert_shared_continuation_reads(numerical, tmp_path, monkeypatch):
     monkeypatch.setattr(
         store,
         "load_running_book",
-        lambda _: SimpleNamespace(history_hash="history", content_hash="checkpoint"),
+        lambda _: SimpleNamespace(
+            history_hash="history",
+            content_hash="checkpoint",
+            initial_book=entry_book_without_paper(published.through),
+        ),
         raising=False,
     )
     monkeypatch.setattr(store, "load_html", lambda _: None, raising=False)

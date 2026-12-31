@@ -11,7 +11,8 @@
     "现在有哪些任务在跑，各跑到哪一步了？",
     "把最近的动态列给我，看看每个任务的状态。",
     "列一下正在进行的任务和它们的进度。"
-   ]
+   ],
+   "same_as": "activity recent"
   },
   "activity notify": {
    "en": [
@@ -23,7 +24,8 @@
     "任务结束了就在对话里通知一声，让它接着干。",
     "这件事一停下来就告诉我，我不想自己盯着。",
     "做完或者要我拍板的时候，在聊天里叫我一下。"
-   ]
+   ],
+   "step_of": "activity wait"
   },
   "activity recent": {
    "line": {
@@ -60,7 +62,8 @@
     "这几天系统拒绝了多少次，哪些最常见？",
     "数一数最近几天的拒绝情况，常见的排前面。",
     "哪些拒绝总是反复出现？"
-   ]
+   ],
+   "same_as": "activity recent"
   },
   "activity wait": {
    "line": {
@@ -102,7 +105,19 @@
     "以后分析师的材料由首席来读，就这么定。",
     "后面的审查，分析师的材料谁来看，你照我说的记下。",
     "分析师材料的阅读方式我定一下，以后都这样。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "analyst_reads_mode": "SUBAGENTS",
+     "analyst_reads_bundles": 8,
+     "person_confirmation": {
+      "words": "<their words>",
+      "question": "<the question as put>",
+      "question_code": "review.analyst_reads",
+      "question_id": "01a2bfb2-020"
+     }
+    }
+   }
   },
   "analyst-reads show": {
    "en": [
@@ -541,7 +556,12 @@
    ],
    "tasks": [
     "bring a workspace back from a backup into a new folder"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "restore_directory": "restored"
+    }
+   }
   },
   "backup run": {
    "en": [
@@ -568,7 +588,8 @@
     "用这次研究里的一个候选，起草一份组合。",
     "把研究里挑出的一个候选做成组合草稿。",
     "把这次研究做成组合草稿。"
-   ]
+   ],
+   "step_of": "study run"
   },
   "book export": {
    "line": {
@@ -669,7 +690,8 @@
     "规划一下怎么校准这个包的分数。",
     "分数怎么换算成预期收益？先别拟合。",
     "用最新的评分，先排一个校准计划。"
-   ]
+   ],
+   "step_of": "research-update run"
   },
   "calibration run": {
    "en": [
@@ -681,7 +703,8 @@
     "按计划把校准跑起来，做过的就直接用。",
     "现在就把这个包的输入校准一下。",
     "用我排的计划校准这个包。"
-   ]
+   ],
+   "step_of": "research-update run"
   },
   "calibration show": {
    "en": [
@@ -693,7 +716,8 @@
     "校准结果怎么样，出了什么输入？",
     "这个策略最近一次校准给我看看。",
     "校准跑完了，发布了什么？"
-   ]
+   ],
+   "step_of": "research-update run"
   },
   "candidate compare": {
    "en": [
@@ -705,7 +729,8 @@
     "把我存的两个候选拿来对比一下。",
     "这两个候选放一起比，不用替我选。",
     "两个 Alpha 候选并排看看。"
-   ]
+   ],
+   "same_as": "study compare"
   },
   "committee ask-daily": {
    "en": [
@@ -720,7 +745,8 @@
    ],
    "tasks": [
     "ask the person whether today's committee should meet"
-   ]
+   ],
+   "same_as": "committee daily"
   },
   "committee daily": {
    "en": [
@@ -736,7 +762,17 @@
    "tasks": [
     "hold a committee meeting every day or stop holding it",
     "only the PM's view from now on, no committee meeting each day"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "committee_daily_enabled": true,
+     "person_confirmation": {
+      "words": "<their words>",
+      "question_code": "committee.daily",
+      "question_id": "01a2bfb2-020"
+     }
+    }
+   }
   },
   "committee open": {
    "line": {
@@ -835,7 +871,8 @@
     "把最后的裁定交给投委会。",
     "由基金经理下结论，把这次投委会结束。",
     "记下投委会的结论：维持、调整还是停下。"
-   ]
+   ],
+   "same_as": "committee submit"
   },
   "committee wait": {
    "line": {
@@ -874,7 +911,12 @@
     "让系统用这么多个 CPU 核，多少个任务排队等。",
     "研究最多占几个核，帮我定一下。",
     "把计算资源的上限改一改。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "cpu_budget": "8"
+    }
+   }
   },
   "cpu-budget show": {
    "en": [
@@ -901,7 +943,8 @@
    ],
    "tasks": [
     "read a finished Factor study's evidence for each factor before choosing which to keep"
-   ]
+   ],
+   "step_of": "study run"
   },
   "curation submit": {
    "en": [
@@ -916,7 +959,8 @@
    ],
    "tasks": [
     "choose which factors of a finished Factor study to keep or drop, with a reason for each"
-   ]
+   ],
+   "step_of": "study run"
   },
   "data ask": {
    "line": {
@@ -1121,7 +1165,8 @@
     "你提的那个数据改动，批准。",
     "数据更新按计划同意开始。",
     "把数据更新确认下来，让它开跑。"
-   ]
+   ],
+   "step_of": "research-update run"
   },
   "data-update plan": {
    "en": [
@@ -1136,7 +1181,8 @@
    ],
    "tasks": [
     "see what a download of newer prices and filings would fetch before it runs"
-   ]
+   ],
+   "step_of": "research-update run"
   },
   "data-update run": {
    "en": [
@@ -1151,7 +1197,8 @@
    ],
    "tasks": [
     "download the newest prices, lists and filings into this workspace now"
-   ]
+   ],
+   "step_of": "research-update run"
   },
   "data-update show": {
    "en": [
@@ -1163,7 +1210,8 @@
     "我的数据现在什么状态，上次更新怎样？",
     "看看最近一次数据更新。",
     "数据是最新的吗？"
-   ]
+   ],
+   "same_as": "data show"
   },
   "decision answer": {
    "line": {
@@ -1190,7 +1238,7 @@
      "decision_answer": "approve",
      "person_confirmation": {
       "words": "<their words>",
-      "question": "May AlphaLattice turn on this plugin?"
+      "question": "<the question as put>"
      }
     }
    },
@@ -1257,7 +1305,8 @@
     "把这份声明在 JSON 和 YAML 之间转一下。",
     "这个文件换个格式存。",
     "把设置文件改成 YAML 格式。"
-   ]
+   ],
+   "step_of": "study run"
   },
   "demo": {
    "line": {
@@ -1360,7 +1409,8 @@
     "把这件事记进动态里。",
     "记一下这一步做完了，让动态里能看到。",
     "把这条工作记录加到活动列表。"
-   ]
+   ],
+   "step_of": "activity wait"
   },
   "evidence continue": {
    "en": [
@@ -1372,7 +1422,8 @@
     "让读材料的那边接着读下一批来源。",
     "证据包接着读一轮。",
     "再读一轮原始资料，直到够用。"
-   ]
+   ],
+   "same_as": "review continue"
   },
   "evidence documents": {
    "line": {
@@ -1412,7 +1463,8 @@
     "把发布的审查连同证据导出来。",
     "审查结论和引用的原文一起存成文件。",
     "把审查和依据存成文件给我。"
-   ]
+   ],
+   "same_as": "book export"
   },
   "evidence install": {
    "en": [
@@ -1424,7 +1476,8 @@
     "把读财报需要的组件装上。",
     "安装搜索财报用的模型。",
     "审查提示缺组件，帮我装好。"
-   ]
+   ],
+   "step_of": "review continue"
   },
   "evidence ledger": {
    "en": [
@@ -1436,7 +1489,8 @@
     "看看这份账本，每家公司按议题覆盖了哪些。",
     "把证据台账一页二十组翻给我。",
     "每家公司都讨论了哪些话题？"
-   ]
+   ],
+   "step_of": "review continue"
   },
   "evidence packet": {
    "en": [
@@ -1448,7 +1502,8 @@
     "把这位分析师的证据包拿出来。",
     "证据包整个或其中一部分给我看。",
     "打开分析师的证据材料。"
-   ]
+   ],
+   "same_as": "bundle prepare"
   },
   "evidence preview": {
    "en": [
@@ -1463,7 +1518,8 @@
    ],
    "tasks": [
     "what a review of a date's positions would read, by its update's publication hash and position basis, before anything is fetched"
-   ]
+   ],
+   "step_of": "review continue"
   },
   "evidence quote": {
    "line": {
@@ -1515,7 +1571,8 @@
     "把这个组合的证据收齐，只要原始资料，不要结论。",
     "给前几名持仓开始收证据。",
     "这个组合的材料先收好封存，别急着下结论。"
-   ]
+   ],
+   "step_of": "review continue"
   },
   "evidence search": {
    "line": {
@@ -1567,7 +1624,8 @@
     "选一下审查要读哪份已发布的分析。",
     "这个组合的审查改用新的那份分析。",
     "定一下审查用哪份分析。"
-   ]
+   ],
+   "step_of": "review continue"
   },
   "evidence show": {
    "line": {
@@ -1603,7 +1661,8 @@
     "分析师对证据包的回答交上去，结论记下来。",
     "把分析师的发现提交上去。",
     "证据包的答复提交吧。"
-   ]
+   ],
+   "same_as": "bundle submit"
   },
   "evidence-consent set": {
    "en": [
@@ -1618,7 +1677,17 @@
    ],
    "tasks": [
     "allow or stop the reading of SEC filings, and set how many documents a company and a run may fetch"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "evidence_documents_per_issuer": 3,
+     "person_confirmation": {
+      "words": "<their words>",
+      "question_code": "network.daily_updates",
+      "question_id": "01a2bfb2-020"
+     }
+    }
+   }
   },
   "evidence-consent show": {
    "en": [
@@ -1645,7 +1714,8 @@
     "这条经验归错了主题，改一下。",
     "改一下那条经验讲的是什么。",
     "这条经验说的其实是成本，不是动量。"
-   ]
+   ],
+   "step_of": "goal submit"
   },
   "experience brief": {
    "en": [
@@ -1660,7 +1730,8 @@
    ],
    "tasks": [
     "what is already known for this goal, in a bounded size, before the work begins"
-   ]
+   ],
+   "same_as": "experience recall"
   },
   "experience class": {
    "en": [
@@ -1672,7 +1743,8 @@
     "把这一类的试验全部列出来，看结果和分布。",
     "这一族的尝试都是怎么结束的？",
     "把这整类实验的结果念给我听。"
-   ]
+   ],
+   "same_as": "experience research"
   },
   "experience list": {
    "en": [
@@ -1687,7 +1759,8 @@
    ],
    "tasks": [
     "list the notes and lessons this workspace has kept"
-   ]
+   ],
+   "same_as": "record list"
   },
   "experience recall": {
    "line": {
@@ -1810,7 +1883,8 @@
     "这次的结果印证了以前的经验。",
     "那条老经验在这里不成立，记下原因。",
     "这两条经验说的是一回事。"
-   ]
+   ],
+   "step_of": "goal submit"
   },
   "feature activate": {
    "en": [
@@ -1822,7 +1896,8 @@
     "把这个公式因子打开，用在每天的研究里。",
     "审过的因子现在激活，进每天的运行。",
     "这个因子正式加进每日的因子清单。"
-   ]
+   ],
+   "step_of": "feature list"
   },
   "feature controls": {
    "en": [
@@ -1837,7 +1912,8 @@
    ],
    "tasks": [
     "what a new formula factor may be made of: base fields, operators and existing factors"
-   ]
+   ],
+   "step_of": "feature list"
   },
   "feature deactivate": {
    "en": [
@@ -1849,7 +1925,8 @@
     "把那个公式因子从每日清单里去掉。",
     "这个因子从每天的研究里拿掉。",
     "每天的运行里别再用这个因子了。"
-   ]
+   ],
+   "step_of": "feature list"
   },
   "feature list": {
    "line": {
@@ -1886,7 +1963,8 @@
    ],
    "tasks": [
     "define a factor of my own by a formula, such as the ratio or difference of two factors, and add it to the inputs of a study"
-   ]
+   ],
+   "step_of": "feature list"
   },
   "feature review": {
    "en": [
@@ -1898,7 +1976,8 @@
     "把这个因子的审核材料给我看看。",
     "这个因子测试和覆盖情况怎么样？",
     "这个因子能启用吗？把审核结果给我。"
-   ]
+   ],
+   "step_of": "feature list"
   },
   "feature run": {
    "en": [
@@ -1910,7 +1989,8 @@
     "把计划好的因子数值现在算出来。",
     "按计划把这个因子算一遍。",
     "用原始和处理过的数据，把这个因子的值做出来。"
-   ]
+   ],
+   "step_of": "feature list"
   },
   "feature show": {
    "en": [
@@ -1922,7 +2002,8 @@
     "因子构建的结果怎么样，能喂给谁用？",
     "把保存的因子计划和下一步给我看看。",
     "这次构建出了哪些列，对不对？"
-   ]
+   ],
+   "step_of": "feature list"
   },
   "first-use prepare": {
    "line": {
@@ -1969,7 +2050,8 @@
     "在封存的底座上起草一份 Alpha 声明。",
     "基于锁定的底座数据，写一个新的 Alpha。",
     "用已封存的底座，起草一份模型说明。"
-   ]
+   ],
+   "step_of": "study run"
   },
   "foundation export": {
    "en": [
@@ -1981,7 +2063,8 @@
     "把封存的底座导出成 JSON 文件。",
     "把锁定的底座存成文件给我。",
     "底座的内容用 JSON 给我一份。"
-   ]
+   ],
+   "same_as": "book export"
   },
   "foundation list": {
    "en": [
@@ -1993,7 +2076,8 @@
     "我封存过哪些底座，哪些还在用？",
     "把锁定的底座列出来，旧的和被拒的也列上。",
     "我们封过的底座都给我看看，状态如何。"
-   ]
+   ],
+   "step_of": "study run"
   },
   "foundation preview": {
    "en": [
@@ -2005,7 +2089,8 @@
     "看看精选因子研究会封哪个底座，先别封。",
     "锁定之前，先给我预览一下底座。",
     "这次研究会锁进什么？只给我看看。"
-   ]
+   ],
+   "step_of": "study run"
   },
   "foundation seal": {
    "en": [
@@ -2020,7 +2105,8 @@
    ],
    "tasks": [
     "fix the chosen factors as the foundation of the model"
-   ]
+   ],
+   "step_of": "study run"
   },
   "foundation show": {
    "en": [
@@ -2032,7 +2118,8 @@
     "把那个封存的底座按记录给我看看。",
     "这个锁定底座里装的是什么？",
     "打开封存的底座，看看里面有什么。"
-   ]
+   ],
+   "step_of": "study run"
   },
   "foundation summary": {
    "en": [
@@ -2044,7 +2131,8 @@
     "这个封存底座的标签信息给我讲讲。",
     "那个底座简单介绍一下是什么。",
     "把底座的标签摘一下，不用重新核对。"
-   ]
+   ],
+   "same_as": "foundation show"
   },
   "goal abandon": {
    "line": {
@@ -2085,7 +2173,8 @@
     "把这个结果作为证据挂到研究问题上。",
     "这份输出放进这个问题的记录里，记在这一步下面。",
     "这个结果当证据存到问题里。"
-   ]
+   ],
+   "step_of": "goal submit"
   },
   "goal continue": {
    "en": [
@@ -2097,7 +2186,8 @@
     "把这个研究问题接着往下做，先起草下一步。",
     "这个问题往下推一推，先别跑。",
     "给我一份接着这个问题做的草稿。"
-   ]
+   ],
+   "step_of": "study run"
   },
   "goal export": {
    "line": {
@@ -2161,7 +2251,8 @@
     "把这个问题保存的那一版按记录原样给我看。",
     "我们上次存的时候，这个问题是什么样？",
     "给我这个问题计划的存档版本。"
-   ]
+   ],
+   "same_as": "goal show"
   },
   "goal note": {
    "line": {
@@ -2248,7 +2339,8 @@
     "这个问题每一步花了多久，完成度怎样？",
     "把这个研究问题的耗时和覆盖情况给我看。",
     "这个问题的时间都花在哪了？"
-   ]
+   ],
+   "same_as": "task show"
   },
   "goal reference": {
    "en": [
@@ -2260,7 +2352,8 @@
     "核对这个问题存档版里的某一条引用。",
     "问题里这一项还和它的来源对得上吗？",
     "问题里这条引用还有效吗？"
-   ]
+   ],
+   "same_as": "goal show"
   },
   "goal revise": {
    "en": [
@@ -2272,7 +2365,8 @@
     "这个问题的计划改一下，理由也记上。",
     "问题的设置改一改；目标要是变了，之前的结果就算事后补的。",
     "研究问题按新的范围改，改的原因写上。"
-   ]
+   ],
+   "step_of": "goal submit"
   },
   "goal schema": {
    "en": [
@@ -2284,7 +2378,8 @@
     "研究问题的设置该怎么写？",
     "给我看看开一个研究问题的空白表格。",
     "写问题计划的模板给我一份。"
-   ]
+   ],
+   "same_as": "schema show"
   },
   "goal show": {
    "line": {
@@ -2389,7 +2484,8 @@
    ],
    "tasks": [
     "see the Alpha study that would follow from a curated Factor study"
-   ]
+   ],
+   "step_of": "study run"
   },
   "history list": {
    "en": [
@@ -2401,7 +2497,8 @@
     "把过去的研究、安装过的结果和审查列给我。",
     "之前跑过什么，一页一页翻给我看。",
     "我们做过的研究和审查都列一下。"
-   ]
+   ],
+   "same_as": "record list"
   },
   "host stop": {
    "en": [
@@ -2425,7 +2522,8 @@
     "最近出了什么问题，做了哪些处理？",
     "把还没解决的事故列出来，未解决的排前面。",
     "监督程序记下的问题都有哪些，怎么处理的？"
-   ]
+   ],
+   "same_as": "task show"
   },
   "incident remediate": {
    "en": [
@@ -2437,7 +2535,8 @@
     "按系统给的办法处理那个事故，取消或重新来。",
     "这个事故就按系统建议的恢复一下。",
     "卡住的那个任务重新排，把事故清掉。"
-   ]
+   ],
+   "same_as": "recovery run"
   },
   "input confirm": {
    "en": [
@@ -2449,7 +2548,8 @@
     "确认这次研究输入的采集，把新版本存下来。",
     "按计划封存新的输入版本，同意。",
     "把输入的新版本锁定吧。"
-   ]
+   ],
+   "step_of": "first-use prepare"
   },
   "input list": {
    "en": [
@@ -2464,7 +2564,8 @@
    ],
    "tasks": [
     "list the research inputs a workspace holds, with their lists and date ranges"
-   ]
+   ],
+   "step_of": "first-use prepare"
   },
   "input plan": {
    "en": [
@@ -2479,7 +2580,8 @@
    ],
    "tasks": [
     "capture the workspace's current data of a list as a new sealed input for studies"
-   ]
+   ],
+   "step_of": "first-use prepare"
   },
   "input show": {
    "en": [
@@ -2491,7 +2593,8 @@
     "输入采集怎么样，出了哪个版本？",
     "最近一次输入采集给我看看，存了什么。",
     "上次采集的结果是什么？"
-   ]
+   ],
+   "same_as": "task show"
   },
   "issue confirm": {
    "line": {
@@ -2574,7 +2677,8 @@
     "这个数据问题选这个办法，会怎样？",
     "数据修正之前，先给我看看影响。",
     "预览一下这个选项，什么都别改。"
-   ]
+   ],
+   "same_as": "issue confirm"
   },
   "issue reopen": {
    "line": {
@@ -2611,7 +2715,16 @@
     "把之前给的数据授权收回。",
     "那个数据问题的许可撤掉。",
     "这次数据改动我批过的，撤销吧。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "data_issue_grant_hash": "blake3:9c02e7d1b6a4",
+     "person_confirmation": {
+      "words": "<their words>",
+      "question": "Shall I take back the permission to decide this data issue?"
+     }
+    }
+   }
   },
   "model activate": {
    "en": [
@@ -2623,7 +2736,8 @@
     "把审过的这个模型打开，用来做研究。",
     "我检查过的模型，现在激活。",
     "在工作区里把这个模型启用。"
-   ]
+   ],
+   "step_of": "model list"
   },
   "model check": {
    "line": {
@@ -2660,7 +2774,8 @@
     "把那个模型从我的列表里去掉。",
     "这个工作区别再用这个模型了。",
     "把模型从启用列表里拿下来。"
-   ]
+   ],
+   "step_of": "model list"
   },
   "model judge": {
    "en": [
@@ -2672,7 +2787,8 @@
     "我的模型打的分，对后面的涨跌有用吗？",
     "拿历史检验一下我的模型文件。",
     "打分排的名次，准不准？"
-   ]
+   ],
+   "same_as": "strategy judge"
   },
   "model list": {
    "line": {
@@ -2736,7 +2852,12 @@
     "在工作区的副本上先试一下这个模型，别动正式的。",
     "拿个安全副本测测模型，确认没改动原来的数据。",
     "先在沙盒里跑一次模型研究。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "model_id": "calm-ranker"
+    }
+   }
   },
   "model scaffold": {
    "en": [
@@ -2748,7 +2869,12 @@
     "按我的描述给我搭一个新的 Alpha 模型框架。",
     "用这份说明生成一个新模型的骨架。",
     "帮我先搭个模型壳子，逻辑我自己补。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "model_declaration_out": "calm-ranker.yaml"
+    }
+   }
   },
   "model show": {
    "line": {
@@ -2793,16 +2919,16 @@
    ],
    "example": {
     "fields": {
-     "network_enabled": true,
-     "person_confirmation": {
-      "words": "<their words>",
-      "question_code": "network.workspace_access"
-     }
+     "network_enabled": true
     }
    },
    "instead": {
     "en": "`network show` to see how it stands.",
     "zh": "查看当前状态，用 `network show`。"
+   },
+   "next": {
+    "en": "Without their yes it is answered with the question to ask them and its id. Ask it, and send the call again with their words, the question's code and its id.",
+    "zh": "没有用户的同意时，回答会给出要问的问题和它的编号。问过用户后，带上用户的原话、问题代码和编号再发一次。"
    }
   },
   "network show": {
@@ -2840,7 +2966,8 @@
    ],
    "tasks": [
     "list every operation and command that exists"
-   ]
+   ],
+   "same_as": "schema show"
   },
   "plugin library": {
    "en": [
@@ -2852,7 +2979,12 @@
     "把我这个数据源要用的库装上。",
     "这个数据源用 OpenBB 要从 PyPI 下载什么，有多大？",
     "把取这家数据商数据的软件包准备好。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "plugin_name": "fed-rates"
+    }
+   }
   },
   "plugin list": {
    "en": [
@@ -2879,7 +3011,13 @@
    ],
    "tasks": [
     "start a plugin of my own: a data source, a factor, a model or a tool"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "plugin_name": "fed-rates",
+     "kind": "data"
+    }
+   }
   },
   "plugin record": {
    "en": [
@@ -2891,7 +3029,12 @@
     "用我新写的数据源真的取一次数据，把回答存下来。",
     "从我写的数据源的真实地址取一份样本。",
     "把这个网站接口给我的数据插件的回答录下来。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "plugin_name": "fed-rates"
+    }
+   }
   },
   "plugin run": {
    "en": [
@@ -2915,7 +3058,12 @@
     "拿样本数据测一下我的插件，有问题说出来。",
     "我的因子插件能正常跑吗？检查一下。",
     "用样本数据验证一下插件的代码。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "plugin_name": "fed-rates"
+    }
+   }
   },
   "portfolio risk": {
    "line": {
@@ -3006,7 +3154,8 @@
     "给已装的包排个组合更新计划，先不拟合。",
     "组合更新要做什么？先排个计划。",
     "把这个组合已观察到的交易日的更新排出来。"
-   ]
+   ],
+   "step_of": "research-update run"
   },
   "portfolio-update run": {
    "en": [
@@ -3018,7 +3167,8 @@
     "把排好的组合更新现在跑起来。",
     "组合更新开始，已经做过的就直接用。",
     "用我排的计划更新组合。"
-   ]
+   ],
+   "step_of": "research-update run"
   },
   "portfolio-update show": {
    "en": [
@@ -3030,7 +3180,8 @@
     "组合更新怎么样，出了什么组合？",
     "这个策略最近一次组合更新给我看看。",
     "上次组合更新发布了什么？"
-   ]
+   ],
+   "step_of": "research-update run"
   },
   "preparation confirm": {
    "en": [
@@ -3045,7 +3196,8 @@
    ],
    "tasks": [
     "start the download and preparation that was planned, with the person's yes"
-   ]
+   ],
+   "step_of": "first-use prepare"
   },
   "preparation plan": {
    "en": [
@@ -3061,7 +3213,8 @@
    "tasks": [
     "plan which list, dates and data a workspace gets before it downloads them",
     "bring another index list into this workspace"
-   ]
+   ],
+   "step_of": "first-use prepare"
   },
   "preparation preview": {
    "en": [
@@ -3073,7 +3226,8 @@
     "准备进行到哪了，股票范围是什么样？",
     "准备还在跑的时候，先给我看看初步的市场情况。",
     "准备工作目前加载了哪些？"
-   ]
+   ],
+   "step_of": "first-use prepare"
   },
   "preparation show": {
    "en": [
@@ -3085,7 +3239,8 @@
     "最近一次准备怎么样，做出了什么？",
     "准备的过程和已完成的输入给我看看。",
     "准备工作发布了哪些东西？"
-   ]
+   ],
+   "same_as": "task show"
   },
   "problem report": {
    "line": {
@@ -3253,7 +3408,8 @@
     "还有哪些没做完的任务，能接着跑吗？",
     "卡住的任务都列出来，能怎么恢复。",
     "还没结束的任务有哪些，现在是什么状态？"
-   ]
+   ],
+   "same_as": "task list"
   },
   "recovery run": {
    "line": {
@@ -3324,7 +3480,8 @@
    ],
    "tasks": [
     "read what a goal's research tried, in order, and what it taught"
-   ]
+   ],
+   "same_as": "experience research"
   },
   "release freeze": {
    "en": [
@@ -3336,7 +3493,8 @@
     "把这个保存的结果冻结，作为待发布的版本。",
     "这份开发结果锁定，准备定稿。",
     "把这个结果定为发布候选。"
-   ]
+   ],
+   "step_of": "strategy deploy"
   },
   "release show": {
    "en": [
@@ -3348,7 +3506,8 @@
     "发布候选现在什么状态，下一步能做什么？",
     "候选版本进展到哪了，下一步允许做什么？",
     "发布候选准备好了吗？接下来能干嘛？"
-   ]
+   ],
+   "step_of": "strategy deploy"
   },
   "request": {
    "en": [
@@ -3375,7 +3534,8 @@
    ],
    "tasks": [
     "plan the new positions of a strategy after the latest close"
-   ]
+   ],
+   "step_of": "research-update run"
   },
   "research-update run": {
    "line": {
@@ -3443,7 +3603,8 @@
     "把这两个保存的结果比一下，看哪里不一样。",
     "这两个策略的结果怎么比？不用选赢家，只看差别。",
     "两个结果并排放，差距给我看。"
-   ]
+   ],
+   "same_as": "study compare"
   },
   "result export": {
    "en": [
@@ -3455,7 +3616,8 @@
     "这个保存的结果的导出清单给我。",
     "这个结果带哪些文件？只列清单，不重算。",
     "这个结果的清单看一下。"
-   ]
+   ],
+   "same_as": "book export"
   },
   "result list": {
    "en": [
@@ -3467,7 +3629,8 @@
     "把保存的结果列给我，带上细节。",
     "那次运行的结果列一下，报告先别打开。",
     "我存了哪些结果？"
-   ]
+   ],
+   "same_as": "record list"
   },
   "result show": {
    "en": [
@@ -3479,7 +3642,8 @@
     "把那个保存的回测报告给我打开。",
     "这个结果的时间区间、持仓和指标给我看。",
     "报告给我看看，别重新跑。"
-   ]
+   ],
+   "same_as": "record show"
   },
   "review continue": {
    "line": {
@@ -3519,7 +3683,8 @@
     "把这个组合的完整审查材料给我看看。",
     "风控的审查文件拿给我看。",
     "这份组合的审查资料，整套给我。"
-   ]
+   ],
+   "same_as": "bundle prepare"
   },
   "review finding": {
    "en": [
@@ -3531,7 +3696,8 @@
     "风控审查里有哪条发现？拿来给我讲讲依据。",
     "把审查里的某一条结论和它的出处给我。",
     "说一条风险发现，附上证据出处。"
-   ]
+   ],
+   "same_as": "evidence show"
   },
   "review request": {
    "en": [
@@ -3555,7 +3721,8 @@
     "风控的回复交上去，接受的风险记到档案里。",
     "把复核意见提交，认可的风险入账。",
     "审查的答复提交上去，接受的风险公布出来。"
-   ]
+   ],
+   "same_as": "bundle submit"
   },
   "risk-link add": {
    "en": [
@@ -3567,7 +3734,8 @@
     "把这份完成的风险报告作为证据挂到组合上，权重不动。",
     "把风险研究连到这个组合上，别改权重。",
     "这份风险报告加到这个组合里。"
-   ]
+   ],
+   "step_of": "strategy deploy"
   },
   "risk-link export": {
    "en": [
@@ -3579,7 +3747,8 @@
     "把和这个组合挂着的风险报告导出成 HTML。",
     "把挂接的风险报告做成网页给我，带上校验码。",
     "这个组合的风险报告存成 HTML 文件。"
-   ]
+   ],
+   "same_as": "book export"
   },
   "risk-link list": {
    "en": [
@@ -3591,7 +3760,8 @@
     "这个组合挂了哪些风险报告？",
     "列出这个组合的风险报告，每份怎么导出。",
     "这个组合有哪些风险报告？"
-   ]
+   ],
+   "step_of": "strategy deploy"
   },
   "road cancel": {
    "en": [
@@ -3603,7 +3773,8 @@
     "把整条流程取消，正在跑的那一步安全停下。",
     "这个多步流程现在停掉，做完的留着。",
     "取消这条路线，已完成的步骤保留。"
-   ]
+   ],
+   "step_of": "first-use prepare"
   },
   "road propose": {
    "en": [
@@ -3615,7 +3786,8 @@
     "这些输入对应的流程步骤给我看看。",
     "这些输入适合哪条流程，已经批准了吗？",
     "这些简报提到的那条流程，还有什么等我的？"
-   ]
+   ],
+   "step_of": "first-use prepare"
   },
   "road run": {
    "en": [
@@ -3630,7 +3802,8 @@
    ],
    "tasks": [
     "walk a planned series of steps to its next decision, such as a first use or a review of positions"
-   ]
+   ],
+   "step_of": "first-use prepare"
   },
   "schema show": {
    "line": {
@@ -3669,7 +3842,8 @@
     "规划一下这个包的模型在那个交易日怎么打分。",
     "模型打分的计划怎么排？先别打分。",
     "这个包的打分先排个计划，不急着算。"
-   ]
+   ],
+   "step_of": "research-update run"
   },
   "score run": {
    "en": [
@@ -3681,7 +3855,8 @@
     "现在给模型打分，已经发布过的分数就直接用。",
     "把我排的打分跑一下。",
     "开始给这个包的模型打分。"
-   ]
+   ],
+   "step_of": "research-update run"
   },
   "score show": {
    "en": [
@@ -3693,7 +3868,8 @@
     "这个策略最近的分数是多少？",
     "打分结果怎么样，发布了什么？",
     "那次运行的分数快照给我看看。"
-   ]
+   ],
+   "step_of": "research-update run"
   },
   "script run": {
    "line": {
@@ -3762,7 +3938,8 @@
    ],
    "tasks": [
     "attach this agent session to a workspace, so its later calls go there"
-   ]
+   ],
+   "step_of": "first-use prepare"
   },
   "session exporters": {
    "en": [
@@ -3786,7 +3963,8 @@
     "把这个对话和项目断开，研究内容不动。",
     "解除这个项目和对话的绑定。",
     "这次对话不用绑在项目上了，数据都保留。"
-   ]
+   ],
+   "step_of": "first-use prepare"
   },
   "session usage": {
    "en": [
@@ -3810,7 +3988,12 @@
     "把我那个数据源取来的数据全删掉。",
     "忘掉 rates 这个数据源，备份里的也删。",
     "彻底删除我自己的数据源取过的所有数据。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "source_name": "fed-rates"
+    }
+   }
   },
   "storage cap": {
    "en": [
@@ -3834,7 +4017,16 @@
     "行，按计划把空间清出来吧。",
     "把刚才说好的清理现在执行。",
     "确认清理，删掉列出的那些数据。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "storage_plan_hash": "blake3:4109b7592132",
+     "person_confirmation": {
+      "words": "<their words>",
+      "question": "Shall I delete what this plan names?"
+     }
+    }
+   }
   },
   "storage pin": {
    "en": [
@@ -3894,7 +4086,12 @@
     "把这个工作区的存储上限改成固定大小。",
     "让工作区自己决定占用多少空间。",
     "调一下这个工作区能占的硬盘容量。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "storage_cap_bytes": "50000000000"
+    }
+   }
   },
   "storage show": {
    "en": [
@@ -3921,7 +4118,8 @@
    ],
    "tasks": [
     "turn an installed strategy on, so it runs forward by itself every day"
-   ]
+   ],
+   "same_as": "strategy deploy"
   },
   "strategy build": {
    "en": [
@@ -3936,7 +4134,8 @@
    ],
    "tasks": [
     "prepare an installed strategy's inputs, features and models for this workspace"
-   ]
+   ],
+   "step_of": "strategy deploy"
   },
   "strategy check": {
    "line": {
@@ -4002,7 +4201,8 @@
     "这个策略准备时有哪些设置可以调？",
     "准备策略之前，给我看看有哪些选项。",
     "哪些做完的研究能做成策略？"
-   ]
+   ],
+   "step_of": "strategy deploy"
   },
   "strategy days": {
    "line": {
@@ -4099,7 +4299,8 @@
     "把准备好的策略装进这个工作区，当研究用。",
     "把做好的策略加到这里，马上能用。",
     "把我准备好的策略放进研究清单。"
-   ]
+   ],
+   "step_of": "strategy deploy"
   },
   "strategy judge": {
    "line": {
@@ -4251,7 +4452,8 @@
     "先规划怎么准备这个策略，别真跑。",
     "做这个策略要怎么准备？先列个计划看看。",
     "把策略的准备步骤排出来，先不要开跑。"
-   ]
+   ],
+   "step_of": "strategy deploy"
   },
   "strategy reproduce": {
    "line": {
@@ -4284,7 +4486,8 @@
     "就按计划把策略的输入准备起来。",
     "开始跑我刚定的策略准备。",
     "用我选的测试，现在把策略准备上。"
-   ]
+   ],
+   "step_of": "strategy deploy"
   },
   "strategy set-limit": {
    "line": {
@@ -4308,8 +4511,7 @@
    ],
    "example": {
     "fields": {
-     "largest_name": 0.05,
-     "largest_sector": 0.3
+     "largest_name": 0.05
     }
    },
    "instead": {
@@ -4327,7 +4529,8 @@
     "策略准备到哪一步了，还缺什么？",
     "给我看看策略目前已经准备好了什么。",
     "这个策略要能跑起来，还差哪些输入？"
-   ]
+   ],
+   "step_of": "strategy deploy"
   },
   "strategy watch": {
    "line": {
@@ -4384,7 +4587,8 @@
     "这个策略的组合有哪些可调的设置，上限多少？",
     "给我看看组合里能改的选项。",
     "组合能调哪些参数，各有什么限制？"
-   ]
+   ],
+   "step_of": "strategy deploy"
   },
   "strategy-book preview": {
    "en": [
@@ -4396,7 +4600,8 @@
     "先看看用这些设置，组合会变成什么样，不跑。",
     "组合按现在的设置预览一下。",
     "不跑任何东西，先给我看看组合大概的样子。"
-   ]
+   ],
+   "step_of": "strategy deploy"
   },
   "strategy-book review": {
    "en": [
@@ -4411,7 +4616,14 @@
    ],
    "tasks": [
     "review an update's published positions with the Evidence Analysts and the CRO, by its update id or publication hash"
-   ]
+   ],
+   "step_of": "review continue",
+   "example": {
+    "fields": {
+     "strategy_package_id": "strongest-twenty-f7f044115561",
+     "bundle_root": "output/review"
+    }
+   }
   },
   "strategy-book run": {
    "en": [
@@ -4426,7 +4638,8 @@
    ],
    "tasks": [
     "compute an installed strategy's whole book over history"
-   ]
+   ],
+   "step_of": "strategy deploy"
   },
   "study compare": {
    "line": {
@@ -4464,7 +4677,8 @@
     "接着做那个研究：草拟、规划、再跑下一版。",
     "把保存的研究接着往下做一步。",
     "研究接着做，下一版直接跑。"
-   ]
+   ],
+   "step_of": "study run"
   },
   "study controls": {
    "en": [
@@ -4479,7 +4693,8 @@
    ],
    "tasks": [
     "which factors, models, periods and settings can a Factor, Alpha or Portfolio study have, before it is declared"
-   ]
+   ],
+   "step_of": "study run"
   },
   "study draft": {
    "en": [
@@ -4491,7 +4706,8 @@
     "把做完的那个研究的设置拿来，我改一改。",
     "用这个研究的设置另起一个，输入可以换。",
     "旧研究的设置拿来，我自己改。"
-   ]
+   ],
+   "step_of": "study run"
   },
   "study export": {
    "en": [
@@ -4503,7 +4719,8 @@
     "把这个核对过的研究导出成文件，带上校验码。",
     "研究存成 JSON、YAML 和网页给我。",
     "研究的文件拿来给我，我要分享。"
-   ]
+   ],
+   "same_as": "book export"
   },
   "study list": {
    "line": {
@@ -4540,7 +4757,8 @@
    ],
    "tasks": [
     "declare a Factor or Alpha study from a document, with its input, factors, periods and out-of-sample split, and check it before it runs"
-   ]
+   ],
+   "step_of": "study run"
   },
   "study promote": {
    "en": [
@@ -4552,7 +4770,8 @@
     "把探索过的研究放到全部股票上跑一遍。",
     "测过的研究拿到全部股票上去跑。",
     "这个研究推到整个股票范围去做。"
-   ]
+   ],
+   "step_of": "study run"
   },
   "study run": {
    "line": {
@@ -4624,7 +4843,8 @@
    ],
    "tasks": [
     "the main numbers of a finished Alpha study"
-   ]
+   ],
+   "same_as": "study show"
   },
   "study verify": {
    "en": [
@@ -4636,7 +4856,12 @@
     "看看保存的研究和装的代码还对得上吗。",
     "这份研究和现在装的东西还一致吗？别重算。",
     "研究的证据还能对得上吗，核实一下。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "task_id": "01a2bfb2-020"
+    }
+   }
   },
   "study verify-all": {
    "en": [
@@ -4744,7 +4969,8 @@
     "给这个组件在这份输入上规划模型输入，先不拟合。",
     "这个模型要什么训练输入？只排计划。",
     "这个组件的训练输入计划先排出来。"
-   ]
+   ],
+   "step_of": "study run"
   },
   "training run": {
    "en": [
@@ -4756,7 +4982,8 @@
     "把计划好的模型输入现在准备好。",
     "开始准备我排好的训练输入。",
     "按计划做模型输入，做过的直接用。"
-   ]
+   ],
+   "step_of": "study run"
   },
   "training show": {
    "en": [
@@ -4768,7 +4995,8 @@
     "模型输入准备得怎么样，用了哪些来源？",
     "我准备的训练输入和覆盖情况给我看看。",
     "训练准备出来的输入是什么？"
-   ]
+   ],
+   "step_of": "study run"
   },
   "trial list": {
    "en": [
@@ -4780,7 +5008,8 @@
     "因子试验都列出来，各自到哪一步了。",
     "我的因子试验和当前步骤列一下。",
     "哪些试验在跑，跑到哪一步？"
-   ]
+   ],
+   "step_of": "feature list"
   },
   "trial run": {
    "en": [
@@ -4792,7 +5021,8 @@
     "这个因子的试验开始，或者接着做。",
     "把计划好的因子建出来，筛一遍，已完成的研究重跑。",
     "因子试验从头跑一遍。"
-   ]
+   ],
+   "step_of": "feature list"
   },
   "trial show": {
    "en": [
@@ -4804,7 +5034,8 @@
     "这个因子试验的步骤给我看看，做完了有对比。",
     "试验进行到哪了，发现了什么？",
     "那个因子试验现在什么情况？"
-   ]
+   ],
+   "step_of": "feature list"
   },
   "tryout run": {
    "line": {
@@ -4844,7 +5075,12 @@
     "升级概览里的改动我看过了，记一下。",
     "我刚看过的已装升级项，确认一下。",
     "升级概览我已经看过，记下来。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "upgrade_set_hash": "blake3:4109b7592132"
+    }
+   }
   },
   "upgrade show": {
    "en": [
@@ -4871,7 +5107,16 @@
    ],
    "tasks": [
     "let the Host read this session's token usage, so a specialist's answer can be accepted"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "usage_reading_enabled": true,
+     "person_confirmation": {
+      "words": "<their words>",
+      "question": "May AlphaLattice read how much this app's own session used?"
+     }
+    }
+   }
   },
   "usage-reading show": {
    "en": [
@@ -5393,7 +5638,7 @@
     "What is the license?",
     "Can I sell something built on it?"
    ],
-   "guide/handbook/research-flows#change-what-your-agents-are-told": [
+   "guide/handbook/research-flows#can-i-change-what-an-agent-is-told": [
     "Can I change the prompts?",
     "How do I change what a specialist is told?",
     "Does an upgrade overwrite my instructions?"
@@ -5749,7 +5994,7 @@
     "公司可以商用吗？",
     "可以拿它做产品出售吗？"
    ],
-   "guide/handbook/research-flows#change-what-your-agents-are-told": [
+   "guide/handbook/research-flows#can-i-change-what-an-agent-is-told": [
     "提示词可以改吗？",
     "怎么修改专员的指令？",
     "升级会覆盖我改过的指令吗？"

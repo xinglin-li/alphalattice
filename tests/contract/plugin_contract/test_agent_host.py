@@ -102,6 +102,9 @@ def test_an_app_is_added_by_the_one_file_its_page_shows(
     page = PAGE.read_text(encoding="utf-8")
     least = page.split("```json\n")[1].split("```")[0]
     declared = json.loads(least)
+    chinese = PAGE.parents[1] / "site/prose/zh/guide/handbook/agent-apps.md"
+    example = chinese.read_text(encoding="utf-8").split("```json\n")[1].split("```")[0]
+    assert app_file_problems("my-agent", example.encode(), ()) == []
     other_fields = HostProfile.model_fields.keys() - declared.keys()
     assert {name for name in other_fields if f"`{name}`" not in page} == {"schema_version"}
     assert HostProfile.model_validate(declared).behavior == AGENT_HOSTS["agent"].behavior
@@ -135,6 +138,11 @@ def test_an_app_is_added_by_the_one_file_its_page_shows(
     monkeypatch.setattr(native_setup, "AGENT_APPS", apps)
     monkeypatch.setattr(native_setup, "INSTALLED", True)
     monkeypatch.setattr(native_setup, "ROOT", project)
+    legacy = declared.copy()
+    del legacy["first_request"]
+    (apps / "my-agent.json").write_text(json.dumps(legacy), encoding="utf-8")
+    profile = HostProfile.model_validate(legacy)
+    assert profile.first_request.guidance == profile.first_request.tools == "unmeasured"
     monkeypatch.setattr(native_setup.sys, "argv", ["native", "configure", "--host", "my-agent"])
     with native_host_scope(
         lambda name: profile if name == "my-agent" else agent_host_profile(name)

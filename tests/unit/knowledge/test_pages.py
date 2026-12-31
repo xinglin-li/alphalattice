@@ -131,9 +131,9 @@ def test_a_section_is_opened_by_its_address(sentence: str, place: str | None) ->
 
 @pytest.mark.proves("knowledge.a_page_is_told_in_its_own_words")
 def test_an_agents_page_is_opened_by_its_short_name() -> None:
-    """It stands on no map of the site, and is told whole with the files it names."""
+    """It stands on no map of the site, and is told whole with the command it names."""
     name = "agents/open-the-workspace#start-the-host-and-keep-it"
     assert pages.named(f"what does {name} say?") == name
     whole = pages.told(name, opened=True)[0]
     assert (whole["address"], whole["section"]) == (name, "Start the Host and keep it")
-    assert "`references/operating.md`" in whole["says"] and "rest_by_search" not in whole
+    assert "`host stop`" in whole["says"] and "rest_by_search" not in whole

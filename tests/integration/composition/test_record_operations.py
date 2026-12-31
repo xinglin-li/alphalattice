@@ -822,7 +822,7 @@ def test_a_loose_file_says_that_its_list_cannot_tell_in_the_reports_words_from_o
     monkeypatch.setitem(globals(), "FILE_ENTRY", replace(FILE_ENTRY, idea=asked))
     trial = bench.file("own", None, 0.3, digest, ranked if kind == "model" else None)
     session = bench.host.workspace_session
-    monkeypatch.setattr(judging, "sessions_held", lambda _folder: (NOW.date(), NOW.date()))
+    monkeypatch.setattr(judging, "sessions_held", _sessions_held)
     judge = SimpleNamespace(session=session)
     bench.host.judge_task.answer = partial(judging.StrategyJudgeCommand.answer, judge)
     opened = openings(monkeypatch)
@@ -847,6 +847,11 @@ def test_a_loose_file_says_that_its_list_cannot_tell_in_the_reports_words_from_o
         assert "年化超额收益" in found["conclusion"]
         assert any("最大回撤" in one for one in found["found"])
         assert not any("At its deepest" in one for one in found["found"])
+
+
+def _sessions_held(_folder: Path, **_named: Any) -> tuple[date, date]:
+    """Hold the judged scorecards to one session for either market."""
+    return NOW.date(), NOW.date()
 
 
 @contextmanager
@@ -887,7 +892,7 @@ def test_a_request_opens_its_scorecard_once_and_a_removed_one_is_not_answered_fr
     trial, second = (
         bench.file(name, None, 0.3, card) for name, card in (("mine", mine), ("other", other))
     )
-    monkeypatch.setattr(judging, "sessions_held", lambda _folder: (NOW.date(), NOW.date()))
+    monkeypatch.setattr(judging, "sessions_held", _sessions_held)
     judge = SimpleNamespace(session=bench.host.workspace_session)
     whole = partial(judging.StrategyJudgeCommand.answer, judge)
     between: list[Any] = []

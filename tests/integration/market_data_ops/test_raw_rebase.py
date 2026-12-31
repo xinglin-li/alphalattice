@@ -492,7 +492,7 @@ def test_a_splits_moved_cells_are_owed_across_a_crash_until_the_panel_holds_them
             name, space.provider.name, as_of, start, fixture.SESSIONS[299],
             2 / 3, 1.5, 0.0, at.replace(tzinfo=None),
         ) for name in listings]  # fmt: skip
-        record(db, rebases, "fixture")
+        record(db, store.path, rebases, "fixture")
     registry = registry_of(store.path)
     arguments = dict(
         market_profile_id=manifest.profile.market_profile_id, target_market_session=as_of,

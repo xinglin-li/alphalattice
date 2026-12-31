@@ -1,20 +1,26 @@
 # 核对结果所用的日期
 
-可通过结果的日期核对持仓对应的交易日、数据起点及研究当时可知的信息。具体口径以完整答复为准。
+可通过结果的日期核对持仓对应的交易日、数据起点及研究当时可知的信息。具体口径以完整回答为准。
 
-## 持仓对应哪个交易日？ {#positions-date-and-formation}
+<a id="positions-date-and-formation"></a>
+
+## 持仓对应哪个交易日？ {#which-day-are-the-positions-for}
 
 更新所指定的日期是持仓拟生效的交易日。数值输入截至交易所前一个交易日收盘。如持仓拟于周一生效，且上周五正常交易，数值输入即截至上周五收盘。
 
 复核材料会另行说明证据的可用时间。更新方式见[每日更新](https://alphalattice.dev/docs/zh/positions/daily-update/)。
 
-## 公司名单可以追溯到何时？ {#membership-and-evaluation}
+<a id="membership-and-evaluation"></a>
+
+## 公司名单可以追溯到何时？ {#how-far-back-does-the-company-list-go}
 
 首个合格数据集结束日之前，研究可能以初始名单近似代表更早的成员构成。此后的名单按已记录的新增和退出调整。如初始名单仅包含当时仍上市的公司，更早的历史将存在幸存者偏差。
 
 请同时核对评估区间及最早使用的数据日期。即使评估日期较晚，输入也可能涉及采用近似名单的时期。
 
-## 行业归属和价格采用什么口径？ {#sector-and-price-history}
+<a id="sector-and-price-history"></a>
+
+## 行业归属和价格采用什么口径？ {#what-sector-and-price-history-did-the-study-use}
 
 研究可能在整个区间使用一套行业归属，也可能自记录的生效日纳入行业变更。两种情况下，较早的行业归属都可能是近似值。
 

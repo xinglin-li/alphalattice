@@ -663,7 +663,7 @@ def _stage_status_reads(
         # This named fallback acquires a source for a caller outside the request scope.
         fallback = (
             "if held is None:\n"
-            "    return workspace_input_status(self.session.workspace).source_identity"
+            "    return workspace_input_status(self.session.workspace, of=of).source_identity"
         )
         for statement in node.body:
             if isinstance(statement, ast.If) and ast.unparse(statement) == fallback:

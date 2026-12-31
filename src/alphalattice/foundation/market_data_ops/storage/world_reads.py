@@ -24,13 +24,16 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Final
 
+import numpy as np
 import pyarrow as pa
+from numpy.typing import NDArray
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.database import (
     ASKED_NAMES_DATABASE_FILENAME,
@@ -48,9 +51,11 @@ from alphalattice.foundation.data_layer.history_runtime import (
 from alphalattice.foundation.data_layer.input_decisions import InputDecisions
 from alphalattice.foundation.data_layer.panels import Panels
 from alphalattice.foundation.data_layer.root import WorldCatalog, data_root, world_table_ids
+from alphalattice.foundation.data_layer.store import newest
 from alphalattice.foundation.market_data_ops.storage.list_work import ListWork
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import blake3_from_filename
+from alphalattice.markets import Market
 
 from . import corrections, market_snapshots, world
 from .listing_ids import world_listing
@@ -81,6 +86,29 @@ provider, and the stage applies and reads on its own thread."""
 _served: set[tuple[str, history.Place]] = set()
 """The (catalog, resolved database's place) pairs world serves (`_serves`): a publish is never
 undone, so a pair once found stays."""
+
+
+def settlement_days(of: Market, first: date, last: date) -> NDArray[np.datetime64]:
+    """Read recorded clearing days, including published sessions beyond the market's bars."""
+    with session() as cursor:
+        if cursor is None:
+            raise DataError(
+                f"No recorded {of.id} settlement calendar covers {first} through {last}.",
+                code="data.snapshot_incomplete",
+            )
+        rows = cursor.sql(
+            f"SELECT s.session_date, s.half_day FROM {newest('session')} s"
+            f" JOIN {newest('market')} m USING (market_id)"
+            " WHERE m.mic = ? AND NOT s.retracted AND NOT m.retracted"
+            " AND s.session_date BETWEEN ? AND ? ORDER BY s.session_date",
+            params=(of.id, first, last + world.CALENDAR_REACH),
+        ).to_arrow_table()
+    days = rows["session_date"].to_numpy(zero_copy_only=False).astype("datetime64[D]", copy=False)
+    half = rows["half_day"].to_numpy(zero_copy_only=False)
+    clears = np.logical_not(half)
+    for at in np.flatnonzero(half):
+        clears[at] = bool(of.rule("half_day_settlement", days[at].item()))
+    return days[clears]
 
 
 def cutoff(at: datetime) -> int:

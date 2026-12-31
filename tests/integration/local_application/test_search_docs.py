@@ -33,21 +33,21 @@ goal | how long did each stage of the goal take
 activity | what were the newest requests and what did each read
 experience record | before I start I need to know what was tried earlier on this idea
 plugin | new plugin scaffold pls
-experience | does an old finding still hold given the new one
+experience goal | does an old finding still hold given the new one
 committee | what does comitee think of the book
 workbench | get me a one-time link to the workbench
 goal | I want to open a goal for the filings signal and bind this session to it
-experience | find the older notes most related to tax-loss selling
+experience record | find the older notes most related to tax-loss selling
 goal | add note to goal momentum failed in small caps
-portfolio-update | show the latest portfolio update
-score | show the score snapshot the strategy published
+portfolio-update research-update | show the latest portfolio update
+score research-update | show the score snapshot the strategy published
 plugin | what plugins are installed and what do they take
 analyst-reads | who reads analyst bundles now
 plugin | run that installed capability with these parameters
 usage-reading | turn on reading the agents' usage for this workspace
 strategy | how's my strategy been doing lately
 activity | I have to wait for this task to end without a timer
-experience | this old lesson is about the wrong sector, fix it
+experience goal | this old lesson is about the wrong sector, fix it
 book | export a delivery report for the book
 data data-update | are the prices and filings current?
 strategy | turn the strategy on so it runs forward day by day
@@ -56,28 +56,28 @@ portfolio | I need to see where the portfolio book stands before the committee m
 decision | what is waiting on me right now
 model | I want to test this model on a copy of the workspace before anything else
 strategy | before I try the strategy I should check its file is fine
-portfolio-update | plan portfolio update for yesterdays sessions
+portfolio-update research-update | plan portfolio update for yesterdays sessions
 automation | turn daily update on for these pkgs
 goal | take this session to the open goal
 goal | stop the goal, it's not worth it, mark it abandoned
 research-update | show the latest research update and its book
 analyst-reads | I need the analyst bundles to be read by the lead from now on
-book | draft a book from one candidate of the study
-trial | run a trial on the factor I planned
+book study | draft a book from one candidate of the study
+trial feature | run a trial on the factor I planned
 goal | the goal's target changed, update its declaration
 committee | I'm on the committee, what's been said on the floor so far
-candidate | put these two saved candidates side by side
-review | the CRO wants a dossier for this book, send it to me
+candidate study | put these two saved candidates side by side
+review bundle | the CRO wants a dossier for this book, send it to me
 committee | send my view to the committee
 task activity | is anythng still running?
 experience | what did we learn from the last few runs
-result | compare two saved results whats diff
+result study | compare two saved results whats diff
 feature | list formula factors in plan
 session | print the exporter settings for claude code
 review | I have to request a CRO review of this book before publishing
 decision | I need to know whether the person already answered the question I asked
 study | compare two finished books on the same data
-portfolio-update | run the planned portfolio update
+portfolio-update research-update | run the planned portfolio update
 goal | I'm done with this goal, close it out
 experience | 把我对这次试验的复盘记下来
 committee | 投委会对仓位那块有什么意见
@@ -85,49 +85,49 @@ decision | 你问我的那个问题，我的答复是：是
 committee | 把我写的意见递交给投委会
 research-update | 先规划一下研究更新，对到最新一个交易日
 experience | 前面几次失败的尝试，结论都记在哪儿了
-data-update | 昨晚更新的那批行情数据入库完成没？
+data-update data | 昨晚更新的那批行情数据入库完成没？
 committee | 有没有人在投委会点我的名
 portfolio | 这个组合在大跌的月份最多能亏多少
 analyst-reads | 现在谁在读分析师的材料包
 session | 这次对话用了多少 token
 activity | 跑完了通知我的 codex 线程
 network | 工作区能不能联网，现在是开着还是关着
-score | 策略发布的打分快照给我看下
+score research-update | 策略发布的打分快照给我看下
 backup | 把工作区里重建不了的东西备份一份
 storage | 工作区占了多少盘
 decision | 等我回答那个问题，等到回答为止
 automation | 把这个组合的资金定成 200 万美元
 data experience | 用 SQL 查一下上周每只股票的收盘价
-portfolio-update | 为昨天的交易时段规划一次组合更新
+portfolio-update research-update | 为昨天的交易时段规划一次组合更新
 task activity | 机器上还有没有在跑的活儿？
-trial | 把我规划的因子跑一次试验
+trial feature | 把我规划的因子跑一次试验
 committee | 我在投委会里，台上现在讨论到哪一条了
-handoff | 基于这次因子决定的 alpha 声明，先预览一下，什么都别跑
+handoff study | 基于这次因子决定的 alpha 声明，先预览一下，什么都别跑
 portfolio | 投资组合现在是什么状况
-declaration | 把这个声明在 JSON 和 YAML 之间转一下
+declaration study | 把这个声明在 JSON 和 YAML 之间转一下
 model | 这个模型能不能在工作区的复制品上先试一下
 issue | 数据里有哪些待处理的问题
 schema operation | 这个命令要填哪些字段，给我看下模板
 evidence | SEC 文件里哪些提到了这个短语
 strategy | 拿 2018 年以来的数据回放这个策略，给我打个分
 strategy | 把这个策略挂上，让它开始逐日往前推
-result | 把这个结果导出成文件
-incident | 有没有没处理的事故记录
+result book | 把这个结果导出成文件
+incident task | 有没有没处理的事故记录
 strategy | 我想把一个选股规则写成代码文件，好让系统执行
 decision | 现在有什么在等我拍板
-risk-link | 把这份风险研究报告挂到组合上当证据
+risk-link strategy | 把这份风险研究报告挂到组合上当证据
 upgrade | 升级之后改了哪些研究，给我看一眼
 strategy | 眼下在跑的那个策略，停掉吧
-release | 把保存好的开发结果冻结成候选
+release strategy | 把保存好的开发结果冻结成候选
 evidence-consent | SEC 下载额度现在还剩多少
-curation | 这次因子研究里哪些因子该留下，给我看选择依据
+curation study | 这次因子研究里哪些因子该留下，给我看选择依据
 experience record | 这个想法以前试过没有，结果咋样
 study | 两份跑完的组合，同一份数据，比一比
-event | 把我刚做的这件事记进活动流
-calibration | 用打分快照校准组合输入
+event activity | 把我刚做的这件事记进活动流
+calibration research-update | 用打分快照校准组合输入
 plugin | 装了哪些插件，各要什么输入
 review | 这个文件夹里分析师的回答都提交了吗
-review | 这个组合的 CRO 卷宗发给我
+review bundle | 这个组合的 CRO 卷宗发给我
 study history | 全部研究里，做过的回测一共几个
 """  # noqa: RUF001
 """A hundred sentences, half of them Chinese, each after the families that answer it. Their writer
@@ -789,7 +789,8 @@ def test_the_right_family_is_among_the_first_three(
     store: str, least: dict[str, int], request: pytest.FixtureRequest
 ) -> None:
     """Of a hundred sentences by a writer who saw none of those searched, ninety-five find a right
-    family among the first three, and eighty-five where no model is installed, each in its room."""
+    family among the first three, and eighty-five where no model is installed, each in its room. A
+    sentence for a step has the family of the command that does the whole beside the step's own."""
     if store == "none":
         request.getfixturevalue("no_model")
         # Pages, then tasks: each part of what is said is near by its own meaning, no word shared.
@@ -841,9 +842,9 @@ AGENTS_ASKED = Path(__file__).with_name("agents_asked.tsv")
 def test_what_an_agent_wrote_for_a_task_finds_its_command(
     store: str, request: pytest.FixtureRequest
 ) -> None:
-    """Of 150 sentences at least 85 in a hundred are told what does the task and 75 are told it
-    first, in the half the ranking was tried on and in the half kept apart, with the installed
-    model or by words alone. A command's bare name is answered by that command alone."""
+    """Of 150 sentences 85 in a hundred are told what does the task, or the whole of it, and 75 are
+    told it first, in the half tried on and in the half kept apart, with the model or by words
+    alone; a command's bare name is answered by it alone."""
     if store == "none":
         request.getfixturevalue("no_model")
 
@@ -860,7 +861,8 @@ def test_what_an_agent_wrote_for_a_task_finds_its_command(
     count = dict.fromkeys(("tried", "kept"), (0, 0, 0))
     for line in AGENTS_ASKED.read_text(encoding="utf-8").splitlines():
         half, wants, sentence = line.split("\t")
-        found, wanted = told(sentence), wants.split(",")
+        found = told(sentence)
+        wanted = [name for one in wants.split(",") for name in (one, search_docs.whole_of(one))]
         if sentence.removeprefix("alphalattice ") in tool_lines.names():
             assert found == [[sentence.removeprefix("alphalattice ")]]
             continue

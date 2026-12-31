@@ -407,7 +407,9 @@ class HostProfile(DomainModel):
     session_variable: VariableName
     follow: Annotated[str, Field(min_length=1, max_length=600)]
     configuration: RelativePath
-    first_request: FirstRequest
+    first_request: FirstRequest = Field(
+        default_factory=lambda: FirstRequest(guidance="unmeasured", tools="unmeasured")
+    )
     start_member: Annotated[ShortString, AfterValidator(_names_the_role)] | None = None
     serve: Annotated[str, Field(min_length=1, max_length=600)] | None = None
     shell: Literal["posix", "powershell"] = "posix"
@@ -421,6 +423,7 @@ class HostProfile(DomainModel):
     role_model: ShortString | None = "model"
     role_effort: ShortString | None = "effort"
     server: AppServer | None = None
+    patch: Literal["cordis"] | None = None
 
     home_variable: VariableName | None = None
     default_home: RelativePath | None = None
@@ -574,7 +577,9 @@ class HostProfile(DomainModel):
             yield f"  - {{{names}, effect: {effect}}}\n"
 
 
-def app_file_problems(name: str, body: bytes, others: Iterable[AgentHost]) -> list[dict[str, str]]:
+def app_file_problems(
+    name: str, body: bytes, others: Iterable[AgentHost], *, require_first_request: bool = True
+) -> list[dict[str, str]]:
     """What keeps the file `name`.json from declaring an app, each by its field: a name or a value
     we do not know with the nearest we do, then what one of the `others` already has."""
     try:
@@ -583,6 +588,8 @@ def app_file_problems(name: str, body: bytes, others: Iterable[AgentHost]) -> li
         return [_field_problem(item) for item in error.errors(include_url=False)]
     bootstrap = AgentHost(**{field: getattr(app, field) for field in AgentHost._fields})
     problems = app_declaration_problems(name, bootstrap, others)
+    if require_first_request and "first_request" not in app.model_fields_set:
+        problems.insert(0, ("first_request", "is required for a new app declaration"))
     if (app.first_request.tools == "explicit") != (app.first_request.overlay is not None):
         problems.append(("first_request.overlay", "names the project patch for explicit tools"))
     if app.role_tools is not None:

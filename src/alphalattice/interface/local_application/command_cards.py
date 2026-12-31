@@ -40,14 +40,17 @@ from alphalattice.interface.local_application.portfolio_research import (
     request_document_schema,
     validate_request_document,
 )
-from alphalattice.interface.local_application.questions import question_codes_for
+from alphalattice.interface.local_application.questions import (
+    question_asked_by,
+    question_codes_for,
+)
 from alphalattice.kernel.identity import BLAKE3_TAG, blake3_from_hex
 
 CARD_SHORT: Final = 900
 """The most characters a short card has as it is sent: a search shows three beside other words."""
 CARD_WHOLE: Final = 4_000
 _PAGE: Final = "https://alphalattice.dev/docs/{zh}guide/handbook/commands/#{anchor}"
-_SHORTER: Final = ((160, True), (160, False), (110, False), (80, False), (50, False))
+_SHORTER: Final = ((160, True), (160, False), (110, False), (80, False), (50, False), (30, False))
 """How a short card is made to fit: the longest meaning of a field, and whether the line stands
 beside the call it says again."""
 _EVERY_COMMAND: Final = COMMON_FIELDS | {"wait", "max_wait", "section", "stop_on_stdin"}
@@ -123,14 +126,21 @@ def _some(listed: re.Match[str]) -> str:
 
 
 def _their_yes(operations: Sequence[str]) -> dict[str, str]:
-    """The person's answer as a call relays it."""
+    """The person's answer as a call relays it: to the Host's own question by its code and the id
+    it was put under, which the call that asks it gives, this one or another."""
     codes = [code for op in operations for code in question_codes_for(op)]
-    question = (
-        {"question_code": f"One of {', '.join(codes)}."}
-        if codes
-        else {"question": "the one-line question as you asked it"}
-    )
-    return {"words": "their answer, in their own words", **question}
+    said = {"words": "their answer, in their own words"}
+    if not codes:
+        return {**said, "question": "the one-line question as you asked it"}
+    asks = {op for code in codes for op in question_asked_by(code)}
+    named = command_table()["commands"].items()
+    others = [name for name, answered in named if asks & {*answered}]
+    by = "this call without a yes" if asks & {*operations} else f"`{'` or `'.join(others)}`"
+    return {
+        **said,
+        "question_code": f"One of {', '.join(codes)}.",
+        "question_id": f"its id, as {by} asks it",
+    }
 
 
 def _ways(name: str, operations: Sequence[str], own: Mapping[str, Field]) -> tuple[set[str], str]:
@@ -189,6 +199,8 @@ def command_card(
             "command": name,
             "does": words("line") or purpose,
             "instead": words("instead") if whole else "",
+            "step_of": said.get("step_of", ""),
+            "same_as": said.get("same_as", ""),
             "needs": needs,
             "one_of": one_of,
             "often": often,
@@ -225,18 +237,33 @@ def command_card(
     return card
 
 
+def with_a_call(
+    name: str, *, whole: bool = False, language: Language = "en"
+) -> dict[str, Any] | None:
+    """A command's card with a call that passes: the one declared for it, else one made from what
+    its request declares, where one can be. A yes in it is a place for the person's own words, or
+    is left to the question that the Host asks (`_their_yes`)."""
+    card = command_card(name, whole=whole, language=language)
+    if card is None or "example" in card:
+        return card
+    own = tool_lines.fields_of(name)
+    made = made_example(name, own, _request_of(name))
+    row = tool_lines.local_row(name)
+    if made or not (card.get("one_of") or (row is not None and row.needs)):
+        yes = card.get("needs", {}).get("person_confirmation", {})
+        if yes and "question_id" not in yes:
+            made["person_confirmation"] = {"words": THEIR_WORDS, **_AS_ASKED}
+        card["example"] = _example(name, made, line=False)
+    return card
+
+
 def refused_form(name: str, given: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """What a call whose form is refused is told: the short card of its command with a call that
     passes, the fields at fault by name, and its own call set right where it has one reading.
     Nothing for words that name no command."""
-    card = command_card(name)
+    card = with_a_call(name)
     if card is None:
         return {}
-    if "example" not in card:
-        made = made_example(name, tool_lines.fields_of(name), _request_of(name))
-        row = tool_lines.local_row(name)
-        if made or not (card.get("one_of") or (row is not None and row.needs)):
-            card["example"] = _example(name, made, line=False)
     if given is None:
         return {"card": card}
     fields = tool_lines.settled(name, given)

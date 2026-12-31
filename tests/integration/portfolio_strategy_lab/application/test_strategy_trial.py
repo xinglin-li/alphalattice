@@ -36,7 +36,7 @@ NOW = int(datetime(2026, 12, 23, 12, tzinfo=UTC).timestamp() * 1_000_000)
 
 def holds(monkeypatch: pytest.MonkeyPatch, first: date, last: date) -> None:
     """A workspace that holds prices from one session to another, of a list judged as it held it."""
-    monkeypatch.setattr(strategy_trial, "sessions_held", lambda _: (first, last))
+    monkeypatch.setattr(strategy_trial, "sessions_held", lambda _workspace, **_named: (first, last))
     monkeypatch.setattr(strategy_trial, "is_dated", lambda _: False)
 
 

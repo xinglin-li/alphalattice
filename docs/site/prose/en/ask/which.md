@@ -21,7 +21,7 @@ There is no fixed wording to learn. Ask in your own words.
 
 ## Your first question {#first}
 
-You can ask in an empty folder, with no workspace prepared. Before the first answer you are asked once whether AlphaLattice may use the network. Prices come from Yahoo Finance. Filings and company figures come from the SEC.
+You can ask in an empty folder, with no workspace prepared. A question that names a company, a fund or an index is itself the yes to read its public data, for that question alone. Prices come from Yahoo Finance. Company figures and the list of filings come from the SEC.
 
 ## What an answer holds {#answer}
 

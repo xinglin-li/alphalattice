@@ -34,6 +34,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
 from alphalattice.kernel.identity import blake3_filename, file_stamp
 from tests._support.goal_stores import goal_store
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.portfolio_book_fixtures import entry_book_without_paper
 from tests._support.scheduled_workspaces import BOTH, ONE, data, workspace
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import _agent, _resolved, _Resolver
@@ -1037,7 +1038,10 @@ def test_an_overtaken_dated_plan_offers_the_update_that_published_its_positions(
     )
     updates = SimpleNamespace(
         clock=clock,
-        running=lambda _package: SimpleNamespace(history_hash=fixture_digest("running book")),
+        running=lambda _package: SimpleNamespace(
+            history_hash=fixture_digest("running book"),
+            initial_book=entry_book_without_paper(formation),
+        ),
         store=SimpleNamespace(decision_history=lambda _root: (exact, later)),
         session=SimpleNamespace(
             workspace=tmp_path, task_control_registry=SimpleNamespace(tasks=tuple)

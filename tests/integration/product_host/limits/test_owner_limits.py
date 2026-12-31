@@ -11,6 +11,7 @@ import pytest
 from alphalattice.control.product_host.limits.owner_limits import bound_now, day_rules
 from alphalattice.interface.local_application import web
 from tests._support.asked_persons import Agent, click
+from tests._support.portfolio_book_fixtures import entry_book_without_paper
 from tests.portfolio_strategy_lab.host_requests import _json
 
 TEST_SOURCE = "src/alphalattice/control/product_host/limits/owner_limits.py"
@@ -139,7 +140,9 @@ def _fallen(monkeypatch: pytest.MonkeyPatch, live: Any, *returns: float) -> None
         for day, ended, earned in zip(days, days[1:], returns, strict=False)
     ]
     history = (SimpleNamespace(events=events, pending_proposal=None),)
-    running = SimpleNamespace(history_hash="h", name="Two factors")
+    running = SimpleNamespace(
+        history_hash="h", name="Two factors", initial_book=entry_book_without_paper(first)
+    )
     updates = SimpleNamespace(running=lambda _name, current: running, history=lambda _hash: history)
     monkeypatch.setattr(live.operations, "activations", SimpleNamespace(running=lambda: ("pair",)))
     monkeypatch.setattr(type(live.operations), "updates", updates)

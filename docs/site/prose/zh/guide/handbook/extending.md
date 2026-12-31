@@ -210,8 +210,18 @@ alphalattice --workspace "<dir>" strategy days --first-day 2024-01-02 --last-day
 `2800.HK` 供参照。
 
 模拟组合从 100 万港元开始，买入时凑整手，并报告因此留下多少现金。成交价用交易所记录的
-开盘价，按成交当日的规则计算费用和印花税。卖出所得到第二个香港交易日才可再用。历史回放
-采用今天公布的每手股数。这些股票在此不提供监管申报文件，也不进入投委会审阅。
+开盘价，按成交当日的规则计算费用和印花税。卖出后，要到第二个香港交收日才能动用这笔钱。
+截至 2027 年 1 月 28 日，半日市可以成交，当天不办理交收。我们查到最早的交易所通告
+是 2007 年发布的，更早的回放也按这条规则计算。自 2027 年 1 月 29 日起，半日市也计为
+交收日。
+[2007 年香港结算通告](https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/HKSCC/2007/cc305_2007.pdf)
+[2027 年交收安排](https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/HKSCC/2026/ce_HKSCC_SET_044_2026.pdf)
+
+2024 年 9 月 23 日之前，交易所因台风、强降水等情况休市时，当天不成交，也不办理交收。
+自这天起，台风和强降水期间照常交易和交收。
+[港交所应对台风和强降水的安排](https://www.hkex.com.hk/News/Market-Communications/2024/240618news?sc_lang=zh-HK)
+
+历史回放采用今天公布的每手股数。这些股票在此不提供监管申报文件，也不进入投委会审阅。
 
 ### 对照自己的名单检验 {#judge-it-beside-its-own-list}
 

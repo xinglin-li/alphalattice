@@ -63,8 +63,8 @@ naming it, and it preserves the research record and positions; FOR_THE_PERSON on
 decision of the person; PROCEED when nothing needs noting.
 
 A refused message names the rule it broke and the aliases it may use, and where only its shape or a
-typed name is wrong, offers the same message corrected: send that as it stands; [`references/committee.md`](../../.agents/skills/alphalattice-research/references/committee.md) gives each rule with a
-corrected example.
+typed name is wrong, offers the same message corrected: send that as it stands. For any other, put its code to
+`search_docs` and change only what the rule names.
 
 ## The report and the person's decision
 

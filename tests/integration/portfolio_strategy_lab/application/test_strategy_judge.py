@@ -272,9 +272,13 @@ def test_a_month_is_measured_and_its_lead_has_no_error(
     such a lead errs. No name left either book, so each is measured once."""
     measured = []
 
-    def measure(*, net_simple_returns: FloatArray) -> PortfolioNetReturnMetricSet:
+    def measure(
+        *, net_simple_returns: FloatArray, annual_sessions: float
+    ) -> PortfolioNetReturnMetricSet:
         measured.append(net_simple_returns)
-        return evaluate_net_simple_return_path(net_simple_returns=net_simple_returns)
+        return evaluate_net_simple_return_path(
+            net_simple_returns=net_simple_returns, annual_sessions=annual_sessions
+        )
 
     monkeypatch.setattr(strategy_judge, "evaluate_net_simple_return_path", measure)
     result = judged(TOP + 'def positions(day):\n    return {"N00.US": 0.2}\n', tmp_path, rows=21)

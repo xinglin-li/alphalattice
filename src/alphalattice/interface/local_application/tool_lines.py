@@ -121,10 +121,7 @@ _PIPED: Final = re.compile(r"^& \{ \$OutputEncoding = .*?; '((?:[^']|'')*)' \| .
 def command_of(name: str) -> argparse.ArgumentParser | None:
     """A command's own parser, by its words; None for a name that is no command."""
     parser = command_forms.grammar().parser(frozenset({name.partition(" ")[0]}))
-    prog = f"{parser.prog} {name}"
-    return next(
-        (child for child in command_forms.command_parsers(parser) if child.prog == prog), None
-    )
+    return command_forms.parser_of(parser, name)
 
 
 def fields_of(name: str) -> dict[str, Field]:

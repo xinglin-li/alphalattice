@@ -1790,19 +1790,6 @@
   ],
   "large": [
     {
-      "pattern": "tests/integration/local_application/release/test_release_boot.py::test_opencode_gets_mcp_before_the_first_agent_request",
-      "owner": "tests",
-      "description": "Capture OpenCode's first agent request and the release boot's discovery clock.",
-      "reason": "The isolated Windows app and its MCP boot use the pinned offline runtime kit and real processes.",
-      "size_contract": "nightly_only",
-      "admitted": "2026-12-28: The real native boot is measured on the nightly Windows node.",
-      "timeout_seconds": 90,
-      "floor": {
-        "file": "src/alphalattice/control/product_host/plugins/agent_apps/opencode.json",
-        "line": "\"host_id\": \"opencode\","
-      }
-    },
-    {
       "pattern": "tests/integration/product_host/data_preparation/test_application.py::*",
       "owner": "tests",
       "reason": "One recorded first use from the person's sentence to its reviewed positions and three days after it, each case reading the same journey: 227 s for the whole file on a loaded Windows machine.",
@@ -2467,11 +2454,6 @@
     }
   ],
   "budget_admissions": [
-    {
-      "budget": "large:tests/integration/local_application/release/test_release_boot.py::test_opencode_gets_mcp_before_the_first_agent_request",
-      "value": 90,
-      "admitted": "2026-12-28: agreement 1228-L-54 puts the pinned native application and its cold boot in the nightly; the test bounds app startup, capture and cleanup."
-    },
     {
       "budget": "large:tests/integration/product_host/data_preparation/test_application.py::*",
       "value": 900,
@@ -3516,6 +3498,10 @@
     }
   ],
   "data_files": [
+    {
+      "path": "tests/integration/local_application/release/first-request-evidence.json",
+      "reason": "Product-only extracts from the recorded first requests of five apps, with the separate OpenCode boot and DeepSeek Harness patch tool offers."
+    },
     {
       "path": "tests/unit/local_application/refused-calls.json",
       "reason": "The forty-one calls agents wrote that were refused for their form, kept as they were written without the person's words: a call made up inside the test would not hold the faults agents really make."

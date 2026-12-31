@@ -67,9 +67,8 @@ under the delegation, then run the command again.
 
 The network setting matters only when an answer refuses for it.
 
-Follow the wait and first-use wake procedure in
-[`references/operating.md`](../../.agents/skills/alphalattice-research/references/operating.md). For the model lifecycle,
-follow [`references/research-lead.md`](../../.agents/skills/alphalattice-research/references/research-lead.md).
+Wait for a Task with one `activity wait` in the foreground, never by asking again and again. A
+model's way from its file to its use is at https://alphalattice.dev/docs/extend/model/.
 
 ## The one question, and the daily update
 

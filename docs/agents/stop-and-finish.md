@@ -13,9 +13,9 @@ before stage progress.
 
 ## Finish a goal and its report
 
-Complete a goal by the versioned
-[`references/goals.md`](../../.agents/skills/alphalattice-research/references/goals.md) with actual criterion answers
-(yours, from the recorded evidence, never the person's), references, findings and unresolved work.
+Complete a goal with `goal submit` and actual criterion answers (yours, from the recorded
+evidence, never the person's), references, findings and unresolved work; `search_docs` with that
+name gives its fields and a call that passes.
 
 Its completion offer binds inline references and returns the `report`, sealed ids/hashes and
 `workbench.launch_url` together: fill it and submit once; use its returned artifacts without

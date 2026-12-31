@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import json
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 from uuid import UUID
 
+from alphalattice.capabilities.domain_contracts.runtime_resources import json_file
 from alphalattice.interface.local_application.cli_contract import command_table
 from alphalattice.kernel.identity import blake3_digest
 
@@ -117,18 +117,32 @@ class Field(NamedTuple):
     choices: tuple[str, ...] = ()
 
 
+def _verbs(parser: argparse.ArgumentParser) -> list[argparse._SubParsersAction[Any]]:
+    """What a parser's next word chooses among."""
+    return [one for one in parser._actions if isinstance(one, argparse._SubParsersAction)]
+
+
 def command_parsers(parser: argparse.ArgumentParser) -> Iterator[argparse.ArgumentParser]:
     """Each command's own parser: an object's actions, and an object that runs without one."""
-    for action in parser._actions:
-        if isinstance(action, argparse._SubParsersAction):
-            for child in action.choices.values():
-                verbs = [
-                    one for one in child._actions if isinstance(one, argparse._SubParsersAction)
-                ]
-                if not any(one.required for one in verbs):
-                    yield child
-                if verbs:
-                    yield from command_parsers(child)
+    for action in _verbs(parser):
+        for child in action.choices.values():
+            verbs = _verbs(child)
+            if not any(one.required for one in verbs):
+                yield child
+            if verbs:
+                yield from command_parsers(child)
+
+
+def parser_of(parser: argparse.ArgumentParser, name: str) -> argparse.ArgumentParser | None:
+    """The one of `command_parsers` that has this name, found by its words."""
+    prog = f"{parser.prog} {name}"
+    for word in name.split(" "):
+        found = [one.choices[word] for one in _verbs(parser) if word in one.choices]
+        if not found:
+            return None
+        parser = found[0]
+    runs = not any(one.required for one in _verbs(parser))
+    return parser if runs and parser.prog == prog else None
 
 
 class Grammar(NamedTuple):
@@ -237,9 +251,8 @@ def _example_value(node: Mapping[str, Any], definitions: Mapping[str, Any], dept
 
 def _document_example(name: str) -> dict[str, Any]:
     """Read the sample declarations the catalogue publishes as document text."""
-    path = Path(__file__).with_name("command-document-examples.json")
-    sample: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))[name]
-    return sample
+    sample: dict[str, Any] = json_file(Path(__file__).with_name("command-document-examples.json"))
+    return dict(sample[name])
 
 
 def ways_of(name: str, fields: Mapping[str, Field]) -> list[set[str]]:

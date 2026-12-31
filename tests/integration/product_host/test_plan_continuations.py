@@ -75,6 +75,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
 from alphalattice.kernel.identity import blake3_filename
 from tests._support import scheduled_workspaces as scheduled
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.portfolio_book_fixtures import entry_book_without_paper
 from tests.workspace_task_runner.task_control_support import compatibility, set_tasks_waiting
 
 
@@ -545,7 +546,7 @@ def _planned_update(tmp_path, monkeypatch, *, target=date(2026, 9, 30)):
         content_hash=fixture,
         package=fixture,
         model_authority_hash=fixture,
-        initial_book=SimpleNamespace(schedule=SimpleNamespace(entry_session=target)),
+        initial_book=entry_book_without_paper(target),
         epoch_start=date(2026, 1, 2),
         epoch_end=date(2026, 12, 31),
         recipe=SimpleNamespace(components=(SimpleNamespace(weight_rule="equal"),)),
@@ -591,7 +592,7 @@ def _planned_update(tmp_path, monkeypatch, *, target=date(2026, 9, 30)):
         source_access=lambda data_plan: "NOT_REQUIRED",
     )
     status = SimpleNamespace(source_identity=fixture)  # the workspace's score source
-    monkeypatch.setattr(decision_advancement, "workspace_input_status", lambda workspace: status)
+    monkeypatch.setattr(decision_advancement, "workspace_input_status", lambda _w, **_named: status)
     app = decision_advancement.DecisionAdvancementApplication(updates, data)
     kept: dict[str, decision_advancement.DecisionAdvancementPlan] = {}
     app._save = lambda category, value: kept.setdefault(value.content_hash, value).content_hash
@@ -609,7 +610,7 @@ def test_a_models_day_is_planned_though_no_source_can_be_read(tmp_path, monkeypa
     a score kept for it, which nothing can be compared with, is asked for again."""
     app, plan, *_ = _planned_update(tmp_path, monkeypatch)
 
-    def refused(_workspace):
+    def refused(_workspace, **_named):
         raise ValueError("workspace_data_update.panel_binding_mismatch")
 
     monkeypatch.setattr(decision_advancement, "workspace_input_status", refused)
@@ -703,7 +704,9 @@ def test_an_undated_daily_answers_the_latest_settled_session(
             app._step = lambda held, stage: SimpleNamespace(source_hash=plan.catalog_hash)
             assert app.plan(plan.package_id)["cached"] is True
             revised = SimpleNamespace(source_identity=fixture_digest("revised sources"))
-            monkeypatch.setattr(decision_advancement, "workspace_input_status", lambda _w: revised)
+            monkeypatch.setattr(
+                decision_advancement, "workspace_input_status", lambda _w, **_named: revised
+            )
             due = app.plan(plan.package_id)
             assert (due["cached"], due["target_session"]) == (False, latest)
     elif named:
@@ -1645,7 +1648,9 @@ def test_a_queued_update_whose_binding_moved_is_refused_at_its_start_for_good(
     if code == _MOVED:  # the real start check: the workspace's bound fields moved since the plan
         initialize_research_workspace(tmp_path)
         manifest = read_research_workspace_manifest(tmp_path)
-        owner.manifest, owner.running = manifest, lambda *_a, **_k: None
+        checkpoint = SimpleNamespace(initial_book=entry_book_without_paper(plan.target))
+        owner.manifest = manifest
+        owner.running = lambda *_a, **_k: checkpoint
         with pytest.raises(ValueError, match=_MOVED) as met:
             app.compatibility(task)
         assert (type(met.value) is TaskStartRefused) is for_good

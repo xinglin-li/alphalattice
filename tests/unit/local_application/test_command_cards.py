@@ -22,6 +22,10 @@ from alphalattice.interface.local_application.portfolio_research import (
     full_request_document,
     validate_request_document,
 )
+from alphalattice.interface.local_application.questions import (
+    question_asked_by,
+    question_codes_for,
+)
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/command_cards.py"
 
@@ -48,8 +52,8 @@ full_request_document()
 @pytest.mark.proves("local_application.a_command_has_one_card")
 def test_each_command_has_a_short_card_and_a_whole_one() -> None:
     """Both are within their room, in the one order, and name nothing the command does not take."""
-    order = ["command", "does", "instead", "needs", "one_of", "often", "takes", "example"]
-    order += ["only_in_a_terminal", "decides", "next", "more", "page", "whole"]
+    order = ["command", "does", "instead", "step_of", "same_as", "needs", "one_of", "often"]
+    order += ["takes", "example", "only_in_a_terminal", "decides", "next", "more", "page", "whole"]
     for name, (short, whole) in CARDS.items():
         assert short is not None and whole is not None
         assert command_cards.card_size(short) <= command_cards.CARD_SHORT, name
@@ -66,11 +70,12 @@ def test_each_command_has_a_short_card_and_a_whole_one() -> None:
 
 
 @pytest.mark.proves("local_application.a_command_has_one_card")
-def test_an_example_is_a_call_its_command_takes(tmp_path: Path) -> None:
+@pytest.mark.parametrize("part", [0, 1, 2, 3], ids=["one", "two", "three", "four"])
+def test_an_example_is_a_call_its_command_takes(part: int, tmp_path: Path) -> None:
     """Each gives what its command needs and nothing else and is read by the command's own parser
     and its request's own schema, with nothing run; one that is not is named. A yes in it is a
     place for the person's own words."""
-    broken = {name: why for name in SHOWN if (why := _refused(name, tmp_path))}
+    broken = {name: why for name in [*SHOWN][part::4] if (why := _refused(name, tmp_path))}
     assert broken == {}
 
 
@@ -81,7 +86,11 @@ def _refused(name: str, scratch: Path) -> str:
     given, card = SHOWN[name]["fields"], CARDS[name][0]
     if card is None or "example" not in card:
         return "its card has no example"
-    if missing := card.get("needs", {}).keys() - given.keys():
+    needed = card.get("needs", {})
+    asked = {"person_confirmation"} & {
+        key for key, one in needed.items() if isinstance(one, dict) and "question_id" in one
+    }  # the Host's own question, which this very call brings
+    if missing := needed.keys() - given.keys() - asked:
         return f"it lacks {sorted(missing)}"
     if (yes := given.get("person_confirmation")) and yes["words"] != command_cards.THEIR_WORDS:
         return "it says a yes for the person"
@@ -116,6 +125,31 @@ def _unread(name: str, given: dict[str, Any], scratch: Path) -> str:
     except (IndexError, ValidationError) as error:
         return str(error)
     return ""
+
+
+@pytest.mark.proves("local_application.a_command_has_one_card")
+@pytest.mark.parametrize("part", [0, 1, 2], ids=["one", "two", "three"])
+def test_an_example_never_answers_a_question_the_host_has_not_asked(part: int) -> None:
+    """A question of the Host's own is answered under the id it was put by, and the card says which
+    call puts it; where that is the command's own call, the example is that call, with no answer."""
+    for name in sorted(tool_lines.names())[part::3]:
+        card, operations = command_cards.with_a_call(name) or {}, TABLE["commands"].get(name, ())
+        call = next(iter(card.get("example", {}).values()), {})
+        yes = call["fields"].get("person_confirmation", {}) if "fields" in call else {}
+        codes = [code for one in operations for code in question_codes_for(one)]
+        assert bool(codes and yes) is ("question_code" in yes) is ("question_id" in yes), name
+        asks = {one for code in codes for one in question_asked_by(code)}
+        assert not (yes and asks & {*operations}), name
+        if codes and "person_confirmation" in card.get("needs", {}):
+            told = card["needs"]["person_confirmation"]["question_id"]
+            by = [one for one, does in TABLE["commands"].items() if asks & {*does}]
+            assert ("this call" in told) is bool(asks & {*operations}), name
+            assert "this call" in told or all(f"`{one}`" in told for one in by), name
+
+
+@pytest.mark.proves("local_application.a_command_has_one_card")
+def test_the_example_that_sets_a_limit_sets_the_one_asked_for() -> None:
+    assert len(SHOWN["strategy set-limit"]["fields"]) == 1
 
 
 @pytest.mark.proves("local_application.a_refused_form_is_answered_with_its_card")

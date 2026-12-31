@@ -43,6 +43,18 @@
         "page": "https://www.hkex.com.hk/Services/Clearing/Securities/Overview/Settlement?sc_lang=en"
       }
     ],
+    "half_day_settlement": [
+      {
+        "value": 0,
+        "since": null,
+        "page": "https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/HKSCC/2024/ce_HKSCC_SET_049_2024.pdf#page=3"
+      },
+      {
+        "value": 1,
+        "since": "2027-01-29",
+        "page": "https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/HKSCC/2026/ce_HKSCC_SET_044_2026.pdf"
+      }
+    ],
     "venue_fee": [
       {
         "value": 5e-05,

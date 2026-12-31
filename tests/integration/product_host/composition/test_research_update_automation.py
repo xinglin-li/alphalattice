@@ -75,9 +75,11 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.portfolio_research import decision_hash
 from alphalattice.kernel.identity import canonical_hash
+from alphalattice.markets import market
 from alphalattice.protocols.actor_execution import ActorKind
 from tests._support.goal_stores import goal_store
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.portfolio_book_fixtures import advancement_plan_at_venue
 from tests._support.scheduled_workspaces import (
     BOOK,
     BOTH,
@@ -1332,16 +1334,17 @@ def test_a_finished_update_stays_readable_once_another_strategy_starts(change: s
         updates=SimpleNamespace(manifest=SimpleNamespace(workspace_id="workspace")),
         _owner_fields=lambda fields: fixture_digest(f"{held['fields']} {sorted(fields)}"),
     )
-    owner._bound_fields = lambda: owner._owner_fields(PLAN_FIELDS)
+    owner._bound_fields = partial(DecisionAdvancementApplication._bound_fields, owner)
     owner._score_plan = partial(DecisionAdvancementApplication._score_plan, owner)
-    plan = SimpleNamespace(
+    venue = market("XHKG")
+    plan = advancement_plan_at_venue(
+        venue,
         content_hash=fixture_digest("plan"),
-        workspace_manifest_hash=owner._bound_fields(),
+        workspace_manifest_hash=owner._bound_fields(of=venue),
         target=target,
-        file_hash=None,
-        requests=((0, target),),
+        score_requests=((0, target),),
         score_implementation_hash=fixture_digest("scoring"),
-        bindings=(
+        score_bindings=(
             ResearchWorkspaceScoreInput(
                 strategy_package_id="old",
                 strategy_package_hash=fixture_digest("old"),

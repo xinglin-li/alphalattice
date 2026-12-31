@@ -47,6 +47,7 @@
         "zh-CN": "通过 Bash 的后台完成通知继续处理，无需另开命令行。"
       }
     },
+    "research.temporal.as_traded_prices": {"owner": "alphalattice.foundation.feature_engine", "kind": "MESSAGE", "arguments": [], "words": {"en": "Prices and share volumes are as traded. The adjustment indices include splits effective through each session.", "zh-CN": "价格和成交股数按实际成交值列示。换算指数计入截至各交易日已生效的拆股。"}},
     "feature.build.stopped": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
