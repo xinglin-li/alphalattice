@@ -5010,6 +5010,44 @@
         "path_expression": "In-memory tools_by_command in tool_shelf"
       },
       "description": "Holds each shipped tool by the command it is asked with, for the names of a research log's steps."
+    },
+    "src/alphalattice/capabilities/knowledge/graphs.py::graphs::graph-files": {
+      "owner": "alphalattice.capabilities.knowledge",
+      "defined_by": [
+        "src/alphalattice/capabilities/knowledge/graphs.py::graphs"
+      ],
+      "definition_line": 88,
+      "key": "No argument: the package's own graphs",
+      "dependency_coverage": "The JSON files of the graphs, read from the installed package",
+      "invalidation_rule": "A new process reads the files again",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process exit",
+      "safe_to_drop": "Yes. The next call reads the package's files again.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory graphs in its module"
+      },
+      "description": "Holds each graph of the library, with its nodes and the ways between them, as the package ships them."
+    },
+    "src/alphalattice/capabilities/knowledge/graphs.py::library::graph-order": {
+      "owner": "alphalattice.capabilities.knowledge",
+      "defined_by": [
+        "src/alphalattice/capabilities/knowledge/graphs.py::library"
+      ],
+      "definition_line": 82,
+      "key": "No argument: what the package's graphs share",
+      "dependency_coverage": "The library's own JSON file, read from the installed package",
+      "invalidation_rule": "A new process reads the files again",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process exit",
+      "safe_to_drop": "Yes. The next call reads the package's files again.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory library in its module"
+      },
+      "description": "Holds the graphs' order, what they are to a reader, and the words that offer them."
     }
   }
 }

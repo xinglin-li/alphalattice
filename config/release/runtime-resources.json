@@ -17,6 +17,7 @@
     "config/registries/refusals.json": "The shared refusal categories and their owning domains for structured error answers.",
     "config/registries/process-budgets.json": "The declared memory limits for owned process trees.",
     "config/registries/host-capabilities.json": "The desktop hosts' declared capabilities, read when a detached Host start is refused.",
+    "docs/agents/a-problem-no-graph-fits.md": "An agent's page, whose sections `search_docs` reads.",
     "docs/agents/change-the-checkout.md": "An agent's page, whose sections `search_docs` reads.",
     "docs/agents/convene-the-committee.md": "An agent's page, whose sections `search_docs` reads.",
     "docs/agents/earlier-research.md": "An agent's page, whose sections `search_docs` reads.",

@@ -5,12 +5,12 @@
  },
  "asks": {
   "en": [
-   "Does a jump in trading volume over the past month predict next month's return?",
+   "Do firms that keep buying back their shares go on to do better?",
    "Do cheap stocks beat expensive ones? Test it as a factor.",
    "Is the momentum factor still working?"
   ],
   "zh": [
-   "最近一个月成交额放大，能预测下个月的收益吗？",
+   "持续回购股票的公司，后来表现更好吗？",
    "低估值的股票会跑赢高估值的吗？当作因子检验一下。",
    "动量因子现在还有效吗？"
   ]

@@ -1,0 +1,153 @@
+{
+ "question": {
+  "en": "one figure or fact, reported or worked out",
+  "zh": "一个数字或事实：已有公布，或须由数据算出"
+ },
+ "such_as": {
+  "en": [
+   "What did a company owe its lenders at the end of a year?",
+   "How far did a share fall from its highest close between two dates?"
+  ],
+  "zh": [
+   "某公司年末欠债权人多少？",
+   "某只股票在两个日期之间，从最高收盘价跌了多少？"
+  ]
+ },
+ "not_for": {
+  "en": "Which of several is better (compare). Whether something tends to happen (test-a-claim).",
+  "zh": "几个对象孰优孰劣（compare）；某种现象是否经常发生（test-a-claim）。"
+ },
+ "nodes": {
+  "pin-it-down": {
+   "settles": {
+    "en": "Whose figure, which measure, which days, which unit, and whether dividends count.",
+    "zh": "对象、指标、日期、单位，以及是否计入分红。"
+   },
+   "gives": {
+    "en": "A question with nothing left open, or the one reading you chose and will name.",
+    "zh": "没有歧义的问题；若有歧义，选定一种理解并在答复中说明。"
+   },
+   "commands": []
+  },
+  "find-where-it-stands": {
+   "settles": {
+    "en": "Whether a source here states it, holds what it is worked out from, or has neither.",
+    "zh": "数据源是直接载有该数字、只有计算所需的数据，还是两者都没有。"
+   },
+   "gives": {
+    "en": "A source that covers the names and the days, or the fact that none does.",
+    "zh": "覆盖所需对象与日期的数据源；或确认没有这样的数据源。"
+   },
+   "sure": {
+    "en": "Its first and last day were read, not supposed.",
+    "zh": "起止日期是查到的，而非假定的。"
+   },
+   "commands": [
+    "data show",
+    "schema show"
+   ]
+  },
+  "get": {
+   "settles": {
+    "en": "What the source says.",
+    "zh": "数据源的记载。"
+   },
+   "gives": {
+    "en": "Values, each with its day, its basis and its source.",
+    "zh": "数值及其日期、口径与出处。"
+   },
+   "sure": {
+    "en": "Day, unit and fiscal period are the ones asked for.",
+    "zh": "日期、单位与财务期间均与问题一致。"
+   },
+   "commands": [
+    "data ask",
+    "data take",
+    "data fetch",
+    "evidence search",
+    "analyze look",
+    "script run"
+   ]
+  },
+  "work-it-out": {
+   "settles": {
+    "en": "The figure that nobody states.",
+    "zh": "无人直接公布的那个数字。"
+   },
+   "needs": {
+    "en": "Values on one basis at both ends.",
+    "zh": "首尾口径一致的数值。"
+   },
+   "gives": {
+    "en": "The figure and the formula.",
+    "zh": "结果与计算公式。"
+   },
+   "sure": {
+    "en": "It agrees in size with a rough count.",
+    "zh": "与粗略估算的量级相符。"
+   },
+   "commands": [
+    "analyze look",
+    "analyze table",
+    "data ask",
+    "script run"
+   ]
+  },
+  "say": {
+   "settles": {
+    "en": "How it is told.",
+    "zh": "如何答复。"
+   },
+   "gives": {
+    "en": "The figure with its days, basis and source; or what is missing and what would supply it.",
+    "zh": "数字及其日期、口径与出处；或说明缺少什么、从何处可以取得。"
+   },
+   "commands": []
+  }
+ },
+ "ways": [
+  {
+   "from": "find-where-it-stands",
+   "to": "say",
+   "when": {
+    "en": "No source has it or its parts",
+    "zh": "没有任何数据源载有该数字或其组成部分"
+   }
+  },
+  {
+   "from": "get",
+   "to": "work-it-out",
+   "when": {
+    "en": "Only its parts are stated",
+    "zh": "只载有组成部分"
+   }
+  },
+  {
+   "from": "get",
+   "to": "find-where-it-stands",
+   "when": {
+    "en": "It is not what was asked for",
+    "zh": "与所问不符"
+   },
+   "ends": {
+    "en": "Each source is tried once; when none is left, that is the answer.",
+    "zh": "每个数据源只试一次；都试过仍没有，就如实说明。"
+   }
+  }
+ ],
+ "wrong": {
+  "en": "A fiscal year taken for a calendar year. A price return told as one with dividends. The nearest day told as the day asked for. A page that opened taken for the figure on it.",
+  "zh": "把财年当作自然年；把不含分红的涨跌幅当作总收益；用邻近日期代替所问日期而不说明；网页能打开就以为已取得数字。"
+ },
+ "joins": {
+  "en": "Its figure, with day and basis, is what compare, make-a-rule and test-a-claim begin from.",
+  "zh": "带日期与口径的数字，是 compare、make-a-rule 与 test-a-claim 的起点。"
+ },
+ "examples": [
+  "look-up-a-figure",
+  "work-out-a-figure",
+  "read-company-filings",
+  "bring-your-own-data",
+  "not-here-yet"
+ ]
+}

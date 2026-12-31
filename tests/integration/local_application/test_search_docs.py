@@ -755,9 +755,9 @@ RESEARCH_ROUTES = {
     "analyze table": [
         ("Which stocks fell out of this comparison?", "比较时哪些股票缺失了\uff1f"),
         (
-            "Make a factor: last month's traded value over the past year's."
-            " Does it foretell next month's return?",
-            "做一个因子\uff1a最近一个月的成交额除以过去一年的成交额\uff0c看它能不能预测下个月的收益。",
+            "Make a factor: how far a price stands above its lowest close in two years."
+            " Do high scores go on to earn more?",
+            "做一个因子\uff1a现价高出两年内最低收盘价多少\uff0c得分高的股票后来收益更高吗\uff1f",
         ),
         (
             "Which industry fills most of the highest score group?",
@@ -812,7 +812,15 @@ def test_the_right_family_is_among_the_first_three(
                     )
                     card = command_cards.command_card(command, language=language)
                     assert card is not None and commands[0]["does"] == card["does"]
-                    assert commands[0].get("example") == card.get("example")
+                    calls = [
+                        {
+                            part: said
+                            for part, said in one.get("example", {}).items()
+                            if part != "line"
+                        }
+                        for one in (commands[0], card)
+                    ]
+                    assert calls[0] == calls[1], command  # the card's own, filled for nobody
 
     exam = [line.split(" | ") for line in EXAM.splitlines()]
     assert (len(exam), len(FRONT)) == (100, 4)

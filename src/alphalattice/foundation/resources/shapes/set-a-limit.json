@@ -5,12 +5,12 @@
  },
  "asks": {
   "en": [
-   "No more than 5% in one stock and 30% in one sector.",
+   "Never let one company take more than a twelfth of my money.",
    "Stop buying if the strategy falls more than 15%.",
    "Lower my single-stock limit to 3%."
   ],
   "zh": [
-   "单只股票不要超过 5%，一个行业不要超过 30%。",
+   "任何一家公司占用的资金，不得高于总额的十二分之一。",
    "策略回撤超过 15% 就停止买入。",
    "把单只股票的上限降到 3%。"
   ]

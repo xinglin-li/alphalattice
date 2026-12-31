@@ -1,0 +1,212 @@
+{
+ "question": {
+  "en": "whether a rule of what to hold would have paid",
+  "zh": "一条持仓规则在过去能否获利"
+ },
+ "such_as": {
+  "en": [
+   "Would selling whatever has lost a tenth have done better than keeping it?",
+   "Does putting shares and bonds back to equal parts each quarter pay for its trades?"
+  ],
+  "zh": [
+   "跌一成就卖出，是否胜过一直持有？",
+   "股债每季度恢复各半，收益能否抵过交易成本？"
+  ]
+ },
+ "not_for": {
+  "en": "Whether something tends to follow something, with nothing held (test-a-claim). A rule that only has to be written (make-a-rule).",
+  "zh": "只问某种现象之后会发生什么，不涉及持仓（test-a-claim）；只需写出规则（make-a-rule）。"
+ },
+ "nodes": {
+  "state-the-rule": {
+   "settles": {
+    "en": "What is held, how much of it, when it is chosen again and what a trade costs.",
+    "zh": "持有什么、各占多少、何时重新选择、交易成本多少。"
+   },
+   "gives": {
+    "en": "A rule two people would trade alike, and what you expect of it.",
+    "zh": "任何人照做结果都相同的规则，以及检验前的预期。"
+   },
+   "sure": {
+    "en": "It uses nothing that was not known on the day it decides.",
+    "zh": "决策当日尚不可知的信息一概不用。"
+   },
+   "commands": [
+    "strategy new"
+   ]
+  },
+  "choose-what-it-must-beat": {
+   "settles": {
+    "en": "What it would earn to do nothing clever: hold everything, the index, or cash.",
+    "zh": "不作任何判断能得到什么：持有全部、持有指数或持有现金。"
+   },
+   "gives": {
+    "en": "One simple alternative.",
+    "zh": "一个简单的对照。"
+   },
+   "sure": {
+    "en": "Same names, same days, same costs.",
+    "zh": "对象、日期与成本均一致。"
+   },
+   "commands": []
+  },
+  "keep-days-apart": {
+   "settles": {
+    "en": "Which days are open for choosing, which are kept for the end, and how many versions you will allow yourself.",
+    "zh": "哪些日期可用于选择，哪些留到最后，以及允许自己尝试多少个版本。"
+   },
+   "gives": {
+    "en": "Two spans of days and a number.",
+    "zh": "两段日期与一个数目。"
+   },
+   "sure": {
+    "en": "Nobody has seen how any version did on the kept days.",
+    "zh": "无人看过任何版本在保留日期上的表现。"
+   },
+   "commands": []
+  },
+  "run": {
+   "settles": {
+    "en": "What a version would have earned, lost and traded on the open days.",
+    "zh": "某一版本在可用日期上的收益、亏损与交易。"
+   },
+   "needs": {
+    "en": "The rule, the alternative and the open days.",
+    "zh": "规则、对照与可用日期。"
+   },
+   "gives": {
+    "en": "Return after costs, deepest fall and number of trades, beside the alternative's.",
+    "zh": "扣除成本后的收益、最大回撤与交易次数，并与对照并列。"
+   },
+   "sure": {
+    "en": "A few of its trades were followed by hand and are the stated ones.",
+    "zh": "手工核对过若干笔交易，与陈述一致。"
+   },
+   "commands": [
+    "strategy check",
+    "strategy judge",
+    "script run"
+   ]
+  },
+  "judge": {
+   "settles": {
+    "en": "Whether its lead is larger than luck gives to the best of all the versions tried.",
+    "zh": "领先幅度是否超出多个版本中最优者凭偶然所得。"
+   },
+   "needs": {
+    "en": "The result of every version, the poor ones too.",
+    "zh": "每个版本的结果，包括表现不佳的。"
+   },
+   "gives": {
+    "en": "Better, no better, or too few days to tell.",
+    "zh": "更好、并不更好，或样本不足以判断。"
+   },
+   "commands": [
+    "strategy judge",
+    "script run"
+   ]
+  },
+  "ask-why": {
+   "settles": {
+    "en": "What made it fail: the idea, the costs, one stretch of days, one name.",
+    "zh": "失败的原因：想法、成本、某段时期或某只股票。"
+   },
+   "gives": {
+    "en": "One change with a reason of its own, or none.",
+    "zh": "一处有独立理由的改动；或没有可改之处。"
+   },
+   "commands": [
+    "record show",
+    "analyze table",
+    "experience recall",
+    "script run"
+   ]
+  },
+  "open-the-kept-days": {
+   "settles": {
+    "en": "Whether the one version that is left holds where nobody has looked.",
+    "zh": "留下的唯一版本在无人看过的日期上是否依然成立。"
+   },
+   "needs": {
+    "en": "One version, and nothing more to be changed.",
+    "zh": "只剩一个版本，且不再改动。"
+   },
+   "gives": {
+    "en": "One result, and the end of this graph: a later change begins with other days or days yet to come.",
+    "zh": "一个结果，本图到此结束；此后的改动须另用其他日期或未来的日期检验。"
+   },
+   "sure": {
+    "en": "They are opened once.",
+    "zh": "只查看一次。"
+   },
+   "commands": [
+    "strategy deploy",
+    "script run"
+   ]
+  },
+  "say": {
+   "settles": {
+    "en": "What is told, and what is kept for next time.",
+    "zh": "如何答复，以及留下什么供今后使用。"
+   },
+   "gives": {
+    "en": "The verdict, the alternative, the versions tried, and what the kept days said.",
+    "zh": "结论、对照、尝试过的版本数，以及保留日期上的结果。"
+   },
+   "commands": [
+    "experience record"
+   ]
+  }
+ },
+ "ways": [
+  {
+   "from": "judge",
+   "to": "open-the-kept-days",
+   "when": {
+    "en": "Better",
+    "zh": "更好"
+   }
+  },
+  {
+   "from": "judge",
+   "to": "ask-why",
+   "when": {
+    "en": "No better",
+    "zh": "并不更好"
+   }
+  },
+  {
+   "from": "judge",
+   "to": "say",
+   "when": {
+    "en": "Too few days to tell",
+    "zh": "样本不足"
+   }
+  },
+  {
+   "from": "ask-why",
+   "to": "state-the-rule",
+   "when": {
+    "en": "One change has a reason",
+    "zh": "有一处改动理由充分"
+   },
+   "ends": {
+    "en": "The versions allowed are used up, or no change has a reason. Each turn is one more try and raises what the next must pass.",
+    "zh": "允许的版本数用完，或没有理由充分的改动为止。每一轮都多算一次尝试，下一版本的临界值随之提高。"
+   }
+  }
+ ],
+ "wrong": {
+  "en": "The best of many versions told as the only one. Kept days opened, then a change made and the same days called unseen. Today's list of companies used for the past, without those that failed. A choice made on a day's close and traded at that close. An idea that was tested before, tested again and told as the first time.",
+  "zh": "只报多个版本中最好的一个；看过保留日期后又作改动，仍称其为样本外；用今天的股票名单回测过去，漏掉已失败的公司；用当日收盘价决策又按同一价格成交；把以前检验过的想法重新检验，却说成首次。"
+ },
+ "joins": {
+  "en": "make-a-rule gives it the rule. What passes can go to keep-running, and what was learned to recall.",
+  "zh": "规则来自 make-a-rule；通过检验的可交给 keep-running，经验留给 recall。"
+ },
+ "examples": [
+  "test-a-strategy",
+  "test-many-versions",
+  "improve-a-strategy"
+ ]
+}

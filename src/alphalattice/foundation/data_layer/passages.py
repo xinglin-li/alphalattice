@@ -125,13 +125,13 @@ class Passages:
             whole._said = np.split(sayings, ends)
         return whole
 
-    def nearest(
+    def near(
         self, query: str, places: range, shares: Mapping[int, float]
-    ) -> tuple[int, float] | None:
-        """The nearest passage of `places`, what is said of each thing, and how near it is, or None
-        where no word finds one: how far its words stand above those of every passage before them,
-        with the share it holds of the query's own words and with how much nearer in meaning it and
-        the nearest thing said of it are. They add up, each from about -1 to 1."""
+    ) -> list[tuple[int, float]]:
+        """The passages of `places` that a word finds, what is said of each thing, the nearest
+        first, and how near each is: how far its words stand above those of every passage before
+        them, with the share it holds of the query's own words and with how much nearer in meaning
+        it and the nearest thing said of it are. They add up, each from about -1 to 1."""
         found = fused(self._by_words(query, places.stop), {})
         other = max((score for place, score in found.items() if place < places.start), default=0.0)
         nearer = self._nearer(query, places)
@@ -140,8 +140,7 @@ class Passages:
             for place, score in found.items()
             if place in places
         }
-        best = max(whole, key=whole.__getitem__, default=None)
-        return None if best is None else (best, whole[best])
+        return sorted(whole.items(), key=lambda found: (-found[1], found[0]))
 
     def shares(self, query: str) -> dict[int, float]:
         """The share each passage holds of the query's words that say something of its subject,

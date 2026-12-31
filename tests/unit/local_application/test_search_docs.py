@@ -39,7 +39,7 @@ WAY_OUT = refusal_words(EXPIRED[1])["next_action"]
 REFUSALS = search_docs.refusal_words_said()
 REGISTERED = runtime_json("config/registries/refusals.json")["entries"]
 REFUSAL_CODES = tuple(runtime_json(REFUSAL_WORDS_RESOURCE))
-TASKS = search_docs.shapes()
+TASKS, GRAPHS = search_docs.shapes(), search_docs.graphs()
 """The installed declarations, read once as the module loads: no case reads a file."""
 ENTRIES, SOURCES, SHIPPED = known_entries(), known_sources(), tuple(factor_formulas())
 METHODS, USED = methods(), method_uses()
@@ -76,8 +76,12 @@ WHOLE = {
 class _Ranked:
     """An index that finds its passages in the order they stand, each as near as said."""
 
-    def __init__(self, count: int, near: Sequence[float] = ()) -> None:
+    def __init__(self, count: int, near: Sequence[float] = (), holds: Sequence[float] = ()) -> None:
         self.near = near or [1.0 / (place + 1) for place in range(count)]
+        self.holds = holds
+
+    def shares(self, _sentence: str) -> dict[int, float]:
+        return dict(enumerate(self.holds))
 
     def search(self, _sentence: str) -> list[tuple[int, float]]:
         return [*enumerate(self.near)]
@@ -87,10 +91,10 @@ class _Paged:
     """The pages' index: what people ask is so near, and no word stands on a page alone."""
 
     def __init__(self, near: float) -> None:
-        self.near = near
+        self.over = near
 
-    def nearest(self, _sentence: str, places: range, _shares: object) -> tuple[int, float]:
-        return places.start, self.near
+    def near(self, _said: str, places: range, _shares: object) -> list[tuple[int, float]]:
+        return [(place, self.over) for place in places]
 
     def shares(self, _sentence: str) -> dict[int, float]:
         return {}
@@ -326,9 +330,9 @@ def test_one_entry_of_knowledge_stands_beside_the_commands() -> None:
     for asked, language in (("do winners go on", "en"), ("涨的还会涨吗", "zh")):
         found = _told(asked, *near)["found"]
         said = {"knowledge": beta, **entry_told(beta, language), "also": others[:2]}
-        assert found[0] == said and said["against"]
+        assert found[1] == said and said["against"]
         assert said["sources"][0].endswith(tuple(one.address for one in SOURCES.values()))
-        assert [one.get("family") for one in found[1:]] == ["study"]
+        assert [one.get("family") for one in found] == ["study", None]
 
 
 @pytest.mark.proves("local_application.a_refusal_is_asked_by_its_code_or_its_words")
@@ -443,7 +447,7 @@ def test_a_command_named_after_a_word_of_refusal_stands_in_more(asked: str) -> N
 def test_what_ends_something_comes_last_where_nothing_should_end(asked: str, first: str) -> None:
     """No command is lost by it: the one that ends something stands after the others."""
     near = ("strategy deactivate", "strategy deploy", "task cancel", "data ask")
-    kept = search_docs.ranked(asked, _held(*(("command", name) for name in near)))
+    kept = search_docs.ranked(asked, _held(*(("command", name) for name in near)), {})
     assert kept[0] == ("command", first) and {name for _, name in kept} == {*near}
 
 
@@ -571,28 +575,30 @@ def test_a_command_a_sentence_names_comes_first(asked: str, first: str) -> None:
     assert _told(asked, *near)["found"][0]["commands"][0]["command"] == f"alphalattice {first}"
 
 
-@pytest.mark.proves("local_application.a_task_leads_to_its_command")
-@pytest.mark.parametrize(
-    ("asked", "near", "leads"),
-    [
-        pytest.param("rank the list by last month's fall", 0.7, "family", id="a task"),
-        pytest.param(
-            "\u5e2e\u6211\u627e\u4e0a\u6708\u8dcc\u5f97\u6700\u591a\u7684\u80a1\u7968",
-            0.7,
-            "family",
-            id="a task in Chinese",
-        ),
-        pytest.param("rank the list by last month's fall", 0.5, "knowledge", id="far from it"),
-        pytest.param("do last month's losers bounce back?", 0.7, "knowledge", id="a question"),
-        pytest.param("show me how a bounce is measured", 0.7, "knowledge", id="an explanation"),
-        pytest.param("open trap/best-of-many", 0.7, "knowledge", id="an entry by its name"),
-    ],
-)
-def test_a_task_leads_to_the_command_that_does_it(asked: str, near: float, leads: str) -> None:
-    """Before what is known of it, where the command stands near; a question keeps the order."""
-    held = (("knowledge", "trap/best-of-many"), ("command", "analyze table"))
-    told = _told(asked, *held, near=(1.0, near))["found"]
-    assert leads in told[0]
+@pytest.mark.proves("local_application.the_nearest_of_each_kind_stand_beside_each_other")
+@pytest.mark.parametrize("near", [0.9, 0.1])
+def test_the_nearest_of_each_kind_stand_before_a_second_of_any(near: float) -> None:
+    """How near the command is decides nothing, nor how the sentence is put: only a name does."""
+    entries = [("knowledge", f"trap/{one}") for one in ("best-of-many", "after-publication")]
+    held = (*entries, ("command", "analyze table"), ("command", "data ask"))
+    for asked in ("rank the list by last month's fall", "do last month's losers bounce back?"):
+        told = _told(asked, *held, near=(1.0, 0.95, near, near / 2))["found"]
+        assert (told[0]["family"], told[1]["knowledge"]) == ("analyze", "trap/best-of-many")
+    assert "knowledge" in _told("open trap/best-of-many", *held)["found"][0]
+
+
+@pytest.mark.proves("local_application.the_nearest_of_each_kind_stand_beside_each_other")
+def test_what_is_known_leads_where_the_sentence_is_about_the_thing_itself() -> None:
+    """Where an entry holds a third of the sentence's own words, clearly more than a command."""
+    near = (("knowledge", "trap/best-of-many"), ("command", "analyze table"))
+    for entry, command, leads in (
+        (0.5, 0.1, "knowledge"),
+        (0.5, 0.45, "family"),
+        (0.3, 0, "family"),
+    ):
+        held = _held(*near)
+        held = held._replace(index=_Ranked(len(near), holds=(entry, command)))
+        assert leads in search_docs.told("what is the best of many", held)["found"][0]
 
 
 @pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
@@ -725,31 +731,6 @@ def test_a_method_names_the_command_that_gives_its_result(
 
 
 @pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
-def test_a_method_comes_with_a_call_only_where_the_nearest_command_gives_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Where the nearest command works the method out and has no room of its own, its call stands in
-    the method's answer. That a command gives the method is no reason alone: one stock's drawdown
-    is no comparison, and a command the sentence bans is never called."""
-    long = {"kind": "guide", "excerpt": "The library's own words. " * 40}
-    monkeypatch.setattr(library_guides, "references", lambda _name, _question: (long,))
-    fall = ("method", "maximum-drawdown")
-    one = "\u4e00\u53ea\u80a1\u7968\u4eca\u5e74\u4ee5\u6765\u7684\u6700\u5927\u56de\u64a4"
-    banned = "Show volatility_over_the_span for AAPL. Do not call analyze foretell."
-    for asked, method, nearest, called in (
-        (one, fall, "analyze look", ["analyze look"]),
-        ("Which fell further, JPM or BAC?", fall, "analyze compare", ["analyze compare"]),
-        (one, fall, "storage show", []),
-        ("open maximum-drawdown", fall, "analyze look", []),
-        (banned, ("method", "ewma-volatility"), "analyze foretell", []),
-    ):
-        first = _told(asked, method, ("command", nearest))["found"][0]
-        calls = [row["example"]["read"]["command"] for row in first["given_by"] if "example" in row]
-        assert calls == called, asked
-        assert called or "library_reference" in first, asked
-
-
-@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
 def test_each_method_is_opened_by_its_records_name_in_room_for_one_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -779,8 +760,8 @@ def test_each_method_is_opened_by_its_records_name_in_room_for_one_answer(
 @pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
 def test_an_entry_is_told_whole_where_a_front_escapes_chinese() -> None:
     """Asked for by its name in Chinese, every entry comes whole within the room as it is sent, in
-    Chinese or else in English. Behind another thing it comes as its claim with what that claim
-    rests on, and where the two have no room together, as its name alone."""
+    Chinese or else in English. Behind a command it comes at least as its claim, with what that
+    claim rests on."""
 
     def sent(body: dict[str, Any]) -> int:
         return len(json.dumps({"data": body, "timing": "x" * 200}))
@@ -793,7 +774,6 @@ def test_an_entry_is_told_whole_where_a_front_escapes_chinese() -> None:
         assert sent(told) <= search_docs.ANSWER_BYTES and "more" not in told, name
         languages.add("zh" if one["claim"] == entry.claim.zh else "en")
     assert languages == {"zh", "en"}
-    forms = set()
     for name, entry in ENTRIES.items():
         before = (("command", "data ask"), ("command", "study run"))
         told = _told("能用吗", *before, ("knowledge", name), sent=sent)
@@ -802,9 +782,7 @@ def test_an_entry_is_told_whole_where_a_front_escapes_chinese() -> None:
         for one in behind:
             assert one["claim"] in (entry.claim.zh, entry.claim.en), name
             assert one["sources"] or one["measured"], name
-        assert behind or name in told["more"]
-        forms.add("claim" if behind else "name")
-    assert forms == {"claim", "name"}
+        assert behind, name
 
 
 @pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
@@ -835,7 +813,7 @@ def test_what_the_workspace_learned_has_room_and_is_first_once_borne_out(
     assert silent["learned_here"] == [lesson]
     assert [*silent].index("learned_here") > [*silent].index("found")
     assert ([*told].index("learned_here") < [*told].index("found")) is (state == "verified")
-    assert told["found"][0]["knowledge"] == "factor/momentum" and told["more"] == ["study run"]
+    assert told["found"][0]["family"] == "study"
 
 
 @pytest.mark.proves("local_application.a_question_opens_a_new_folder")
@@ -896,6 +874,7 @@ def test_a_misspelt_path_is_judged_by_its_own_project_from_wherever_it_is_asked(
 STEP = "agents/open-the-workspace#start-the-host-and-keep-it"
 HOW = page_sections("agents")[STEP].words
 COST = section_at("reference/data-source-details#cost-and-scope", "en")
+NODE = {"settles", "needs", "gives", "sure", "commands", "ways"}
 THREE = [("command", name) for name in ("strategy judge", "data ask", "backup run")]
 
 
@@ -976,7 +955,8 @@ def test_an_agents_page_is_told_whole_where_it_has_room() -> None:
     (alone,) = _told(f"open {STEP}", *THREE)["found"]
     assert alone["says"] == HOW
     paged = search_docs.PageSearch(_Paged(search_docs.OWN + 0.1), (COST,), (), (STEP,))
-    assert _told("start the service", THREE[0], pages=paged)["found"][1]["says"] == HOW
+    short = ("command", "storage show")
+    assert _told("start the service", short, pages=paged)["found"][1]["says"] == HOW
 
 
 @pytest.mark.proves("local_application.a_tasks_name_gives_all_its_steps")
@@ -993,13 +973,36 @@ def test_a_tasks_name_gives_all_its_steps_in_the_room_of_one_answer() -> None:
             assert told["steps"][key].get("commands", []) == list(step.commands), (name, key)
 
 
-@pytest.mark.proves("local_application.a_tasks_name_gives_all_its_steps")
-def test_a_sentence_near_a_task_says_what_to_ask_for_its_steps() -> None:
-    near = search_docs.TASK + 0.1
-    for over, said in ((near, "search docs test-a-strategy"), (search_docs.TASK, None)):
-        paged = search_docs.PageSearch(_Paged(over), (COST,), (), (), ("test-a-strategy",))
+@pytest.mark.proves("local_application.the_library_of_graphs_is_the_readers_to_choose_from")
+def test_the_library_is_one_answer_and_each_graph_opens_whole_by_its_name() -> None:
+    """All of them, each with its kind of question, in the room of one answer; one, by its name."""
+    for asked in ("task graphs", "Task graphs?", "\u4efb\u52a1\u56fe"):
+        listed = search_docs.answer(asked, dict)
+        assert [*listed["graphs"]] == [*GRAPHS] and all(listed["graphs"].values())
+        assert search_docs._bytes(listed) <= search_docs.ANSWER_BYTES
+    for name, graph in GRAPHS.items():
+        for asked in (name, name.replace("-", " ").capitalize()):
+            answer = search_docs.answer(asked, dict)
+            (told,) = answer["found"]
+            assert told["graph"] == name and told["nodes"].keys() == graph.nodes.keys()
+        assert {step for node in told["nodes"].values() for step in node} <= NODE
+        chinese = {"found": [search_docs._graph_told(name, "zh")]}
+        assert max(map(search_docs._bytes, (answer, chinese))) <= search_docs.GRAPH_BYTES, name
+
+
+@pytest.mark.proves("local_application.the_library_of_graphs_is_the_readers_to_choose_from")
+def test_an_answer_names_graphs_beside_each_other_and_chooses_none() -> None:
+    """Several, each with what it is for and nothing of its nodes, or none where all are far."""
+    names = tuple(GRAPHS)
+    for over, said in ((search_docs.REACH + 0.1, names[: search_docs.GRAPHS]), (0.0, None)):
+        paged = search_docs.PageSearch(_Paged(over), (COST,), (), (), names)
         told = _told("does this rule work?", ("command", "strategy judge"), pages=paged)
-        assert told.get("all_its_steps") == said
+        assert told.get("graphs") == (said and search_docs._questions(said, "en"))
+        assert told.keys() <= {"status", "found", "graphs", "searched_by", "more"}
+    for asked in ("NVDA from 2024-01-02 to 2024-06-28", "hold forty names, each week again"):
+        rows = _told(asked, ("command", "analyze look"), pages=paged)["found"][0]["commands"]
+        card = CARDS["analyze look"]["example"]
+        assert rows[0]["example"].items() <= card.items(), "a call is the command's own example"
 
 
 @pytest.mark.proves("local_application.a_tasks_name_gives_all_its_steps")

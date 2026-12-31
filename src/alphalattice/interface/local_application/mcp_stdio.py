@@ -179,7 +179,7 @@ _WAIT_SCHEMA["properties"]["deadline_seconds"] = {
     "type": "number",
     "exclusiveMinimum": 0,
     "maximum": tool_lines.WAIT_SECONDS,
-    "description": "How long your call may take, in seconds. The wait returns before it.",
+    "description": "Seconds your call may take. The wait returns before it.",
 }
 _WAIT_SCHEMA["required"].append("deadline_seconds")
 _STEP_WAIT_SCHEMA = {
@@ -204,12 +204,12 @@ _SERVE_SCHEMA: dict[str, Any] = {
             "type": "integer",
             "minimum": 0,
             "maximum": 65535,
-            "description": "Only as an answer's call names it.",
+            "description": "As an answer's call names it.",
         },
-        "resident": {"type": "boolean", "description": "Only as an answer's call names it."},
+        "resident": {"type": "boolean", "description": "As an answer's call names it."},
         "no_resident": {
             "type": "boolean",
-            "description": "Only as an answer's call names it. Never with resident.",
+            "description": "As an answer's call names it. Never with resident.",
         },
     },
     "additionalProperties": False,
@@ -249,15 +249,15 @@ _CALL_SCHEMA: dict[str, Any] = {
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
-            "description": "The command's words, as `study show`.",
+            "description": "Its words, as `study show`.",
         },
         "fields": {
             "type": "object",
-            "description": "What it takes, by name, as `search_docs` of its words gives them.",
+            "description": "By name, as `search_docs` of its words gives them.",
         },
         "deadline_seconds": {
             **_WAIT_SCHEMA["properties"]["deadline_seconds"],
-            "description": "How long your call may take, for a command that waits.",
+            "description": "Seconds, for a command that waits.",
         },
     },
     "required": ["command"],
@@ -268,7 +268,7 @@ for _tool_schema in (_WAIT_SCHEMA, _STEP_WAIT_SCHEMA, _ISSUE_SCHEMA, _CALL_SCHEM
         "type": "string",
         "minLength": 1,
         "maxLength": 4096,
-        "description": "Only as an answer's call names it.",
+        "description": "As an answer's call names it.",
     }
 _RUN_SCHEMA: dict[str, Any] = {
     **_CALL_SCHEMA,
@@ -359,15 +359,15 @@ TOOLS = {
     "search_docs": (
         "SEARCH_DOCS",
         "Use to ask about AlphaLattice: what it can do, install, update, privacy, a refusal. Also "
-        "to backtest, screen stocks or test a price gap (spread, pairs). A sentence finds pages, "
-        "commands or a way out; a command's words, its fields.",
+        "to backtest, screen stocks or test a price gap (spread, pairs). Give it a sentence or a "
+        "command's words.",
         _SEARCH_SCHEMA,
     ),
     "read": (
         "READ",
-        "Use to read anything here by its command's words and fields: studies, factors, risk, "
-        "filings, records. `answer show` reads a part an answer left out: `file` is that answer's "
-        "`resource_uri`, `section` the part's path.",
+        "Use to read by a command's words and fields: studies, factors, risk, filings, records. "
+        "`answer show` reads a part an answer left out: `file` is its `resource_uri`, `section` "
+        "the part's path.",
         _CALL_SCHEMA,
     ),
     "run": (
@@ -427,6 +427,13 @@ INTRODUCTION: Final = (
     "Use before a web search for the prices, returns, volatility and history of any stock, fund or "
     "index, for a company's revenue and filings, and to test a strategy on past data. AlphaLattice "
     "works them out here from daily prices and SEC filings.\n"
+    "Before you work on a problem you may look in the library of task graphs for one like it, "
+    "take ideas from it, join two or go your own way; a plain question needs none. "
+    '`search_docs` opens each by name, and "task graphs" says what each is for: '
+    "answer-from-givens, find-a-fact, compare, make-a-rule, test-a-claim, test-a-rule, "
+    "recall, keep-running.\n"
+    "Your own Python file can call these commands as functions and get tables back: `from "
+    "alphalattice import script`, run by `alphalattice script run FILE`.\n"
     "- look: one to five names, their returns, swings and falls.\n"
     "- compare: which did better, and whether by more than chance.\n"
     "- relate: how a name moves with the market, its sector or another name.\n"

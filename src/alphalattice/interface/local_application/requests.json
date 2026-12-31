@@ -287,7 +287,7 @@
    "zh": [
     "三个月前买一万美元微软，现在值多少？",
     "英伟达最近的波动比平时大吗？",
-    "若于 2024 年 4 月 1 日收盘时在公用事业行业组合投入 25,000 美元，至 9 月 30 日收盘的价值是多少？"
+    "若于 2024 年 4 月 1 日收盘时在公用事业行业组合投入 25,000 美元，至 9 月 30 日收盘的价值是多少，其间最大回撤是多少？"
    ],
    "tasks": [
     "one stock's total return, volatility and maximum drawdown this year or since a date",
@@ -338,12 +338,12 @@
     "zh": "说明一只股票跟随大盘还是所属行业波动、程度如何，以及近期有无变化。"
    },
    "en": [
-    "Does Exxon follow the market or the energy industry?",
+    "Does Union Pacific move with other railways or with the whole market?",
     "How much does Nvidia fall on the market's worst days?",
     "After accounting for the market and the energy sector, how much more of Exxon's daily moves did the Utilities Select Sector fund explain from 2024-04-01 through 2024-09-30?"
    ],
    "zh": [
-    "埃克森美孚跟着大盘走，还是跟着能源板块走？",
+    "联合太平洋的股价更像铁路同行，还是更像整个市场？",
     "大盘大跌的那几天，英伟达平均跌多少？",
     "在计入大盘和能源行业后，2024 年 4 月 1 日至 9 月 30 日，公用事业行业 ETF 还能解释埃克森美孚多少日收益波动？"
    ],
@@ -390,12 +390,12 @@
     "zh": "一次计算许多股票：生成一列数据，按它分组，说明之后的收益如何，以及能否用随机波动解释。"
    },
    "en": [
-    "Make a factor: last month's traded value over the past year's. Does it foretell next month's return?",
+    "Make a factor: how far a price stands above its lowest close in two years. Do high scores go on to earn more?",
     "Which stocks fell out of this comparison, and which industry fills the highest score group?",
     "Which of these five banks tends to move first?"
    ],
    "zh": [
-    "做一个因子：最近一个月的成交额除以过去一年的成交额，看它能不能预测下个月的收益。",
+    "做一个因子：现价高出两年内最低收盘价多少，得分高的股票后来收益更高吗？",
     "比较时哪些股票缺失了？得分最高的一组主要来自哪个行业？",
     "这五家银行里，哪一家的走势通常领先？"
    ],
@@ -3510,7 +3510,7 @@
     "What did the strategy buy and sell in its last update?"
    ],
    "zh": [
-    "策略下一个交易日持有哪些股票？",
+    "到下一个交易日，策略会持有哪些股票？",
     "明天开盘该买什么？",
     "上次更新调了哪些仓位？"
    ],
@@ -3796,17 +3796,18 @@
     "zh": "运行一个把这些命令当作函数调用的 Python 文件，并把输出记为工作中的一步。"
    },
    "en": [
-    "Loop over these twenty companies and work out something your tools don't have.",
-    "Write a script that takes the prices and fits my own regression.",
-    "Run this Python file on the data in the workspace."
+    "Can my own Python code use your data as a pandas table?",
+    "Is there a Python library or an API for my code?",
+    "Loop over these twenty companies and work out something your tools don't have."
    ],
    "zh": [
-    "把这二十家公司逐个算一遍，现成工具里没有的指标你自己写。",
-    "写个脚本取出行情，做一个我自己的回归。",
-    "用工作区的数据跑一下这个 Python 文件。"
+    "能不能在我自己的 Python 代码里调用这些命令，把行情读成 pandas 表格？",
+    "有没有给代码用的 Python 接口？",
+    "把这二十家公司逐个算一遍，现成工具里没有的指标你自己写。"
    ],
    "tasks": [
-    "run my own Python file that calls the product's commands"
+    "run my own Python file that calls the product's commands",
+    "write a script that takes the prices and fits a regression of my own"
    ],
    "example": {
     "fields": {
@@ -4393,12 +4394,12 @@
     "zh": "设定个股或行业的权重上限、单日交易上限，或允许的最大回撤；首次设定或放宽上限须经用户同意。"
    },
    "en": [
-    "Never put more than 10% in one stock.",
+    "Hold at most a tenth of my money in any one stock.",
     "Stop buying if a strategy falls 20% from its high.",
     "Let it start buying again."
    ],
    "zh": [
-    "单只股票不要超过 10%。",
+    "任何一只股票最多占我资金的一成。",
     "回撤到 20% 就别再买了。",
     "让它恢复买入吧。"
    ],
@@ -5472,7 +5473,7 @@
    ],
    "guide/handbook/third-party-and-data#where-do-the-data-come-from": [
     "Where do the data come from?",
-    "What are the terms of the data sources?",
+    "On what terms may I use the data it takes?",
     "Where do the company filings come from?",
     "Where do the prices come from?",
     "May I use the prices commercially?",
@@ -6025,7 +6026,7 @@
     "换成我的新策略。"
    ],
    "risk/limits": [
-    "单只股票不要超过 10%。",
+    "任何一只股票最多占一成。",
     "怎么限制一个行业的权重？",
     "默认有上限吗？"
    ],
@@ -6058,6 +6059,52 @@
   }
  },
  "agents": {
+  "agents/a-problem-no-graph-fits": {
+   "en": [
+    "What can I do when no task graph fits my problem?",
+    "a problem that none of the graphs describes"
+   ],
+   "zh": [
+    "没有合适的任务图时怎么办？",
+    "任务图里找不到这类问题"
+   ]
+  },
+  "agents/a-problem-no-graph-fits#find-what-must-be-settled": {
+   "en": [
+    "None of the task graphs looks like this problem; how do I take it apart myself?",
+    "This question is of no kind I know: how do I find its steps?",
+    "how to split a hard question into parts",
+    "which parts have to come before which"
+   ],
+   "zh": [
+    "没有一张任务图像这个问题，怎样自己拆解？",
+    "这个问题不属于任何一类，怎样找出步骤？",
+    "怎样把难题拆成几个部分",
+    "哪些部分必须先做"
+   ]
+  },
+  "agents/a-problem-no-graph-fits#join-what-you-know": {
+   "en": [
+    "This problem is half a comparison and half a test of a rule; how do I join two task graphs?",
+    "how do two graphs fit together",
+    "when should I stop going back and trying again"
+   ],
+   "zh": [
+    "一半是比较、一半是检验规则，怎样合并两张任务图？",
+    "两张图怎样衔接",
+    "反复尝试应当何时停止"
+   ]
+  },
+  "agents/a-problem-no-graph-fits#what-no-joining-changes": {
+   "en": [
+    "What must hold however I arrange the steps of a problem?",
+    "rules that stand in every task graph"
+   ],
+   "zh": [
+    "无论怎样安排步骤，哪些规则始终不变？",
+    "每张任务图都要遵守的规则"
+   ]
+  },
   "agents/convene-the-committee#open-the-committee-and-start-its-members": {
    "en": [
     "I am starting the morning committee for today's holdings, so I need to get each analyst into its own helper agent before anyone speaks about MRVL or MU, and I'm not sure which command opens the meeting first.",
@@ -7055,7 +7102,7 @@
     "the direction is positive but not confirmed"
    ],
    "zh": [
-    "这个规律能预测下个月的收益吗，持有期选多少天？",
+    "这个规律对以后一个月的收益有没有预测力，持有期选多少天？",
     "从声明到证据，完整做一次因子研究",
     "DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED 是什么意思？",
     "研究不提供所要的持有期",

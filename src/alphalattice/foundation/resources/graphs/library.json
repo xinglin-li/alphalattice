@@ -1,0 +1,23 @@
+{
+ "head": {
+  "en": "Ways others have taken such problems apart, and no order: leave a node out, join two graphs, begin elsewhere.",
+  "zh": "以下是他人拆解此类问题的思路，并非规定步骤：可以略去某个节点、合并两张图或从别处开始。"
+ },
+ "not_free": {
+  "en": "Four things are not free. A strategy goes to work only on the person's yes. Days once looked at are never unseen again. Every version tried is counted. No figure is used before the day it became public.",
+  "zh": "有四点不可变通：策略须经本人同意才能启用；看过的日期不再是样本外；每个尝试过的版本都计入次数；任何数据在公开之日以前不得使用。"
+ },
+ "none_fits": "a-problem-no-graph-fits",
+ "offer": "Before you work on a problem you may look in the library of task graphs for one like it, take ideas from it, join two or go your own way; a plain question needs none. `search_docs` opens each by name, and \"task graphs\" says what each is for: answer-from-givens, find-a-fact, compare, make-a-rule, test-a-claim, test-a-rule, recall, keep-running.",
+ "own_code": "Your own Python file can call these commands as functions and get tables back: `from alphalattice import script`, run by `alphalattice script run FILE`.",
+ "order": [
+  "answer-from-givens",
+  "find-a-fact",
+  "compare",
+  "make-a-rule",
+  "test-a-claim",
+  "test-a-rule",
+  "recall",
+  "keep-running"
+ ]
+}

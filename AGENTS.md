@@ -16,19 +16,21 @@ against its list"`. The first command comes with its fields and a call that pass
 guess a command or a field, send a refused call again, read this folder's code or search the web
 for how it works.
 
-**A command's, task's or page's name gives all of it.** Tasks: a-whole-research, look-up-a-figure,
-work-out-a-figure, compare-two-stocks, read-company-filings, look-for-a-pattern, test-a-factor,
-test-a-strategy, test-many-versions, improve-a-strategy, get-first-positions, set-a-limit,
-run-a-strategy, find-the-risk, go-on-with-research, keep-a-wish, bring-your-own-data, not-here-yet.
+Before you work on a problem you may look in the library of task graphs for one like it, take
+ideas from it, join two or go your own way; a plain question needs none. `search_docs` opens each
+by name, and "task graphs" says what each is for: answer-from-givens, find-a-fact, compare,
+make-a-rule, test-a-claim, test-a-rule, recall, keep-running.
 
-Pages: open-the-workspace, the-first-use, review-the-positions-of-a-date, convene-the-committee,
-run-a-strategy-forward, stop-and-finish, read-an-answer, work-with-specialists. For a Host, a
-specialist or a long wait: on-claude-code, on-codex.
+Your own Python file can call these commands as functions and get tables back:
+`from alphalattice import script`, run by `alphalattice script run FILE`.
+
+**A name gives all of a command or a page.** Pages: a-problem-no-graph-fits, open-the-workspace,
+the-first-use, review-the-positions-of-a-date, convene-the-committee, run-a-strategy-forward,
+stop-and-finish, read-an-answer, work-with-specialists, on-claude-code, on-codex.
 
 - A question about companies or prices by name needs no first use. Holdings, or a daily strategy,
   begin one.
-- For "Show me a five-minute trial.", follow the Skill's trial path; it is no first use.
-- Load the alphalattice-research Skill for questions about what predicts returns.
+- "Show me a five-minute trial." is the-five-minute-trial, no first use.
 
 ## What only a person decides
 
@@ -37,9 +39,9 @@ For these decisions, ask once in one line. Send a clear yes as `--person-said "<
 answers, leave it open and ask it again. A reply about another date leaves the earlier decision
 open. If it blocks the new work, say why once and wait for an explicit answer. Never paraphrase,
 invent an answer or send the person to click. Without a person, leave the decision undone and say
-so (`person_confirmation.not_the_persons_words`). A yes answers one request once. Only the daily
-network yes stands, until the person tells you to stop. It covers the SEC budget, who reads, the
-network, and the Evidence install the Host offers, as it stands.
+so. A yes answers one request once. Only the daily network yes stands, until the person tells you
+to stop. It covers the SEC budget, who reads, the network, and the Evidence install the Host
+offers, as it stands.
 
 - Network access. A question that names a company, a fund or an index is the yes to read its public
   data and filings, for that question alone; the person's own "network off" stands above it and only

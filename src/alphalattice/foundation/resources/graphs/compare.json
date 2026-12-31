@@ -1,0 +1,146 @@
+{
+ "question": {
+  "en": "which of several, on one measure",
+  "zh": "多个对象按同一口径比较"
+ },
+ "such_as": {
+  "en": [
+   "Of three funds that follow one index, which strays least from it?",
+   "Did a chain's older shops sell more than its new ones?"
+  ],
+  "zh": [
+   "三只跟踪同一指数的基金，哪只偏离最小？",
+   "某连锁企业的老店是否比新店卖得更多？"
+  ]
+ },
+ "not_for": {
+  "en": "One figure of one thing (find-a-fact). Whether choosing by such an order pays (test-a-rule).",
+  "zh": "单个对象的单项数字（find-a-fact）；按这种排序选择能否获利（test-a-rule）。"
+ },
+ "nodes": {
+  "choose-the-measure": {
+   "settles": {
+    "en": "What better means here, in one measure, and over which days.",
+    "zh": "“更好”以哪一个指标衡量、覆盖哪些日期。"
+   },
+   "gives": {
+    "en": "One measure, one span and one unit for all.",
+    "zh": "全部对象共用的指标、期间与单位。"
+   },
+   "sure": {
+    "en": "It was chosen before any result was seen.",
+    "zh": "在看到任何结果之前就已选定。"
+   },
+   "commands": []
+  },
+  "measure-each": {
+   "settles": {
+    "en": "The same figure for every one of them.",
+    "zh": "每个对象的同一项数字。"
+   },
+   "needs": {
+    "en": "The measure, and a source that covers all.",
+    "zh": "选定的指标，以及覆盖全部对象的数据源。"
+   },
+   "gives": {
+    "en": "One value each, on one basis.",
+    "zh": "每个对象一个数值，口径一致。"
+   },
+   "sure": {
+    "en": "Each has the whole span; one that began late or ended early is named.",
+    "zh": "每个对象都覆盖整个期间；起始较晚或提前终止的须注明。"
+   },
+   "commands": [
+    "analyze look",
+    "analyze compare",
+    "data ask",
+    "analyze table",
+    "script run"
+   ]
+  },
+  "set-side-by-side": {
+   "settles": {
+    "en": "The order, and how far apart they stand.",
+    "zh": "排序，以及彼此差距。"
+   },
+   "needs": {
+    "en": "Every value.",
+    "zh": "全部数值。"
+   },
+   "gives": {
+    "en": "The values in order and the gaps between them.",
+    "zh": "排好序的数值及其差距。"
+   },
+   "commands": [
+    "analyze compare",
+    "analyze table",
+    "script run"
+   ]
+  },
+  "judge-the-gap": {
+   "settles": {
+    "en": "Whether the gap is more than chance gives.",
+    "zh": "差距是否超出偶然。"
+   },
+   "needs": {
+    "en": "What each did day by day, not its end alone.",
+    "zh": "各对象逐日的表现，而不只是期末结果。"
+   },
+   "gives": {
+    "en": "Better, no telling, or only ahead in these days.",
+    "zh": "确实更好、无法判断，或仅在这段时间领先。"
+   },
+   "commands": [
+    "analyze compare",
+    "analyze relate",
+    "portfolio risk",
+    "script run"
+   ]
+  },
+  "say": {
+   "settles": {
+    "en": "How it is told.",
+    "zh": "如何答复。"
+   },
+   "gives": {
+    "en": "The order with each value, the gap and the days, and what would change the order.",
+    "zh": "排序、各自数值、差距与期间，以及何种情况会改变排序。"
+   },
+   "commands": []
+  }
+ },
+ "ways": [
+  {
+   "from": "measure-each",
+   "to": "choose-the-measure",
+   "when": {
+    "en": "One of them lacks the days or the figure",
+    "zh": "有对象缺少相应日期或数字"
+   },
+   "ends": {
+    "en": "A span all of them have is found, or the one that lacks it is left out by name.",
+    "zh": "找到全部对象共有的期间，或点名剔除缺少数据的对象。"
+   }
+  },
+  {
+   "from": "set-side-by-side",
+   "to": "judge-the-gap",
+   "when": {
+    "en": "It is asked which is better, not only which was ahead",
+    "zh": "所问的是哪个更好，而不只是当时谁领先"
+   }
+  }
+ ],
+ "wrong": {
+  "en": "Different spans for different names. A return with dividends beside one without. A gap in percent told as percentage points. Values in two currencies. The winner of one span called better.",
+  "zh": "不同对象用了不同期间；把含分红与不含分红的收益并列；把百分比差异说成百分点；数值币种不一致；把某段时间的领先者称为更好。"
+ },
+ "joins": {
+  "en": "Each value is a find-a-fact. A rule that chooses by the order is a make-a-rule; the same order asked of many names, again and again, is a test-a-claim.",
+  "zh": "每个数值都是一个 find-a-fact；按排序作选择的规则见 make-a-rule；对众多股票反复检验同一排序见 test-a-claim。"
+ },
+ "examples": [
+  "compare-two-stocks",
+  "find-the-risk"
+ ]
+}

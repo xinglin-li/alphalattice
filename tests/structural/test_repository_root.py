@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.knowledge.graphs import library
+from alphalattice.interface.local_application.mcp_stdio import INTRODUCTION
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -109,6 +111,7 @@ def test_canonical_product_design_and_repository_root_are_complete(tmp_path, cas
 # repository's root comes first, so the guide leaves a reserve and Codex still loads it whole.
 CODEX_PROJECT_DOC_MAX_BYTES = 32 * 1024
 GUIDE_RESERVE_BYTES = 2 * 1024
+HOSTS = (".agents", ".claude")
 GUIDE_KEPT_BYTES = CODEX_PROJECT_DOC_MAX_BYTES - 2 * GUIDE_RESERVE_BYTES
 GUIDE_OWN_BYTES = 8 * 1024
 """The guide holds the key things alone: what it is, where to ask, what a person decides, what is
@@ -160,6 +163,20 @@ def test_an_agent_reads_first_where_to_ask(files, least) -> None:
         path for path in paths if not re.search("search[_ ]docs", " ".join(_text_lines(path)[:10]))
     ]
     assert late == [], f"say first, in one sentence, that `search_docs` answers: {late}"
+
+
+@pytest.mark.proves("pipeline.an_agent_is_offered_the_graphs_in_the_same_words")
+def test_each_place_where_an_agent_begins_offers_the_graphs_in_the_librarys_words() -> None:
+    """The introduction, the guide and the research Skill say the offer and that a file of one's
+    own can call the commands, word for word, before anything a cut of an app could take."""
+    files = ("AGENTS.md", *(f"{at}/skills/alphalattice-research/SKILL.md" for at in HOSTS))
+    said = {one: " ".join((ROOT / one).read_text(encoding="utf-8").split()) for one in files}
+    said["the introduction"] = " ".join(INTRODUCTION.split())
+    for words in (library().offer, library().own_code):
+        assert [one for one, text in said.items() if words not in text] == []
+    assert INTRODUCTION.splitlines()[1:3] == [library().offer, library().own_code]
+    page = (ROOT / f"docs/agents/{library().none_fits}.md").read_text(encoding="utf-8")
+    assert library().not_free.en in " ".join(page.split())
 
 
 def _guide_faults(guide: bytes) -> list[str]:

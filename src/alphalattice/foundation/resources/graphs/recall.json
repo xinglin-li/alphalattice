@@ -1,0 +1,138 @@
+{
+ "question": {
+  "en": "what was tried, found or decided before",
+  "zh": "以前试过、发现或决定过什么"
+ },
+ "such_as": {
+  "en": [
+   "Why was the second idea given up?",
+   "What did I say about tobacco shares?"
+  ],
+  "zh": [
+   "第二个想法为什么放弃了？",
+   "我对烟草股提过什么要求？"
+  ]
+ },
+ "not_for": {
+  "en": "What markets did (find-a-fact).",
+  "zh": "市场发生过什么（find-a-fact）。"
+ },
+ "nodes": {
+  "say-what-is-sought": {
+   "settles": {
+    "en": "Whether a result, a reason or a wish is sought, about what, and from when.",
+    "zh": "要找的是结果、理由还是要求，涉及什么、大约何时。"
+   },
+   "gives": {
+    "en": "Its kind, its subject and its time.",
+    "zh": "类别、主题与时间。"
+   },
+   "commands": []
+  },
+  "look-for-it": {
+   "settles": {
+    "en": "Whether it was kept here.",
+    "zh": "本机是否留有记录。"
+   },
+   "gives": {
+    "en": "Entries, each with its id, its day and its state.",
+    "zh": "各条记录及其编号、日期与状态。"
+   },
+   "commands": [
+    "record list",
+    "experience recall",
+    "goal list",
+    "direction list",
+    "decision list"
+   ]
+  },
+  "open-it": {
+   "settles": {
+    "en": "What the entry itself says, beyond its title.",
+    "zh": "记录本身的内容，而不只是标题。"
+   },
+   "needs": {
+    "en": "Its id.",
+    "zh": "记录编号。"
+   },
+   "gives": {
+    "en": "The result or the words, and what they rested on.",
+    "zh": "结果或原话，及其依据。"
+   },
+   "sure": {
+    "en": "Its state was read: finished, stopped, taken back, or overtaken by a later one.",
+    "zh": "已核对状态：完成、中止、撤回或已被后来的取代。"
+   },
+   "commands": [
+    "record show",
+    "goal show",
+    "experience research",
+    "answer show"
+   ]
+  },
+  "see-what-still-holds": {
+   "settles": {
+    "en": "What still stands today, and what newer days or rules have changed.",
+    "zh": "哪些今天仍然成立，哪些因新的日期或规则而改变。"
+   },
+   "needs": {
+    "en": "The entry, and what stands today.",
+    "zh": "该记录，以及当前状况。"
+   },
+   "gives": {
+    "en": "What can be built on, and what has to be done again.",
+    "zh": "可以沿用的内容，以及需要重做的内容。"
+   },
+   "commands": [
+    "data show",
+    "strategy reproduce",
+    "experience sql"
+   ]
+  },
+  "say": {
+   "settles": {
+    "en": "How it is told.",
+    "zh": "如何答复。"
+   },
+   "gives": {
+    "en": "What was found and when, in the record's words; or that nothing was kept.",
+    "zh": "按记录原意说明结论与时间；或说明没有留下记录。"
+   },
+   "commands": []
+  }
+ },
+ "ways": [
+  {
+   "from": "look-for-it",
+   "to": "say-what-is-sought",
+   "when": {
+    "en": "Nothing fits",
+    "zh": "没有相符的记录"
+   },
+   "ends": {
+    "en": "It was looked for once by its words and once by its kind and time; then nothing kept is the answer.",
+    "zh": "按内容找过一次、按类别与时间找过一次，仍没有即答复无记录。"
+   }
+  },
+  {
+   "from": "open-it",
+   "to": "see-what-still-holds",
+   "when": {
+    "en": "Work is to go on from it, or it is asked about today",
+    "zh": "要在此基础上继续，或所问的是当前情况"
+   }
+  }
+ ],
+ "wrong": {
+  "en": "What an agent remembers told as what was recorded. Work that was begun told as done. An old result told as today's. A lesson of one case told as a rule. A result or a function that is there said to be missing, because nobody looked.",
+  "zh": "把记忆当作记录；把开始过的工作说成已完成；把旧结果当作现状；把单个案例的经验当作规律；结果或功能本已存在，却因未查找而称其没有。"
+ },
+ "joins": {
+  "en": "What was tried counts in the next test-a-rule or test-a-claim; a wish that stands binds every later graph.",
+  "zh": "以前的尝试计入下一次 test-a-rule 或 test-a-claim；仍然有效的要求约束此后的每张图。"
+ },
+ "examples": [
+  "go-on-with-research",
+  "keep-a-wish"
+ ]
+}

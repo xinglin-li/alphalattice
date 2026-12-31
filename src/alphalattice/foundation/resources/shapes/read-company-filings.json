@@ -5,12 +5,12 @@
  },
  "asks": {
   "en": [
-   "Which companies on my list say they depend on one large customer? Show me their words.",
+   "Which of these firms warn that a port strike could hold up their deliveries? Quote them.",
    "Who mentioned a labor shortage in their annual reports?",
    "What does Nvidia's latest filing say about export limits?"
   ],
   "zh": [
-   "我名单里有哪些公司说自己依赖一个大客户？给我看原话。",
+   "这些公司中，哪些提示过港口罢工会耽误交货？请引用原文。",
    "哪些公司在年报里提到人手短缺？",
    "英伟达最新的公告里是怎么说出口限制的？"
   ]

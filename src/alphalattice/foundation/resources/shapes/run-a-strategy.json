@@ -5,12 +5,12 @@
  },
  "asks": {
   "en": [
-   "Update my positions every trading day from now on.",
+   "Keep working out what I should hold after each market close.",
    "Put this strategy to work and tell me what changes each day.",
    "Is the strategy I run still doing what its test showed?"
   ],
   "zh": [
-   "以后每个交易日都帮我更新一次持仓。",
+   "往后每次收盘，都替我重新算一遍该持有什么。",
    "把这个策略用起来，每天告诉我持仓有什么变化。",
    "我在用的策略，表现还和检验时一致吗？"
   ]

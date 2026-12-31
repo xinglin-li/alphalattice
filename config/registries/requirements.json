@@ -4875,6 +4875,12 @@
       "seconds": 1,
       "lower_layer": "The runner that furnishes a place starts the apps themselves, so its module cannot load in a unit test."
     },
+    "evaluation.nothing_shipped_holds_a_question_of_an_exam": {
+      "description": "If what we ship held a question of an exam, the exam would measure our search against itself, and installing us would teach an agent the paper and nothing else.",
+      "owner": "devtools.evaluation",
+      "layer": "contract",
+      "seconds": 1
+    },
     "evaluation.one_leg_serves_every_native_gate": {
       "description": "A finished native leg runs the upgrade axis over its own recorded grades without changing its state, takes the scenario's settled date, and names a scenario person's stop.",
       "owner": "devtools.evaluation",
@@ -5854,6 +5860,12 @@
       "owner": "alphalattice.capabilities.knowledge",
       "layer": "contract",
       "seconds": 5
+    },
+    "knowledge.a_graph_gives_an_idea_and_no_answer": {
+      "description": "If a graph held what one question asks or a line to send, it would answer that question alone, and the agent would copy where it should think.",
+      "owner": "alphalattice.capabilities.knowledge",
+      "layer": "unit",
+      "seconds": 1
     },
     "knowledge.a_method_is_told_and_worked_as_its_record_says": {
       "description": "If a record told a number the code no longer uses, or a method said to equal a library's gave another value, a person would check a figure against the wrong recipe.",
@@ -7411,12 +7423,24 @@
       "lower_layer": "A reader's scroll and the page the link opens exist only in a browser over the served workspace.",
       "seconds": 20
     },
+    "local_application.the_library_of_graphs_is_the_readers_to_choose_from": {
+      "description": "If the search named the graph of a question, the program would think for the agent, and answer only the questions it was made for.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.the_mcp_servers_start_loads_no_store": {
       "description": "A fresh interpreter importing the MCP server holds no DuckDB, which its tool list never reads.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "Only a fresh interpreter shows what the server's start imports, since a unit test's process has already loaded DuckDB."
+    },
+    "local_application.the_nearest_of_each_kind_stand_beside_each_other": {
+      "description": "If how near a passage is decided between kinds, a record would lead most questions and the reader would see nothing to call.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
     },
     "local_application.the_pack_that_ships_holds_no_providers_days": {
       "description": "If the pack in the wheel were made another way than by the recorder, a provider's daily prices could leave this machine with every copy of the product.",
@@ -8552,6 +8576,12 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "The check reads the shipped guide files for both agent hosts against the tracked project version."
+    },
+    "pipeline.an_agent_is_offered_the_graphs_in_the_same_words": {
+      "description": "If the places where an agent begins offered the library in words of their own, one app's agent would read an order where another's reads an offer.",
+      "owner": "devtools.pipeline",
+      "layer": "contract",
+      "seconds": 1
     },
     "pipeline.an_agent_is_told_first_where_to_ask": {
       "description": "An agent that is not told first that lookup answers guesses, reads the code or searches the web for how the product works.",

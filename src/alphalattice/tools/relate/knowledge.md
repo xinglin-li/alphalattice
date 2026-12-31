@@ -10,10 +10,10 @@ What does it move with, and has that changed?
 
 It answers:
 
-- Does Exxon follow the market or the energy industry?
+- Does Union Pacific move with other railways or with the whole market?
 - How much does Nvidia fall on the market's worst days?
 - After accounting for the market and the energy sector, how much more of Exxon's daily moves did the Utilities Select Sector fund explain from 2024-04-01 through 2024-09-30?
-- 埃克森美孚跟着大盘走，还是跟着能源板块走？
+- 联合太平洋的股价更像铁路同行，还是更像整个市场？
 - 大盘大跌的那几天，英伟达平均跌多少？
 - 在计入大盘和能源行业后，2024 年 4 月 1 日至 9 月 30 日，公用事业行业 ETF 还能解释埃克森美孚多少日收益波动？
 <!-- /use -->

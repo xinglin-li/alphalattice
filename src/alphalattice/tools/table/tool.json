@@ -84,12 +84,12 @@
     "positional": "rows_from",
     "says": {
       "en": [
-        "Make a factor: last month's traded value over the past year's. Does it foretell next month's return?",
+        "Make a factor: how far a price stands above its lowest close in two years. Do high scores go on to earn more?",
         "Which stocks fell out of this comparison, and which industry fills the highest score group?",
         "Which of these five banks tends to move first?"
       ],
       "zh": [
-        "做一个因子：最近一个月的成交额除以过去一年的成交额，看它能不能预测下个月的收益。",
+        "做一个因子：现价高出两年内最低收盘价多少，得分高的股票后来收益更高吗？",
         "比较时哪些股票缺失了？得分最高的一组主要来自哪个行业？",
         "这五家银行里，哪一家的走势通常领先？"
       ]

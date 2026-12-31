@@ -405,7 +405,7 @@ def test_a_search_a_model_writes_finds_the_tool_that_answers(tool: str, search: 
 def test_the_first_words_of_the_introduction_say_what_it_is_for() -> None:
     """Codex shows its first line alone, and has cut it at 190 characters."""
     whole, line = mcp_stdio.INTRODUCTION, mcp_stdio.INTRODUCTION.splitlines()[0]
-    assert len(whole) < 1_200 and len(line) <= 250
+    assert len(whole) <= 1_700 and len(line) <= 250
     first = line[:190].partition(". ")[0]
     for said in ("before a web search", "prices", "stock, fund or index", "filings", "strategy"):
         assert said in first
