@@ -868,11 +868,13 @@ def _maintainer_entries_without_roots(root: Path) -> list[Path]:
     }
     # The gates launch product children through the native leg's owned roots.
     # Replay reads named files under its run and never opens the product's roots.
+    # Function questions bind every Host root inside their registered workspace copy.
     owned_run_modules = {
         modules / relative
         for relative in (
             "evaluation/gates.py",
             "evaluation/request_replay.py",
+            "evaluation/function_questions.py",
         )
     }
 

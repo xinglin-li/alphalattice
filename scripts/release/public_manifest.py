@@ -100,6 +100,7 @@ RULES = [
             "scripts/agent_eval/**",
             "scripts/ui_qa/**",
             "config/agent-eval/**",
+            "src/devtools/evaluation/function_questions.py",
             "third_party/code-analysis/**",
             "scripts/document_indexes.py",
             "scripts/qa_retention.py",
@@ -108,7 +109,8 @@ RULES = [
         ],
         "reason": (
             "These tools operate internal evaluation, UI QA, inventories or "
-            "the superseded private source candidate."
+            "the superseded private source candidate. The function-questions command drives a "
+            "private workspace copy and reads the private exam."
         ),
     },
     {

@@ -4652,6 +4652,12 @@
       "seconds": 10,
       "lower_layer": "Its claim is two separate worker processes contending for one run's golden under its controller, which only child processes can show."
     },
+    "evaluation.overview_questions_follow_the_current_command_table": {
+      "description": "Each bilingual overview function has a question that checks the answer or a named page or agent check.",
+      "owner": "devtools.evaluation",
+      "layer": "contract",
+      "seconds": 10
+    },
     "evaluation.persistent_golden_root_follows_its_setting": {
       "description": "The persistent golden cache root is the operator's shared setting when present and the checkout's own folder when absent.",
       "owner": "devtools.evaluation",
