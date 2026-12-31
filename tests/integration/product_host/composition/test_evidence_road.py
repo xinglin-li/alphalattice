@@ -5630,6 +5630,7 @@ def test_an_updates_review_is_offered_and_published_only_through_its_road(
             app = SimpleNamespace(
                 **vars(review),
                 _review_selector=lambda selector: selector,
+                resolve_book=lambda _selector: SimpleNamespace(scope=None),
                 model_authority_admitted=True,
                 review_actor=object(),
                 _resolve_review_dossier=lambda *_, **__: dossier,
@@ -5655,6 +5656,7 @@ def test_an_updates_review_is_offered_and_published_only_through_its_road(
         app = SimpleNamespace(
             **vars(review),
             _review_selector=lambda selector: selector,
+            resolve_book=lambda _selector: SimpleNamespace(scope=None),
             model_authority_admitted=True,
             review_actor=object(),
             _resolve_review_dossier=lambda *_, **__: dossier,

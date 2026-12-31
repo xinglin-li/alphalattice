@@ -968,9 +968,12 @@ class SecFilingSelectionDraft(AlternativeEvidenceContract):
     superseded_baseline_count: int = Field(ge=0)
     outside_window_event_count: int = Field(ge=0)
     limitations: tuple[str, ...]
-    unread: tuple[SecUnreadFiling, ...] = Field(default=(), exclude_if=lambda value: value == ())
+    unread: tuple[SecUnreadFiling, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     """The company's reports in the window on forms with no reading here, newest first; none of
-    them is in the counts above. Absent from the identity where there is none."""
+    them is in the counts above. None, and absent from the identity, where they were not counted:
+    in a plan of named accessions, or one sealed before they were."""
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_plan(self) -> Self:
@@ -999,7 +1002,7 @@ class SecFilingSelectionDraft(AlternativeEvidenceContract):
         if any(
             value.entity_id != self.entity_id or value.cik not in self.ciks
             for value in (*self.required, *self.events)
-        ) or any(value.cik not in self.ciks for value in self.unread):
+        ) or any(value.cik not in self.ciks for value in self.unread or ()):
             raise ValueError("alternative_evidence.selection_plan_issuer_invalid")
         if self.accession_scope:
             if len(set(self.accession_scope)) != len(self.accession_scope):
@@ -1035,8 +1038,8 @@ class SecFilingSelectionDraft(AlternativeEvidenceContract):
     @property
     def nothing_filed(self) -> bool:
         """Nothing accepted in the window, on any form of a company's own reports: the quiet
-        holding names NOTHING_FILED."""
-        return self.nothing_to_read and not self.unread
+        holding names NOTHING_FILED. A plan that did not count them all never says so."""
+        return self.nothing_to_read and self.unread == ()
 
     @property
     def unread_reports(self) -> SecUnreadReports | None:
@@ -1070,15 +1073,19 @@ def inventory_read_key(
     event_window_days: int,
     policy_budget: int,
     unit_capacity: int,
+    unread_counted: bool = True,
 ) -> str:
     """Derive the issuer/cutoff/policy identity answered by an inventory read.
 
     What an inventory read answers, as its identity: one issuer at one cutoff
-    under one window, budget and capacity -- never what the index held.
+    under one window, budget and capacity -- never what the index held. A read that did not count
+    the reports on forms with no reading here answers less, so it stands under a key of its own:
+    it reads back, and the index is asked again.
     """
     return str(
         canonical_hash(
             {
+                **({"unread_counted": True} if unread_counted else {}),
                 "kind": "SecFilingInventoryRead",
                 "entity_id": entity_id,
                 "evidence_as_of": evidence_as_of.isoformat(),
@@ -1123,6 +1130,7 @@ class SecFilingInventoryRead(AlternativeEvidenceContract):
             event_window_days=plan.event_window_days,
             policy_budget=plan.policy_budget,
             unit_capacity=plan.unit_capacity,
+            unread_counted=plan.unread is not None,
         )
         if plan.accession_scope or plan.required or self.read_hash != expected:
             raise ValueError("alternative_evidence.inventory_read_invalid")
@@ -1138,6 +1146,12 @@ class SecFilingInventoryRead(AlternativeEvidenceContract):
         """The cutoff the issuer's index itself was last read at, however often its plan was
         carried since."""
         return self.carried_from or self.plan.evidence_as_of
+
+
+def index_before_count(read_at: datetime) -> str:
+    """In words, what an index read before every form was counted leaves unknown, and its day."""
+    words: str = message_entries()["alternative_evidence.index_before_count"]["words"]["en"]
+    return words.format(day=read_at.date())
 
 
 __all__ = [
@@ -1158,6 +1172,7 @@ __all__ = [
     "SecUnreadForm",
     "SecUnreadReports",
     "archive",
+    "index_before_count",
     "inventory_read_key",
     "unread_filings",
 ]

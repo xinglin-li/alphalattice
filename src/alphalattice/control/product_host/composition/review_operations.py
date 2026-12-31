@@ -161,8 +161,14 @@ def execute(
                     )
                     return agent_bundle_refusal(code, role=request.agent_role)
                 target = workspace / "output" / "review" / str(task) / request.agent_role.lower()
-                if request.evidence_unit_id is not None:
-                    target /= blake3_filename(canonical_hash(request.evidence_unit_id))
+                unit_id = request.evidence_unit_id
+                if book is None and unit_id is not None:
+                    default_book = operations.review._review_selector(None)
+                    if isinstance(default_book, ReviewOutcome):
+                        return _review_outcome_body(default_book)
+                    book = selector = default_book
+                if book is not None:
+                    target /= blake3_filename(canonical_hash((book.request_fields(), unit_id)))
                 bundle_directory = str(target)
             if request.bundle_directory is None:
                 resolved = Path(bundle_directory).resolve()

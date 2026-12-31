@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import defaultdict, deque
 from dataclasses import asdict
 from datetime import datetime
 from functools import partial
@@ -192,24 +193,46 @@ class StrategyActivationCommand:
         if given is None or given.goal_id is None or given.delegation is None:
             return (), None
         registry = self.session.task_control_registry
-        stopped = tuple(
-            task
+        matching = {
+            task.task_id: task
             for task in registry.tasks()
             if task.task_kind == self.task_kind
-            and task.lifecycle is TaskLifecycle.BLOCKED
-            and task.failure_code == "catalog.replace_blocked"
             and _same_first_use_activation(task.input.payload, envelope.payload)
-        )
+        }
+        stopped = [
+            task
+            for task in matching.values()
+            if task.lifecycle is TaskLifecycle.BLOCKED
+            and task.failure_code == "catalog.replace_blocked"
+        ]
         if not stopped:
             return (), None
-        continued = {
-            (link.source_task_id, link.source_record_hash)
-            for link in registry.recovery_links()
-            if link.successor_task_id is not None
+        earlier: dict[UUID, list[UUID]] = defaultdict(list)
+        for link in registry.recovery_links():
+            source = matching.get(link.source_task_id)
+            child = link.successor_task_id
+            if (
+                source is not None
+                and link.source_record_hash == source.record_hash
+                and child is not None
+                and child in matching
+            ):
+                earlier[child].append(source.task_id)
+        # A live or successful successor covers every exact stop that reaches it.
+        # A stop or an interrupted writer can still leave the earlier stop owed a continuation.
+        covered = {
+            key
+            for key, task in matching.items()
+            if task.lifecycle
+            not in {TaskLifecycle.BLOCKED, TaskLifecycle.CANCELLED, TaskLifecycle.RECOVERY_REQUIRED}
         }
-        unlinked = tuple(
-            task for task in stopped if (task.task_id, task.record_hash) not in continued
-        )
+        queue = deque(covered)
+        while queue:
+            for key in earlier.get(queue.popleft(), ()):
+                if key not in covered:
+                    covered.add(key)
+                    queue.append(key)
+        unlinked = tuple(task for task in stopped if task.task_id not in covered)
         request: dict[str, Any]
         if self.deployment is None:
             request = {"operation": "STRATEGY_ACTIVATE_RUN", "task_id": str(self.book_task_id)}

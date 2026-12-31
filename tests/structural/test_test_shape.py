@@ -1009,6 +1009,12 @@ def test_exact_copy_guard_names_original_and_counts_only_added_executable_runs(
     held = shape._any_of({"x=1", "0123456789abcdefTAIL", "0123456789abcdefOTHER"})
     asked = ("..x=1..", "..0123456789abcdefOTHER", "0123456789abcdefNONE", "0123456789abcdef", "")
     assert [held(text) for text in asked] == [True, True, False, False, False]
+    letters = "abcdefghijklmnopqrstuvwxyz0123"
+    for size in (15, 16, 17, 22, 23, 24, 30):  # its letters are read at every eighth place alone
+        line = letters[:size]
+        find = shape._any_of({line})
+        assert all(find("." * at + line + "." * after) for at in range(17) for after in (0, 9))
+        assert not any(find("." * at + line[:-1] + "!") for at in range(17))
     runner = getattr(shape, "jscpd_runner", None)
     assert callable(runner), "a fresh gate checkout must bind the matching locked tool"
     installed = modules / "jscpd/run-jscpd.js"

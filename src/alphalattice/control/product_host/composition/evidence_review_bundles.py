@@ -595,7 +595,7 @@ class EvidenceReviewBundles:
             carried = (
                 None
                 if dispatcher is None
-                else self.app._carry_forward(dossier, dispatcher=dispatcher)
+                else self.app._carry_forward(dossier, scope=resolved.scope, dispatcher=dispatcher)
             )
             if carried is not None:
                 # Nothing the CRO read has changed: its review carries forward, and there is

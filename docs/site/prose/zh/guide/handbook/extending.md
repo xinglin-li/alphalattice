@@ -27,7 +27,7 @@ alphalattice --workspace . plugin verify ex-p
 $rows = 'SELECT symbol, day, sector, close, volume FROM price'
 $ask = '[{"do":"sort","by":"ts_sum(close*volume, 21) / ts_sum(close*volume, 252)","outcome":"after_21"}]'
 Set-Content steps.json $ask
-alphalattice --workspace . analyze table $rows --steps '@steps.json'
+alphalattice --workspace . analyze table $rows --steps "@steps.json"
 ```
 
 结果会说明该指标的排名与下个月收益的排名是否一致，能否用随机波动解释，以及结论有哪些局限。

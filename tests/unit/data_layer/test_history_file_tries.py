@@ -55,6 +55,9 @@ IDEA = Considered("Hold ten names.", "The list has too few.")
         pytest.param(
             {"window": {**ENTRY.window, "universe": None}}, "window", id="a-window-with-no-list"
         ),
+        pytest.param(
+            {"window": {**ENTRY.window, "valid_from": None}}, "window", id="a-window-with-no-start"
+        ),
         pytest.param({"change": "c" * 151}, "change", id="a-change-too-long"),
         pytest.param({"claim": Claim("s" * 201)}, "claim", id="a-source-too-long"),
         pytest.param({"considered": (IDEA,) * 6}, "considered", id="a-sixth-idea-not-run"),

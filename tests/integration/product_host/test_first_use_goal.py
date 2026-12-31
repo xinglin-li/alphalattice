@@ -2119,51 +2119,77 @@ def test_a_first_use_activation_continues_its_held_file_stop(live, monkeypatch):
     goal = str(UUID(int=7))
     delegation = f"first-use-goal:{goal}"
 
-    def send(session, version, at, goal_id=goal):
+    def send(session, version, at, goal_id=goal, *, stop=None):
         scope = REQUEST_PROVENANCE.set(
             RequestProvenance(
                 session=session, goal_id=goal_id, delegation=f"first-use-goal:{goal_id}"
             )
         )
         try:
+            deployment = {
+                "terms": {
+                    "strategy": "example",
+                    "version": version,
+                    "file": {"list_revision": "fixture-list"},
+                },
+                "approved_at": at,
+                "replaced": [],
+                "relayed": None,
+                "delegation": delegation,
+            }
+            if stop is not None:
+                command = live.operations.activation_task.for_book(
+                    None, None, REQUEST_PROVENANCE.get(), deployment
+                )
+                admitted = registry.task(command.admit().task_id)
+                if stop == "CANCELLED":
+                    stopped, _ = registry.request_cancel(
+                        task_id=admitted.task_id,
+                        expected_task_hash=admitted.record_hash,
+                        observed_at=admitted.admitted_at,
+                    )
+                else:
+                    stopped = registry.mark_recovery_required(
+                        task_id=admitted.task_id,
+                        failure_code="TASK_WRITER_INTERRUPTED",
+                        observed_at=admitted.admitted_at,
+                    )
+                assert stopped.lifecycle.value == stop
+                return stopped.task_id
             return _activation_result(
-                live,
-                lambda _: live.operations.admit_activation(
-                    None,
-                    None,
-                    {
-                        "terms": {
-                            "strategy": "example",
-                            "version": version,
-                            "file": {"list_revision": "fixture-list"},
-                        },
-                        "approved_at": at,
-                        "replaced": [],
-                        "relayed": None,
-                        "delegation": delegation,
-                    },
-                ),
+                live, lambda _: live.operations.admit_activation(None, None, deployment)
             )
         finally:
             REQUEST_PROVENANCE.reset(scope)
 
+    registry = live.session.task_control_registry
     stopped = send("before", "version-1", "2026-01-01T01:00:00Z")
     assert stopped["lifecycle"] == "BLOCKED"
     assert stopped["failure_code"] == "catalog.replace_blocked"
     source = UUID(stopped["task_id"])
     read = Request(operation="TASK_RECOVERY", task_id=source)
-    registry = live.session.task_control_registry
+    assert live.operations.execute(read, caller="HUMAN")["attention"]["resolution"] == "STOPPED"
+
+    cancelled = send("after", "version-1", "2026-01-01T01:00:15Z", stop="CANCELLED")
+    stopped_again = send("after", "version-1", "2026-01-01T01:00:30Z")
+    assert stopped_again["lifecycle"] == "BLOCKED", stopped_again
     assert live.operations.execute(read, caller="HUMAN")["attention"]["resolution"] == "STOPPED"
 
     held = False
     send("after", "version-2", "2026-01-01T01:01:00Z")
     send("after", "version-1", "2026-01-01T01:01:01Z", goal_id=str(UUID(int=8)))
-    assert not registry.recovery_links(source)
+    interrupted = send("after", "version-1", "2026-01-01T01:01:01Z", stop="RECOVERY_REQUIRED")
+    assert {link.successor_task_id for link in registry.recovery_links(source)} == {
+        cancelled,
+        UUID(stopped_again["task_id"]),
+        interrupted,
+    }
     succeeded = send("after", "version-1", "2026-01-01T01:01:02Z")
     successor = succeeded["task_id"]
     assert succeeded["lifecycle"] == "SUCCEEDED", succeeded
-    [link] = registry.recovery_links(source)
-    assert str(link.successor_task_id) == successor
+    [link] = [
+        item for item in registry.recovery_links(source) if str(item.successor_task_id) == successor
+    ]
     assert link.source_record_hash == registry.task(source).record_hash
     assert link.admission_request == {"operation": "STRATEGY_DEPLOY", "strategy_name": "example"}
     attention = live.operations.execute(read, caller="HUMAN")["attention"]
@@ -3020,7 +3046,9 @@ def test_a_first_use_decides_its_own_preparations_data_issue_and_its_preparation
                 )
             code, preview = _cli(live, "preparation", "plan")
             code, hint = send({"operation": "NETWORK_ACCESS"})
-            assert all(hint[k] == v for k, v in preview["source_access"]["network_access"].items())
+            # The plan was held, so its words name a way out; the plain read orders nothing.
+            held = {**preview["source_access"]["network_access"], "next_action": None}
+            assert {key: hint[key] for key in held} == held
             token = REQUEST_PROVENANCE.set(RequestProvenance(goal_id=opened["goal_id"]))
             try:
                 human = live.operations.execute(Request(operation="NETWORK_ACCESS"), caller="HUMAN")

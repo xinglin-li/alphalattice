@@ -53,6 +53,8 @@
    "commands": [
     "analyze look",
     "analyze compare",
+    "analyze relate",
+    "portfolio risk",
     "data ask",
     "analyze table",
     "script run"
@@ -92,10 +94,12 @@
    },
    "commands": [
     "analyze compare",
-    "analyze relate",
-    "portfolio risk",
     "script run"
-   ]
+   ],
+   "sure": {
+    "en": "It rests on how the difference between them varied. How closely they move together, or how risky each is, does not settle it.",
+    "zh": "依据是二者差异本身的波动；彼此联动多紧密、各自风险多大，都不能说明差距是否真实。"
+   }
   },
   "say": {
    "settles": {

@@ -44,6 +44,7 @@ from scripts.release.public_manifest import classify  # noqa: E402
 from alphalattice.capabilities.domain_contracts import spawn  # noqa: E402
 from alphalattice.kernel.config import maintainer_entry  # noqa: E402
 from devtools.architecture import (  # noqa: E402
+    git_inputs,
     identity_antipatterns,
     row_crossings,
     type_ignores,
@@ -60,6 +61,7 @@ from devtools.architecture.git_inputs import (  # noqa: E402
     staged_changes,
     staged_moves,
 )
+from devtools.architecture.structural import kept_fact, kept_facts  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -217,6 +219,29 @@ def risen_rows(
     return [(*key, n, earlier[key]) for key, n in sorted(later.items()) if n > earlier[key]]
 
 
+def _kept(ratchet: Ratchet, path: str, text: str) -> list:
+    """``ratchet``'s findings in one source, kept by its path and bytes in the store the hook names:
+    a commit on a long stack asks again about every file changed since its base."""
+    module = sys.modules[ratchet.findings.__module__]
+    rows = kept_fact(
+        module,
+        f"{ratchet.name}:{path}",
+        text.encode("utf-8", errors="surrogateescape"),
+        lambda data: [[row.line, row.rule] for row in ratchet.findings(path, text)],
+        lambda kept: (
+            isinstance(kept, list)
+            and all(
+                isinstance(row, list)
+                and len(row) == 2
+                and type(row[0]) is int
+                and isinstance(row[1], str)
+                for row in kept
+            )
+        ),
+    )
+    return [module.Finding(path, line, rule) for line, rule in rows]
+
+
 def _git(*words: str) -> str:
     import subprocess  # here only: a unit test importing this script imports no process module
 
@@ -338,6 +363,14 @@ def judge(
 
 @maintainer_entry
 def main(argv: list[str] | None = None) -> int:
+    """The counts, each file's findings kept across commits (`structural.kept_facts`) under the
+    loaded code of every classifier."""
+    classifiers = {sys.modules[ratchet.findings.__module__] for ratchet in RATCHETS}
+    with kept_facts("counts", *sorted(classifiers, key=lambda module: module.__name__), git_inputs):
+        return _main(argv)
+
+
+def _main(argv: list[str] | None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--staged", action="store_true", help="the commit: staged files")
@@ -398,9 +431,7 @@ def main(argv: list[str] | None = None) -> int:
     callable_origins = {old.path for old, _ in counted_callables}
     passed = True
     for ratchet in RATCHETS:
-        rows = [
-            row for p in scanned[ratchet] if p in texts for row in ratchet.findings(p, texts[p])
-        ]
+        rows = [row for p in scanned[ratchet] if p in texts for row in _kept(ratchet, p, texts[p])]
         if args.staged:
             held = _counts([blobs.get(":" + name) for name in ratchet.sides])
         else:
@@ -432,7 +463,7 @@ def main(argv: list[str] | None = None) -> int:
                 Counter(
                     f"{row.path}::{row.rule}"
                     for p in old_scanned[ratchet]
-                    for row in ratchet.findings(p, blobs[f"{base}:{p}"])
+                    for row in _kept(ratchet, p, blobs[f"{base}:{p}"])
                 )
             )
         if before is not None and counted_callables:
@@ -440,7 +471,7 @@ def main(argv: list[str] | None = None) -> int:
                 row
                 for path in sorted(callable_origins)
                 if ratchet.reads(path)
-                for row in ratchet.findings(path, before_sources[path])
+                for row in _kept(ratchet, path, before_sources[path])
             )
             before = carry_callable_findings(
                 before,

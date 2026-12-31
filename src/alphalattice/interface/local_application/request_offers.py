@@ -228,6 +228,20 @@ def one_shell(*lines: str) -> str | None:
     return "PowerShell" if shell() == "powershell" else "Git Bash"
 
 
+def shown_line(line: str) -> tuple[str, str | None]:
+    """A declared example as this system's terminals read it: as it stands where each of them does,
+    else written for the caller's own shell, with that shell's name."""
+    if (only := one_shell(line)) is None:
+        return line, None
+    return join(shlex.split(line), shell(), native=True), only
+
+
+def quoted_for_a_page(word: str) -> str:
+    """One word of a command on a page, which a reader of any system copies: in double quotes, which
+    every shell reads, where that leaves nothing in it to expand; else as POSIX quotes it."""
+    return _word(word) or shlex.quote(word)
+
+
 _POWERSHELL_WORD: Final = re.compile(r"'((?:[^'\u2018-\u201b]|(['\u2018-\u201b])\2)*)'|(\S+)")
 
 

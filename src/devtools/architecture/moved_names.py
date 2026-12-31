@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -15,6 +16,7 @@ ROLES = "config/identity-roles.json"  # its module bindings: each stable name to
 PATCHES = {"setattr", "delattr", "object", "patch"}
 FIRST_PARTY = ("alphalattice.", "devtools.", "scripts.", "tests.")
 DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+NAMING = (ast.Import, ast.ImportFrom, ast.Call, ast.Attribute, ast.Constant)  # what `_named` reads
 Change = tuple[str, str | None, str | None, str | None]  # path, before, after, new path
 
 
@@ -78,12 +80,13 @@ def references(
     `written` collects each one only a string names, never an import or attribute."""
     tree, names, found = ast.parse(text), dict[str, set[str]](), dict[tuple[int, str], bool]()
     coded = set[tuple[int, str]]()
-    for node in ast.walk(tree):
+    nodes = [node for node in ast.walk(tree) if isinstance(node, NAMING)]
+    for node in nodes:
         for a in node.names if isinstance(node, ast.Import | ast.ImportFrom) else ():
             source = f"{_from(node, package)}." if isinstance(node, ast.ImportFrom) else ""
             alias = a.asname or (a.name if source else a.name.split(".")[0])
             names.setdefault(alias, set()).add(source + a.name if source or a.asname else alias)
-    for node in ast.walk(tree):
+    for node in nodes:
         for d, patch in _named(node, names, package):
             for target in [t for t in targets if f"{d}.".startswith(f"{t}.")]:
                 key = (getattr(node, "lineno", 0), target)
@@ -130,7 +133,12 @@ def moved_name_problems(
     hoisted = {t: u for t, u in hoisted.items() if not _uses(texts, t)}  # else a patch there acts
     for path, text in sources.items():
         scope = {*gone, *hoisted} if path.startswith("tests/") else set(gone)
-        wanted = {t for t in scope if all(w in text for w in t.rsplit(".", 2)[-2:])}
+        wanted = {
+            t
+            for t in scope
+            if all(w in text for w in t.rsplit(".", 2)[-2:])  # cheap, before whole words
+            and all(re.search(rf"\b{re.escape(w)}\b", text) for w in t.rsplit(".", 2)[-2:])
+        }
         written = set[tuple[int, str]]()
         hits = references(text, wanted, _package(path), written) if wanted else {}
         for (line, target), patch in hits.items():

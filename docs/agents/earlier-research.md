@@ -8,8 +8,8 @@ in the research Skill's reference on goals.
 
 A research goal's opening hands you those that stand under `directions`: follow each, or say at the
 end why not. After them come the earlier works nearest its question under `earlier`, those the
-person dropped first and then those that failed, so run no recall before it. They are earlier
-conclusions: they say what to test or avoid, never that a try passes.
+person dropped first and then those that failed, so a recall before it finds little more. They are
+earlier conclusions: they say what to test or avoid, never that a try passes.
 
 ## Ask what earlier research found
 

@@ -221,7 +221,7 @@
     "last_filings",
     "market_quote"
   ],
-  "listed": "Use for a stock, fund or index in daily market data: its last price quote, return, volatility and falls in its history.",
+  "listed": "Use for a US stock or fund in daily market data: price quote, return, volatility, falls; of a Hong Kong one, its quote.",
   "shelf": {
     "does": {
       "en": "Returns, volatility and drawdown of a stock, sector, index or strategy.",

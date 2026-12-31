@@ -134,7 +134,13 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     declare_market_store,
     market_format,
 )
-from alphalattice.interface.local_application.cli_contract import join, refusal_words, shell
+from alphalattice.interface.local_application.cli_contract import (
+    command_prefix,
+    for_one_shell,
+    join,
+    refusal_words,
+    shell,
+)
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.risk_research.experiments.development_artifacts import (
     carry_risk_covariance,
@@ -2644,6 +2650,14 @@ def last_automatic_attempt(workspace: Path) -> dict[str, object] | None:
     return {"status": "FAILED", "failure_code": code, "at": written.isoformat()}
 
 
+def _way_back(backups: WorkspaceBackups, newest: BackupGeneration) -> dict[str, Any]:
+    """The command that restores the newest generation, which needs no workspace that opens."""
+    given = ("--workspace-id", backups.workspace_id, "--root", str(backups.root))
+    parts = [*command_prefix(), "backup", "restore", "--dir", "<new directory>", *given]
+    said = {"restore_command": join([*parts, "--generation", newest.generation_hash], shell())}
+    return said | for_one_shell(said)
+
+
 def backup_answer(backups: WorkspaceBackups, generation: BackupGeneration | None) -> dict[str, Any]:
     """The answer a backup request gives: the root and every kept generation, briefly.
 
@@ -2682,6 +2696,7 @@ def backup_answer(backups: WorkspaceBackups, generation: BackupGeneration | None
             }
             for value in readable_generations
         ],
+        **(_way_back(backups, readable_generations[0]) if readable_generations else {}),
         "machine_backups": machine_backups(),
     }
     if backups.pruning_failure is not None:  # beside the generation it was made with

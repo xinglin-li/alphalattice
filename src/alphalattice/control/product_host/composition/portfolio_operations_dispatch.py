@@ -125,6 +125,8 @@ from alphalattice.interface.local_application.failure_codes import (
 )
 from alphalattice.interface.local_application.goals import (
     Goal,
+    GoalDeclaration,
+    GoalEnding,
     daily_reading_limit,
     goal_delegation,
     is_first_use,
@@ -1252,9 +1254,15 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     answer = {**answer, "daily_update": line}
             return answer
         except ValidationError as error:
+            document = {
+                "GOAL_OPEN": GoalDeclaration,
+                "GOAL_REVISE": GoalDeclaration,
+                "GOAL_SUBMIT": GoalEnding,
+            }.get(request.operation)
+            schema = document.model_json_schema() if document is not None else None
             return {
                 "status": "REFUSED",
-                **located_failure(error, "goal.document_invalid"),
+                **located_failure(error, "goal.document_invalid", schema=schema),
                 "next_action": "READ_GOAL_SCHEMA_AND_CORRECT_DOCUMENT",
                 "next_requests": {"schema": {"operation": "GOAL_SCHEMA"}},
             }

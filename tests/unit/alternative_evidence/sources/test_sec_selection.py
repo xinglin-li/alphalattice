@@ -4,9 +4,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from alphalattice.evidence.alternative_evidence.contracts import form_family
+from alphalattice.evidence.alternative_evidence.contracts import form_family, seal_contract
 from alphalattice.evidence.alternative_evidence.sources.contracts import (
     SecFilingInventoryEntry,
+    SecFilingInventoryRead,
+    SecFilingSelectionPlan,
+    index_before_count,
+    inventory_read_key,
     sec_submission_fields,
     unread_filings,
 )
@@ -63,7 +67,29 @@ def test_a_company_that_files_only_what_is_not_read_here_is_told_as_that() -> No
     both = planned((3, "6-K", ""), (4, "8-K", "8.01"))
     assert not both.nothing_to_read and both.unread_reports.count == 1
     quiet = planned((31, "6-K", ""), (2, "4", ""))
-    assert quiet.nothing_filed and "unread" not in quiet.model_dump(mode="json")
+    assert quiet.nothing_filed and quiet.unread == ()
+
+
+@pytest.mark.proves("alternative_evidence.a_form_with_no_reading_here_is_named")
+def test_an_index_read_before_every_form_was_counted_never_says_that_nothing_was_filed() -> None:
+    """Its plan and its read keep the identities they were sealed under and read back; the words
+    say its day, and the read that counts every form has another place."""
+    now = planned((31, "6-K", ""), (2, "4", ""))
+    sealed = {k: v for k, v in dict(now).items() if k not in {"plan_hash", "unread"}}
+    before = seal_contract(SecFilingSelectionPlan, "plan_hash", **sealed)
+    assert before.nothing_to_read and not before.nothing_filed and before.unread_reports is None
+    assert "unread" not in before.model_dump(mode="json") and before.plan_hash != now.plan_hash
+    asked = {"entity_id": "BN", "evidence_as_of": AT, "event_window_days": 30}
+    asked |= {"policy_budget": 3, "unit_capacity": 24}
+    older, newer = inventory_read_key(**asked, unread_counted=False), inventory_read_key(**asked)
+    read = SecFilingInventoryRead(plan=before, read_hash=older)
+    assert older != newer and read == SecFilingInventoryRead.model_validate(read.model_dump())
+    assert index_before_count(read.index_read_at) == (
+        "its list of filings was read on 2026-12-28 by an earlier version, which did not count "
+        "the reports that are not read here"
+    )
+    with pytest.raises(ValueError, match="inventory_read_invalid"):
+        SecFilingInventoryRead(plan=before, read_hash=newer)
 
 
 @pytest.mark.proves("alternative_evidence.a_form_with_no_reading_here_is_named")

@@ -430,6 +430,8 @@ def serve(
     may write whole tables to the folder `taken` alone, and ends itself when one outlasts the Host
     that would have ended it. So does one for a `file` of the person's, which is its `root` and the
     one path it opens."""
+    from . import taken as table_take  # lazy: taken imports asking
+
     read = _filed if file else _asked if statements else _read
     held: tuple[Any, tuple[bool, bool]] | None = None
     try:
@@ -441,12 +443,9 @@ def serve(
                     rejected_file = False
                     if statements and name == "sql" and filters.get("count_all"):
                         filters["preview"] = lambda shown: _send(answers, (None, shown))
-                        if (target := filters.get("file")) is not None and (
-                            taken is None
-                            or target.parent != taken
-                            or not target.is_absolute()
-                            or target.resolve().parent != taken
-                        ):
+                        if (
+                            target := filters.get("file")
+                        ) is not None and not table_take.admits_capped_file(taken, target):
                             filters["file"] = None
                             rejected_file = True
                     said = read(held[0], root, name, filters)

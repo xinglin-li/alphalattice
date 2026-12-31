@@ -79,7 +79,7 @@ def test_the_first_file_adds_all_it_leads_by() -> None:
     """With none before it, or none whose days move, its mean and its error are its own."""
     days = np.random.default_rng(1).normal(0.0002, A_DAY, 600)
 
-    for before in (np.empty((600, 0)), np.full((600, 2), np.nan), np.full((600, 1), 0.001)):
+    for before in (np.empty((600, 0)), np.full((600, 1), 0.001)):
         assert added(days, before) == (days.mean(), error_of(days), 0, ())
 
 
@@ -98,19 +98,6 @@ def test_an_equal_mix_of_three_is_theirs_part_by_part() -> None:
     assert [at for at, part in found.shown if part > 1e-9] == [0, 1]
     assert [part for _, part in found.shown[:2]] == pytest.approx(before[:, :2].mean(axis=0) / 3)
     assert (again.mean, again.shown[0][0]) == (0.0, 1)
-
-
-@pytest.mark.proves("validation.a_file_made_of_earlier_ones_adds_nothing")
-def test_days_an_earlier_file_does_not_know_are_the_files_own() -> None:
-    """The same rule run on for a hundred days more adds what it earned on them, and only that."""
-    days = np.random.default_rng(3).normal(0.0003, A_DAY, 600)
-    known = days[:, None].copy()
-    known[500:] = np.nan
-
-    found = added(days, known)
-
-    assert found.mean == pytest.approx(days[500:].sum() / 600, rel=0.05)
-    assert found.shown == ((0, pytest.approx(days[:500].sum() / 600, rel=0.05)),)
 
 
 @pytest.mark.proves("validation.a_file_made_of_earlier_ones_adds_nothing")

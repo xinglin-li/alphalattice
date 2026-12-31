@@ -1973,6 +1973,7 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
 
     assert store.load_universe_manifest(staged.manifest_id) == staged
     assert store.load_universe_manifest_revision(staged.revision_sha256) == staged
+    _manifest_publishes_between_reads(store, staged, monkeypatch)
     with store._connect(read_only=True) as connection:
         pending = market_snapshots.pending_table(database, "provider_symbol_mapping")
         assert connection.execute(f"SELECT 1 FROM {pending} LIMIT 1").fetchone() is None
@@ -2557,6 +2558,41 @@ def test_a_selection_before_a_first_use_reads_its_members_though_world_saw_them_
     finally:
         history.release_history()
     assert members == manifest.listings
+
+
+def _manifest_publishes_between_reads(store, staged, monkeypatch):
+    """Publish just after the first World miss, before the fallback reads the staging table."""
+    next_list = replace(staged, manifest_id="racing", revision_sha256=canonical_hash("racing"))
+    with world_reads.writing(store.path, lambda _: None):
+        store.bootstrap(next_list)
+
+    database = type(store.database)
+    read_staged = database.read_transaction
+    published = False
+    load = world.load_universe_manifest
+    missed = False
+
+    def load_manifest(name, *args, **kwargs):
+        nonlocal missed
+        try:
+            return load(name, *args, **kwargs)
+        except world.ManifestNotRegistered:
+            if name == next_list.manifest_id:
+                missed = True
+            raise
+
+    def interleaved(owner, *args, **kwargs):
+        nonlocal published
+        if missed and not published and kwargs.get("bind_relations") is False:
+            published = True
+            world.publish_pending(store.path, "w1")
+        return read_staged(owner, *args, **kwargs)
+
+    with monkeypatch.context() as schedule:
+        schedule.setattr(world, "load_universe_manifest", load_manifest)
+        schedule.setattr(database, "read_transaction", interleaved)
+        assert store.load_universe_manifest(next_list.manifest_id) == next_list
+    assert missed and published
 
 
 def _a_series_sent_again_unchanged_is_no_delta(

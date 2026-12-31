@@ -78,25 +78,28 @@ SNAPSHOT_STEPS = {
     "staged-counts": "counts",
 }
 """A stage's staged-snapshot steps, each the hook's step of that name asked of the card's change."""
-GUARD_WORKERS = 6
+GUARD_WORKERS = 8
 """The guard steps that run at once, each in its own process: a step changes the working
 directory, the environment or the import path, and most are pure Python, so only processes run
-them side by side. Measured on the 32-core workshop host, staged, with the slowest started
-first: one at a time 112 to 123 s, four 56 to 59 s, six 26 to 34 s, eight 28 to 33 s; six ends
-near the slowest step. ALPHALATTICE_GUARD_WORKERS overrides it."""
+them side by side. Measured on the workshop's 32 threads with other lines at work (12-30, a merge
+of 28 files, staged, the slowest started first): six 41 s, nine 33 s, where the slowest step takes
+24 s by itself. ALPHALATTICE_GUARD_WORKERS overrides it."""
 SLOWEST_FIRST = (
     "callers",
-    "scoped-structural",
     "test-shape",
-    "source-semgrep",
+    "registries",
+    "strict-mypy",
     "test-budget",
-    "operation-registry",
-    "identity-closures",
+    "scoped-structural",
     "identity-reach",
+    "operation-registry",
     "boundaries",
+    "identity-closures",
+    "source-semgrep",
+    "counts",
     "import-contracts",
 )
-"""The steps measured slowest (11-15, staged and over a card's change), started first so the
+"""The steps measured slowest (12-30, a merge of 28 files, staged), started first so the
 guard ends near its slowest step; the others fill the pool behind them."""
 STEP_SECONDS = 1200.0
 """One guard step's bound: well above the slowest step's measured 30 s, and below a stage's."""
@@ -2477,7 +2480,11 @@ def main(*, ensure_environment: Callable[[], None] = _ensure_workspace_environme
     # each runs to its end and every refusal is named in one attempt; the slow steps after
     # them still wait for all of them. The materializer above stays a stop: later checks
     # read the derivatives it verifies.
-    python_targets = _python_targets(staged=args.staged, all_python=args.all_python)
+    python_targets = (  # asked of Git only by the two steps that read them
+        _python_targets(staged=args.staged, all_python=args.all_python)
+        if not only or args.only.startswith("ruff-")
+        else ()
+    )
     ruff = (sys.executable, "-m", "ruff")
     lint, form = (
         (*ruff, "check", "--config", "pyproject.toml"),

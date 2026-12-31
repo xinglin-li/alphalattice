@@ -47,8 +47,8 @@ product's reads `alphalattice workspace show`, `alphalattice goal show <goal>` a
 [Command contract](../../.agents/skills/alphalattice-research/references/operating.md). Writes
 and deletions only under `.alphalattice/user/` (ApplyPatch or the shell in Codex; Write, Edit or
 Bash in Claude).
-Before new work, use `alphalattice experience recall` for relevant methods when the assignment
-permits a history read. On the sealed Goal or ended Task, give the lead the verified lesson
+`alphalattice experience recall` finds what earlier work here taught. Where the assignment permits
+a history read, whether to look is yours. On the sealed Goal or ended Task, give the lead the verified lesson
 for `alphalattice experience record`. Write what the person will read, each lesson above all, in
 the language of their question, whatever language your assignment is in. Keep the product's
 experience record and the person's user-layer edits under their own permissions.

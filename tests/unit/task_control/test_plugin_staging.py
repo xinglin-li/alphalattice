@@ -227,7 +227,7 @@ GUARD_CASES = [
     ("outside-submodule", "module", ("json.planted", "{o}/planted.py"), False, IMPORT),
     ("outside-namespace", "module", ("spread", None, "{o}/spread"), False, IMPORT),
     ("read-outside", "open", ("{o}/a", "r", os.O_RDONLY), False, None),
-    ("write-inside", "open", ("{s}/out/a.parquet", "wb", W), False, None),
+    ("write-inside", "open", ("{x}/out/a.parquet", "wb", W), False, None),
     ("rename-inside", "os.rename", ("{s}/a", "{s}/b", -1, -1), False, None),
     ("leased-network", "socket.connect", ("socket", ("127.0.0.1", 9)), True, None),
     ("environment-module", "module", ("json.decoder", "{e}/json/decoder.py"), False, None),
@@ -265,6 +265,7 @@ def test_the_guard_refuses_each_wrong_reach_by_its_audit_event(
     guard = Guard(str(staging), network=network, environment=frozenset({stdlib}))
     places = {"{s}": str(staging), "{o}": str(outside), "{l}": str(staging / "link")}
     places["{e}"] = stdlib
+    places["{x}"] = (os.sep * 2 + "?" + os.sep if sys.platform == "win32" else "") + str(staging)
 
     def placed(value: object) -> object:
         if isinstance(value, str):

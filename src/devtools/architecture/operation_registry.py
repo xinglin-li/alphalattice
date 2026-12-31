@@ -47,6 +47,7 @@ from alphalattice.interface.local_application.cli_contract import (
     worded,
 )
 from alphalattice.interface.local_application.cli_profile import RETIRED_COMMANDS, ROOT_COMMANDS
+from alphalattice.interface.local_application.thin_cli import HOST_STARTER, HostStartOutcome
 from alphalattice.interface.local_application.tool_table import ROUTES as TOOL_ROUTES
 from alphalattice.kernel.config import Change, override
 from alphalattice.kernel.identity import BLAKE3_PATTERN
@@ -1606,6 +1607,10 @@ def walk(root: Path) -> list[str]:
         # Each answer prints its command prefix, found on PATH: one lookup per name for the
         # walk's whole run, not one PATH scan per answer (179 scans, 1.3 s of the guard).
         outside.enter_context(mock.patch("shutil.which", functools.cache(shutil.which)))
+        # A command that may start the Host is asked with none to be had: a start here would run a
+        # real service in a folder this walk removes, ten times over, 2 s each.
+        starter = HOST_STARTER.set(lambda _workspace: HostStartOutcome.REFUSED)
+        outside.callback(HOST_STARTER.reset, starter)
         return _walk(root, cli)
 
 

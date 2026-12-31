@@ -2,19 +2,19 @@
 
 The statements' reading process writes the file, so no row passes through the Host. It stands
 hidden while it is written and takes its name once it is whole, so a table under a name is a whole
-one. A take that fails removes its own hidden file, and the next take what a stopped one left:
-hidden files of this name alone. A folder that a link leads elsewhere is never written to. What a
+one. A take removes its own staging file from the directory it allocated. A folder that a link
+leads elsewhere is never written to. What a
 script takes is read back at once, and its file goes with it (`once`).
 """
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
+from tempfile import mkdtemp
 from threading import Lock
 from typing import TYPE_CHECKING, Final
 from uuid import uuid4
@@ -34,11 +34,22 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
 _ONE_TAKE: Final = Lock()
-"""A take removes what a stopped one left, so two never write at once."""
+"""The Host permits one take to write at a time."""
+_STAGE_PREFIX: Final = ".take-"
+_STAGE_SUFFIX: Final = ".partial"
 
 
-_STAGED: Final = re.compile(r"\.table-\d{8}T\d{12}\.(csv|parquet)\.partial")
-"""A take's own hidden file, as `staged` names it."""
+def admits_capped_file(folder: Path | None, target: Path) -> bool:
+    """Keep capped writes in the allowed folder or its own staging directory."""
+    if folder is None or not target.is_absolute() or target.resolve().parent != target.parent:
+        return False
+    parent = target.parent
+    return parent == folder or (
+        parent.parent == folder
+        and parent.name.startswith(_STAGE_PREFIX)
+        and parent.name.endswith(_STAGE_SUFFIX)
+        and target.name == "answer.parquet"
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,8 +72,7 @@ class Table:
 
 @contextmanager
 def staged(folder: Path, *, parquet: bool) -> Iterator[Table]:
-    """The next file in `folder`, one take at a time, with what a stopped one left removed.
-    Nothing stays of one that is not named by the end.
+    """The next file in the folder, with staging private to this take.
 
     Raises:
         DataError: `experience.sql_busy` when the take before it does not end in time;
@@ -76,8 +86,7 @@ def staged(folder: Path, *, parquet: bool) -> Iterator[Table]:
             " again",
             code="experience.sql_busy",
         )
-    name = f"table-{utc_now():%Y%m%dT%H%M%S%f}.{'parquet' if parquet else 'csv'}"
-    table = Table(folder / f".{name}.partial", folder / name)
+    table = None
     try:
         if resolved_path(folder) != path_spelling(folder):
             raise DataError(
@@ -86,9 +95,10 @@ def staged(folder: Path, *, parquet: bool) -> Iterator[Table]:
                 code="data_take.folder_is_a_link",
             )
         folder.mkdir(parents=True, exist_ok=True)
-        for left in list(folder.iterdir()):
-            if _STAGED.fullmatch(left.name):
-                left.unlink(missing_ok=True)
+        scratch = Path(mkdtemp(prefix=_STAGE_PREFIX, suffix=_STAGE_SUFFIX, dir=folder))
+        extension = "parquet" if parquet else "csv"
+        name = f"table-{utc_now():%Y%m%dT%H%M%S%f}.{extension}"
+        table = Table(scratch / f"answer.{extension}", folder / name)
         yield table
     except OSError as error:
         raise DataError(
@@ -96,8 +106,10 @@ def staged(folder: Path, *, parquet: bool) -> Iterator[Table]:
             code="data_take.not_written",
         ) from error
     finally:
-        with suppress(OSError):  # held by a process that is ending: the next take removes it
-            table.staged.unlink(missing_ok=True)
+        if table is not None:
+            with suppress(OSError):  # a reader that is ending can still hold its file
+                table.staged.unlink(missing_ok=True)
+                table.staged.parent.rmdir()
         _ONE_TAKE.release()
 
 
@@ -114,4 +126,4 @@ def once(file: Path) -> pa.Table:
             retry_held(partial(file.unlink, missing_ok=True), file, delays=DURABLE_REPLACE_DELAYS)
 
 
-__all__ = ["Table", "once", "staged"]
+__all__ = ["Table", "admits_capped_file", "once", "staged"]

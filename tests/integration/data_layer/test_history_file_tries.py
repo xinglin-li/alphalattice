@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import sqlite3
 import subprocess
 import sys
@@ -91,6 +92,10 @@ def _begun(log, entry, workspace="w1"):
         log, workspace, trial, entry.file, judge=entry.judge, costs=entry.costs, actor=AGENT
     )
     return trial
+
+
+def _over(first: str, last: str = "2025-12-19") -> tries.FileEntry:
+    return replace(ENTRY, window={**ENTRY.window, "valid_from": first, "valid_to": last})
 
 
 @pytest.mark.proves("data_layer.a_file_is_entered_whole_before_it_runs")
@@ -240,16 +245,20 @@ def test_an_entrys_event_has_its_own_version_beside_a_studys(tmp_path, monkeypat
 
 
 @pytest.mark.proves("data_layer.the_same_file_is_one_try")
-def test_two_agents_at_once_make_one_try(log):
-    """The look-up and the entry are one step, so agents that ask together get one trial."""
+@pytest.mark.parametrize(
+    "days", [("2016-01-04",) * 4, ("2016-01-04", "2018-01-02") * 2], ids=["one-day", "two-days"]
+)
+def test_two_agents_at_once_make_one_try(log, days):
+    """The look-up and the entry are one step, so agents that ask together get one trial, though
+    earlier years come in between them: an open try goes on from the day it was entered with."""
     together = Barrier(4)
 
-    def ask(_agent):
+    def ask(first):
         together.wait(timeout=10)
-        return tries.enter(log, "w1", ENTRY, actor=AGENT).trial_id
+        return tries.enter(log, "w1", _over(first), actor=AGENT).trial_id
 
     with ThreadPoolExecutor(4) as agents:
-        assert len(set(agents.map(ask, range(4)))) == 1
+        assert len(set(agents.map(ask, days))) == 1
     assert log.read("SELECT count(*) FROM trial")[0][0] == 1
 
 
@@ -269,17 +278,64 @@ os._exit(9)
 """
 
 
-@pytest.mark.proves("data_layer.the_same_file_is_one_try")
-def test_the_model_is_kept_and_makes_no_second_try(log):
-    """Which model wrote a file is known only as it is entered. The same file under another one is
-    the same try, and counts once."""
-    first = tries.enter(log, "w1", replace(ENTRY, model="opus"), actor=AGENT)
-    tries.start(log, "w1", first.trial_id, ENTRY.file, **JUDGED, actor=AGENT)
-    again = tries.enter(log, "w1", replace(ENTRY, model="sonnet"), actor=AGENT)
+def _started_by_an_older_writer(log, trial):
+    """Begun before a bar counted a file once from each first day."""
+    begun = {"phase": "started", "span": secrets.token_hex(8), "workspace": "w1", "actor": AGENT}
+    log.record("trial", ("trial", trial), None, **begun)
+    return trial
 
-    assert again.trial_id == first.trial_id
-    assert [tuple(row) for row in log.read("SELECT model FROM trial")] == [("opus",)]
-    assert tries.counted(log).files == 1
+
+def _as_an_older_writer(log, monkeypatch):
+    """`ENTRY` judged by a writer that kept no first day: its trial."""
+    select = tries.select_in
+
+    def unsaid(held, con, window, **more):
+        named = {name: said for name, said in window.items() if name != "valid_from"}
+        return select(held, con, named, **more)
+
+    with monkeypatch.context() as older:
+        older.setattr(tries, "select_in", unsaid)
+        trial = tries.enter(log, "w1", ENTRY, actor=AGENT).trial_id
+    return _started_by_an_older_writer(log, trial)
+
+
+@pytest.mark.proves(
+    "data_layer.the_same_file_is_one_try", "data_layer.a_verdict_stands_for_its_own_first_day"
+)
+@pytest.mark.parametrize("ended", [True, False], ids=["judged", "still-open"])
+@pytest.mark.parametrize(
+    ("before", "made"),
+    [
+        pytest.param(replace(ENTRY, model="opus"), 1, id="another-model"),
+        pytest.param(_over("2018-01-02"), 2, id="earlier-years-came-in"),
+        pytest.param(None, 2, id="a-first-day-nobody-wrote"),
+    ],
+)
+def test_only_another_first_day_makes_a_judged_file_another_try(
+    log, monkeypatch, before, made, ended
+):
+    """Which model wrote it is kept as it was first entered. A verdict answers for its own days, and
+    is never given back for a first day it does not name; a try still open goes on whatever day is
+    asked for."""
+    older = before is None
+    first = _as_an_older_writer(log, monkeypatch) if older else _begun(log, before)
+    if not ended:
+        asked = tries.enter(log, "w1", replace(ENTRY, model="sonnet"), actor=AGENT)
+        assert asked == (first, "running") and tries.counted(log).files == 1
+        return
+    tries.complete(log, "w1", first, actor=AGENT)
+
+    asked = tries.enter(log, "w1", replace(ENTRY, model="sonnet"), actor=AGENT)
+    if asked.state == "registered":
+        tries.start(log, "w1", asked.trial_id, ENTRY.file, **JUDGED, actor=AGENT)
+        tries.complete(log, "w1", asked.trial_id, actor=AGENT)
+
+    assert len({first, asked.trial_id}) == tries.counted(log).files == made
+    assert older or tries.enter(log, "w1", before, actor=AGENT) == (first, "completed")
+    kept = [tuple(row) for row in log.read("SELECT model FROM trial ORDER BY registered_seq")]
+    assert kept == [("opus",)] if made == 1 else kept == [(None,), ("sonnet",)]
+    renews = "SELECT json_extract(context, '$.renews') FROM trial WHERE trial_id = ?"
+    assert log.read(renews, (asked.trial_id,))[0][0] is None, "it takes the place of no other"
 
 
 @pytest.mark.proves("data_layer.a_stopped_try_goes_on")
@@ -386,3 +442,24 @@ def test_only_a_new_file_or_list_adds_to_the_count(root, log):
     assert tries.versions_shown(log, "g1", known_us=0) == frozenset()
     assert all(tries.is_version_of(log, "g1", one) for one in (same, extra))
     assert not tries.is_version_of(log, "another", same)
+
+    tried = tries.counted(log).files
+    looked = _begun(log, _over("2018-01-02"))
+    tries.complete(log, "w1", looked, actor=AGENT)
+    assert tries.counted(log).files == tried + 1, "another first day is another look"
+    _begun(log, _over("2018-01-02", "2026-01-20"))
+    assert tries.counted(log).files == tried + 1, "a month later it is the same one"
+
+    older, other = [], replace(ENTRY, file="blake3:older")
+    for days in (_over("2018-01-02"), _over("2016-01-04", "2026-01-20")):
+        entry = replace(other, window=days.window)
+        trial = tries.enter(log, "w1", entry, actor=AGENT).trial_id
+        older.append(_started_by_an_older_writer(log, trial))
+        tries.complete(log, "w1", trial, actor=AGENT)
+    kept = [tries.counted(log, trial).files for trial in older]
+    assert kept == [tried + 2] * 2, "two first days were one file when those verdicts were given"
+    for first, more in (("2018-01-02", 0), ("2016-01-04", 1), ("2014-01-02", 2)):
+        entry = replace(other, window=_over(first, "2026-04-20").window)
+        tries.complete(log, "w1", _begun(log, entry), actor=AGENT)
+        assert tries.counted(log).files == tried + 2 + more, "from here on each day is one"
+    assert [tries.counted(log, trial).files for trial in older] == kept

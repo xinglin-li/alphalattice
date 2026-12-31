@@ -26,10 +26,12 @@ yours to decide; what holds for strategy files:
   `alphalattice strategy new my-idea --like momentum`, edit the file,
   `alphalattice strategy check my-idea`, then `alphalattice strategy judge my-idea` with `--idea`,
   `--label` and `--chance`; no two versions share a label.
-- The next version is written from it, `strategy new <name> --like my-idea`: the copy knows the
-  try it was changed from, `--change` says the one thing changed, now and before, in this
-  version's own words, and `--considered` what you weighed and left out.
-- Several values of one idea go in one call, so that none is chosen after seeing how another did:
+- The scorecard tells one who goes on its lead, the error, the lead it needed and, while the
+  question is open, how many tries are left. Stopping there is an answer too. To change one thing,
+  `strategy new <name> --like my-idea`: the copy knows the try it was changed from, `--change` says
+  what changed, now and before, in this version's own words, and `--considered` what you weighed
+  and left out.
+- Several values of one idea can go in one call, so that none is chosen after seeing how another did:
   `strategy judge my-idea --vary HOLD=10,20,40 --vary parts=1,3`, or
   `strategy judge one two three`. A call takes up to thirty versions. One Task judges them with
   the app closed; the same command gives the table so far, and `in_words` is the sentence to say.

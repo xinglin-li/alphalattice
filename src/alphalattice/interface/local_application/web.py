@@ -82,6 +82,7 @@ from alphalattice.interface.local_application.call_span import (
     tool_fields,
 )
 from alphalattice.interface.local_application.cli_contract import (
+    ANSWER_LANGUAGE,
     BINDING_NOTICE,
     BROWSER_LANGUAGE,
     CLIENT_HEADER,
@@ -99,12 +100,11 @@ from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
     command_table,
     error_projection,
-    refusal_words,
     refused,
     request_provenance,
-    told_by_category,
     with_binding_notice,
     worded,
+    worded_refusal,
 )
 from alphalattice.interface.local_application.failure_codes import (
     bound_failure_details,
@@ -1189,11 +1189,14 @@ class LocalWebApplication:
             body["operation"] = door.operation
             if door.module is not None:
                 body["family_module"] = door.module
-        # A raised refusal carries its code's words and way on, as a returned one does (OP4).
-        words = refusal_words(reason) or told_by_category(reason, workspace=self.workspace)
-        ways = {key: words[key] for key in ("next_requests", "next_commands") if words.get(key)}
-        body.update(status="REFUSED", failure_code=reason, detail=words["detail"], **ways)
-        body["next_action"] = next_action or words["next_action"]
+        body.update(status="REFUSED", failure_code=reason)
+        if next_action is not None:
+            body["next_action"] = next_action
+        language = ANSWER_LANGUAGE.set(BROWSER_LANGUAGE.get() or REQUEST_LANGUAGE.get())
+        try:
+            body = worded_refusal(body, workspace=self.workspace)
+        finally:
+            ANSWER_LANGUAGE.reset(language)
         if reason == "local_application.dispatcher_closed" and self.workspace is not None:
             try:
                 prefix = command_prefix()

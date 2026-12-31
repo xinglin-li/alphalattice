@@ -29,6 +29,7 @@ from alphalattice.control.product_host.composition.strategy_judge_task import (
     StrategyJudgeCommand,
     checked_entry,
     file_refused,
+    first_day_moved,
     judge_of,
     lists_stand,
     lists_unsettled,
@@ -189,7 +190,9 @@ class StrategySetCommand(StrategyJudgeCommand):
         """End the set of a Task that was cancelled; nothing for any other."""
         if task.lifecycle is TaskLifecycle.CANCELLED:
             set_id = str(task.input.payload["set"])
-            shutil.rmtree(self._waiting(set_id), ignore_errors=True)
+            # the request that cancelled it and the Task it stopped both come here, at once
+            kept_bytes = resolve_confined(self.session.workspace, _NAMED) / set_id
+            shutil.rmtree(kept_bytes, ignore_errors=True)
             end_set(*ledger(), set_id, actor=_HOST)
 
     def _came_to(self, payload: Mapping[str, Any], stage: str) -> str:
@@ -553,7 +556,13 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
             works, tried = runs.work_of(operations), request.tried_in_scripts
             actor = ("agent", provenance.vendor) if provenance and provenance.vendor else _HOST
             tries = {} if stands is None else ran(log, [stands])[stands.set_id]
-            if stands is not None and _answers_for(command, stands, tries):
+            files = {file: _strategy_in(named[file].source) for file in order}
+            moved = None
+            if stands is not None and all(one.ended_us is not None for one in tries.values()):
+                judged = ((one.trial, files.get(one.file)) for one in stands.versions)
+                of_each = {trial: file for trial, file in judged if trial and file is not None}
+                moved = first_day_moved(workspace, of_each, world_reads.cutoff(utc_now()))
+            if stands is not None and moved is None and _answers_for(command, stands, tries):
                 if tried is not None and stands.tries:
                     said = (*works, tried)
                     join(log, held, stands.tries[0], goal_id, compared=said, actor=actor)
@@ -565,7 +574,7 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
                 return command.send(sent.input.payload)  # it is not entered yet, or it goes on
             entered = (request.strategy_idea, request.strategy_label, request.strategy_chance)
             if None in entered:
-                return missing_judgment_entry(entered)
+                return missing_judgment_entry(entered) | (moved or {})
             if tried is None and scripts.unsaid(log.read, held, *works):
                 return refused("strategy_judge.script_tries_needed")
             parent, unknown = request.changed_from, None
@@ -573,7 +582,6 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
                 parent, unknown = predecessor_of(call, parent, next(iter(order)), made[0].name)
             if unknown is not None:
                 return unknown
-            files = {file: _strategy_in(named[file].source) for file in order}
             read = [one for one in files.values() if one is not None]
             if (unsettled := lists_unsettled(call, read)) is not None:
                 return unsettled

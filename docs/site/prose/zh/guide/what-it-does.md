@@ -81,7 +81,7 @@ description: AlphaLattice 能做什么，做到什么程度。
 
 - 不接券商，不下单，结果不构成投资建议。
 - 不承诺跑赢市场。见[会比买指数基金更好吗](index-fund.md)。
-- 研究和策略只用美国市场的日频数据，只能做多。其他市场[可以查询报价](../ask/performance.md#markets)，其中的股票[可以比较](../ask/compare.md#markets)。
+- 研究使用美国市场的日频数据。策略只能做多，可持有美国公司，也可使用[已准备好的港股名单](../reference/extending-workspace.md#hong-kong-names)。其他市场[可以查询报价](../ask/performance.md#markets)，其中的股票[可以比较](../ask/compare.md#markets)。
 - 接入的数据源还不能用于因子、模型和策略。自己的评分文件可以[用来检验](../extend/data-source.md#scores)。
 - 因子与模型研究还不能在纳斯达克 100 上运行，但可以在全部股票之间排序检验因子。
 - 超过 20 MB 的公告不会读取，报告会写明是哪家公司。

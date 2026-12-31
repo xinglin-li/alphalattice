@@ -10,7 +10,11 @@ import numpy as np
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.investment.portfolio_strategy_lab.application.dated_trial import priced_days
+from alphalattice.investment.portfolio_strategy_lab.application.dated_trial import (
+    priced_days,
+    priced_years,
+    require_priced,
+)
 
 TEST_SOURCE = "src/alphalattice/investment/portfolio_strategy_lab/application/dated_trial.py"
 DAYS = tuple(date(2021, 1, day) for day in range(4, 14)) + tuple(
@@ -66,3 +70,21 @@ def test_the_days_the_workspace_saw_itself_are_counted_by_the_prices_it_holds() 
     assert [(one["ticker"], one["sessions"]) for one in said["without"]] == [("N1", 10), ("OWN", 5)]
     with pytest.raises(DataError, match=r"80% .* 2022"):
         priced_days(_dated({}, {"n0": DAYS[10:], "n1": DAYS[10:]}), MEMBERS, since)
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_dated_list_is_judged_as_priced")
+def test_a_list_of_today_is_held_to_the_same_share_in_every_year() -> None:
+    """A name counts on the days it is a member of alone; fifteen of a hundred without a price is
+    the most one year may have here as well."""
+    member = np.ones((len(DAYS), len(NAMES)), dtype=bool)
+    tradable = member.copy()
+    tradable[:5, 1] = tradable[:, 2] = False
+    member[10:, 2] = False  # it left with the first year
+    market: Any = SimpleNamespace(formation_sessions=DAYS, member=member, tradable=tradable)
+
+    assert priced_years(market) == {2021: 0.85, 2022: 1.0}
+    require_priced(priced_years(market))
+    tradable[5, 1] = False
+    with pytest.raises(DataError, match=r"84% .* 2021") as refused:
+        require_priced(priced_years(market))
+    assert refused.value.failure.code == "strategy_judge.too_few_prices"

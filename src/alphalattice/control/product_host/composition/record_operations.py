@@ -106,7 +106,12 @@ from alphalattice.interface.local_application.strategy_page import strategy_name
 from alphalattice.interface.local_application.web import (
     LocalWebError,
 )
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Lead, Word, word
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
+    Adds,
+    Lead,
+    Word,
+    word,
+)
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard import (
     adds_of,
     on_todays_members,
@@ -1106,7 +1111,7 @@ def _try_word(one: EntryTry, files: int) -> Word | None:
         Lead(one.lead, one.error),
         _files_of(one, files),
         one.sessions,
-        adds=None if one.adds is None else Lead(*one.adds),
+        adds=None if one.adds is None else Adds(*one.adds),
         todays_members=one.todays_members,
         together=one.together or TOGETHER,
     )

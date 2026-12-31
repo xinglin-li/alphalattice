@@ -1903,7 +1903,8 @@ def test_published_issuer_summary_separates_generated_words_from_authored_text()
 
     base = _dossier()
     authored = (
-        "Author's words; open issue from 2026-01-01: unchanged; no new filing; read 2026-02-01."
+        "Author's words; open issue from 2026-01-01: unchanged; "
+        "read 2026-02-01, nothing new to read since."
     )
     opened = PortfolioReviewOpenIssue(
         open_issue_handle="OPEN-" + "A" * 12,

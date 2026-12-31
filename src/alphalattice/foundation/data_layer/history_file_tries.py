@@ -59,12 +59,28 @@ _UNMADE: Final = {
 }
 """The ids an entry is written with, at their one length, before any is made."""
 
-_STANDING: Final = (
+_TRIES_OF: Final = (
     "SELECT t.trial_id, t.state, s.valid_to, s.spec FROM trial t"
     " JOIN selection s ON s.selection_id = t.selection_id"
     " WHERE t.recipe_key = ? AND s.universe_id = ? AND s.workspace_id = ?"
-    " AND t.state <> 'cancelled' ORDER BY t.registered_seq DESC LIMIT 1"
 )
+_OPEN: Final = (
+    f"{_TRIES_OF} AND t.state IN ('registered', 'running') ORDER BY t.registered_seq DESC LIMIT 1"
+)
+"""The newest try of a file that is still open, from whatever first day."""
+_OPEN_OF: Final = (
+    "SELECT json_group_array(json_array(t.trial_id, json(r.params))"
+    " ORDER BY t.registered_seq DESC) FROM recipe r"
+    " JOIN trial t ON t.recipe_key = r.recipe_key"
+    " JOIN selection s ON s.selection_id = t.selection_id"
+    " WHERE r.method_id = ? AND json_extract(r.params, '$.file') = ? AND s.workspace_id = ?"
+    " AND t.state IN ('registered', 'running')"
+)
+_STANDING: Final = (
+    f"{_TRIES_OF} AND s.valid_from = ? AND t.state <> 'cancelled'"
+    " ORDER BY t.registered_seq DESC LIMIT 1"
+)
+"""The newest try of a file from one first day; one whose own entry names none is never it."""
 _IDEA: Final = (
     "SELECT x.text FROM trial t JOIN hypothesis h ON h.hypothesis_id = t.hypothesis_id"
     " JOIN event_text x ON x.seq = h.stated_seq WHERE t.trial_id = ?"
@@ -112,7 +128,7 @@ _VERSION_KEY: Final = (
     "json_array(json_extract(r.params, '$.file'),"
     " json_extract(r.params, '$.tables'), s.universe_id)"
 )
-"""The counted identity of one version: the file, the held table rows and the list."""
+"""One version, as a search counts it: the file, the held table rows and the list."""
 _TRIAL_VERSION_KEYS: Final = (
     f"SELECT t.trial_id, {_VERSION_KEY} AS version_key FROM trial t"
     " JOIN recipe r ON r.recipe_key = t.recipe_key"
@@ -124,14 +140,21 @@ _START_COUNT: Final = (
     " FROM event"
     " WHERE type = 'trial' AND subject_id = ?1 AND phase = 'started'"
 )
-FIRST_STARTS: Final = (
-    "SELECT min(b.seq) AS seq FROM recipe r JOIN trial t ON t.recipe_key = r.recipe_key"
+_LOOKS: Final = (
+    f"SELECT b.seq, t.trial_id, {_VERSION_KEY} AS version_key,"
+    " iif(json_extract(b.attrs, '$.from') IS NULL, first_value(s.valid_from) OVER"
+    f" (PARTITION BY {_VERSION_KEY} ORDER BY b.seq), s.valid_from) AS first"
+    " FROM recipe r JOIN trial t ON t.recipe_key = r.recipe_key"
     " JOIN selection s ON s.selection_id = t.selection_id"
     " JOIN event b ON b.type = 'trial' AND b.subject_id = t.trial_id AND b.phase = 'started'"
-    f" WHERE r.method_id = ? GROUP BY {_VERSION_KEY}"
+    " WHERE r.method_id = ?"
 )
-"""Each file once on each list and on the rows of the tables it named, at its first start: what a
-bar counts, whatever research asked."""
+"""The look each start is of, as a bar counts it: a version over the days from one first day on. A
+start says the day it is counted `from`. One of before that was said is of its version's first
+look, whatever its own first day: a bar counted a version once then, and its verdict keeps that."""
+FIRST_STARTS: Final = f"SELECT min(seq) AS seq FROM ({_LOOKS}) GROUP BY version_key, first"
+"""Each file once on each list, on the rows of the tables it named and from each first day, at its
+first start: what a bar counts, whatever research asked."""
 STARTS: Final = (
     f"SELECT seq, 1 AS files FROM ({FIRST_STARTS.replace('= ?', '= ?1')}) UNION ALL"
     " SELECT b.seq, json_extract(t.context, '$.scripts.tried') FROM recipe r"
@@ -157,20 +180,24 @@ HELD_TO: Final = (
 """How many it counts as of `until`: once the set was ended, its versions that never began are out
 of it."""
 _SET_BAR: Final = (
-    "SELECT json_extract(b.attrs, '$.files') FROM event s, json_each(s.attrs, '$.tries') v"
+    "SELECT json_extract(b.attrs, '$.files'), json_extract(b.attrs, '$.from') IS NOT NULL"
+    " FROM event s, json_each(s.attrs, '$.tries') v"
     " JOIN event b ON b.type = 'trial' AND b.subject_id = v.value AND b.phase = 'started'"
     f" AND json_extract(b.attrs, '$.set') = s.subject_id WHERE s.type = '{SET_ENTERED}'"
     " AND s.subject_id = ? LIMIT 1"
 )
 _NOT_BEGUN: Final = (
-    f"WITH held AS ({_TRIAL_VERSION_KEYS} WHERE r.method_id = ?1)"
-    " SELECT count(DISTINCT held.version_key) FROM event s, json_each(s.attrs, '$.tries') v"
-    " JOIN held ON held.trial_id = v.value"
-    f" WHERE s.type = '{SET_ENTERED}' AND s.subject_id = ?2 AND held.version_key NOT IN"
-    " (SELECT held.version_key FROM held JOIN event b ON b.type = 'trial'"
-    " AND b.subject_id = held.trial_id AND b.phase = 'started')"
+    f"WITH begun AS ({_LOOKS.replace('= ?', '= ?1')}),"
+    f" held AS ({_TRIAL_VERSION_KEYS.replace(' AS version_key', ' AS version_key, s.valid_from')}"
+    " WHERE r.method_id = ?1)"
+    " SELECT count(DISTINCT json_array(held.version_key, iif(?3, held.valid_from, NULL)))"
+    " FROM event s, json_each(s.attrs, '$.tries') v JOIN held ON held.trial_id = v.value"
+    f" WHERE s.type = '{SET_ENTERED}' AND s.subject_id = ?2 AND NOT EXISTS"
+    " (SELECT 1 FROM begun WHERE begun.trial_id = held.trial_id"
+    " OR begun.version_key = held.version_key AND (NOT ?3 OR begun.first IS held.valid_from))"
 )
-"""How many versions of a set no try has started yet."""
+"""How many versions of a set no try has started yet: each from its own first day, or, for a set
+that began before a start said its day, from any."""
 SAID_IN_SCRIPTS: Final = (
     "(SELECT sum(said) FROM (SELECT json_extract(t.context, '$.scripts.tried') AS said UNION ALL"
     f" SELECT json_extract(c.attrs, '$.tried') FROM event c WHERE c.type = '{scripts.COMPARED}'"
@@ -426,8 +453,8 @@ class FileEntry:
             _sentence("answers", answer.why, _LONGEST["why"])
         if not 0 <= self.chance <= 1:  # false for NaN too
             raise _invalid("chance", "a number from 0 to 1")
-        if not self.window.get("universe") or not self.window.get("valid_to"):
-            raise _invalid("window", "names its list and its last session")
+        if not all(self.window.get(name) for name in ("universe", "valid_from", "valid_to")):
+            raise _invalid("window", "names its list, its first and its last session")
 
 
 def ledger() -> tuple[HostLog, str]:
@@ -445,9 +472,10 @@ def enter(log: HostLog, workspace: str, entry: FileEntry, *, actor: tuple[str, s
     """The try of `entry` in `workspace`, on the disk when this returns: the one that stands for
     the same file, list, judge and costs, else a new one, `registered`.
 
-    A judged try is renewed, as a try of its own, once the span asked for ends a month later; one
-    still open goes on. One a person cancelled never stands. An entry too long for the log is
-    refused by name, and so is one inside an open unit of the log, before anything is written.
+    A judged try stands for its own first day alone, and is renewed, as a try of its own, once the
+    span asked for ends a month later; one still open goes on from the day it was entered with. One
+    a person cancelled never stands. An entry too long for the log is refused by name, and so is
+    one inside an open unit of the log, before anything is written.
     A version whose change repeats another's in the same research is refused with both named.
     A try that stands joins the research the entry names, under the entry's idea (`join`), and what
     the entry says of its agent's scripts is kept with it."""
@@ -489,18 +517,21 @@ def enter_in(
     if entry.claim is not None:
         told = (entry.file, entry.claim.tried)
         tell_tries_in(log, con, workspace, *told, source="claim", actor=actor)
-    stands = con.execute(_STANDING, (recipe, universe, workspace)).fetchone()
-    if (
-        stands is not None
-        and still_stands(stands["state"], stands["valid_to"], entry.window["valid_to"])
-        and on_the_same_list(entry, str(stands["trial_id"]), json.loads(stands["spec"]))
-    ):
-        made = FileTry(str(stands["trial_id"]), str(stands["state"]))
-        own = (made.trial_id, entry.goal, entry.idea)
+    of = (recipe, universe, workspace)
+    judged = con.execute(_STANDING, (*of, entry.window["valid_from"])).fetchone()
+    answers = (
+        FileTry(str(one["trial_id"]), str(one["state"]))
+        for one in (con.execute(_OPEN, of).fetchone(), judged)
+        if one is not None
+        and still_stands(one["state"], one["valid_to"], entry.window["valid_to"])
+        and on_the_same_list(entry, str(one["trial_id"]), json.loads(one["spec"]))
+    )
+    if (stands := next(answers, None)) is not None:
+        own = (stands.trial_id, entry.goal, entry.idea)
         _join(log, con, workspace, *own, beside=stated(entry), actor=actor)
-        _compared(log, con, workspace, made.trial_id, entry.scripts, actor=actor)
-        return made
-    renews = None if stands is None else str(stands["trial_id"])
+        _compared(log, con, workspace, stands.trial_id, entry.scripts, actor=actor)
+        return stands
+    renews = None if judged is None else str(judged["trial_id"])
     return _write(log, con, workspace, entry, recipe, renews, actor=actor)
 
 
@@ -838,10 +869,12 @@ def start(
     with log.unit(durable=True) as con:
         entered = _entered(con, trial)
         if first_run(entered, workspace, run, trial):
+            assert entered is not None
+            counts = {} if of_set is None else {"set": of_set, "files": _whole_set(con, of_set)}
             log.record(
                 "trial",
                 ("trial", trial),
-                None if of_set is None else {"set": of_set, "files": _whole_set(con, of_set)},
+                {"from": entered.first} | counts,
                 phase="started",
                 span=secrets.token_hex(8),
                 workspace=workspace,
@@ -858,7 +891,7 @@ def _whole_set(con: sqlite3.Connection, set_id: str) -> int:
         return int(first[0])
     method = project.lineage(con, "method", METHOD)
     started = con.execute(_COUNTED, (method, None)).fetchone()[0]
-    return int(started + con.execute(_NOT_BEGUN, (method, set_id)).fetchone()[0])
+    return int(started + con.execute(_NOT_BEGUN, (method, set_id, True)).fetchone()[0])
 
 
 def bar_of_ended(con: sqlite3.Connection, set_id: str) -> tuple[int, int] | None:
@@ -866,8 +899,29 @@ def bar_of_ended(con: sqlite3.Connection, set_id: str) -> tuple[int, int] | None
     its versions that never began; None where all of them did or none has, so that it stays."""
     first = con.execute(_SET_BAR, (set_id,)).fetchone()
     method = project.lineage(con, "method", METHOD)
-    never = con.execute(_NOT_BEGUN, (method, set_id)).fetchone()[0]
-    return None if first is None or not never else (int(first[0]), int(first[0] - never))
+    if first is None:
+        return None
+    files, by_day = map(int, first)
+    never = int(con.execute(_NOT_BEGUN, (method, set_id, by_day)).fetchone()[0])
+    return (files, files - never) if never else None
+
+
+def open_try(
+    log: HostLog, workspace: str, run: Mapping[str, Any], tables: Mapping[str, str]
+) -> tuple[str, Entered] | None:
+    """The newest try still open of `run`, a file, its judge and its costs, on these rows of the
+    tables it names, as it was entered: whatever days a new one would have, it goes on over its own.
+    None where there is none."""
+    with log.reading() as con:
+        of = (project.lineage(con, "method", METHOD), run["file"], workspace)
+        fits = (
+            str(trial)
+            for trial, held in json.loads(con.execute(_OPEN_OF, of).fetchone()[0])
+            if held.get("tables", {}) == tables and all(held[name] == run[name] for name in run)
+        )
+        trial = next(fits, None)
+        entered = None if trial is None else _entered(con, trial)
+    return None if trial is None or entered is None else (trial, entered)
 
 
 def entry_of(log: HostLog, trial: str) -> Entered:

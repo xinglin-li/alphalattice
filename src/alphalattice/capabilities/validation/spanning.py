@@ -43,23 +43,21 @@ def added(days: FloatArray, before: FloatArray, *, together: int = TOGETHER) -> 
 
     Args:
         days: One return a session.
-        before: A column for each earlier series on the same sessions, NaN on those it does not
-            know. There it counts as nothing, so what the days earned there is their own.
+        before: A column for each earlier series on the same sessions.
         together: How many sessions are kept together in the error.
     """
-    known = np.nan_to_num(before)
-    around = known - known.mean(axis=0)
+    around = before - before.mean(axis=0)
     own = days - days.mean()
     spread = np.linalg.norm(around, axis=0)
-    moves = np.flatnonzero(spread > _SAME * max(1.0, float(np.abs(known).max(initial=0.0))))
+    moves = np.flatnonzero(spread > _SAME * max(1.0, float(np.abs(before).max(initial=0.0))))
     alike = np.abs(own @ around[:, moves]) / spread[moves]
     most = days.size // SESSIONS_EACH
     asked = moves[np.argsort(-alike, kind="stable")[:most]]
     if not asked.size:
         return Added(float(days.mean()), error_of(days, together=together), 0, ())
     weights = np.linalg.lstsq(around[:, asked], own, rcond=None)[0]
-    left = days - known[:, asked] @ weights
-    parts = weights * known[:, asked].mean(axis=0)
+    left = days - before[:, asked] @ weights
+    parts = weights * before[:, asked].mean(axis=0)
     shown = tuple(
         (int(asked[at]), float(parts[at]))
         for at in np.argsort(-parts, kind="stable")

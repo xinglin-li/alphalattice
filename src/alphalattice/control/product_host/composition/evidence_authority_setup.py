@@ -17,7 +17,7 @@ import os
 import re
 import shlex
 import sys
-from collections.abc import Callable, Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -52,7 +52,9 @@ from alphalattice.control.product_host.composition.evidence_review_workspace imp
     verify_evidence_review_workspace,
 )
 from alphalattice.control.product_host.composition.evidence_source_ways import (
+    INSTALL_OUTPUTS,
     PACKAGE_RULE,
+    QUIET_INSTALL,
     SETUP_OPTIONS,
 )
 from alphalattice.control.product_host.composition.plain_refusals import refused
@@ -126,6 +128,7 @@ from alphalattice.evidence.alternative_evidence.sources.contracts import (
     AcquiredEvidenceDocumentSet,
     AcquiredEvidenceSourceReferenceSet,
     SecFilingSelectionPlan,
+    index_before_count,
     parse_source_set,
 )
 from alphalattice.evidence.alternative_evidence.sources.recorded import (
@@ -168,7 +171,13 @@ class SourceCoverageRefused(ValueError):
     """
 
     def __init__(
-        self, code: str, *, evidence_as_of: datetime, entities: tuple[str, ...], failed: int
+        self,
+        code: str,
+        *,
+        evidence_as_of: datetime,
+        entities: tuple[str, ...],
+        standing: dict[str, object],
+        failed: int,
     ) -> None:
         """Name the refusal, the cutoff it was counted at and its issuers.
 
@@ -176,9 +185,11 @@ class SourceCoverageRefused(ValueError):
             code: The refusal's code, its numbers after the colon.
             evidence_as_of: The source's cutoff, at which the issuers were counted.
             entities: The package's issuers.
+            standing: What each issuer came to, as an installed package's answer names it.
             failed: The issuers counted without a document: a failed or unread acquisition.
         """
         super().__init__(code)
+        self.standing = standing
         self.evidence_as_of = evidence_as_of
         self.entities = entities
         self.failed = failed
@@ -417,7 +428,6 @@ _CARRIED_REFUSAL = frozenset({"failure_code", "location", "next_commands"})
 """What a blocked install keeps of its refusal beside the Task's code: its subject, its option and
 its way on."""
 INSTALL_STAGES = ("environment", "model", "acquisition", "index", "publish")
-INSTALL_OUTPUTS = Path("runtime") / "evidence-install"
 """Each install Task's stage outputs, by Task id: what a later stage, or a recovery, reads."""
 
 
@@ -564,6 +574,9 @@ class EvidenceInstall:
             self.publishing = False
             refusal = setup_refusal(arguments, error, now=self.clock())
             code = str(refusal["failure_code"])
+            if "issuer_coverage" in refusal:  # what the stop knows, whole (`install_stop`)
+                known = {name: refusal[name] for name in ("failure_code", "issuer_coverage")}
+                self._keep(path, {**held, "stopped": known})
             cause = StageFailureCause(
                 exception_type=type(error).__name__,
                 detail=json.dumps({k: v for k, v in refusal.items() if k in _CARRIED_REFUSAL})[
@@ -576,10 +589,7 @@ class EvidenceInstall:
                 failure_code=code if len(code) <= 120 else code.split(":")[0],
                 failure_cause=cause,
             )
-        path.parent.mkdir(parents=True, exist_ok=True)
-        staged = path.with_name(f"{path.name}.partial")
-        staged.write_bytes(json.dumps(held, sort_keys=True).encode("utf-8"))
-        replace_with_retry(staged, path)
+        self._keep(path, held)
         reference = f"playpen://evidence-install/{task.task_id}/{stage}"
         evidence = TaskEvidence(
             evidence_kind=f"{EVIDENCE_INSTALL_TASK_KIND}.{stage}",
@@ -602,6 +612,13 @@ class EvidenceInstall:
         if held is None or [item.content_hash for item in evidence] != [canonical_hash(held)]:
             raise ValueError("evidence_review.install_failed")
         return evidence
+
+    @staticmethod
+    def _keep(path: Path, held: Mapping[str, object]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        staged = path.with_name(f"{path.name}.partial")
+        staged.write_bytes(json.dumps(held, sort_keys=True).encode("utf-8"))
+        replace_with_retry(staged, path)
 
     def _path(self, task: TaskRecord) -> Path:
         return self.session.workspace / INSTALL_OUTPUTS / f"{task.task_id}.json"
@@ -924,18 +941,48 @@ class _Setup:
             if uncovered
             else {}
         )
-        filed_nothing = [entity for entity, reports in quiet.items() if reports is None]
-        unread = {entity: reports.told for entity, reports in quiet.items() if reports}
-        apart = f"{len(unread)} filed on forms that are not read here, " if unread else ""
+        filed_nothing = [entity for entity, plan in quiet.items() if plan.nothing_filed]
+        unread = {
+            entity: index_before_count(plan.evidence_as_of)
+            if (reports := plan.unread_reports) is None
+            else reports.told
+            for entity, plan in quiet.items()
+            if not plan.nothing_filed
+        }
+        apart = f"{len(unread)} nothing read here, " if unread else ""
         failed = tuple(entity for entity in uncovered if entity not in quiet)
-        if not admitted:
+        entities = requested
+        standing: dict[str, object] = {
+            "hold_a_document": sorted(covered),
+            "filed_nothing": sorted(filed_nothing),
+            **({"unread": dict(sorted(unread.items()))} if unread else {}),
+            "failed": list(failed),
+        }
+        if not admitted and not failed:  # every index answered, and none names a report to read
+            counts = f"{len(filed_nothing)} of {len(requested)} issuers filed nothing"
             raise SourceCoverageRefused(
-                "evidence_review.materialization_has_no_admitted_documents:"
-                f"{len(filed_nothing)} of {len(requested)} issuers filed nothing in the window, "
-                f"{apart}{len(failed)} failed",
+                f"{QUIET_INSTALL}:{counts}{', ' if unread else ' in the window, '}{apart}0 failed",
                 evidence_as_of=source_request.evidence_as_of,
-                entities=requested,
-                failed=len(failed),
+                entities=entities,
+                standing=standing,
+                failed=0,
+            )
+        floor = (
+            0.60 if arguments.minimum_entity_coverage is None else arguments.minimum_entity_coverage
+        )
+        # A package holds one document at least, whatever floor it is given.
+        least = max(floor, 1 / len(entities))
+        short = sources_short(entities, covered, floor=least, quiet=lambda _uncovered: quiet)
+        if short is not None:
+            raise SourceCoverageRefused(
+                "evidence_review.materialization_issuer_coverage_incomplete:"
+                f"{short.held} of {short.issuers} counted issuers hold a document, "
+                f"{short.needed} needed, {len(filed_nothing)} filed nothing, "
+                f"{apart}{len(short.uncovered)} failed",
+                evidence_as_of=source_request.evidence_as_of,
+                entities=entities,
+                standing=standing,
+                failed=len(short.uncovered),
             )
         captured = tuple(
             RecordedEvidenceDocument(
@@ -978,28 +1025,7 @@ class _Setup:
             for value in admitted
         )
         bundle = RecordedEvidenceDocumentBundle.create(captured)
-        entities = requested
-        floor = (
-            0.60 if arguments.minimum_entity_coverage is None else arguments.minimum_entity_coverage
-        )
-        short = sources_short(entities, covered, floor=floor, quiet=lambda _uncovered: quiet)
-        if short is not None:
-            raise SourceCoverageRefused(
-                "evidence_review.materialization_issuer_coverage_incomplete:"
-                f"{short.held} of {short.issuers} counted issuers hold a document, "
-                f"{short.needed} needed, {short.quiet - len(unread)} filed nothing, "
-                f"{apart}{len(short.uncovered)} failed",
-                evidence_as_of=source_request.evidence_as_of,
-                entities=entities,
-                failed=len(short.uncovered),
-            )
         listing = _listing_authority(universe, registry, entities)
-        standing = {
-            "hold_a_document": sorted(covered),
-            "filed_nothing": sorted(filed_nothing),
-            **({"unread": dict(sorted(unread.items()))} if unread else {}),
-            "failed": list(failed),
-        }
         if getattr(arguments, "preflight", False):
             # The recorded import's own check: its records, scope, documents and floor read
             # and judged as the install reads them, with no package sealed and no binding moved.
@@ -1990,6 +2016,8 @@ def setup_refusal(
             **({"file": error.file} if isinstance(error, SourceFileUnavailable) else {}),
             "expected": SETUP_OPTIONS[error.option],
         }
+    if isinstance(error, SourceCoverageRefused):
+        payload["issuer_coverage"] = error.standing
     if (
         isinstance(error, SourceCoverageRefused)
         and arguments.acquire_sec

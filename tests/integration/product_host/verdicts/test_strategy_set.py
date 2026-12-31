@@ -8,8 +8,10 @@ That a set counts whole is the log's own test (`test_history_file_sets`).
 
 from __future__ import annotations
 
+import shutil
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import date
 from functools import partial
 from pathlib import Path
@@ -28,16 +30,21 @@ from alphalattice.control.product_host.composition import (
     strategy_judge_task,
 )
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
+from alphalattice.control.product_host.composition.strategy_judge_task import (
+    checked_entry,
+    checked_file,
+)
 from alphalattice.control.product_host.verdicts import strategy_set
 from alphalattice.control.task_control import file_list, strategy_authoring
 from alphalattice.control.task_control.authored_file import identity
 from alphalattice.control.task_control.strategy_child import NO_ROOM
+from alphalattice.control.task_control.strategy_file import STRATEGY
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.foundation.data_layer.history_file_results import file_result
 from alphalattice.foundation.data_layer.history_file_sets import read_set
-from alphalattice.foundation.data_layer.history_file_tries import counted, ledger
+from alphalattice.foundation.data_layer.history_file_tries import counted, enter, ledger
 from alphalattice.foundation.feature_engine.runtime import file_lists
-from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
+from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST, closed_sessions
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.application.list_book import ListBookRefused
@@ -174,6 +181,59 @@ class TestOnOneHost:
         names = [row["name"] for row in reversed(found["rows"])]
         assert judge(live, names)["versions"] == found
         assert judge(live, "calm", strategy_vary=["share=0.9", "count=8,6"])["set"] == sent["set"]
+
+    @pytest.mark.proves("product_host.a_set_is_judged_anew_from_another_first_day")
+    def test_a_set_is_judged_anew_once_earlier_years_are_in(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Its table is given back over the days it was judged on. Once its versions begin on
+        another day, the same request asks for its idea, and with it each is one more try."""
+        names, whole = ["years-3", "years-4"], strategy_trial.judged_span
+        for count in (3, 4):
+            few(live, f"years-{count}", count=count)
+
+        def from_a_later_day(*args: Any, **more: Any) -> Any:
+            span = whole(*args, **more)
+            days = closed_sessions(span.first, span.last, known_us=more["now_us"])
+            return replace(span, first=days[30])
+
+        with monkeypatch.context() as before:
+            before.setattr(strategy_trial, "judged_span", from_a_later_day)
+            sent = judge(live, names, **ENTRY)
+            old = table(live, sent)
+            assert judge(live, names)["set"] == sent["set"]
+        tried = counted(ledger()[0]).files
+
+        bare = judge(live, names)
+        assert bare["failure_code"] == "strategy_judge.entry_needed"
+        assert "years-3" in bare["detail"]
+        again = judge(live, names, **ENTRY)
+        new = table(live, again)
+        assert again["set"] != sent["set"]
+        assert {row["trial"] for row in new["rows"]}.isdisjoint(row["trial"] for row in old["rows"])
+        assert counted(ledger()[0]).files == tried + 2
+
+    @pytest.mark.proves("product_host.a_set_is_judged_anew_from_another_first_day")
+    def test_a_set_takes_up_a_version_whose_try_is_open(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Each goes on over the days it was entered with, though years came in since that no file
+        can be judged on."""
+        log, held = ledger()
+        workspace, opened = live.session.workspace, []
+        for count in (5, 6):
+            few(live, f"open-{count}", count=count)
+            file = checked_file(workspace, f"open-{count}", STRATEGY)
+            now_us = world_reads.cutoff(utc_now())
+            entry = checked_entry(workspace, file, ("Hold a few.", "few", 0.5), None, now_us)
+            opened.append(enter(log, held, entry, actor=("agent", "claude")).trial_id)
+
+        def refuses(*_: Any, **__: Any) -> Any:
+            raise DataError("an industry lacks the earlier years", code="strategy_judge.refused")
+
+        monkeypatch.setattr(strategy_trial, "judged_span", refuses)
+        found = table(live, judge(live, ["open-5", "open-6"], **ENTRY))
+        assert [row["trial"] for row in found["rows"]] == opened
 
     @pytest.mark.proves("product_host.a_set_answers_with_one_table_in_the_order_named")
     def test_files_named_together_are_each_checked_first(
@@ -522,6 +582,11 @@ class TestOnOneHost:
         said = ended["versions"]["in_words"][-1]
         assert str(before + 1) in said and str(before + 2) in said
         assert counted(ledger()[0]).files == before + 1
+        waiting = live.session.workspace / "strategies" / ".named"
+        shutil.rmtree(waiting)
+        ends = live.session.task_control_registry.task(sent["task_id"])
+        live.operations.set_task.cancelled(ends)
+        assert not waiting.exists(), "two may end it at once: neither makes what the other clears"
 
         monkeypatch.setattr(strategy_trial, "FileRun", partial(FileRun, child=Hurried))
         again = judge(live, names, **ENTRY)

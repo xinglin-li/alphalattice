@@ -13,7 +13,15 @@ TEST_SOURCE = "src/alphalattice/foundation/data_layer/upgrade.py"
 
 @pytest.mark.proves("data_layer.upgrade_stops_before_unverified_readers")
 @pytest.mark.parametrize(
-    "case", ["complete", "failed-verify", "missing-backup", "unknown-backup", "unrecorded-backup"]
+    "case",
+    [
+        "complete",
+        "failed-verify",
+        "missing-backup",
+        "unknown-backup",
+        "unrecorded-backup",
+        "named-backup",
+    ],
 )
 def test_upgrade_completes_only_an_equal_family_after_backup_verification(case):
     """Unknown backups do no work; unequal values stop on old, and done steps do not repeat."""
@@ -35,6 +43,10 @@ def test_upgrade_completes_only_an_equal_family_after_backup_verification(case):
     def backup(root, workspaces, recorded):
         if case == "unknown-backup":
             raise OSError("backup unreadable")
+        if case == "named-backup":
+            raise DataError(
+                "The backup log does not verify its chain.", code="data_layer.backup_chain_broken"
+            )
         return {"fixture": "verified backup"} if case != "missing-backup" else {}
 
     runner = UpgradeRunner(
@@ -43,6 +55,7 @@ def test_upgrade_completes_only_an_equal_family_after_backup_verification(case):
         (Path("workspace"),),
         (Family("fixture", step, lambda _: old == new),),
         backup,
+        acknowledged="accepted-plan" if case == "named-backup" else None,
     )
     if case == "complete":
         assert runner.run() is True
@@ -56,9 +69,15 @@ def test_upgrade_completes_only_an_equal_family_after_backup_verification(case):
             {"kind": "completed"},
         ]
     else:
-        with pytest.raises(DataError, match=r"fixture|pre-upgrade backup") as stopped:
+        with pytest.raises(DataError, match=r"fixture|pre-upgrade backup|backup log") as stopped:
             runner.run()
-        assert stopped.value.failure.code == "upgrade.refused"
+        if case == "named-backup":
+            assert stopped.value.failure.code == "data_layer.backup_chain_broken"
+            assert runner.ended_code == stopped.value.failure.code
+            assert runner.ended == stopped.value.failure.message
+            assert [event["kind"] for event in events] == ["accepted", "ended"]
+        else:
+            assert stopped.value.failure.code == "upgrade.refused"
         assert steps == (["fixture"] if case == "failed-verify" else [])
         assert not any(event["kind"] == "family_done" for event in events)
     assert old == [1, 2, 3]

@@ -25,7 +25,7 @@ from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
 from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
-from alphalattice.control.product_host.storage.backup import WorkspaceBackups
+from alphalattice.control.product_host.storage.backup import WorkspaceBackupError, WorkspaceBackups
 from alphalattice.control.product_host.upgrades import owed as owed_upgrade
 from alphalattice.control.product_host.upgrades import store_move
 from alphalattice.control.product_host.upgrades.owed import OwedUpgrade
@@ -444,12 +444,31 @@ def test_a_cut_run_that_finds_too_little_room_ends_by_name_and_waits_for_the_sam
     assert moved(workspace_id) == WHOLE and start(store) is None
 
 
+@pytest.mark.parametrize("refusal", ["space", "workspace-backup"])
 def test_room_gone_since_the_yes_ends_the_run_before_its_first_backup(
-    old: tuple[MarketDataRepository, str], monkeypatch: pytest.MonkeyPatch
+    old: tuple[MarketDataRepository, str], monkeypatch: pytest.MonkeyPatch, refusal: str
 ) -> None:
-    """The yes stands, and the same one begins it again once there is room."""
+    """A backup refusal ends the run, and the same yes can begin it after repair."""
     store, workspace_id = old
     move = asked(store)
+    if refusal == "workspace-backup":
+        code = "workspace_backup.root_unwritable"
+
+        def unreadable(*_args, **_kwargs):
+            raise WorkspaceBackupError(code)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(WorkspaceBackups, "create", unreadable)
+            with pytest.raises(DataError, match="cannot create or write the backup root"):
+                move.run()
+        assert move.state == "ENDED" and move.failure_code == code
+        history.close_history()
+        waits = start(store)
+        assert waits is not None
+        shown = waits.view()["first_start"]
+        assert shown["state"] == "ENDED" and shown["failure_code"] == code
+        assert shown["refusal"] == move.failure
+        return
     with full(monkeypatch), monkeypatch.context() as patch:
         patch.setattr(WorkspaceBackups, "create", lambda *_, **__: pytest.fail("a backup began"))
         patch.setattr(owed_upgrade, "backup_data_root", lambda *_: pytest.fail("a backup began"))

@@ -1859,27 +1859,45 @@ class MarketDataRepository(WorkspaceRepository):
         if self._keeps_its_universe():
             yield None
             return
+        with world_reads.reading(self.path, with_market_tables=False, dated=True) as connection:
+            if connection is None:
+                yield None
+                return
+            workspace_id = world_reads.workspace(self.path)
+            if workspace_id is None:
+                raise ValueError("market_data_ops.universe_workspace_unmeasured")
+            yield connection, workspace_id
+
+    def _published_manifest(
+        self, name: str, *, by_revision: bool = False
+    ) -> UniverseManifest | None:
+        """Read the exact World name again if its pending row has gone since the first miss."""
+        load = (
+            world_tables.load_universe_manifest_revision
+            if by_revision
+            else world_tables.load_universe_manifest
+        )
+
+        def read() -> UniverseManifest | None:
+            with self._universe_reads() as source:
+                if source is None:
+                    return None
+                connection, workspace_id = source
+                return load(name, self._cutoff(), workspace_id=workspace_id, connection=connection)
+
         try:
-            with world_reads.reading(self.path, with_market_tables=False, dated=True) as connection:
-                if connection is None:
-                    yield None
-                    return
-                workspace_id = world_reads.workspace(self.path)
-                if workspace_id is None:
-                    raise ValueError("market_data_ops.universe_workspace_unmeasured")
-                yield connection, workspace_id
+            return read()
         except world_tables.ManifestNotRegistered as error:
             column = "revision_sha256" if error.by_revision else "manifest_id"
             pending = market_snapshots.pending_table(self.path, "universe_manifest")
             with self.database.read_transaction(bind_relations=False) as staged:
                 if table_columns(staged, "universe_manifest") and storage.first(
                     staged.execute(
-                        f"SELECT 1 FROM {pending} WHERE {column} = ? LIMIT 1",
-                        [error.name],
+                        f"SELECT 1 FROM {pending} WHERE {column} = ? LIMIT 1", [error.name]
                     )
                 ):
                     raise ValueError("market_data_ops.universe_manifest_publish_pending") from error
-            raise
+        return read()
 
     @property
     def readiness(self) -> WorkspaceReadinessRepository:
@@ -2009,7 +2027,8 @@ class MarketDataRepository(WorkspaceRepository):
         market_snapshots.bind_market_reads(connection, self.path)
 
         def install() -> None:
-            """Install the market and linked workspace table definitions."""
+            """Install the market and linked workspace table definitions: a first store in one
+            transaction, since whoever sees one of its tables reads the others."""
             existing = storage.first(
                 connection.execute(
                     "SELECT 1 FROM duckdb_tables() WHERE database_name = current_database()"
@@ -2021,7 +2040,9 @@ class MarketDataRepository(WorkspaceRepository):
                     create_market_profile(schema)
                     if world_reads.writes_to_world(self.path):
                         market_snapshots.install(schema)
-            ensure_market_schema(connection)
+                    ensure_market_schema(schema)
+            else:
+                ensure_market_schema(connection)
 
         try:
             install_workspace_schema(
@@ -2271,13 +2292,9 @@ class MarketDataRepository(WorkspaceRepository):
 
     def load_universe_manifest(self, manifest_id: str) -> UniverseManifest:
         """Read a frozen manifest from world, or from the rollback workspace."""
-        with self._universe_reads() as source:
-            if source is not None:
-                connection, workspace_id = source
-                return world_tables.load_universe_manifest(
-                    manifest_id, self._cutoff(), workspace_id=workspace_id, connection=connection
-                )
-        return self._workspace_load_universe_manifest(manifest_id)
+        return self._published_manifest(manifest_id) or self._workspace_load_universe_manifest(
+            manifest_id
+        )
 
     @market_update(lambda self: self)
     def record_universe_bootstrap(self, record: UniverseBootstrapRecord) -> None:
@@ -2533,15 +2550,8 @@ class MarketDataRepository(WorkspaceRepository):
 
     def load_universe_manifest_revision(self, manifest_revision: str) -> UniverseManifest:
         """Restore one unambiguous manifest from its immutable content revision."""
-        with self._universe_reads() as source:
-            if source is not None:
-                connection, workspace_id = source
-                return world_tables.load_universe_manifest_revision(
-                    manifest_revision,
-                    self._cutoff(),
-                    workspace_id=workspace_id,
-                    connection=connection,
-                )
+        if (published := self._published_manifest(manifest_revision, by_revision=True)) is not None:
+            return published
         with self._connect(read_only=True) as connection:
             selected = storage.first(
                 connection.execute(
@@ -3662,8 +3672,10 @@ class MarketDataRepository(WorkspaceRepository):
         lifecycle: str,
         observed_at: datetime,
     ) -> None:
-        """Set the lifecycle and observation time of an onboarding run."""
+        """Set the lifecycle and reconcile staged files when opening for work."""
         self._work.go(onboarding_id, lifecycle, at_us=_us(observed_at))
+        if lifecycle == "RUNNING":
+            self._settle_onboarding_files(onboarding_id, observed_at=observed_at)
 
     def complete_current_universe_onboarding(
         self,
@@ -4101,7 +4113,7 @@ class MarketDataRepository(WorkspaceRepository):
         """What a list being taken in has fetched, in its folder."""
         return OperationFiles(known(world_reads.decisions(self.path).workspace_id), onboarding_id)
 
-    def settle_onboarding_files(self, onboarding_id: str, *, observed_at: datetime) -> None:
+    def _settle_onboarding_files(self, onboarding_id: str, *, observed_at: datetime) -> None:
         """Put unfinished listings with broken staging files back in the fetch queue."""
 
         def requeue(companies: frozenset[str]) -> None:

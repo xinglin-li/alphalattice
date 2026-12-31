@@ -23,6 +23,7 @@ from alphalattice.interface.local_application.cli_contract import (
     agent_session,
     client_failure,
     entry,
+    for_one_shell,
     join,
     shell,
     worded,
@@ -65,7 +66,7 @@ def serving_answer(contact: HostContact) -> dict[str, Any] | None:
     }
     if contact.workbench is not None:
         answer["workbench"] = contact.workbench
-    return answer
+    return answer | for_one_shell(answer)
 
 
 def workspace_absence_recovery(absence: WorkspaceAbsence, detail: str) -> tuple[str, Path | None]:

@@ -5,17 +5,17 @@
  },
  "such_as": {
   "en": [
-   "Tell me every Friday which of my holdings moved most.",
-   "Keep this rule going on paper until I say stop."
+   "Keep this rule going on paper until I say stop.",
+   "Hold these three funds and set them back to equal parts each month."
   ],
   "zh": [
-   "每周五告诉我哪只持仓变动最大。",
-   "让这条规则继续模拟运行，直到我说停。"
+   "让这条规则继续模拟运行，直到我说停。",
+   "持有这三只基金，每月恢复等权。"
   ]
  },
  "not_for": {
-  "en": "Something done once, for one day (find-a-fact or make-a-rule).",
-  "zh": "只针对某一天、只做一次的事情（find-a-fact 或 make-a-rule）。"
+  "en": "Something done once, for one day (find-a-fact or make-a-rule). A report at set times, such as each week's: what runs here by itself is a strategy's day, so a clock of the person's own has to ask for it.",
+  "zh": "只针对某一天、只做一次的事情（find-a-fact 或 make-a-rule）；定时报告，例如每周一次：此处能自动执行的只有策略的每日运行，报告须由用户自己的定时工具发起。"
  },
  "nodes": {
   "settle-what-repeats": {
@@ -80,8 +80,8 @@
     "zh": "读回的状态，以及下一次执行日期。"
    },
    "sure": {
-    "en": "What was read back is the work itself, not only a setting.",
-    "zh": "读回的是工作本身的状态，而不只是某项设置。"
+    "en": "What was read back is the work itself, not only a setting. It carries out a strategy's day and nothing else.",
+    "zh": "读回的是工作本身的状态，而不只是某项设置；执行的只是策略的每日运行。"
    },
    "commands": [
     "strategy deploy",
@@ -161,8 +161,8 @@
     "zh": "原因已消除"
    },
    "ends": {
-    "en": "The same cause a second time is told to the person, not tried again.",
-    "zh": "同一原因再次出现时告知用户，不再重试。"
+    "en": "The same cause came a second time: then it is the person's to hear. A day that was only put off may be tried again by the daily run itself.",
+    "zh": "同一原因再次出现，此时应告知用户；仅被推迟的日子，可能由每日运行自行再试。"
    }
   }
  ],

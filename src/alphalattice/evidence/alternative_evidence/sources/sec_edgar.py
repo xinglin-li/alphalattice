@@ -1308,7 +1308,7 @@ def _check_filing_outcome(read: SecSubmissionsRead, outcome: SecFilingOutcome) -
     accounted.update(entry.accession for entry in plan.deferred)
     unread = unread_filings(read.payload, cik=read.cik, evidence_as_of=request.cutoff, since=start)
     if (
-        plan.unread != (() if scope else unread)
+        plan.unread != (None if scope else unread)
         or outside != plan.outside_window_event_count
         or set(observed) != accounted
         or (not scope and plan.required)

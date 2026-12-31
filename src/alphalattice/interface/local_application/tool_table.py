@@ -940,12 +940,12 @@ LISTED: Final[dict[str, str]] = {
         "return, and whether the difference is real."
     ),
     "ANALYZE_FORETELL": (
-        "Use for a forecast of how far a stock, fund or index may move next: "
-        "its volatility ahead, and how sure that is."
+        "Use for a forecast of how far a US-listed stock or fund may move "
+        "next: its volatility ahead, and how sure that is."
     ),
     "ANALYZE_LOOK": (
-        "Use for a stock, fund or index in daily market data: its last price "
-        "quote, return, volatility and falls in its history."
+        "Use for a US stock or fund in daily market data: price quote, "
+        "return, volatility, falls; of a Hong Kong one, its quote."
     ),
     "ANALYZE_RELATE": (
         "Use for the correlation and beta of a stock or fund with the market, "

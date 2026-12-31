@@ -15,6 +15,7 @@ from __future__ import annotations
 import ast
 import builtins
 import copy
+import functools
 import hashlib
 import json
 import math
@@ -1160,9 +1161,11 @@ def admission(
         return found
     nouns = json.loads((root / "config/registries/owners-map.json").read_text("utf-8"))["nouns"]
     owners, at = {noun["owner"] for noun in nouns.values()}, at or index(root, rows)
-    idf = _idf(at.entries)
+    idf = functools.cache(_idf(at.entries))
+    weights = {key: sum(map(idf, entry)) for key, entry in at.entries.items()}
     for key in changed:
         row, mine = rows[key], at.entries[f"R {key}"]
+        weight = weights[f"R {key}"]
         # A row retiring with the owner it already had keeps that owner as history: keys never
         # change, and the package may have moved since. Every other check stands.
         history = row.get("retired") and before.get(key, {}).get("owner") == row["owner"]
@@ -1175,6 +1178,8 @@ def admission(
             other.partition(" ")[2]
             for other, entry in at.entries.items()
             if other != f"R {key}"
+            # two entries share at most the lighter one, so most pairs need no words compared
+            and min(weight, weights[other]) >= 0.59 * max(weight, weights[other])
             and (other[0] == "T" or rows[other[2:]]["owner"] == row["owner"])
             and min(share(mine, entry, idf), share(entry, mine, idf)) >= 0.6
         ]

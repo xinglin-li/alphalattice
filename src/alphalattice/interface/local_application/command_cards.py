@@ -54,6 +54,7 @@ from alphalattice.interface.local_application.questions import (
     question_asked_by,
     question_codes_for,
 )
+from alphalattice.interface.local_application.request_offers import one_shell, shown_line
 from alphalattice.kernel.identity import BLAKE3_TAG, blake3_from_hex
 
 CARD_SHORT: Final = 900
@@ -264,7 +265,7 @@ def command_card(
             }
             if whole
             else {},
-            "example": {"line": shown["line"]}
+            "example": _line_of(*shown_line(shown["line"]))
             if "line" in shown
             else _example(name, given, line=line)
             if shown
@@ -518,14 +519,16 @@ def help_lines(command: str, language: Language) -> list[str]:
     guide = runtime_json(REQUESTS_RESOURCE)["commands"].get(command, {}).get("reference")
     told = guidance(command, language)
     if guide is not None:
-        ran = [example_line(guide, language), answer_excerpt(command, language)]
+        line, only = shown_line(guide["example"]["line"])
+        ran = [example_line(line, only, language), answer_excerpt(command, language)]
         return [when_words(guide, language), *told, *ran]
     if (typed := example_as_typed(command)) is None:
         return told
     words, files = typed
+    line = join(words, shell(), native=True)
     return [
         *told,
-        example_line({"example": {"line": join(words, shell())}}, language),
+        example_line(line, one_shell(line), language),
         *(f"{file} — {json.dumps(held, ensure_ascii=False)}" for file, held in files.items()),
     ]
 
@@ -546,16 +549,22 @@ def example_as_typed(name: str) -> tuple[list[str], dict[str, Any]] | None:
     return ["alphalattice", *tool_lines.line_of(name, given, None)], files
 
 
+def _line_of(line: str, only: str | None) -> dict[str, Any]:
+    """An example's line, with the one shell it is written for where not every one reads it."""
+    return {"line": line} if only is None else {"line": line, "shell": only}
+
+
 def _example(name: str, given: Mapping[str, Any], *, line: bool) -> dict[str, Any]:
     """The declared example as the server takes it and as a line."""
     own = tool_lines.fields_of(name)
     documents = {key for key in given if key in own and own[key].document}
     written = {key: "" if key in documents else value for key, value in given.items()}
-    said = join(["alphalattice", *tool_lines.line_of(name, written, None)], shell())
+    made = join(["alphalattice", *tool_lines.line_of(name, written, None)], shell(), native=True)
+    said = _line_of(made, one_shell(made))
     if name in tool_lines.TERMINAL:
-        return {"line": said}
+        return said
     tool = "read" if tool_lines.effect_of(name) == "reads" else "run"
     call: dict[str, Any] = {"command": name, **({"fields": {**given}} if given else {})}
     if name in tool_lines.SEVERAL or tool_lines.waits(name, given):
         call["deadline_seconds"] = tool_lines.WAIT_SECONDS
-    return {tool: call, **({"line": said} if line else {})}
+    return {tool: call, **(said if line else {})}

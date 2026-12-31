@@ -366,8 +366,8 @@
     "never_one": "Sixty sessions or more, since a shorter curve is refused before any sentence."
   },
   "curve_own_whose": {
-    "en": "Go by this second figure for a rule that sells short or is out of the market most days; of a rule that only holds shares it is mostly the market's own rise. Cash is counted as earning nothing.",
-    "zh": "对于卖空或大部分时间空仓的规则，应以第二项为准；对于只持有股票的规则，第二项主要来自市场本身的涨幅。现金收益按零计算。"
+    "en": "Go by this second figure for a rule that holds positions which gain when a price falls, or is out of the market most days; of a rule that only holds shares it is mostly the market's own rise. Cash is counted as earning nothing.",
+    "zh": "如果规则持有价格下跌时获利的头寸，或大部分时间空仓，应以第二项为准；对于只持有股票的规则，第二项主要来自市场本身的涨幅。现金收益按零计算。"
   },
   "curve_read_worth": {
     "en": "`{column}` was read as what the account was worth.",

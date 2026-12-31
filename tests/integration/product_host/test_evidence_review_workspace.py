@@ -164,6 +164,45 @@ def test_the_running_host_installs_a_package_as_a_task_of_five_stages(tmp_path, 
     assert after != before and after.startswith("authority/evidence-cro/")
 
 
+@pytest.mark.proves("product_host.a_quiet_stop_names_only_indexes_that_answered")
+def test_an_install_stopped_with_only_other_reports_filed_tells_each_of_them(
+    tmp_path, acquisition, monkeypatch
+):
+    """Every index answered and none names a report that is read here: the Task's way on tells the
+    form, the day and the address, as an installed package's answer does."""
+    from alphalattice.control.product_host.composition.evidence_review_application import (
+        EvidenceReviewApplication,
+    )
+    from alphalattice.control.workspace_runtime.network_access import set_network_access
+
+    set_network_access(tmp_path, enabled=True, now=datetime.now(UTC))
+    whole = acquisition.get
+
+    def abroad(url: str, *, maximum_bytes: int) -> Any:
+        served = whole(url, maximum_bytes=maximum_bytes)
+        content = served.content.replace(b'"8-K"', b'"6-K"')
+        return served.model_copy(update={"content": content}) if "/submissions/" in url else served
+
+    monkeypatch.setattr(acquisition, "get", abroad)
+    task, before, after = _install(tmp_path, served=[])
+    assert (task.lifecycle.value, before) == ("BLOCKED", after)
+    assert task.failure_code == (
+        "evidence_review.materialization_has_no_admitted_documents:"
+        "0 of 1 issuers filed nothing, 1 nothing read here, 0 failed"
+    )
+    registry = SimpleNamespace(task=lambda _id: task)
+    host = SimpleNamespace(
+        workspace=tmp_path,
+        default_selector=lambda _selector: None,
+        opened=lambda _book: None,
+        session=SimpleNamespace(task_control_registry=registry),
+    )
+    way = EvidenceReviewApplication.next_install(host, {}, task.task_id, task.failure_code)
+    ((name, told),) = way["issuer_coverage"].pop("unread").items()
+    assert (name, *way["issuer_coverage"].values()) == ("AAPL", [], [], [])
+    assert "a 6-K of 2026-08-01" in told and "/320193/000032019326000001/issuer-8k.htm" in told
+
+
 def test_a_request_while_the_install_publishes_needs_no_restart(tmp_path, acquisition):
     """regression (the person's fresh-checkout first use, 2026-10-16): a wait arriving between the
     install's manifest write and the Host holding it was refused as a restart. The Host's own
@@ -904,6 +943,27 @@ def test_the_installer_leaves_quiet_holdings_out_of_its_floor_as_the_coverage_ru
     assert refused["next_action"] == "ACQUIRE_AGAIN_AT_THE_CUTOFF_OR_NAME_ISSUERS_THAT_FILED"
     # Acquiring again at the cutoff finds the same nothing: no acquisition is offered.
     assert set(refused["next_commands"]) == {"preflight"}
+    assert refused["issuer_coverage"]["filed_nothing"] == list(quiet.tickers)
+
+
+@pytest.mark.proves("product_host.a_quiet_stop_names_only_indexes_that_answered")
+@pytest.mark.parametrize("floor", ["0", "0.6"])
+def test_a_failed_acquisition_beside_quiet_holdings_is_never_told_as_nothing_filed(
+    tmp_path, monkeypatch, capsys, installer_universe, floor
+):
+    """No document is held and one issuer's failed: nobody knows what it filed, so the stop is no
+    quiet one, whatever floor was given, and the same acquisition is the way on."""
+    from alphalattice.control.product_host.composition.evidence_source_ways import found_quiet
+
+    book = _rr5f_book(tmp_path, monkeypatch, capsys, installer_universe, filed=0, quiet=5, failed=1)
+    code, refused = book.run(*book.acquire, "--minimum-entity-coverage", floor)
+    assert code == 2 and refused["failure_code"] == (
+        "evidence_review.materialization_issuer_coverage_incomplete:"
+        "0 of 1 counted issuers hold a document, 1 needed, 5 filed nothing, 1 failed"
+    )
+    assert not found_quiet(refused["failure_code"])
+    assert refused["issuer_coverage"]["failed"] == list(book.kinds["failed"])
+    assert set(refused["next_commands"]) == {"preflight", "acquire"}
 
 
 def test_a_failed_acquisition_counts_against_the_floor_and_its_refusal_offers_the_cutoff_again(
@@ -1511,6 +1571,7 @@ def test_a_quiet_install_offers_the_next_eight_holdings_by_weight(tmp_path, inst
     """requirement (a first-use run, 2026-10-15): the install is offered ready, the book's eight
     largest holdings first; one whose issuers all filed nothing offers the next eight."""
     from alphalattice.control.product_host.composition.evidence_source_ways import (
+        found_quiet,
         install_offer,
         quiet_install,
     )
@@ -1525,6 +1586,10 @@ def test_a_quiet_install_offers_the_next_eight_holdings_by_weight(tmp_path, inst
     way = {"next_requests": {"recovery": {"operation": "TASK_RECOVERY"}}}
     after = quiet_install(way, tmp_path, book, None, stopped)
     nxt = after["next_requests"]["install"]["evidence_setup"].split(" --")[1].split()[1:]
+    quiet = "evidence_review.materialization_has_no_admitted_documents"
+    assert found_quiet(quiet) and found_quiet(f"{quiet}:8 of 8 issuers filed nothing, 0 failed")
+    # An earlier version stopped with the same code where indexes failed.
+    assert not found_quiet(f"{quiet}:5 of 8 issuers filed nothing in the window, 3 failed")
     assert nxt == [f"T{n:02}" for n in range(8, 16)] and "recovery" in after["next_requests"]
     # Where an acquisition holds the SEC registry, a ticker it does not name is not offered.
     registries = tmp_path / "runtime/artifacts/alternative-evidence/registries"

@@ -40,7 +40,7 @@ Answer on **Overview** in the Workbench or in the conversation. The first answer
 
 | What it says | Why | What to do |
 | --- | --- | --- |
-| Too short a span | Fewer than 504 trading days could be tested | Use earlier prices, about four years in all |
+| Too short a span | Fewer than 504 trading days could be tested | Use earlier prices, just over four years in all |
 | Undetermined | Today's members were tested on the past | [Use the members of each day](../research/lists.md) |
 | More versions than planned | The tests went past the number agreed | Give the reason, or conclude first |
 | No such company | The name is wrong, or the list of companies is not here yet | Give the ticker |

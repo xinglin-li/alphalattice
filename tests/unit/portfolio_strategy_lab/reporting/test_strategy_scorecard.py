@@ -492,6 +492,35 @@ def test_what_a_file_adds_is_said_where_its_lead_passes(
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize(
+    ("left_out", "beside"),
+    [
+        (0, ""),
+        (1, "One earlier file was judged on too few of the same sessions to be compared."),
+        (3, "3 earlier files were judged on too few of the same sessions to be compared."),
+    ],
+)
+def test_days_an_earlier_file_was_not_judged_on_are_said(left_out: int, beside: str) -> None:
+    """How many of its days what it adds stands on, held to the bar of so many, and how many of the
+    earlier files were judged on too few of them. With none left to compare that alone is said."""
+    kept = before(0.055, False)["before_it"]
+    shared = {"before_it": kept | {"days": 1500, "left_out": left_out}}
+
+    said = read(0.06, then=13, now=13, **shared)
+
+    sessions = KEPT["span"]["sessions"]
+    (at,) = (at for at, one in enumerate(said["in_words"]) if "Set against" in one)
+    days = f"That is worked out on the 1,500 of its {sessions:,} sessions that they share."
+    assert said["in_words"][at + 1] == f"{days} {beside}".strip()
+    needed = f"{bar(13, 1500) * 0.015 * 100:.1f} points"
+    assert f"where it needed {needed}" in said["in_words"][at]
+
+    none = kept | {"against": 0, "shown_by": [], "days": sessions, "left_out": left_out}
+    alone = read(0.06, then=13, now=13, before_it=none)["in_words"]
+    assert (beside in alone) is bool(left_out) and not any("Set against" in one for one in alone)
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
 def test_a_scorecard_that_names_no_members_is_never_better() -> None:
     """Every scorecard kept before 0.3.1 is so: its lead, its error and its bar are those it had,
     and its word is that it cannot be told, with the reason and where it can."""

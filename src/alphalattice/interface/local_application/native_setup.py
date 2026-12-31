@@ -60,6 +60,7 @@ from alphalattice.interface.local_application.cli_contract import (
     bundle_command,
     command,
     command_table,
+    for_one_shell,
     join,
     reads_stdin,
     refusal_words,
@@ -1949,6 +1950,7 @@ def continue_here(project: Path, host: str) -> dict[str, Any]:
         "read": [str(folder / "AGENTS.md"), str(folder / profile.skill)],
         "specialists": str(folder / profile.roles),
         "open_session": command,
+        **for_one_shell({"next_command": command}),
         "disclosure": str(worded("native_setup.specialist_route")).replace("{command}", command),
     }
 
@@ -2359,7 +2361,7 @@ def agent_exporters(
     headers = {
         CLIENT_HEADER: connection.token,
         INSTANCE_HEADER: connection.instance,
-        WORKSPACE_HEADER: client.workspace_connection_key(Path(connection.workspace)),
+        WORKSPACE_HEADER: connection.workspace_key,
     }
     # OTLP uses comma-separated percent-encoded key/value pairs, unlike a URL query.
     values = {"{endpoint}": endpoint, "{headers}": urlencode(headers).replace("&", ",")}

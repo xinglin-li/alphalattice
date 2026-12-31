@@ -91,8 +91,8 @@
     }
    },
    "next": {
-    "en": "Read the work with `task show`.",
-    "zh": "用 `task show` 查看这项工作。"
+    "en": "It returns at the end, a stop, a question or its own cap, says which, and names the command that reads it.",
+    "zh": "它在完成、停止、需要答复或等待到上限时返回，说明是哪一种，并给出查看用的命令。"
    }
   },
   "analyst-reads set": {
@@ -293,7 +293,8 @@
     "one stock's total return, volatility and maximum drawdown this year or since a date",
     "one stock's total return since a year, its worst falls and the growth of an amount",
     "how has a stock performed",
-    "the return or drawdown of one stock between an earlier starting date and an ending close"
+    "the return or drawdown of one stock between an earlier starting date and an ending close",
+    "the last close of a stock, a currency pair, a coin or a futures chain"
    ],
    "example": {
     "fields": {
@@ -510,8 +511,8 @@
     }
    },
    "next": {
-    "en": "Read it back with `automation show`.",
-    "zh": "用 `automation show` 核对。"
+    "en": "`automation show` reads it back.",
+    "zh": "`automation show` 显示当前设置。"
    }
   },
   "automation show": {
@@ -648,8 +649,8 @@
     }
    },
    "next": {
-    "en": "Give the folder to that specialist, then `bundle submit`.",
-    "zh": "把文件夹交给该专家，完成后用 `bundle submit` 提交。"
+    "en": "The folder is for that specialist, whose answer `bundle submit` hands in.",
+    "zh": "文件夹供该专家使用，其答复由 `bundle submit` 提交。"
    }
   },
   "bundle submit": {
@@ -805,8 +806,8 @@
     }
    },
    "next": {
-    "en": "Write each member's material with `bundle prepare`, then start that member.",
-    "zh": "用 `bundle prepare` 为每位委员写好材料，再启动该委员。"
+    "en": "A member starts from its own material, which `bundle prepare` writes.",
+    "zh": "每位委员从自己的材料开始，材料由 `bundle prepare` 写成。"
    }
   },
   "committee show": {
@@ -975,89 +976,321 @@
     "query prices, companies, industries, index lists or company figures with one SQL SELECT",
     "count the companies of a list by industry",
     "revenue, net income, earnings and other reported figures of a company by quarter or year",
-    "which companies were members of an index on a day"
+    "which companies were members of an index on a day",
+    "the opening, high, low or closing price and the volume of a stock on a day or on the latest day",
+    "revenue, debt, interest expense or cash from a company's 10-K or 10-Q"
    ],
    "figures": {
     "revenue": {
-     "en": "revenue, sales, turnover, the top line, what a company took in or brought in",
-     "zh": "营收, 营业收入, 收入, 销售额, 公司卖了多少钱"
+     "en": "revenue, net sales, turnover, a company's top line, what a company sold, took in or brought in",
+     "zh": "营收, 营业收入, 公司收入, 销售额, 公司卖了多少钱",
+     "is": {
+      "en": "What a company took in from its sales in the period, before any cost.",
+      "zh": "公司在该期间的全部销售收入，未扣除任何成本。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'revenue' AND until IS NULL AND period_end - period_start > 340 ORDER BY period_end DESC LIMIT 4"
     },
     "cost_of_sales": {
-     "en": "cost of sales, cost of goods sold, gross profit, gross margin",
-     "zh": "营业成本, 销售成本, 毛利, 毛利率"
+     "en": "cost of sales, cost of goods sold",
+     "zh": "营业成本, 销售成本",
+     "is": {
+      "en": "What the goods and services sold cost the company to make or buy.",
+      "zh": "所售商品与服务的生产或采购成本。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'cost_of_sales' AND until IS NULL AND period_end - period_start > 340 ORDER BY period_end DESC LIMIT 4"
     },
     "operating_income": {
-     "en": "operating income, operating profit, operating margin, EBIT",
-     "zh": "营业利润, 经营利润, 营业利润率"
+     "en": "operating income, operating profit, EBIT",
+     "zh": "营业利润, 经营利润",
+     "is": {
+      "en": "What is left of revenue after the costs of running the business, before interest and tax.",
+      "zh": "营收扣除经营成本与费用后的余额，未扣除利息和所得税。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'operating_income' AND until IS NULL AND period_end - period_start > 340 ORDER BY period_end DESC LIMIT 4"
     },
     "research": {
      "en": "research and development, R&D spending",
-     "zh": "研发费用, 研发投入, 研发花费"
+     "zh": "研发费用, 研发投入, 研发花费",
+     "is": {
+      "en": "What was spent on research and development and charged to the period.",
+      "zh": "计入该期间的研究与开发费用。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'research' AND until IS NULL AND period_end - period_start > 340 ORDER BY period_end DESC LIMIT 4"
     },
     "interest": {
      "en": "interest expense, interest a company pays on its debt",
-     "zh": "利息支出, 利息费用"
+     "zh": "利息支出, 利息费用",
+     "is": {
+      "en": "What the period's borrowing cost. Some companies do not report it apart.",
+      "zh": "该期间的借款成本。部分公司不单独披露。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'interest' AND until IS NULL AND period_end - period_start > 340 ORDER BY period_end DESC LIMIT 4"
     },
     "tax": {
-     "en": "income tax, taxes a company paid, tax rate",
-     "zh": "所得税, 交了多少税, 税率"
+     "en": "income tax, taxes a company paid",
+     "zh": "所得税, 公司交了多少税",
+     "is": {
+      "en": "The income tax charged to the period, which is not what was paid in cash.",
+      "zh": "计入该期间的所得税费用，不等于实际缴纳的现金。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'tax' AND until IS NULL AND period_end - period_start > 340 ORDER BY period_end DESC LIMIT 4"
     },
     "net_income": {
-     "en": "net income, net profit, profit, earnings, loss, the bottom line, what a company earned or made, net margin",
-     "zh": "净利润, 利润, 盈利, 亏损, 赚了多少钱, 净利率"
+     "en": "net income, net profit, net loss, earnings, a company's bottom line, what a company earned or lost",
+     "zh": "净利润, 净亏损, 盈利, 公司赚了多少钱",
+     "is": {
+      "en": "What is left for the owners after every cost, interest and tax; below zero, a loss.",
+      "zh": "扣除全部成本、利息和所得税后归属股东的利润；为负即亏损。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'net_income' AND until IS NULL AND period_end - period_start > 340 ORDER BY period_end DESC LIMIT 4"
     },
     "earnings_per_share": {
      "en": "earnings per share, EPS",
-     "zh": "每股收益, 每股盈利"
+     "zh": "每股收益, 每股盈利",
+     "is": {
+      "en": "Net income for each diluted share. A later split of the shares is reckoned in, so it stands beside today's prices.",
+      "zh": "按稀释后股数计算的每股净利润，已按之后的拆股调整，可与当前股价对照。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'earnings_per_share' AND until IS NULL AND period_end - period_start > 340 ORDER BY period_end DESC LIMIT 4"
     },
     "diluted_shares": {
      "en": "diluted shares, diluted share count",
-     "zh": "稀释后股数, 摊薄股数"
+     "zh": "稀释后股数, 摊薄股数",
+     "is": {
+      "en": "The average number of shares in the period, counting those that options and the like would add. A later split is reckoned in.",
+      "zh": "该期间的加权平均股数，计入期权等可能增加的股份，已按之后的拆股调整。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'diluted_shares' AND until IS NULL AND period_end - period_start > 340 ORDER BY period_end DESC LIMIT 4"
     },
     "cash": {
-     "en": "cash, cash balance, cash on hand of a company",
-     "zh": "现金, 账上现金, 现金储备"
+     "en": "a company's cash balance, cash and equivalents, cash on hand of a company",
+     "zh": "公司账上现金, 现金储备, 货币资金",
+     "is": {
+      "en": "Cash and what turns into cash within about three months, on one day.",
+      "zh": "某一日的现金及约三个月内可变现的等价物。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'cash' AND until IS NULL AND period_start = period_end AND period_end IN (SELECT period_end FROM figure WHERE symbol = 'AAPL' AND period_end - period_start > 340) ORDER BY period_end DESC LIMIT 4"
     },
     "receivables": {
-     "en": "receivables, accounts receivable, what customers owe a company",
-     "zh": "应收账款, 应收款"
+     "en": "receivables, trade receivables, receivable accounts",
+     "zh": "应收账款, 应收款",
+     "is": {
+      "en": "What customers owe the company on one day, less what it does not expect to collect.",
+      "zh": "某一日客户所欠款项，已扣除预计无法收回的部分。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'receivables' AND until IS NULL AND period_start = period_end AND period_end IN (SELECT period_end FROM figure WHERE symbol = 'AAPL' AND period_end - period_start > 340) ORDER BY period_end DESC LIMIT 4"
     },
     "inventory": {
      "en": "inventory, inventories, unsold goods",
-     "zh": "存货, 库存"
+     "zh": "存货, 库存",
+     "is": {
+      "en": "Goods and materials not yet sold, on one day.",
+      "zh": "某一日尚未售出的商品与材料。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'inventory' AND until IS NULL AND period_start = period_end AND period_end IN (SELECT period_end FROM figure WHERE symbol = 'AAPL' AND period_end - period_start > 340) ORDER BY period_end DESC LIMIT 4"
     },
     "assets": {
-     "en": "total assets, balance sheet",
-     "zh": "总资产, 资产总额, 资产负债表"
+     "en": "total assets, a company's balance sheet",
+     "zh": "总资产, 资产总额, 资产负债表",
+     "is": {
+      "en": "Everything the company owns or is owed, on one day.",
+      "zh": "某一日公司拥有的全部资产。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'assets' AND until IS NULL AND period_start = period_end AND period_end IN (SELECT period_end FROM figure WHERE symbol = 'AAPL' AND period_end - period_start > 340) ORDER BY period_end DESC LIMIT 4"
     },
     "long_term_debt": {
-     "en": "long-term debt, borrowings, debt on the balance sheet, leverage of a company",
-     "zh": "长期负债, 长期债务, 负债, 借款, 欠债"
+     "en": "long-term debt, borrowings, debt on a company's balance sheet",
+     "zh": "长期负债, 长期债务, 负债, 借款, 欠债",
+     "is": {
+      "en": "Borrowings due in more than a year, on one day; a company may include what falls due sooner.",
+      "zh": "某一日一年以后到期的借款；部分公司会计入一年内到期的部分。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'long_term_debt' AND until IS NULL AND period_start = period_end AND period_end IN (SELECT period_end FROM figure WHERE symbol = 'AAPL' AND period_end - period_start > 340) ORDER BY period_end DESC LIMIT 4"
     },
     "equity": {
-     "en": "shareholders' equity, book value, return on equity",
-     "zh": "股东权益, 净资产, 净资产收益率"
+     "en": "shareholders' equity, book value",
+     "zh": "股东权益, 净资产",
+     "is": {
+      "en": "Assets less everything owed, on one day: the owners' part.",
+      "zh": "某一日资产减去全部负债后的余额，即归属股东的部分。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'equity' AND until IS NULL AND period_start = period_end AND period_end IN (SELECT period_end FROM figure WHERE symbol = 'AAPL' AND period_end - period_start > 340) ORDER BY period_end DESC LIMIT 4"
     },
     "operating_cash_flow": {
-     "en": "operating cash flow, cash from operations, free cash flow",
-     "zh": "经营现金流, 经营活动现金流, 自由现金流"
+     "en": "operating cash flow, cash from operations",
+     "zh": "经营现金流, 经营活动现金流",
+     "is": {
+      "en": "Cash that running the business brought in during the period.",
+      "zh": "该期间经营活动带来的现金净额。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'operating_cash_flow' AND until IS NULL AND period_end - period_start > 340 ORDER BY period_end DESC LIMIT 4"
     },
     "capital_spending": {
      "en": "capital spending, capital expenditure, capex",
-     "zh": "资本支出, 资本开支"
+     "zh": "资本支出, 资本开支",
+     "is": {
+      "en": "Cash spent on buildings, machines and other lasting property during the period.",
+      "zh": "该期间用于厂房、设备等长期资产的现金支出。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'capital_spending' AND until IS NULL AND period_end - period_start > 340 ORDER BY period_end DESC LIMIT 4"
     },
     "dividends": {
-     "en": "dividends a company paid out, payout ratio",
-     "zh": "派息, 分红总额, 支付的股利, 派息率"
+     "en": "dividends a company paid out",
+     "zh": "派息, 分红总额, 支付的股利",
+     "is": {
+      "en": "Cash paid to shareholders as dividends during the period.",
+      "zh": "该期间以现金支付给股东的股利。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'dividends' AND until IS NULL AND period_end - period_start > 340 ORDER BY period_end DESC LIMIT 4"
     },
     "buybacks": {
      "en": "buybacks, share repurchases, stock a company bought back",
-     "zh": "回购, 股票回购, 回购金额"
+     "zh": "回购, 股票回购, 回购金额",
+     "is": {
+      "en": "Cash spent on buying the company's own shares during the period.",
+      "zh": "该期间用于回购本公司股票的现金。"
+     },
+     "example": "SELECT period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'buybacks' AND until IS NULL AND period_end - period_start > 340 ORDER BY period_end DESC LIMIT 4"
     },
     "shares_outstanding": {
-     "en": "shares outstanding, share count, number of shares a company has",
-     "zh": "总股本, 流通在外股数, 发行在外的股票"
+     "en": "shares outstanding, share count",
+     "zh": "总股本, 流通在外股数, 发行在外的股票",
+     "is": {
+      "en": "How many shares all owners hold, on the day that the report's cover gives. A later split is reckoned in.",
+      "zh": "报告封面所列日期的已发行在外股数，已按之后的拆股调整。"
+     },
+     "example": "SELECT max(period_end) AS as_of, max_by(value, period_end) AS shares FROM figure WHERE symbol = 'AAPL' AND figure = 'shares_outstanding' AND until IS NULL GROUP BY year(period_end) ORDER BY as_of DESC LIMIT 4"
+    },
+    "gross_profit": {
+     "en": "gross profit",
+     "zh": "毛利, 毛利润",
+     "is": {
+      "en": "What is left of revenue after the cost of what was sold.",
+      "zh": "营收扣除销售成本后的余额。"
+     },
+     "formula": "revenue - cost_of_sales",
+     "made_of": [
+      "revenue",
+      "cost_of_sales"
+     ],
+     "example": "SELECT period_end, max(value) FILTER (WHERE figure = 'revenue') - max(value) FILTER (WHERE figure = 'cost_of_sales') AS gross_profit FROM figure WHERE symbol = 'AAPL' AND until IS NULL AND period_end - period_start > 340 GROUP BY period_end HAVING gross_profit IS NOT NULL ORDER BY period_end DESC LIMIT 4"
+    },
+    "gross_margin": {
+     "en": "gross margin",
+     "zh": "毛利率",
+     "is": {
+      "en": "The share of revenue left after the cost of what was sold.",
+      "zh": "营收扣除销售成本后所占的比例。"
+     },
+     "formula": "(revenue - cost_of_sales) / revenue",
+     "made_of": [
+      "revenue",
+      "cost_of_sales"
+     ],
+     "example": "SELECT period_end, (max(value) FILTER (WHERE figure = 'revenue') - max(value) FILTER (WHERE figure = 'cost_of_sales')) / max(value) FILTER (WHERE figure = 'revenue') AS gross_margin FROM figure WHERE symbol = 'AAPL' AND until IS NULL AND period_end - period_start > 340 GROUP BY period_end HAVING gross_margin IS NOT NULL ORDER BY period_end DESC LIMIT 4"
+    },
+    "operating_margin": {
+     "en": "operating margin",
+     "zh": "营业利润率, 经营利润率",
+     "is": {
+      "en": "The share of revenue left after the costs of running the business.",
+      "zh": "营业利润占营收的比例。"
+     },
+     "formula": "operating_income / revenue",
+     "made_of": [
+      "operating_income",
+      "revenue"
+     ],
+     "example": "SELECT period_end, max(value) FILTER (WHERE figure = 'operating_income') / max(value) FILTER (WHERE figure = 'revenue') AS operating_margin FROM figure WHERE symbol = 'AAPL' AND until IS NULL AND period_end - period_start > 340 GROUP BY period_end HAVING operating_margin IS NOT NULL ORDER BY period_end DESC LIMIT 4"
+    },
+    "net_margin": {
+     "en": "net margin, net profit margin",
+     "zh": "净利率, 净利润率",
+     "is": {
+      "en": "The share of revenue left after every cost, interest and tax.",
+      "zh": "净利润占营收的比例。"
+     },
+     "formula": "net_income / revenue",
+     "made_of": [
+      "net_income",
+      "revenue"
+     ],
+     "example": "SELECT period_end, max(value) FILTER (WHERE figure = 'net_income') / max(value) FILTER (WHERE figure = 'revenue') AS net_margin FROM figure WHERE symbol = 'AAPL' AND until IS NULL AND period_end - period_start > 340 GROUP BY period_end HAVING net_margin IS NOT NULL ORDER BY period_end DESC LIMIT 4"
+    },
+    "tax_rate": {
+     "en": "effective tax rate of a company",
+     "zh": "公司的实际税率, 有效税率",
+     "is": {
+      "en": "Income tax as a share of the profit before it. It says little in a year of loss.",
+      "zh": "所得税占税前利润的比例；亏损年度参考意义有限。"
+     },
+     "formula": "tax / (net_income + tax)",
+     "made_of": [
+      "tax",
+      "net_income"
+     ],
+     "example": "SELECT period_end, max(value) FILTER (WHERE figure = 'tax') / (max(value) FILTER (WHERE figure = 'net_income') + max(value) FILTER (WHERE figure = 'tax')) AS tax_rate FROM figure WHERE symbol = 'AAPL' AND until IS NULL AND period_end - period_start > 340 GROUP BY period_end HAVING tax_rate IS NOT NULL ORDER BY period_end DESC LIMIT 4"
+    },
+    "return_on_equity": {
+     "en": "return on equity, ROE",
+     "zh": "净资产收益率, 股东权益回报率",
+     "is": {
+      "en": "A year's net income against the owners' part on its last day. Others divide by the average of the year's first and last day.",
+      "zh": "全年净利润与年末股东权益之比；也有人以年初与年末的平均值作分母。"
+     },
+     "formula": "net_income / equity",
+     "made_of": [
+      "net_income",
+      "equity"
+     ],
+     "example": "SELECT period_end, max(value) FILTER (WHERE figure = 'net_income') / max(value) FILTER (WHERE figure = 'equity') AS return_on_equity FROM figure WHERE symbol = 'AAPL' AND until IS NULL AND (period_start = period_end OR period_end - period_start > 340) GROUP BY period_end HAVING return_on_equity IS NOT NULL ORDER BY period_end DESC LIMIT 4"
+    },
+    "debt_to_equity": {
+     "en": "debt to equity, leverage of a company",
+     "zh": "负债权益比, 公司的杠杆",
+     "is": {
+      "en": "Long-term borrowings against the owners' part, on one day. Others count every debt, or take cash off first.",
+      "zh": "某一日长期借款与股东权益之比；也有人计入全部债务，或先扣除现金。"
+     },
+     "formula": "long_term_debt / equity",
+     "made_of": [
+      "long_term_debt",
+      "equity"
+     ],
+     "example": "SELECT period_end, max(value) FILTER (WHERE figure = 'long_term_debt') / max(value) FILTER (WHERE figure = 'equity') AS debt_to_equity FROM figure WHERE symbol = 'AAPL' AND until IS NULL AND period_start = period_end AND period_end IN (SELECT period_end FROM figure WHERE symbol = 'AAPL' AND period_end - period_start > 340) GROUP BY period_end HAVING debt_to_equity IS NOT NULL ORDER BY period_end DESC LIMIT 4"
+    },
+    "free_cash_flow": {
+     "en": "free cash flow",
+     "zh": "自由现金流",
+     "is": {
+      "en": "What the business brought in, less what it spent on lasting property. Others also take off dividends or pay in shares.",
+      "zh": "经营活动现金减去长期资产支出；也有人进一步扣除股利或股权激励。"
+     },
+     "formula": "operating_cash_flow - capital_spending",
+     "made_of": [
+      "operating_cash_flow",
+      "capital_spending"
+     ],
+     "example": "SELECT period_end, max(value) FILTER (WHERE figure = 'operating_cash_flow') - max(value) FILTER (WHERE figure = 'capital_spending') AS free_cash_flow FROM figure WHERE symbol = 'AAPL' AND until IS NULL AND period_end - period_start > 340 GROUP BY period_end HAVING free_cash_flow IS NOT NULL ORDER BY period_end DESC LIMIT 4"
+    },
+    "payout_ratio": {
+     "en": "payout ratio, dividends over earnings",
+     "zh": "派息率, 股利支付率",
+     "is": {
+      "en": "Dividends paid as a share of net income. Buybacks are not in it.",
+      "zh": "已支付股利占净利润的比例，不含回购。"
+     },
+     "formula": "dividends / net_income",
+     "made_of": [
+      "dividends",
+      "net_income"
+     ],
+     "example": "SELECT period_end, max(value) FILTER (WHERE figure = 'dividends') / max(value) FILTER (WHERE figure = 'net_income') AS payout_ratio FROM figure WHERE symbol = 'AAPL' AND until IS NULL AND period_end - period_start > 340 GROUP BY period_end HAVING payout_ratio IS NOT NULL ORDER BY period_end DESC LIMIT 4"
     }
+   },
+   "figure_example": {
+    "en": "An example, and only that: Apple, its last four years, as its reports stand today.",
+    "zh": "仅为示例：苹果公司最近四个年度，按其报告目前的数值。"
    },
    "example": {
     "fields": {
@@ -1082,7 +1315,7 @@
      "zh": "用 data take 导出同一查询的结果。"
     },
     "example": {
-     "line": "alphalattice data ask 'SELECT symbol, count(*) AS sessions FROM price GROUP BY symbol ORDER BY symbol'",
+     "line": "alphalattice data ask \"SELECT symbol, count(*) AS sessions FROM price GROUP BY symbol ORDER BY symbol\"",
      "fields": [
       "data.columns",
       "data.rows"
@@ -1117,8 +1350,8 @@
     }
    },
    "next": {
-    "en": "Ask about them with `analyze look` or `data ask`.",
-    "zh": "之后可用 `analyze look` 或 `data ask` 查询。"
+    "en": "`analyze look` and `data ask` read what it brought.",
+    "zh": "取回的数据由 `analyze look` 和 `data ask` 读取。"
    }
   },
   "data show": {
@@ -1143,8 +1376,8 @@
     "fields": {}
    },
    "next": {
-    "en": "Put a question with `data ask`.",
-    "zh": "用 `data ask` 查询。"
+    "en": "`data ask` answers a question put to them.",
+    "zh": "`data ask` 回答对这些数据提出的问题。"
    },
    "reference": {
     "when": {
@@ -1346,8 +1579,8 @@
     "fields": {}
    },
    "next": {
-    "en": "Ask the person, then `decision answer`.",
-    "zh": "向用户提问后，用 `decision answer` 转达。"
+    "en": "The person decides; `decision answer` passes it on.",
+    "zh": "由用户决定，`decision answer` 负责转达。"
    }
   },
   "decision wait": {
@@ -1650,7 +1883,7 @@
    ],
    "zh": [
     "这家公司有多少门店、用户或员工？",
-    "这家公司上个季度交付了多少，积压订单有多大，最大客户占收入多少？",
+    "这家公司上个季度交付了多少，积压订单有多大，最大客户贡献了几成收入？",
     "哪些公司在财报里提到缺人？"
    ],
    "tasks": [
@@ -1673,8 +1906,8 @@
     }
    },
    "next": {
-    "en": "Of a list, open what it found with `evidence quote`.",
-    "zh": "查询名单时，用 `evidence quote` 打开找到的公告。"
+    "en": "Of a list, `evidence quote` opens what it found.",
+    "zh": "查询名单时，找到的公告由 `evidence quote` 打开。"
    }
   },
   "evidence select": {
@@ -2099,8 +2332,8 @@
     "zh": "只问某家公司时用 `analyze look`，不需要首次使用。"
    },
    "next": {
-    "en": "Ask the person its one question, then run the step it offers.",
-    "zh": "向用户提出其中的一个问题，再执行给出的下一步。"
+    "en": "Where it asks, the person answers, and a yes is for that question alone.",
+    "zh": "若有提问，由用户回答；同意只针对该问题。"
    }
   },
   "foundation draft": {
@@ -2388,8 +2621,8 @@
     "zh": "继续已有的工作，用 `goal take`。"
    },
    "next": {
-    "en": "When it is answered, `goal submit`.",
-    "zh": "得出答案后，用 `goal submit`。"
+    "en": "`goal submit` ends it once the declared work is answered; before that it names what is missing.",
+    "zh": "所列工作都有答案后，由 `goal submit` 结束；否则它会说明还缺什么。"
    }
   },
   "goal profile": {
@@ -2673,8 +2906,8 @@
     }
    },
    "next": {
-    "en": "Go on with the update that waited for it.",
-    "zh": "继续此前等待处理的更新。"
+    "en": "It says whether other decisions are left; what waited goes on once none is.",
+    "zh": "它会说明是否还有其他待定事项；全部处理后，等待的工作才会继续。"
    }
   },
   "issue delegate": {
@@ -2713,8 +2946,8 @@
     }
    },
    "next": {
-    "en": "Settle one with `issue confirm`.",
-    "zh": "用 `issue confirm` 处理。"
+    "en": "`issue confirm` settles one by a choice offered for it.",
+    "zh": "`issue confirm` 按给出的选项处理其中一项。"
    }
   },
   "issue preview": {
@@ -2810,8 +3043,8 @@
     }
    },
    "next": {
-    "en": "Judge it with `strategy judge`.",
-    "zh": "用 `strategy judge` 检验。"
+    "en": "One that passes is tested over the past by `strategy judge`.",
+    "zh": "通过后，由 `strategy judge` 用历史行情检验。"
    }
   },
   "model deactivate": {
@@ -2875,8 +3108,8 @@
     "zh": "要写决定持仓的规则，用 `strategy new`。"
    },
    "next": {
-    "en": "Try it with `model check`.",
-    "zh": "用 `model check` 试运行。"
+    "en": "`model check` tries it.",
+    "zh": "`model check` 对它试运行。"
    }
   },
   "model sandbox": {
@@ -2967,8 +3200,8 @@
     "zh": "查看当前状态，用 `network show`。"
    },
    "next": {
-    "en": "To turn it off, their own words are enough. To turn it on without their yes, it is answered with the question to ask them and its id: ask it, and send the call again with their words, the question's code and its id.",
-    "zh": "关闭联网，只需用户的原话。开启联网而没有用户的同意时，回答会给出要问的问题和它的编号；问过用户后，带上用户的原话、问题代码和编号再发一次。"
+    "en": "Turning it off takes their own words alone. Turning it on without their yes is answered with the question to ask them and its id; the next call carries their words, the question's code and its id.",
+    "zh": "关闭联网，只需用户的原话。开启联网而没有用户的同意时，回答会给出要问的问题和它的编号；再次调用时带上用户的原话、问题代码和编号。"
    }
   },
   "network show": {
@@ -3288,8 +3521,8 @@
     "line": "alphalattice problem report --output output/report.json --sentence \"Report the RESEARCH_UPDATE_RUN problem to the developers.\""
    },
    "next": {
-    "en": "Show it to the person; it is sent only on their yes.",
-    "zh": "先交给用户查看，经用户同意后才发送。"
+    "en": "It is the person's to read, and is sent only on their yes.",
+    "zh": "内容先由用户查看，经用户同意后才发送。"
    }
   },
   "record judge": {
@@ -3350,8 +3583,8 @@
     "zh": "查看正在运行的工作，用 `task list`。"
    },
    "next": {
-    "en": "Read stopped and quiet open work with `record list --state stopped`. Use `record show <id>` for the reason and tries on each row. The summary gives counts for queued tasks, pending decisions, tries without a verdict, and records without a reason. It gives commands for the first three and uses null for an incomplete task or decision count.",
-    "zh": "用 `record list --state stopped` 查看已停止或长期未更新的研究。用 `record show <id>` 查看每项研究的原因和尝试记录。汇总统计排队任务、待定事项、没有结论的尝试和未记录原因的条目，并给出前三项的查看命令。任务或事项列表不完整时，相应的计数为 null。"
+    "en": "`record list --state stopped` holds stopped and quiet open work, and `record show <id>` the reason and tries of a row. The summary gives counts for queued tasks, pending decisions, tries without a verdict, and records without a reason. It gives commands for the first three and uses null for an incomplete task or decision count.",
+    "zh": "`record list --state stopped` 列出已停止或长期未更新的研究，`record show <id>` 显示每项研究的原因和尝试记录。汇总统计排队任务、待定事项、没有结论的尝试和未记录原因的条目，并给出前三项的查看命令。任务或事项列表不完整时，相应的计数为 null。"
    },
    "reference": {
     "when": {
@@ -3492,8 +3725,8 @@
     }
    },
    "next": {
-    "en": "Go on with `recovery run`.",
-    "zh": "用 `recovery run` 继续。"
+    "en": "It says whether the Task can go on; where it can, `recovery run` carries it on.",
+    "zh": "结果会说明任务能否继续；可以继续时，由 `recovery run` 接着执行。"
    }
   },
   "reflection read": {
@@ -3582,8 +3815,8 @@
     "zh": "查看上次更新的结果，用 `research-update show`。"
    },
    "next": {
-    "en": "Follow it with `activity wait`, then `research-update show`.",
-    "zh": "用 `activity wait` 等它完成，再用 `research-update show` 查看。"
+    "en": "`activity wait` returns at its end, a stop or a question and says which; after the end, `research-update show` reads the result.",
+    "zh": "`activity wait` 在它完成、停止或需要答复时返回，并说明是哪一种；完成后，`research-update show` 显示结果。"
    }
   },
   "research-update show": {
@@ -3928,8 +4161,8 @@
     }
    },
    "next": {
-    "en": "Open the link it prints for the person, once.",
-    "zh": "为用户打开一次它给出的链接。"
+    "en": "The link it prints is for the person, and is opened once.",
+    "zh": "它给出的链接供用户打开，打开一次即可。"
    }
   },
   "session bind": {
@@ -4266,8 +4499,8 @@
     "zh": "尚未检验的策略，先用 `strategy judge`。"
    },
    "next": {
-    "en": "Ask the person the question it gives.",
-    "zh": "向用户提出它给出的问题。"
+    "en": "Its question is the person's to answer.",
+    "zh": "它给出的问题由用户回答。"
    }
   },
   "strategy install": {
@@ -4332,7 +4565,7 @@
      "zh": "若返回结果启动了任务，请跟进该任务。"
     },
     "example": {
-     "line": "alphalattice strategy judge example --idea 'Hold the sample list' --label 'Example strategy' --chance 0.5",
+     "line": "alphalattice strategy judge example --idea \"Hold the sample list\" --label \"Example strategy\" --chance 0.5",
      "fields": [
       "data.status",
       "data.next_requests.status.operation"
@@ -4369,8 +4602,8 @@
     "fields": {}
    },
    "next": {
-    "en": "Change one with `strategy set-limit`.",
-    "zh": "用 `strategy set-limit` 修改。"
+    "en": "`strategy set-limit` changes one; a looser one needs the person's yes.",
+    "zh": "`strategy set-limit` 用于修改；放宽须经用户同意。"
    }
   },
   "strategy new": {
@@ -4399,8 +4632,8 @@
     }
    },
    "next": {
-    "en": "Change its rule, then `strategy check`.",
-    "zh": "改好规则后，用 `strategy check` 检查。"
+    "en": "`strategy check` tries the file, once its rule is changed.",
+    "zh": "改好规则后由 `strategy check` 试运行。"
    },
    "reference": {
     "when": {
@@ -4788,8 +5021,8 @@
     "zh": "检验决定持仓的规则，用 `strategy judge`。"
    },
    "next": {
-    "en": "Follow it with `activity wait`, then `study show`.",
-    "zh": "用 `activity wait` 等它完成，再用 `study show` 查看。"
+    "en": "`activity wait` returns at its end, a stop or a question and says which; after the end, `study show` reads the result.",
+    "zh": "`activity wait` 在它完成、停止或需要答复时返回，并说明是哪一种；完成后，`study show` 显示结果。"
    }
   },
   "study show": {
@@ -4885,8 +5118,8 @@
     }
    },
    "next": {
-    "en": "Confirm it with `task show`.",
-    "zh": "用 `task show` 确认。"
+    "en": "`task show` says whether it has stopped.",
+    "zh": "`task show` 显示任务是否已停止。"
    }
   },
   "task list": {
@@ -5138,8 +5371,8 @@
     "fields": {}
    },
    "next": {
-    "en": "Open it for the person in the app's own browser.",
-    "zh": "在应用自带的浏览器中为用户打开。"
+    "en": "It is for the person, in the app's own browser.",
+    "zh": "供用户在应用自带的浏览器中打开。"
    }
   },
   "workbench open": {
@@ -7551,8 +7784,8 @@
    "rows": [
     {
      "asks": "Does this factor, sign or pattern foretell the return? Do last month's biggest gainers keep rising?",
-     "route": "`alphalattice analyze table 'SELECT symbol, day, sector, close, volume FROM price' --steps '[{\"do\":\"sort\",\"by\":\"ts_sum(close*volume, 21) / ts_sum(close*volume, 252)\",\"outcome\":\"after_21\"}]'`",
-     "note": "One call answers it on any list. Write the factor in `by`, as a formula over the columns the SELECT gives (`open`, `high`, `low` and `total_return` stand in `price` too), and set `outcome` to the sessions ahead: `after_21` is about a month. Windows PowerShell drops the quotes of a JSON argument: put the steps in a file and pass `--steps '@steps.json'`. Give the person `rank_correlation` and `spread`, each with whether it `stands`, the days and `names_a_day`, how many `looks` this goal has taken, and what `deceives` says: names are compared across the whole list, not inside industries. `--save-as` keeps a column made by a `transform` step under a name, and `strategy new --from-table` writes a strategy file that ranks by it. A factor the daily update is to work out is a `feature`. It needs no yes and is no advice."
+     "route": "`alphalattice analyze table \"SELECT symbol, day, sector, close, volume FROM price\" --steps \"@steps.json\"`, with `[{\"do\":\"sort\",\"by\":\"ts_sum(close*volume, 21) / ts_sum(close*volume, 252)\",\"outcome\":\"after_21\"}]` in `steps.json`",
+     "note": "One call answers it on any list. Write the factor in `by`, as a formula over the columns the SELECT gives (`open`, `high`, `low` and `total_return` stand in `price` too), and set `outcome` to the sessions ahead: `after_21` is about a month. Give the person `rank_correlation` and `spread`, each with whether it `stands`, the days and `names_a_day`, how many `looks` this goal has taken, and what `deceives` says: names are compared across the whole list, not inside industries. `--save-as` keeps a column made by a `transform` step under a name, and `strategy new --from-table` writes a strategy file that ranks by it. A factor the daily update is to work out is a `feature`. It needs no yes and is no advice."
     },
     {
      "asks": "Study a factor formally: inside its sectors, on held-out days, counted among the factors tried.",
@@ -7663,7 +7896,7 @@
     {
      "asks": "Does buying the past year's winners beat holding every name; try several versions of a rule; write a strategy of my own and see whether it beats its list.",
      "route": "`alphalattice strategy new --help` → `alphalattice strategy check --help` → `alphalattice strategy judge --help`; `alphalattice strategy days --help` for its past days as files",
-     "note": "One file answers each day with a share for each name. A check runs it on made-up days; a judgement writes its idea, its label and the chance its writer gives it down before the first day, and answers with one scorecard. Write the next version from a file you have with `strategy new --like`, which also keeps the try it was changed from; `--changed-from` names another. `--change` says the one thing changed, what it is now and what it was before: a change in another version's words is refused; `--considered '[{\"idea\": \"<idea>\", \"why\": \"<why not>\"}]'`, or `[]`, says what was weighed and not run. The answer's `not_given` names what was left unsaid. Give the scorecard's word as it stands: most files, good ideas included, cannot be told from luck. `cannot be told on this list` is no pass, however large the lead: today's companies are read over years before they joined. `cannot be told from the files before it` is no pass either: the lead is one earlier files had shown, so joining the best of them finds nothing. A file that does not learn can be judged in a workspace of the Nasdaq-100 (`first-use prepare` without `--list large`), and is called good only by `better` there. Every file tried raises the bar, so never edit and judge again to look for a better word."
+     "note": "One file answers each day with a share for each name. A check runs it on made-up days; a judgement writes its idea, its label and the chance its writer gives it down before the first day, and answers with one scorecard. Write the next version from a file you have with `strategy new --like`, which also keeps the try it was changed from; `--changed-from` names another. `--change` says the one thing changed, what it is now and what it was before: a change in another version's words is refused; `--considered \"@considered.json\"`, a file of `[{\"idea\": \"<idea>\", \"why\": \"<why not>\"}]`, or `[]`, says what was weighed and not run. The answer's `not_given` names what was left unsaid. Give the scorecard's word as it stands: most files, good ideas included, cannot be told from luck. `cannot be told on this list` is no pass, however large the lead: today's companies are read over years before they joined. `cannot be told from the files before it` is no pass either: the lead is one earlier files had shown, so joining the best of them finds nothing. A file that does not learn can be judged in a workspace of the Nasdaq-100 (`first-use prepare` without `--list large`), and is called good only by `better` there. Every file tried raises the bar, so never edit and judge again to look for a better word."
     },
     {
      "asks": "Can I trust this old result; does it still come out the same?",
@@ -7803,7 +8036,7 @@
     },
     {
      "asks": "Which stocks fell out of this comparison? Which industry fills most of the highest score group? Does a pattern hold in weak markets, or which of a few shares moves first?",
-     "route": "`alphalattice analyze table \"SELECT day, symbol, total_return FROM price\" --steps @steps.json`",
+     "route": "`alphalattice analyze table \"SELECT day, symbol, total_return FROM price\" --steps \"@steps.json\"`",
      "note": "For one share, a few or the whole list. Each step uses `{\"do\": ...}`. Use `check` before interpreting a table, `describe` with `expected` for missing rows, `regress` to assess a signal beside controls, test with regime after a sort for a state contrast, or test with moves_first for an adjacent-session lead. A list sort gives the highest group's industry beside its share of the list. Give the person the `value` with its `error` and whether it `stands`: where it does not, say no difference was found, and `would_have_seen` says how large one had to be. `looks` counts every look at what came after in this goal, and each raises the bar, so ask the question you mean and do not try variants until one stands. Report `deceives` and `warnings`, and say which `checks` did not run. Ask a price level with `close_as_traded`. A pattern that stands is a candidate, judged as a strategy file with `strategy judge`. `--save-as` keeps the table under a name, and the next question takes that name in place of the SELECT; it goes after seven days, and stays with `--keep-always` when the person wants it kept. It needs no yes and is no advice."
     },
     {
@@ -7843,7 +8076,7 @@
     },
     {
      "asks": "Can you work out something for these twenty companies that none of the tools has, or mix the tools with a library in one program?",
-     "route": "`alphalattice script run <file.py>`",
+     "route": "`alphalattice script run \"<file.py>\"`",
      "note": "Write a Python file that calls the commands as functions (`from alphalattice import script`; `script.data_take(...)` gives a pandas table), then run it. Each call is counted as if you had typed it. Never start `python` on such a file yourself, and never loop over the shell for it. When a script read prices and you then judge a file, `strategy judge` asks for `--tried-in-scripts`: every version your scripts compared, not the ones you liked."
     },
     {
@@ -8121,7 +8354,7 @@
     },
     {
      "asks": "Update these strategies automatically.",
-     "route": "Resolve the selected packages from the current intent and readback, then read `alphalattice automation show`. On yes, send `alphalattice automation set --enabled true --packages '[\"<package>\"]' --person-said \"YES_AS_SAID\" --asked \"QUESTION_AS_ASKED\"`, or the offered request for those packages.",
+     "route": "Resolve the selected packages from the current intent and readback, then read `alphalattice automation show`. On yes, send `alphalattice automation set --enabled true --packages \"@packages.json\" --person-said \"YES_AS_SAID\" --asked \"QUESTION_AS_ASKED\"`, where the file holds `[\"<package>\"]`, or the offered request for those packages.",
      "note": "Name the selected strategies, the running-Host requirement and that the data rule settles a day's data issues within its bound (10 cases, 2% of names) in one consent question; the person decides. Discover their package ids rather than asking for them separately, and never enable unrelated packages."
     },
     {

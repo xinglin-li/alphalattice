@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,6 +29,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
+from alphalattice.control.product_host.upgrades import owed
 from alphalattice.control.product_host.verdicts import index_days
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
@@ -39,7 +41,7 @@ from alphalattice.foundation.data_layer import (
     history_startup,
     risk_history,
 )
-from alphalattice.foundation.data_layer.upgrade import PROGRESS, Family, UpgradeRunner
+from alphalattice.foundation.data_layer.upgrade import PROGRESS, Family, UpgradeEnded, UpgradeRunner
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
@@ -134,11 +136,108 @@ def _started(workspace: Path) -> LocalPortfolioWebSession:
 
 
 @pytest.mark.proves("product_host.first_start_upgrades_every_old_workspace")
+@pytest.mark.parametrize("case", ["upgrade", "stop", "backup-refusal", "started-refusal"])
 def test_the_first_start_upgrades_every_old_workspace_on_one_plan(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
-    """requirement: the first 0.2.8 start upgrades every old workspace on one acknowledged plan."""
-    _upgrades_on_one_plan(tmp_path, monkeypatch, capsys)
+    """The Host can stop while waiting, and only upgrades on acknowledgement."""
+    if case == "stop":
+        _stop_an_idle_upgrade(tmp_path, monkeypatch, capsys)
+    elif case == "upgrade":
+        _upgrades_on_one_plan(tmp_path, monkeypatch, capsys)
+    else:
+        _reads_a_named_end_before_retry(
+            tmp_path, monkeypatch, before_backup=case == "backup-refusal"
+        )
+
+
+def _reads_a_named_end_before_retry(tmp_path, monkeypatch, *, before_backup):
+    """The original acknowledged plan and its refusal survive a new Host process."""
+    monkeypatch.setenv("ALPHALATTICE_BACKUP_ROOT", str(tmp_path / "backups"))
+    workspace = tmp_path / "first"
+    _old(workspace, "first")
+    name, code = (
+        "The retained pre-upgrade generation is unreadable.",
+        "data_layer.backup_unreadable",
+    )
+    old = _held_family([])()
+    refusing = True
+
+    if before_backup:
+        backup = owed.backup_data_root
+
+        def named_backup(*args, **kwargs):
+            if refusing:
+                raise DataError(name, code=code)
+            return backup(*args, **kwargs)
+
+        monkeypatch.setattr(owed, "backup_data_root", named_backup)
+        monkeypatch.setattr(first_start, "FAMILIES", (lambda: old,))
+    else:
+
+        def named_step(runner):
+            if refusing:
+                raise UpgradeEnded(name, code=code)
+            old.step(runner)
+
+        monkeypatch.setattr(first_start, "FAMILIES", (lambda: replace(old, step=named_step),))
+
+    host = _started(workspace)
+    try:
+        offered = _json(host, "/api/upgrade")
+        acknowledge = offered["next_requests"]["acknowledge"]
+        _json(host, "/api/upgrade/acknowledge", method="POST", payload=acknowledge)
+        assert not host.upgraded(timeout=600)
+    finally:
+        host.stop()
+    subject = offered["first_start"]["subject"]
+    before = _progress(subject)
+    assert before[0]["kind"] == "accepted" and before[0]["plan"] == acknowledge["upgrade_set_hash"]
+    assert any(e["kind"] == "started" for e in before) is not before_backup
+    assert before[-1] == {"kind": "ended", "reason": name, "failure_code": code}
+
+    refusing = False
+    host = _started(workspace)
+    try:
+        shown = _json(host, "/api/upgrade")
+        kept = shown["first_start"]
+        assert (kept["state"], kept["refusal"], kept["failure_code"]) == ("ENDED", name, code)
+        assert shown["next_requests"]["acknowledge"] == acknowledge
+        assert _progress(subject) == before
+        _json(host, "/api/upgrade/acknowledge", method="POST", payload=acknowledge)
+        assert host.upgraded(timeout=600)
+        assert _request(host, "/api/tasks")[0] == 200
+    finally:
+        host.stop()
+    assert _progress(subject)[-1]["kind"] == "completed"
+
+
+def _stop_an_idle_upgrade(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(first_start, "FAMILIES", (_held_family([]),))
+    workspace = tmp_path / "first"
+    _old(workspace, "first")
+    host = _started(workspace)
+    try:
+        stops = []
+
+        def stopping():
+            stops.append(True)
+            return {"status": "HOST_STOPPING", "finishing_task_ids": []}
+
+        host.stop_host = stopping
+        client = LocalResearchClient(workspace)
+        assert host.first_start is not None
+        for state in ("PENDING", "ENDED"):
+            host.first_start.state = state
+            assert client.request({"operation": "HOST_STOP"})["status"] == "HOST_STOPPING"
+        host.first_start.state = "RUNNING"
+        code, refused = _cli(capsys, workspace, "host", "stop")
+        assert code != 0 and refused["failure_code"] == "upgrade.in_progress"
+        assert refused["upgrade"]["state"] == "RUNNING" and refused["detail"]
+        assert refused["next_requests"]["upgrade"] == {"operation": "UPGRADE_OVERVIEW"}
+        assert stops == [True, True]
+    finally:
+        host.stop()
 
 
 def _upgrades_on_one_plan(

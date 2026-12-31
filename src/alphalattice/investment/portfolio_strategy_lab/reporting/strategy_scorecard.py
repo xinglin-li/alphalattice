@@ -41,6 +41,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_direction
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
     MANY,
+    Adds,
     Lead,
     Word,
     added_needs,
@@ -184,7 +185,7 @@ def told_tries(scorecard: Mapping[str, Any], result: TryResult | StandingResult)
     return most - 1
 
 
-def _borne(lead: Lead, adds: Lead | None, sessions: int) -> int:
+def _borne(lead: Lead, adds: Adds | None, sessions: int) -> int:
     """The most tries at which a lead still passes, and what it adds to the files before it too."""
     if sessions < SPOKEN_FROM:
         return 0
@@ -192,7 +193,8 @@ def _borne(lead: Lead, adds: Lead | None, sessions: int) -> int:
     if adds is None:
         return borne
     wider = max(adds.error or 0.0, lead.error or 0.0)
-    return min(borne, tries_borne(Lead(adds.yearly, wider), sessions))
+    over = sessions if adds.sessions is None else adds.sessions
+    return min(borne, tries_borne(Lead(adds.yearly, wider), over))
 
 
 def _borne_words(borne: int, told: int, say: Callable[..., str]) -> str:
@@ -210,11 +212,11 @@ def on_todays_members(scorecard: Mapping[str, Any]) -> bool:
     return bool(scorecard["span"].get("todays_members", True))
 
 
-def adds_of(scorecard: Mapping[str, Any]) -> Lead | None:
+def adds_of(scorecard: Mapping[str, Any]) -> Adds | None:
     """What a file added to those judged before it, a year, with its error; None where its
     scorecard was kept before that was asked, and for one that did not run."""
     kept = scorecard.get("before_it")
-    return None if kept is None else Lead(kept["yearly"], kept["error"])
+    return None if kept is None else Adds(kept["yearly"], kept["error"], kept.get("days"))
 
 
 def stands_beside(scorecard: Mapping[str, Any], since: Since) -> dict[str, Any]:
@@ -740,8 +742,9 @@ def _before_words(
     if adds is None:
         return [say("prior_untested")]
     kept = scorecard["before_it"]
+    days = _shared_words(kept, scorecard["span"]["sessions"], say)
     if not (count := kept["against"]):
-        return []
+        return days
     needed = added_needs(lead, adds, standing.files_then, scorecard["span"]["sessions"])
     files = say("prior_one") if count == 1 else say("prior_many", count=f"{count:,}")
     said = say(
@@ -753,8 +756,8 @@ def _before_words(
     )
     names = [f"{one['name']} ({_points(one['yearly'], say)})" for one in kept["shown_by"]]
     if adds.yearly > needed or not names:
-        return [say("phrase_end", phrase=said)]
-    words = [say("prior_shown", prior=said, names=_listed(names, say)), say("repeats")]
+        return [say("phrase_end", phrase=said), *days]
+    words = [say("prior_shown", prior=said, names=_listed(names, say)), *days, say("repeats")]
     if better := [str(one["name"]) for one in kept["shown_by"] if one.get("better")]:
         verb, reference = ("was", "it") if len(better) == 1 else ("were", "they_are")
         words.append(
@@ -763,6 +766,17 @@ def _before_words(
             )
         )
     return words
+
+
+def _shared_words(kept: Mapping[str, Any], sessions: int, say: Callable[..., str]) -> list[str]:
+    """On how many of a file's sessions it was set against the earlier ones, where not on all, and
+    how many of them were left out."""
+    said, left_out = [], kept.get("left_out")
+    if (days := kept.get("days", sessions)) < sessions:
+        said.append(say("prior_days", days=f"{days:,}", sessions=f"{sessions:,}"))
+    if left_out:
+        said.append(say("prior_left_out", count=left_out))
+    return [" ".join(said)] if said else []
 
 
 def _average_words(scorecard: Mapping[str, Any], say: Callable[..., str]) -> list[str]:

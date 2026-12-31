@@ -385,6 +385,8 @@ def test_a_plan_stands_only_where_the_index_would_give_it(
     now = planned(entries, AT, read_now)
     read = frozenset(f"0000999999-26-{one:06d}" for one in read_now)
     found = sec.standing_plan(before, evidence_as_of=AT, filed=filed, read_earlier=read)
+    uncounted = before.model_copy(update={"unread": None})
+    assert not sec.standing_plan(uncounted, evidence_as_of=AT, filed=filed, read_earlier=read)
     assert (found is not None) == stands
     assert not stands or said(found) == said(now)
 

@@ -87,7 +87,11 @@ run('workbench_tries',async()=>{
     const by=rows[say('tries_shown_by')];assert.ok(['Cheap names','+5.0%',say('tries_shown_better'),'Of another research','+2.0%'].every(part=>by.includes(part)),by);
     const linked=String(opened.aside.find(({title})=>title===say('tries_earlier')).rows[1][1]);assert.ok(linked.includes('data-value="try-2"')&&!linked.includes('data-value="elsewhere"'));
     assert.equal(facts((await shown(BOOKS)).opened.aside)[say('tries_earlier')][say('tries_own')],say('tries_not_asked'));
+    const onDays=facts((await shown({...BOOKS,before_it:{...before,days:1318,left_out:0}})).opened.aside)[say('tries_earlier')][say('tries_own')];assert.ok(onDays.includes(say('tries_own_days',{days:'1,318'}))&&!rows[say('tries_own')].includes(say('tries_own_days',{days:'1,318'})),onDays);
     assert.equal((await shown({...BOOKS,before_it:{...before,against:0,shown_by:[]}})).opened.aside.find(({title})=>title===say('tries_earlier')).rows.length,0);
+    const apart=(n)=>r.in('t')('report.strategy.prior_left_out',{count:n}),leftOut=async(kept)=>facts((await shown({...BOOKS,before_it:{...before,days:1318,...kept}})).opened.aside)[say('tries_earlier')][say('tries_own')];
+    assert.ok(!onDays.includes(apart('0')));assert.ok((await leftOut({left_out:2})).includes(apart('2')));
+    assert.equal(await leftOut({left_out:1,against:0,shown_by:[]}),apart('1'));assert.ok(apart('1').startsWith('One earlier file'));
   });
   await check('on a list of today\'s members a lead past the mark is no pass: it is counted apart, says why, and is offered for no use',async()=>{
     const tries=TRIES.map(x=>x.trial==='try-3'?{...x,word:UNTOLD,word_today:UNTOLD}:x),row=research('winners','Momentum',tries,{passed:0}),one=whole(row,tries);

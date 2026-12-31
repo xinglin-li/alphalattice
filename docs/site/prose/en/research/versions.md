@@ -25,6 +25,8 @@ Take eight unrelated versions that are worth nothing. Hold each to the threshold
 | 8 | 2.54 |
 | 30 | 3.00 |
 
+The threshold is Šidák's single-step correction (one-sided, Student's t): every version meets the same one, however it ranks.
+
 These are for the length of the example's test, 2,010 trading days or about eight years. A shorter test has higher thresholds. When you ask for several versions at once, each is held to the threshold for all of them from the start, whichever runs first.
 
 ## What you can ask {#ways}

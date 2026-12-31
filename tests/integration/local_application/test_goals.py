@@ -37,6 +37,7 @@ from alphalattice.interface.local_application.answers import declaration_problem
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
+    worded_refusal,
 )
 from alphalattice.interface.local_application.failure_codes import located_failure
 from alphalattice.interface.local_application.goals import GoalDeclaration, GoalSession
@@ -387,7 +388,7 @@ def test_the_goal_schema_offers_a_declaration_to_edit(goal_app, tmp_path, capsys
     from alphalattice.interface.local_application.cli import main
     from alphalattice.protocols.research_authoring.selection import load_safe_yaml_document
 
-    app = goal_app[0]
+    app, opened, *_ = goal_app
     target = tmp_path / "goal.yaml"
     assert (
         main(["schema", "show", "goal", "--save-declaration", str(target)], serve=lambda _: 99) == 0
@@ -399,6 +400,35 @@ def test_the_goal_schema_offers_a_declaration_to_edit(goal_app, tmp_path, capsys
     written = target.read_text(encoding="utf-8")
     declaration = GoalDeclaration.model_validate(load_safe_yaml_document(written))
     assert declaration.kind == "RESEARCH" and declaration.criteria[0].criterion_id == "done"
+
+    goal_id = UUID(str(opened["goal_id"]))
+    for operation in ("GOAL_OPEN", "GOAL_REVISE", "GOAL_SUBMIT"):
+        if operation == "GOAL_SUBMIT":
+            reference = {"goal_id": goal_id, "goal_hash": opened["goal_hash"]}
+            document = _submission(criteria=[{"criterion_id": "folds", "answer": "UNKNOWN"}])
+            field = ["criteria", "0", "answer"]
+            request = Request(operation=operation, goal_submission=document, **reference)
+        else:
+            reference = (
+                {}
+                if operation == "GOAL_OPEN"
+                else {
+                    "goal_id": goal_id,
+                    "goal_hash": opened["goal_hash"],
+                    "change_reason": "Clarify the title",
+                }
+            )
+            document = {**DECLARATION, "title": None}
+            field = ["title"]
+            request = Request(operation=operation, goal_declaration=document, **reference)
+        refused = PortfolioOperationsDispatch._execute_goal(
+            SimpleNamespace(goals=app), request, "HUMAN"
+        )
+        assert refused["failure_code"] == "goal.document_invalid", (operation, refused)
+        assert refused["fields"] == [field]
+        violations = refused["error_info"]["field_violations"]
+        assert [list(map(str, violation["field"])) for violation in violations] == [field]
+        assert ".".join(field) in worded_refusal(refused)["detail"]
 
 
 def test_a_formula_factors_trial_and_packet_are_goal_evidence(goal_app):

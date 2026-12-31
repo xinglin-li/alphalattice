@@ -145,6 +145,7 @@ from alphalattice.interface.local_application.thin_cli import (
     connection_port,
     delivery_loss,
     endpoint_path,
+    issued_workspace_key,
     loopback_connection,
 )
 from alphalattice.interface.local_application.thin_cli import (
@@ -219,6 +220,11 @@ class LocalResearchConnection:
         )
         if self.launch not in (None, "foreground", "detached"):
             raise ValueError("local_client.connection_unreadable")
+
+    @property
+    def workspace_key(self) -> str:
+        """The key this connection's Host issued, including for an older drive spelling."""
+        return issued_workspace_key(Path(self.workspace))
 
     def to_json(self) -> str:
         """Serialize the connection descriptor for its controlled local file.
@@ -507,7 +513,7 @@ class LocalResearchClient:
         headers = {
             "Content-Type": "application/json",
             CLIENT_HEADER: connection.token,
-            WORKSPACE_HEADER: workspace_connection_key(self.workspace),
+            WORKSPACE_HEADER: connection.workspace_key,
             INSTANCE_HEADER: connection.instance,
             # The agent session this command runs in and the goal it names (OP13).
             **agent_provenance_headers(cli_invocation.environment(), self.goal),

@@ -29,6 +29,7 @@ from typing import Any, Literal, cast
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.evidence.alternative_evidence.analysis.contracts import (
     EXECUTED_STATES,
     AlternativeEvidenceResearchObligation,
@@ -184,8 +185,10 @@ def _coverage_gaps(
     states: Mapping[str, str],
     executed: set[str],
     unreviewed: tuple[tuple[str, tuple[str, ...], str], ...] = (),
+    beside: Mapping[str, str] | None = None,
 ) -> tuple[str, ...]:
-    """Keep evidence gaps for exits out of the current-holding list."""
+    """Keep evidence gaps for exits out of the current-holding list, and what a reviewed holding
+    filed `beside` what was read of it."""
     exits = {
         issuer.entity_id
         for issuer in scope.selected_issuers
@@ -207,6 +210,13 @@ def _coverage_gaps(
             exit_context.append(f"{entity} is not reviewed: {state}")
         else:
             gaps.append(f"{entity} is not reviewed: {state}")
+    words = message_entries()["alternative_evidence.unread_beside"]["words"]["en"]
+    for entity, reports in sorted((beside or {}).items()):
+        read = entity in executed
+        told = words.format(name=entity, reports=reports)
+        (exit_context if entity in exits else gaps).append(
+            told if read else f"{entity} is not reviewed: {reports}"
+        )
     return (*gaps, *(f"Exit context (not held): {entry}" for entry in exit_context))
 
 
@@ -960,6 +970,7 @@ def compile_portfolio_review_dossier(
     scope: PortfolioIssuerScope,
     obligation: AlternativeEvidenceResearchObligation,
     evidence: AlternativeEvidenceAnalysisPublicationView,
+    beside: Mapping[str, str] | None = None,
 ) -> PortfolioReviewDossier:
     """Assemble the one dossier, refusing anything that does not line up exactly.
 
@@ -970,6 +981,8 @@ def compile_portfolio_review_dossier(
         scope: Admitted issuer mapping of the projection.
         obligation: Exact evidence research obligation for that scope.
         evidence: Verified publication answering the obligation.
+        beside: What holdings read here filed on forms with no reading here, or that this is not
+            known of them, in words by issuer.
 
     Returns:
         Sealed dossier joining the book, issuer exposure, findings, and citation lineage.
@@ -1070,7 +1083,7 @@ def compile_portfolio_review_dossier(
         if versioned
         else scope.selected_issuer_coverage,
         missing_evidence=package.missing_evidence,
-        unavailable_reasons=_coverage_gaps(scope, states, executed),
+        unavailable_reasons=_coverage_gaps(scope, states, executed, beside=beside),
     )
     return seal_contract(
         PortfolioReviewDossier,
@@ -1253,6 +1266,7 @@ def compile_portfolio_coverage_dossier(
         ...,
     ],
     unreviewed: tuple[tuple[str, tuple[str, ...], str], ...] = (),
+    beside: Mapping[str, str] | None = None,
     nothing_filed: tuple[str, ...] = (),
     carried: tuple[CarriedReading, ...] = (),
     open_issues: tuple[OpenIssueState, ...] = (),
@@ -1296,6 +1310,8 @@ def compile_portfolio_coverage_dossier(
         children: Unit IDs, exact obligations, and their verified evidence publications.
         unreviewed: Unit IDs (empty for issuers of no unit), issuer axes, and reasons for missing
             publications.
+        beside: What holdings read here filed on forms with no reading here, or that this is not
+            known of them, in words by issuer.
         nothing_filed: Issuers with no filing in the evidence window.
         carried: Earlier readings and the holdings and findings they still answer for.
         open_issues: Register issues whose evidence remains relevant to this review.
@@ -1326,6 +1342,7 @@ def compile_portfolio_coverage_dossier(
             scope=scope,
             obligation=obligation,
             evidence=evidence,
+            beside=beside,
         )
     if not children and not carried:
         raise PortfolioEvidenceReviewError("product_host.evidence_review_scope_empty")
@@ -1623,7 +1640,7 @@ def compile_portfolio_coverage_dossier(
         mapping_coverage=scope.mapping_coverage,
         selected_issuer_coverage=_ratio(float(len(reviewed_set)), float(scope.mapped_issuer_count)),
         missing_evidence=tuple(dict.fromkeys(missing)),
-        unavailable_reasons=_coverage_gaps(scope, states, executed, unreviewed),
+        unavailable_reasons=_coverage_gaps(scope, states, executed, unreviewed, beside),
         **weight_parts,
     )
     children_sorted = tuple(sorted(child_records, key=lambda value: value.unit_id))

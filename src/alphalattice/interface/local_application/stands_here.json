@@ -1,14 +1,328 @@
 {
- "held_here": {
-  "en": "Each day's open, high, low, close, volume and dividends: shares and funds ({held}). Returns and the last close: shares ({compared}). The last close alone: {quoted}. {figures} figures that a company reports to the SEC in a {forms}, as known on each day. The text of any company's {texts} since {since}, for whatever else it states, its own guidance too. The person's own files, data sources, strategies and past work. A strategy is a Python file with a rule of any kind, tested on daily prices; it never sells short.",
-  "zh": "每日开盘价、最高价、最低价、收盘价、成交量与分红：股票与基金（{held}）。收益与最近收盘价：股票（{compared}）。仅最近收盘价：{quoted}。公司在向 SEC 提交的 {forms} 中披露的 {figures} 项财务数据，按当日已公开的口径。{since} 年以来任何公司的 {texts} 原文，可查其披露的其他内容（含业绩指引）。用户自己的文件、数据源、策略与过往研究。策略是一个 Python 文件，规则不限，按每日价格检验，不做空。"
+ "can_be_here": {
+  "en": "By name, once fetched: each day's open, high, low, close, volume and dividends of listed shares and funds ({held}); returns and the last close of shares ({compared}); the last close alone ({quoted}). Of a company that files with the SEC: {figures} figures it reports in a {forms}, as known on each day, and the text of its {texts} since {since}, for whatever else it states, its own guidance too. The person's own files, data sources and past work, where there are any. `data show` says what is here now. A strategy is a Python file with a rule of any kind, tested on daily prices; it never sells short.",
+  "zh": "按名称获取后可用：上市股票与基金的每日开盘价、最高价、最低价、收盘价、成交量与分红（{held}）；股票的收益与最近收盘价（{compared}）；仅最近收盘价（{quoted}）。向 SEC 提交报告的公司：{forms} 中披露的 {figures} 项财务数据，按当日已公开的口径；{since} 年以来的 {texts} 原文，可查其披露的其他内容（含业绩指引）。用户自己的文件、数据源与过往研究，以实际已有的为准。`data show` 显示目前已有的数据。策略是一个 Python 文件，规则不限，按每日价格检验，不做空。"
  },
- "not_held_here": {
-  "en": "Figures of an economy or an industry; spot prices of commodities; the figures of a company that files no {forms}, as a foreign one may; the text of any filing but a {texts}; index levels, though a fund that follows an index is here; bars of minutes or hours, and live quotes; news and analysts' estimates. The web or another source has these, and a data source of the person's own can bring some.",
-  "zh": "宏观经济与行业数据；大宗商品现货价格；不提交 {forms} 的公司的财务数据（外国公司常属此类）；{texts} 以外的公告原文；指数点位（跟踪指数的基金可查）；分钟或小时级行情与实时报价；新闻与分析师预测。这些可从网络或其他来源获得，部分也可通过用户自己的数据源接入。"
+ "cannot_be_here": {
+  "en": "{kinds}. In brackets is what comes nearest here. The web or another source has these, and a data source of the person's own can bring some.",
+  "zh": "{kinds}。括号内为这里最接近的数据。这些可从网络或其他来源获得，部分也可通过用户自己的数据源接入。"
+ },
+ "kinds": {
+  "economy": {
+   "is": {
+    "en": "figures of an economy",
+    "zh": "宏观经济数据"
+   },
+   "said": {
+    "en": [
+     "gross domestic product, GDP growth of a country",
+     "inflation, the consumer price index, CPI",
+     "unemployment rate, payrolls, people at work",
+     "exports, imports and foreign debt of a country, investment from abroad",
+     "money supply, lending of a country's banks, the government's budget",
+     "population, household income, retail sales of a country"
+    ],
+    "zh": [
+     "国内生产总值, GDP 增速",
+     "通货膨胀, 居民消费价格指数, CPI",
+     "失业率, 就业人数",
+     "一个国家的进出口额, 外债, 外商投资",
+     "货币供应量, 社会融资规模, 贷款余额, 财政预算",
+     "社会消费品零售总额, 固定资产投资, 总人口, 居民收入"
+    ]
+   }
+  },
+  "industry": {
+   "is": {
+    "en": "figures of a whole industry",
+    "zh": "行业整体数据"
+   },
+   "said": {
+    "en": [
+     "cars sold or registered in a country",
+     "tons of steel, coal, rice or oil a country makes, uses or ships",
+     "homes sold in a country or a city, building permits",
+     "shipments, sales or investment of a whole industry"
+    ],
+    "zh": [
+     "全国汽车销量, 新车注册量",
+     "全国钢铁, 煤炭, 粮食, 石油的产量",
+     "全市商品房销售套数, 预售面积",
+     "整个行业的营业额, 出货量, 投资额, 增加值"
+    ]
+   },
+   "nearest": {
+    "en": "what a company of it says of its own sales",
+    "zh": "该行业公司对自身销售的披露"
+   },
+   "by": "evidence search"
+  },
+  "rates": {
+   "is": {
+    "en": "bond yields and interest rates",
+    "zh": "债券收益率与利率"
+   },
+   "said": {
+    "en": [
+     "yield of a government bond or a treasury bill",
+     "interest rate of a central bank, policy rate, interbank rate",
+     "yield curve, credit spread"
+    ],
+    "zh": [
+     "国债到期收益率",
+     "央行利率, 政策利率, 同业拆借利率",
+     "收益率曲线, 信用利差"
+    ]
+   },
+   "nearest": {
+    "en": "a fund that holds such bonds",
+    "zh": "持有此类债券的基金"
+   },
+   "by": "analyze look"
+  },
+  "commodity": {
+   "is": {
+    "en": "spot prices of commodities",
+    "zh": "大宗商品现货价格"
+   },
+   "said": {
+    "en": [
+     "gold, silver, copper or iron ore for delivery now, spot",
+     "a barrel of crude oil, natural gas or grain on the spot market"
+    ],
+    "zh": [
+     "黄金, 白银, 铜, 铁矿石现货, T+D",
+     "原油, 天然气, 粮食现货"
+    ]
+   },
+   "nearest": {
+    "en": "a fund that holds it, or the last close of its futures chain",
+    "zh": "持有该商品的基金，或其期货连续序列的最近收盘价"
+   },
+   "by": "analyze look"
+  },
+  "contract": {
+   "is": {
+    "en": "a single futures contract or an option",
+    "zh": "单个期货合约与期权"
+   },
+   "said": {
+    "en": [
+     "settlement of the futures contract of one month",
+     "days until a futures contract expires, its margin, its multiplier, its open interest",
+     "a call or put option, its strike, its premium, implied volatility, time value"
+    ],
+    "zh": [
+     "某月期货合约的结算价",
+     "期货合约的到期日, 保证金比例, 交易乘数, 持仓量",
+     "看涨期权, 看跌期权, 行权价, 权利金, 隐含波动率, 时间价值"
+    ]
+   },
+   "nearest": {
+    "en": "the last close of its futures chain, or the share itself",
+    "zh": "期货连续序列的最近收盘价，或标的股票本身"
+   },
+   "by": "analyze look"
+  },
+  "index": {
+   "is": {
+    "en": "index levels",
+    "zh": "指数点位"
+   },
+   "said": {
+    "en": [
+     "level of a stock index, the points it stands at",
+     "Dow Jones, Nasdaq Composite, FTSE 100, Nikkei 225 or another index in points",
+     "turnover of all shares of an index"
+    ],
+    "zh": [
+     "股票指数的点位, 收于多少点",
+     "上证指数, 深证成指, 道琼斯指数, 日经指数",
+     "指数成分股合计的成交量, 成交额"
+    ]
+   },
+   "nearest": {
+    "en": "a fund that follows it",
+    "zh": "跟踪该指数的基金"
+   },
+   "by": "analyze look"
+  },
+  "foreign": {
+   "is": {
+    "en": "the figures of a company that files no {forms}, as a foreign one may",
+    "zh": "不提交 {forms} 的公司的财务数据（外国公司常属此类）"
+   },
+   "said": {
+    "en": [
+     "revenue, profit or cash of a company listed in Shanghai, Shenzhen or Hong Kong",
+     "annual report of a European or Asian company",
+     "staff, output or customers of a Chinese company"
+    ],
+    "zh": [
+     "A 股或港股公司的营业收入, 净利润, 货币资金",
+     "A 股公司年报披露的产能, 产量, 销量, 员工总数",
+     "欧洲, 日本, 韩国公司的年报与业绩"
+    ]
+   },
+   "nearest": {
+    "en": "the last close of its share",
+    "zh": "其股票的最近收盘价"
+   },
+   "by": "analyze look"
+  },
+  "text": {
+   "is": {
+    "en": "the text of any filing but a {texts}",
+    "zh": "{texts} 以外的公告原文"
+   },
+   "said": {
+    "en": [
+     "prospectus of a listing, proxy statement, pay of the directors",
+     "which funds hold a share, 13F, trades of insiders",
+     "transcript of an earnings call"
+    ],
+    "zh": [
+     "招股说明书, 委托投票说明书, 高管薪酬",
+     "机构持仓, 13F, 内部人交易",
+     "业绩电话会议纪要"
+    ]
+   },
+   "nearest": {
+    "en": "the same company's {texts}",
+    "zh": "同一公司的 {texts}"
+   },
+   "by": "evidence search"
+  },
+  "day": {
+   "is": {
+    "en": "the open, high, low and volume of a share in {compared}",
+    "zh": "{compared}股票的开盘价、最高价、最低价与成交量"
+   },
+   "said": {
+    "en": [
+     "a share listed in China, London or Tokyo: its open, its high and low of the day",
+     "turnover rate or traded amount of an A-share"
+    ],
+    "zh": [
+     "A 股股票当日的开盘价, 最高价, 最低价",
+     "A 股股票的成交量, 换手率, 日均成交额"
+    ]
+   },
+   "nearest": {
+    "en": "its last close",
+    "zh": "其最近收盘价"
+   },
+   "by": "analyze look"
+  },
+  "past": {
+   "is": {
+    "en": "the past prices of {quoted}",
+    "zh": "{quoted}的历史价格"
+   },
+   "said": {
+    "en": [
+     "bitcoin or another coin over past years, day by day",
+     "history of an exchange rate between two currencies",
+     "a futures chain over past years"
+    ],
+    "zh": [
+     "比特币等加密货币过去几年的每日走势",
+     "两种货币之间汇率的历史走势",
+     "期货连续序列过去几年的走势"
+    ]
+   },
+   "nearest": {
+    "en": "the last close alone",
+    "zh": "仅有最近收盘价"
+   },
+   "by": "analyze look"
+  },
+  "bars": {
+   "is": {
+    "en": "bars of minutes or hours, and live quotes",
+    "zh": "分钟或小时级行情与实时报价"
+   },
+   "said": {
+    "en": [
+     "a strategy on five-minute or fifteen-minute candles",
+     "intraday bars, opening range, VWAP within the day",
+     "a quote that changes as one watches, order book, tick data"
+    ],
+    "zh": [
+     "五分钟, 十五分钟 K 线的策略",
+     "日内交易, 开盘区间突破, 日内均价",
+     "盘中实时报价, 盘口, 逐笔成交"
+    ]
+   },
+   "nearest": {
+    "en": "each day's prices and volume",
+    "zh": "每日价格与成交量"
+   },
+   "by": "data ask"
+  },
+  "news": {
+   "is": {
+    "en": "news and analysts' estimates",
+    "zh": "新闻与分析师预测"
+   },
+   "said": {
+    "en": [
+     "news about a company, what the papers say",
+     "analysts' consensus, price target, rating",
+     "sentiment on social media"
+    ],
+    "zh": [
+     "公司的新闻, 媒体报道",
+     "分析师一致预期, 目标价, 评级",
+     "社交媒体情绪"
+    ]
+   },
+   "nearest": {
+    "en": "what the company itself says, its guidance too",
+    "zh": "公司自己的披露，含业绩指引"
+   },
+   "by": "evidence search"
+  },
+  "fund": {
+   "is": {
+    "en": "what a fund holds, its fees and its net asset value",
+    "zh": "基金的持仓、费率与净值"
+   },
+   "said": {
+    "en": [
+     "holdings of an ETF, its largest positions",
+     "a fund's net asset value, fee, turnover rate and size"
+    ],
+    "zh": [
+     "ETF 的持仓, 重仓股",
+     "基金净值, 管理费率, 基金换手率, 基金规模"
+    ]
+   },
+   "nearest": {
+    "en": "its price and dividends",
+    "zh": "其价格与分红"
+   },
+   "by": "analyze look"
+  }
  },
  "nearest_only": {
   "en": "It holds none of your words: it is only the nearest in meaning.",
   "zh": "其中没有你所用的词，只是意思上最接近的结果。"
+ },
+ "near": {
+  "en": "{kind} ({nearest})",
+  "zh": "{kind}（{nearest}）"
+ },
+ "none_near": {
+  "en": "nothing comes near",
+  "zh": "没有接近的数据"
+ },
+ "if_asked": {
+  "en": "If you ask for {kind}: that cannot be here. Nearest here: {nearest}, by `{by}`.",
+  "zh": "如果问的是{kind}：这里无法提供。最接近的是{nearest}，用 `{by}` 查询。"
+ },
+ "if_asked_none": {
+  "en": "If you ask for {kind}: that cannot be here, and nothing here comes near it.",
+  "zh": "如果问的是{kind}：这里无法提供，也没有接近的数据。"
  }
 }

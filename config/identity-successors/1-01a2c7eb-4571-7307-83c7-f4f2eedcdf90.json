@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:e5b73c9f3e0191b0ad668250001181fa39d0050d526df0d2cfbbb5f3a682bbe3",
+   "successor": "blake3:b4215f5617444ae30f57a35ef89edcd9a608495d3d8e8f017e7dd21190958092",
+   "change": "One owner in place of two, and records of an earlier spelling are read",
+   "reason": "An upgrade that stopped keeps its reason after a restart, a stopped strategy start is closed by the one that succeeded, and an ended service is recognised by its old record"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:7daf49bd702dd8b1ae2eb97403ace8c7d274e7824676a1eba68dc190a1392011",
+   "successor": "blake3:e095dc2302152f80a5875ca885b067e2959a38753cb42be831fadf0e3fd7ccee",
+   "change": "One owner in place of two, and records of an earlier spelling are read",
+   "reason": "An upgrade that stopped keeps its reason after a restart, a stopped strategy start is closed by the one that succeeded, and an ended service is recognised by its old record"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:5f2e2b74ba692c0b4626ee215d9456912ed929707283dadae26c1ae6104eecec",
+   "successor": "blake3:6fbd1ee793e0b51252313d5397afbd45b5f47bfb7404ed3667f93dbe5d19d1a0",
+   "change": "One owner in place of two, and records of an earlier spelling are read",
+   "reason": "An upgrade that stopped keeps its reason after a restart, a stopped strategy start is closed by the one that succeeded, and an ended service is recognised by its old record"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:45ff58518022bf4e3ad10de1bcabc727b05b900ab6231828e04cfe2288b0e330",
+   "successor": "blake3:17affeea2020a9869c1273531951d25f74db5ac852f029c5ecb9596e1f9731d0",
+   "change": "One owner in place of two, and records of an earlier spelling are read",
+   "reason": "An upgrade that stopped keeps its reason after a restart, a stopped strategy start is closed by the one that succeeded, and an ended service is recognised by its old record"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:e476a18963f2a59346ee6025cfbaabe895ea892a7549393ad15e966b5013e4ac",
+   "successor": "blake3:9b5def1e5a7ee60fcd9cfb0925bb93fd690430d40715e9f8846cbd64c85ffb22",
+   "change": "One owner in place of two, and records of an earlier spelling are read",
+   "reason": "An upgrade that stopped keeps its reason after a restart, a stopped strategy start is closed by the one that succeeded, and an ended service is recognised by its old record"
+  }
+ ]
+}

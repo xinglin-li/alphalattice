@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -126,3 +127,19 @@ def test_a_line_is_one_that_every_shell_of_windows_reads(monkeypatch):
         line = write(["alphalattice", part], "powershell")
         assert line == request_offers.shells_own(["alphalattice", part], "powershell")
         assert request_offers.one_shell("alphalattice serve", line) == "PowerShell"
+    steps = 'alphalattice analyze table x --steps \'[{"do":"count"}]\''
+    line, only = request_offers.shown_line(steps)
+    assert only == "PowerShell" and line == request_offers.shells_own(
+        ["alphalattice", "analyze", "table", "x", "--steps", '[{"do":"count"}]'],
+        "powershell",
+        native=True,
+    )
+    assert request_offers.shown_line('alphalattice data ask "SELECT 1"')[1] is None
+    for folder, told in ((r"D:\my work", False), ("D:/$work", True)):
+        found: Any = SimpleNamespace(
+            record={"workspace": folder},
+            host=dict.fromkeys(("instance", "pid", "started_at"), 1),
+            workbench=None,
+        )
+        answer = host_lookup.serving_answer(found)
+        assert answer is not None and ("commands_for" in answer) is told, answer

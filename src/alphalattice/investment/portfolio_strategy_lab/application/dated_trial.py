@@ -264,13 +264,7 @@ def priced_days(
         if not priced:
             without[name] = without.get(name, 0) + 1
     shares = {year: found / asked for year, (found, asked) in years.items()}
-    for judged, share in shares.items():
-        if share < LEAST_PRICED:
-            raise DataError(
-                f"only {share:.0%} of the list's member days in {judged} have a price; a year is"
-                f" judged from {LEAST_PRICED:.0%} on",
-                code="strategy_judge.too_few_prices",
-            )
+    require_priced(shares)
     asked = sum(count for _, count in years.values())
     return {
         "share": sum(count for count, _ in years.values()) / asked if asked else 1.0,
@@ -283,11 +277,40 @@ def priced_days(
     }
 
 
+def priced_years(market: ListMarket) -> dict[int, float]:
+    """By year, the share of a list's member days with a price that can be read."""
+    years = np.array([day.year for day in market.formation_sessions])
+    shares = {}
+    for year in np.unique(years).tolist():
+        asked = market.member[years == year]
+        found = market.tradable[years == year] & asked
+        shares[year] = float(found.sum() / asked.sum()) if asked.any() else 1.0
+    return shares
+
+
+def require_priced(shares: Mapping[int, float]) -> None:
+    """Refuse the first year of which fewer than `LEAST_PRICED` of the member days have a price,
+    whichever way the list is read.
+
+    Raises:
+        DataError: `strategy_judge.too_few_prices`, with the year and its share.
+    """
+    for judged, share in shares.items():
+        if share < LEAST_PRICED:
+            raise DataError(
+                f"only {share:.0%} of the list's member days in {judged} have a price; a year is"
+                f" judged from {LEAST_PRICED:.0%} on",
+                code="strategy_judge.too_few_prices",
+            )
+
+
 __all__ = [
     "YEARS_NOT_IN",
     "DatedInputs",
     "dated_inputs",
     "is_dated",
     "priced_days",
+    "priced_years",
     "refuse_another_index",
+    "require_priced",
 ]

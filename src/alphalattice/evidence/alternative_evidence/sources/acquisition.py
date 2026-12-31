@@ -160,7 +160,7 @@ class AlternativeEvidenceAcquisitionService:
         """Load a prior cutoff-valid filing inventory read, when present.
 
         The index read at this request's cutoff under its window and budget,
-        if the packing read one.
+        if the packing read one; never one that did not count every form.
         """
         key = inventory_read_key(
             entity_id=entity_id,

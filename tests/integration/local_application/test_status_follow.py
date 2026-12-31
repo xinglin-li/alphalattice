@@ -4462,9 +4462,10 @@ def test_a_line_the_host_ran_whole_goes_again_when_its_answer_is_late(
     assert answer["outcome"] == "NO_ANSWER" and answer["next_command"].endswith(" study list")
 
 
-def _check_a_contact_deadline(tmp_path, monkeypatch, capsys):
+def _check_a_contact_deadline(tmp_path, monkeypatch, capsys, *, old_spelling: bool):
     """A valid saved endpoint that times out never comes back as an unreadable file."""
     from alphalattice.interface.local_application import cli, thin_cli
+    from alphalattice.kernel.identity import blake3_filename
 
     class SlowListener:
         def connect(self):
@@ -4475,11 +4476,18 @@ def _check_a_contact_deadline(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
     endpoint = thin_cli.endpoint_path(tmp_path, tmp_path)
+    workspace = tmp_path
+    if old_spelling:
+        workspace = Path(os.sep * 2 + "?" + os.sep + str(tmp_path))
+        assert thin_cli.endpoint_path(tmp_path, workspace) == endpoint
+        old_key = thin_cli.issued_workspace_key(workspace)
+        assert old_key != thin_cli.workspace_connection_key(tmp_path)
+        endpoint = endpoint.with_name(blake3_filename(old_key) + endpoint.suffix)
     endpoint.parent.mkdir(parents=True)
     endpoint.write_text(
         json.dumps(
             {
-                "workspace": str(tmp_path),
+                "workspace": str(workspace),
                 "workspace_id": "fixture",
                 "url": "http://127.0.0.1:8765",
                 "instance": "test-instance-identity",
@@ -4488,6 +4496,10 @@ def _check_a_contact_deadline(tmp_path, monkeypatch, capsys):
         ),
         encoding="utf-8",
     )
+    if old_spelling:
+        for named in (tmp_path, workspace):
+            connection = client_module.LocalResearchConnection.read(named, root=tmp_path)
+            assert connection.workspace_key == old_key
     monkeypatch.setattr(thin_cli, "loopback_connection", lambda *_: SlowListener())
     contact = thin_cli.connect_current_host(tmp_path, 20, mode="start", root=tmp_path)
     line = ["--workspace", str(tmp_path), "--request-timeout", "20", "first-use", "prepare"]
@@ -4506,15 +4518,22 @@ def _check_a_contact_deadline(tmp_path, monkeypatch, capsys):
         (["--goal", "g", "task", "show", "t"], None),
         (["goal", "open", "--file", "-"], '{"title": "A retry", "objective": "Open this goal."}'),
         (None, None),
+        pytest.param(
+            None,
+            "old-spelling",
+            marks=pytest.mark.skipif(sys.platform != "win32", reason="Windows extended path"),
+        ),
     ],
-    ids=["read", "with-its-input", "contact-timeout"],
+    ids=["read", "with-its-input", "contact-timeout", "old-spelling"],
 )
 def test_a_line_no_host_took_is_printed_to_send_again_beside_the_start(
     tmp_path: Path, monkeypatch, capsys, line, given
 ) -> None:
     """The answer offers the unsent command again, with a start only for an absent Host."""
     if line is None:
-        _check_a_contact_deadline(tmp_path, monkeypatch, capsys)
+        _check_a_contact_deadline(
+            tmp_path, monkeypatch, capsys, old_spelling=given == "old-spelling"
+        )
         return
 
     def absent(*_: Any, **__: Any) -> None:

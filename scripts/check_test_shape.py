@@ -99,7 +99,8 @@ TOKENS = re.compile(
 )
 
 
-def _tree(text: str) -> ast.Module:
+@lru_cache(maxsize=256)  # a changed file's two sides are asked for by every rule, none of
+def _tree(text: str) -> ast.Module:  # which changes a tree
     try:
         return ast.parse(text)
     except SyntaxError:
@@ -119,7 +120,7 @@ def _definitions(tree: ast.AST, prefix: str = ""):
             name = prefix + node.name
             yield name, node
             yield from _definitions(node, name + ".")
-        else:
+        elif not isinstance(node, ast.expr):  # an expression holds no definition
             yield from _definitions(node, prefix)
 
 
@@ -775,9 +776,12 @@ def test_module_children(tree: ast.Module) -> list[int]:
     functions = (ast.FunctionDef, ast.AsyncFunctionDef)
     module = _assigns(ast.Module([node for node in tree.body if isinstance(node, ast.Assign)], []))
     for scope in [tree, *(node for node in ast.walk(tree) if isinstance(node, functions))]:
+        calls = [n for n in ast.walk(scope) if isinstance(n, ast.Call) and _runs_a_child(n)]
+        if not calls:
+            continue
         assigned = module if scope is tree else module | _assigns(scope)
-        for call in ast.walk(scope):
-            if isinstance(call, ast.Call) and _child_names_a_test_module(call, assigned):
+        for call in calls:
+            if _child_names_a_test_module(call, assigned):
                 lines.add(call.lineno)
     return sorted(lines)
 
@@ -794,11 +798,13 @@ def _assigns(scope: ast.AST) -> dict[str, list[ast.AST]]:
     return found
 
 
-def _child_names_a_test_module(call: ast.Call, assigned: Mapping[str, list[ast.AST]]) -> bool:
+def _runs_a_child(call: ast.Call) -> bool:
     func = call.func
     name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
-    if not (_starts_child(call) or name == "run_in_child"):
-        return False
+    return _starts_child(call) or name == "run_in_child"
+
+
+def _child_names_a_test_module(call: ast.Call, assigned: Mapping[str, list[ast.AST]]) -> bool:
     for given in [*call.args, *(keyword.value for keyword in call.keywords)]:
         roots = assigned.get(given.id, [given]) if isinstance(given, ast.Name) else [given]
         for root in roots:
@@ -1790,20 +1796,28 @@ def jscpd_runner(
     return modules / "jscpd/run-jscpd.js"
 
 
-def _any_of(lines: set[str], width: int = 16) -> Callable[[str], bool]:
-    """Whether a text holds any of `lines`, each looked up by its first letters. One pattern of them
-    all tried every line at every letter: 110 s for a join of 143 files (2026-12-24), 3 s so."""
-    starts = defaultdict(list)
+def _any_of(lines: set[str], stride: int = 8) -> Callable[[str], bool]:
+    """Whether a text holds any of `lines`, each looked up by a few of its letters. One pattern of
+    them all tried every line at every letter: 110 s for a join of 143 files (2026-12-24). A text is
+    read at every eighth letter alone: wherever a line stands in it, one of the line's first eight
+    offsets falls there."""
+    pieces: dict[int, dict[str, list[tuple[str, int]]]] = {}
+    shortest = 2 * stride  # a shorter line has too few letters for a piece at every offset
     for line in lines:
-        starts[line[:width]].append(line)
-    short = [line for line in lines if len(line) < width]
+        if len(line) >= shortest:  # sixteen letters name a line better than nine, where it has them
+            width = 16 if len(line) >= 15 + stride else stride + 1
+            at = pieces.setdefault(width, {})
+            for offset in range(stride):
+                at.setdefault(line[offset : offset + width], []).append((line, offset))
+    short = [line for line in lines if len(line) < shortest]
     few = re.compile("|".join(map(re.escape, short))) if short else None
 
     def held(text: str) -> bool:
         return (few is not None and few.search(text) is not None) or any(
-            text.startswith(line, at)
-            for at in range(len(text) - width + 1)
-            for line in starts.get(text[at : at + width], ())
+            at >= offset and text.startswith(line, at - offset)
+            for width, starts in pieces.items()
+            for at in range(0, len(text) - width + 1, stride)
+            for line, offset in starts.get(text[at : at + width], ())
         )
 
     return held

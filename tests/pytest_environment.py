@@ -744,12 +744,15 @@ def served_here(copy: Path) -> Path:
     """`copy`, a golden's copy a Host in this process is about to serve, its execution outcomes
     carried from the copy's own served root to this process's data root, the root that Host
     opens. Called where the Host is composed, before it opens: there the root is known to serve
-    the copy, which the shared copy path cannot know."""
+    the copy, which the shared copy path cannot know. What lies beside the copy, its Panel in use
+    among it, is taken in as that Host opens it, whatever else this process ran before."""
     from tests._support import require_isolated_roots
 
     require_isolated_roots()
     from alphalattice.foundation.data_layer import history
+    from tests.workspace_maintenance.registries import read_kept_workspaces
 
+    read_kept_workspaces()
     return with_its_outcomes(copy, served_root(copy), history.data_root())
 
 

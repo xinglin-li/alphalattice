@@ -1288,6 +1288,8 @@ _INFLIGHT_HOST_CASES = {
     "reply": (None, None),
     "abort": ("CONFIRMED_HOST_LOSS", "spawn.host_aborted"),
     "memory": ("CONFIRMED_HOST_LOSS", "spawn.tree_memory_limit"),
+    "old-memory": ("CONFIRMED_HOST_LOSS", "spawn.tree_memory_limit"),
+    "old-abort": ("CONFIRMED_HOST_LOSS", "spawn.host_aborted"),
     "unrecorded": ("AMBIGUOUS", "local_client.connection_lost_task_may_still_run"),
     "unbound-abort": ("AMBIGUOUS", "local_client.connection_lost_task_may_still_run"),
     "replacement-abort": ("AMBIGUOUS", "local_client.connection_lost_task_may_still_run"),
@@ -1324,6 +1326,16 @@ _INFLIGHT_HOST_CASES = {
                 case, marks=pytest.mark.proves("local_application.one_host_serves_its_data_root")
             )
             for case in _DETACHED_START_CASES
+        ),
+        *(
+            pytest.param(
+                case,
+                marks=(
+                    pytest.mark.proves("local_application.inflight_host_loss_names_the_evidence"),
+                    pytest.mark.skipif(sys.platform != "win32", reason="Windows extended path"),
+                ),
+            )
+            for case in ("old-memory", "old-abort")
         ),
     ),
     ids=str,
@@ -1570,8 +1582,16 @@ def _check_inflight_host_loss(tmp_path, monkeypatch, end, state, code):
     from alphalattice.interface.local_application.cli_contract import client_failure
     from alphalattice.interface.local_application.failure_codes import LocalResearchClientError
 
-    receipt = tmp_path / "host.ended"
-    monkeypatch.setattr(thin_cli, "ended_path", lambda _path: receipt)
+    canonical = tmp_path / "host.ended"
+    monkeypatch.setattr(thin_cli, "ended_path", lambda _path: canonical)
+    receipt = canonical
+    if end.startswith("old-"):
+        from alphalattice.kernel.identity import blake3_filename
+
+        old_workspace = Path(os.sep * 2 + "?" + os.sep + str(tmp_path.resolve()))
+        name = blake3_filename(thin_cli.issued_workspace_key(old_workspace))
+        receipt = LocalResearchConnection.path(tmp_path).with_name(f"{name}.ended")
+        receipt.parent.mkdir(parents=True, exist_ok=True)
     connection = LocalResearchConnection(
         workspace=str(tmp_path),
         workspace_id="fixture",
@@ -1632,6 +1652,12 @@ def _check_inflight_host_loss(tmp_path, monkeypatch, end, state, code):
             record, Exchange("127.0.0.1", 34100, timeout=2.0), ["task", "list"], tmp_path, tmp_path
         )
     assert (str(lost.value), str(relayed.value)) == (code, code)
+    if end.startswith("old-"):
+        expired, _, used = thin_cli.host_end_receipt(tmp_path, instance=connection.instance)
+        assert expired == code
+        assert used == receipt.with_suffix(".abort" if end.endswith("abort") else ".ended")
+        assert not canonical.exists()
+        assert thin_cli.host_end(tmp_path, instance="c" * 16) == (None, {})
     refusal, facts = client_failure(code, request, lost.value.__cause__, 2.0, False)
     assert facts.get("transport_state") == state
     assert facts["next_requests"]["read"] == {"operation": "STATUS", "task_id": request["task_id"]}

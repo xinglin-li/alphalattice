@@ -404,7 +404,7 @@ def _verdict(rng: np.random.Generator) -> Pair:
                         strategy_lead.Lead(big, error),
                         m,
                         n,
-                        adds=strategy_lead.Lead(small, 0.06 * own),
+                        adds=strategy_lead.Adds(small, 0.06 * own),
                         todays_members=False,
                     )
                     by_code.append(told is strategy_lead.Word.BETTER)

@@ -295,16 +295,26 @@ def prepare_portfolio_handoff(
     declaration = deepcopy(dict(document or {}))
     if declaration and set(declaration) != {"experiment", "portfolio"}:
         raise AuthoringError("portfolio_research.document_sections_invalid")
-    spec = PortfolioExperimentSpec.model_validate(
-        declaration.get(
-            "portfolio",
-            {
-                "alpha_task_id": alpha_task_id,
-                "candidate_id": candidate_id,
-                "unavailable_return_policy": "quarantine_listings",
-            },
-        )
-    )
+    if declaration:
+        specification = declaration["portfolio"]
+    else:
+        listed = len(scores.listings)
+        if listed < TOP_K_RANGE[0]:
+            raise AuthoringError(
+                "portfolio_research.top_k_exceeds_universe",
+                expected={"portfolio.top_k": {"minimum": TOP_K_RANGE[0], "maximum": listed}},
+            )
+        ranks = {
+            name: min(PortfolioExperimentSpec.model_fields[name].default, listed)
+            for name in ("top_k", "exit_rank")
+        }
+        specification = {
+            "alpha_task_id": alpha_task_id,
+            "candidate_id": candidate_id,
+            "unavailable_return_policy": "quarantine_listings",
+            **ranks,
+        }
+    spec = PortfolioExperimentSpec.model_validate(specification)
     if spec.alpha_task_id != alpha_task_id or spec.candidate_id != candidate_id:
         raise AuthoringError("portfolio_research.alpha_selection_mismatch")
     # A catalog policy runs in place of the tranche book, whose own fields then stay unset.
@@ -579,6 +589,7 @@ def portfolio_draft(
     document = deepcopy(prepared.document)
     document["experiment"].update(output_workspace="managed", baseline_workspace="managed")
     spec = PortfolioExperimentSpec.model_validate(document["portfolio"])
+    listed = len(prepared.source.ordered_listing_ids)
     controls = [
         {
             "path": ["portfolio", name],
@@ -590,7 +601,7 @@ def portfolio_draft(
             "value": getattr(spec, name),
         }
         for name, label, bounds in (
-            ("top_k", "Names per sleeve", TOP_K_RANGE),
+            ("top_k", "Names per sleeve", (TOP_K_RANGE[0], min(listed, TOP_K_RANGE[1]))),
             ("tranches", "Sleeve count", TRANCHES_RANGE),
             (
                 "exit_rank",
@@ -598,7 +609,7 @@ def portfolio_draft(
                 (
                     spec.top_k,
                     min(
-                        len(prepared.source.ordered_listing_ids),
+                        listed,
                         int(spec.top_k * EXIT_RANK_MULTIPLE_RANGE[1]),
                     ),
                 ),

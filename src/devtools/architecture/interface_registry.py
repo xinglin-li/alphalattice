@@ -36,6 +36,7 @@ from alphalattice.interface.local_application.operations import GRAMMAR, OPERATI
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument,
 )
+from alphalattice.interface.local_application.request_offers import quoted_for_a_page
 from alphalattice.interface.local_application.tool_table import WORK
 from alphalattice.kernel import storage
 from alphalattice.kernel.door import CLI_OPERATION, OPERATIONS_PATH, SCHEMA_VERSION
@@ -563,7 +564,7 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
 def _broken(words: Sequence[str]) -> str:
     """One command line as a page shows it, broken before a word that would run past its width."""
     lines = [""]
-    for word in map(shlex.quote, words):
+    for word in map(quoted_for_a_page, words):
         if lines[-1] and len(lines[-1]) + len(word) > _LINE_WIDTH:
             lines.append(f"  {word}")
         else:

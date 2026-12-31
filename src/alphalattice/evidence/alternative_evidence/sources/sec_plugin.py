@@ -76,7 +76,7 @@ def interpret(observation: SecObservation, invocation_id: UUID) -> SecOutcome:
                 ),
                 read_earlier=frozenset(request.read_revisions[observation.entity_id]),
                 former_ciks=observation.former_ciks,
-                unread=()
+                unread=None
                 if observation.accessions is not None
                 else unread_filings(
                     observation.payload,

@@ -1926,7 +1926,7 @@ const CODE_WORDS = {
   "CHANGED_ALIGNED": "Changed and aligned",
   "ABSENT_LATER": "Absent in the later filing",
   "UNRESOLVED": "Unresolved",
-  "NOTHING_FILED": "Nothing filed",
+  "NOTHING_FILED": "Nothing to read",
   "ANNOUNCED": "Announced",
   "DISPUTED": "Disputed",
   "FROZEN_CANDIDATE": "Frozen candidate",

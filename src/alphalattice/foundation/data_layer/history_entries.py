@@ -403,9 +403,10 @@ class EntryTry(NamedTuple):
     todays_members: bool = True
     """Whether it was judged on the list as it is today. The log does not say: a reader of the
     scorecard does, and a result nobody read it of counts as one that was."""
-    adds: tuple[float, float | None] | None = None
-    """What a strategy's file added to those judged before it, a year, with its error. Its
-    scorecard alone says it; None where nobody read it, or it was not asked then."""
+    adds: tuple[float, float | None, int | None] | None = None
+    """What a strategy's file added to those judged before it, a year, with its error and the days
+    that stands on. Its scorecard alone says it; None where nobody read it, or it was not asked
+    then."""
     files_from_backup: int | None = None
     told: int = 1
     """The most versions its maker was ever said to have tried, this one among them."""

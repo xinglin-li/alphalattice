@@ -387,9 +387,11 @@ def standing_plan(
 ) -> SecFilingSelectionPlan | None:
     """The plan a company's index gives at a later cutoff when it filed nothing since `plan`: the
     same filings, less those the window left behind and those read since. None where only the
-    index can say: a filing `plan` does not name, or one it left for its capacity that may move
-    up, since a filing selected before it was read or left the window. What was read since stands
-    first among the deferred."""
+    index can say: a plan that did not count the forms with no reading here, a filing `plan` does
+    not name, or one it left for its capacity that may move up, since a filing selected before it
+    was read or left the window. What was read since stands first among the deferred."""
+    if plan.unread is None:
+        return None
     start = evidence_as_of - timedelta(days=plan.event_window_days)
     named = {value.accession for value in plan.events} | {one.accession for one in plan.deferred}
     named |= {one.accession for one in plan.unread}

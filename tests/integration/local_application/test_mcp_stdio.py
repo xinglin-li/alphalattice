@@ -250,6 +250,31 @@ async def _connected(command, workspace, diagnostic, **launch):
                 await asyncio.wait_for(process.wait(), timeout=20)
 
 
+async def _told_once_to_each_agent(wire, told):
+    """What stands here is in the first answer that reaches an agent, whoever of its app asked
+    before it, and in every answer where the app names no agent."""
+    asks = {"name": "search_docs"}
+    asks["arguments"] = {"sentence": "How much could I lose with these positions?"}
+
+    async def facts(**call):
+        answer = (await wire.call("tools/call", **asks, **call))["result"]["structuredContent"]
+        assert answer["found"] == told["found"]
+        return {*answer} & {*stands_here.STANDS}
+
+    assert {*told} > {*stands_here.STANDS} == await facts()  # neither says whose it is
+    helper, parent = ({"_meta": {"threadId": one}} for one in ("helper-thread", "parent-thread"))
+    assert [len(await facts(**one)) for one in (helper, parent, helper, parent)] == [3, 3, 0, 0]
+    both = {"_meta": {"threadId": "two-at-once"}}
+    for number in (9101, 9102):
+        await wire.send("tools/call", number=number, params=asks | both)
+    answers = [(await wire.receive())["result"]["structuredContent"] for _ in range(2)]
+    assert sorted(len({*one} & stands_here.STANDS) for one in answers) == [0, 3]
+    late = {"_meta": {"threadId": "late-thread"}}
+    await wire.send("tools/call", number=9001, params=asks | late)
+    await wire.send("notifications/cancelled", params={"requestId": 9001})
+    assert len(await facts(**late)) == 3  # its first answer never came
+
+
 async def _read_workspace(wire, live):
     tools = (await wire.call("tools/list"))["result"]["tools"]
     assert {tool["name"] for tool in tools} == _TOOLS
@@ -263,9 +288,7 @@ async def _read_workspace(wire, live):
     assert [hints["run"][one] for one in ("readOnlyHint", "destructiveHint")] == [False, False]
     told = await wire.tool("search_docs", sentence="How much could I lose with these positions?")
     assert "portfolio" in [one.get("family") for one in told["found"]]
-    again = await wire.tool("search_docs", sentence="How much could I lose with these positions?")
-    assert {*told} - {*again} == {*stands_here.STANDS}
-    assert again["found"] == told["found"]  # a session is told once what stands here
+    await _told_once_to_each_agent(wire, told)
     longest = {"sentence": "first-use prepare"}  # the card with the most to say, by its bare name
     named = (await wire.call("tools/call", name="search_docs", arguments=longest))["result"]
     assert len(named["content"][0]["text"].encode()) <= NAMED_BYTES

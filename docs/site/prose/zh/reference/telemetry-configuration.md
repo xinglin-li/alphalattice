@@ -42,7 +42,7 @@
 
 本地命令历史保留架构中有类型的输入，包括由产品模块确认的产品标识符和名称，以及至多 2,000 字符的智能体 SELECT 语句（前提是整条输入记录不超过 4,096 字节；否则不保留任何值）。其他输入，以及导出的命令输入，只保留字段名。
 
-`alphalattice script run <file.py>` 在本地历史中保存脚本文件及其输出，各自至多保留首尾各 32 KB，并去除凭据。
+`alphalattice script run "<file.py>"` 在本地历史中保存脚本文件及其输出，各自至多保留首尾各 32 KB，并去除凭据。
 
 - 属于某项研究的脚本，随该研究保留。
 - 不属于任何研究的脚本，保留七天；若设置了 `ALPHALATTICE_RETENTION_DAYS`，则按它指定的期限保留。
@@ -57,7 +57,7 @@
 
 ## 把智能体的用量接入工作区 {#native-export-and-readings}
 
-先启动服务，然后运行 `alphalattice session exporters --workspace <explicit-workspace>`。它会打印 Claude Code 的导出器环境变量，以及 Codex 用户配置的各行。
+先启动服务，然后运行 `alphalattice session exporters --workspace "<explicit-workspace>"`。它会打印 Claude Code 的导出器环境变量，以及 Codex 用户配置的各行。
 
 - 只有在你同意之后，才加上 `--configure-claude`，把该环境合并进项目的本地 Claude Code 设置。其他项目键保持不变，不会打开任何用户级设置。
 - Codex 的配置始终只打印出来，由你自己应用。

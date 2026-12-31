@@ -72,12 +72,20 @@ def numbers(registry: SecIssuerRegistrySnapshot) -> dict[str, str]:
     return {one.ticker.replace("-", "."): one.cik for one in registry.entries}
 
 
+def registry_held(
+    workspace: Path, held: SecIssuerRegistrySnapshot | None
+) -> SecIssuerRegistrySnapshot | None:
+    """The SEC's file of companies as it stands here: the one the workspace's reviews hold, else the
+    one this Host has read; None where neither is, and then no symbol is known to be nobody's."""
+    return held or _registries.get(workspace)
+
+
 def registry_of(
     workspace: Path, held: SecIssuerRegistrySnapshot | None, transport: Any, now: datetime
 ) -> SecIssuerRegistrySnapshot:
     """The SEC's file of companies: the one the workspace's reviews hold, else its own, read once
     while this Host runs."""
-    if (registry := held or _registries.get(workspace)) is None:
+    if (registry := registry_held(workspace, held)) is None:
         registry = SecEdgarSource(transport).acquire_registry(captured_at=now)
         _registries[workspace] = registry
     return registry
@@ -190,5 +198,6 @@ __all__ = [
     "named_source",
     "numbers",
     "points_reader",
+    "registry_held",
     "registry_of",
 ]

@@ -1039,7 +1039,6 @@ def test_kept_facts_follow_the_bytes_read_and_serve_only_sealed_rows(
     """A kept fact answers only for the bytes it came from, its seal and shape detecting a
     damaged row; a raised scan keeps nothing, a damaged store is rebuilt, and the store is one
     file that a write never takes past its byte cap."""
-    import hashlib
     import sqlite3
 
     from devtools.architecture import operation_registry as registry
@@ -1064,7 +1063,7 @@ def test_kept_facts_follow_the_bytes_read_and_serve_only_sealed_rows(
     db = sqlite3.connect(kept)
     for value, seal in (("[]", "old"), (None, "old"), ('"x"', "new")):
         with db:
-            key = hashlib.sha256(owner.read_bytes()).hexdigest()
+            key = facts._key(owner.read_bytes())
             (old,) = db.execute("SELECT seal FROM facts WHERE key = ?", (key,)).fetchone()
             new = facts._seal("offers", key, str(value))
             db.execute(
@@ -1125,7 +1124,20 @@ def test_kept_facts_follow_the_bytes_read_and_serve_only_sealed_rows(
     assert whole.hits == 10 and whole.close(returned=True)
     rows = sqlite3.connect(store / "tree.sqlite")
     assert rows.execute("SELECT count(*) FROM facts").fetchone() == (12,)  # every version's row
+    # a file keeps the size it once had: its freed pages count for nothing against the cap, and
+    # two lines on different code keep the same bytes' facts side by side
+    rows.execute("INSERT INTO facts VALUES ('gone', 'k', zeroblob(1000000), '')")
+    rows.execute("DELETE FROM facts WHERE part = 'gone'")
+    rows.commit()
     rows.close()
+    assert (store / "tree.sqlite").stat().st_size > 1_000_000
+    for version in ("v1", "v2", "v1", "v2"):
+        beside = structural.FileFacts(tmp_path, "tree", version)
+        beside.of("p", b"shared", lambda data: [1], shape)
+        if version == "v2":
+            beside.of("p", b"0", lambda data: [1], shape)
+        assert beside.close(returned=True).endswith("persistent")
+    assert (beside.hits, beside.misses) == (2, 0)
     # a source-defined pattern is identity, though its class says "re": a pattern-only change,
     # reloaded in place, is a new version, while a value the module rebinds at run time is state
     import importlib

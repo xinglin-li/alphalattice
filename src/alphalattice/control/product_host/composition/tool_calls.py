@@ -83,6 +83,7 @@ from .data_question import (
     needed,
     price_windows,
     said_once,
+    shared_fund_words,
 )
 from .day_facts import day_ranks, price_history, study_record
 from .experience_read import kept_directions
@@ -254,7 +255,8 @@ def _worked_out(
     """The work's answer, its readers read only when it asks for them, and whether it is whole:
     every reader held what it was asked for, and the work names no part as `not_held`."""
     work, lacked = _work_of(tool), []
-    names = given.get("names") or ()
+    name_field = "pair" if tool == "gap" else "names"
+    names = given.get(name_field) or ()
     asks_book = "courses" in named and any(name.strip().casefold() == BOOK for name in names)
     stopped = tool == "look" and work.holdings_question(
         names, since=given.get("since"), until=given.get("until"), amount=given.get("amount")
@@ -295,6 +297,7 @@ def _worked_out(
     for name in WRITERS.keys() & readers.keys():
         assert EFFECTS.get(operation) == WRITERS[name], f"it is handed {name} undeclared"
     uses: list[Mapping[str, Any] | None] = []
+    shared: list[str] = []
 
     def ask(names: Sequence[str], least_days: int = 0) -> dict[str, Brought]:
         unknown = partial(unknown_name, operations)
@@ -319,11 +322,10 @@ def _worked_out(
             words = [
                 note for asked, spelling in spellings.items() if (note := spelling.words(asked))
             ]
+            shared = shared_fund_words(spellings)
             if words:
-                given = {
-                    **given,
-                    "names": tuple(dict.fromkeys(one.symbol for one in spellings.values())),
-                }
+                given = {**given, name_field: tuple(spellings[name].symbol for name in names)}
+                words = [*shared, *words]
             brought = dict[str, Brought]()
             if "market_comparison" in readers:
                 readers["market_comparison"] = partial(
@@ -383,7 +385,11 @@ def _worked_out(
         answer: dict[str, object] = work.answer(**given, **readers)
     except NotHeld as error:
         failure = located_failure(error, "services.unanswered")
-        return {"status": "REFUSED", **failure, **error.said, **said_once(uses)}, False
+        facts = error.said
+        if shared:
+            detail = facts.get("detail") or refusal_words(str(error)).get("detail")
+            facts = {**facts, "detail": " ".join([*shared, *([str(detail)] if detail else [])])}
+        return {"status": "REFUSED", **failure, **facts, **said_once(uses)}, False
     return answer | said_once(uses), not (lacked or answer.get("not_held"))
 
 

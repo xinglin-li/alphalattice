@@ -12,12 +12,12 @@
     我要升级 AlphaLattice。先备份工作区，再告诉我工作区和数据文件夹的完整路径。
     ```
 
-2. **停止旧版本。** 在运行 `alphalattice serve` 的终端中按 Ctrl+C，或运行 `alphalattice --workspace <workspace> host stop`，并等待其完全停止。
+2. **停止旧版本。** 在运行 `alphalattice serve` 的终端中按 Ctrl+C，或运行 `alphalattice --workspace "<workspace>" host stop`，并等待其完全停止。
 3. **安装 0.3.3.1。** 使用[安装页](install.md#in-a-terminal)中对应系统的命令。旧版程序会被替换，工作区与数据不受影响。
 4. **重新启动。** 在工作区所在的文件夹中运行：
 
     ```text
-    alphalattice --workspace <workspace> serve
+    alphalattice --workspace "<workspace>" serve
     ```
 
     0.2.10 及更高版本创建的工作区会记录其数据文件夹；更早的工作区需通过 `--data-root <data-folder>` 指定原数据文件夹。
@@ -35,7 +35,7 @@
 使用已记录的工作区路径启动 AlphaLattice：
 
 ```text
-alphalattice --workspace <workspace> serve --no-browser --detach
+alphalattice --workspace "<workspace>" serve --no-browser --detach
 ```
 
 如启动时提示需要由本人操作的终端，请在该终端中运行所给出的命令，并告知智能体继续。随后打开所显示的工作台链接，在原项目中照常提出每日更新的请求：
@@ -56,7 +56,7 @@ alphalattice --workspace <workspace> serve --no-browser --detach
 如需退回，可交由智能体完成；也可在仍安装 0.3.4 时自行运行：
 
 ```text
-alphalattice --workspace <workspace> backup restore --data-root-backup
+alphalattice --workspace "<workspace>" backup restore --data-root-backup
 ```
 
 此时不会改动任何内容。该命令会指明所用的备份、备份内容截至的时间，并给出一个需要你回答的问题。你同意后，附上 `--confirm`、`--person-said` 与 `--asked` 再次运行，该命令会停止 AlphaLattice，将当前数据文件夹移到旁边的新名称下，再把备份放回原位。随后安装旧版本，照常启动工作区。
@@ -75,7 +75,7 @@ alphalattice --workspace <workspace> backup restore --data-root-backup
 请先阅读拒绝原因，并按所给出的步骤处理。如问题仍然存在，可生成一份问题报告：
 
 ```text
-alphalattice --workspace <workspace> problem report --output "<workspace>/output/report.json"
+alphalattice --workspace "<workspace>" problem report --output "<workspace>/output/report.json"
 ```
 
 该命令仅写入本机文件。分享前请完整检查报告内容，然后[在 GitHub 提交 issue](https://github.com/xinglin-li/alphalattice/issues)，写明所用命令、预期结果与拒绝信息，并附上报告。智能体在发送任何内容之前均会征得同意。报告包含的内容见[问题报告说明（英文）](https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/operating.md#report-a-problem)。

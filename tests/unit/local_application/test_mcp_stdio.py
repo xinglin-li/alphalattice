@@ -419,5 +419,5 @@ def test_the_first_words_of_the_introduction_say_what_it_is_for() -> None:
     whole, line = mcp_stdio.INTRODUCTION, mcp_stdio.INTRODUCTION.splitlines()[0]
     assert len(whole) <= 2_050 and len(line) <= 250
     first = line[:190].partition(". ")[0]
-    for said in ("before a web search", "prices", "stock, fund or index", "filings", "strategy"):
+    for said in ("Prices", "US-listed stocks and funds", "filings", "strategy"):
         assert said in first

@@ -290,7 +290,7 @@ In the Claude Code and Codex desktop apps, the Workbench opens in the built-in b
 
 **Settings** holds the daily update, network access, the language and the appearance. Press Ctrl K to find any other page, task or study by name.
 
-Run `alphalattice --workspace <workspace> workbench link` for a fresh link. With no work pending, the background service stops after 15 idle minutes and restarts when needed. You can also [keep it running](docs/public-source/cli.md#background-host-residency).
+Run `alphalattice --workspace "<workspace>" workbench link` for a fresh link. With no work pending, the background service stops after 15 idle minutes and restarts when needed. You can also [keep it running](docs/public-source/cli.md#background-host-residency).
 
 ## Before you start
 
@@ -326,7 +326,7 @@ The background service has a 10 GB memory budget. See the [release notes](docs/p
 
 A tracker shows you what your agent did. AlphaLattice gives it the data, checks whether a result is skill or luck, and lets the market grade it.
 
-Try thirty versions and one will look good. A tracker records all thirty and will not tell you that the best one was chance. AlphaLattice counts every try, and the more there are, the higher the bar.
+Try thirty versions and one will look good. A tracker records all thirty and will not tell you that the best one was chance. AlphaLattice counts each version once, when its test first starts, along with those your agent says it compared in scripts. The more there are, the higher the bar. A version is the file, the saved table rows it reads and the list of stocks. A check on made-up days adds none, and a try nobody tells of is not known.
 
 If you are building an agent app of your own and want to see each step it takes, a tracker is the better tool for that.
 

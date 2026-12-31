@@ -8,6 +8,7 @@ import contextvars
 import ctypes
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -317,7 +318,9 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
     launcher = run_local_portfolio_web.LocalPortfolioWebSession
     monkeypatch.setattr(launcher, "from_workspace", lambda *a, **k: Session())
     monkeypatch.setattr(sys, "stdin", Input(lines))
-    args = ["--workspace", str(tmp_path), "serve", "--no-browser", "--stop-on-stdin"]
+    folder = tmp_path / "$a folder"  # what cmd and Bash would each read as something else
+    folder.mkdir()
+    args = ["--workspace", str(folder), "serve", "--no-browser", "--stop-on-stdin"]
     assert main(args, serve=run_local_portfolio_web.main) == 0
     assert calls == (["stopped", "start", "stop"] if during else ["start", "stop"])
     shown = capsys.readouterr().out.splitlines()
@@ -325,6 +328,9 @@ def test_attached_launcher_stops_on_explicit_stdin_or_eof(
         assert shown == []
     else:
         assert shown[0].endswith(Session.launch_url) and shown[1].startswith("Loopback only.")
+        assert (re.search("host stop` in (PowerShell|Git Bash)", shown[1]) is None) is (
+            os.name != "nt"
+        )
         assert [w for line in shown for w in line.split() if "://" in w] == [Session.launch_url]
         assert OPEN_THE_WORKBENCH not in shown  # a person's terminal: the link and the stop line
 

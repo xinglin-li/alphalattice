@@ -1158,7 +1158,7 @@ class EvidenceCroProjector:
         preparation: tuple[EvidenceCroStageWork, ...] = ()
         run_hash: str | None = None if sealed is None else sealed.run_hash
         nothing_filed: tuple[str, ...] = () if sealed is None else sealed.nothing_filed
-        unread = () if sealed is None else tuple(one.entity_id for one in sealed.unread)
+        unread = () if sealed is None else tuple(one.entity_id for one in sealed.unread_alone)
         latest = next(self.app._run_tasks(scope), None)
         stale: str | None = None
         if adapter is not None and latest is not None:
@@ -1166,7 +1166,7 @@ class EvidenceCroProjector:
             if run is not None and (sealed is None or run.run_hash == sealed.run_hash):
                 run_hash = run.run_hash
                 nothing_filed = run.nothing_filed
-                unread = tuple(one.entity_id for one in run.unread)
+                unread = tuple(one.entity_id for one in run.unread_alone)
                 # Packets prepared under a package an install has since replaced.
                 stale = adapter.stale_authority(latest)
                 states = {

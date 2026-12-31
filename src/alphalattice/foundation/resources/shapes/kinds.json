@@ -374,7 +374,7 @@
     "zh": "检验"
    },
    "does": {
-    "en": "Test a strategy or a factor on past data, and count every try",
+    "en": "Test a strategy or a factor on past data, and count the tries",
     "zh": "检验策略与因子的历史表现，记录尝试次数"
    },
    "commands": [
@@ -707,8 +707,8 @@
    "zh": "已查看过的样本外日期，不再视为未见过的数据。"
   },
   "every-try": {
-   "en": "Every version tried is counted, and the threshold rises with the count.",
-   "zh": "每个检验过的版本都计入尝试次数，显著性临界值随之提高。"
+   "en": "Every version tested here is counted, with those the agent says it compared in scripts, and the threshold rises with the count.",
+   "zh": "在此检验的每个版本，连同智能体申报的在脚本中比较过的版本，都计入次数，显著性临界值随之提高。"
   },
   "known-then": {
    "en": "No figure is used before the day it became public.",

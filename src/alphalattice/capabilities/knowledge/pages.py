@@ -81,7 +81,8 @@ def _width(text: str) -> int:
     return len(text) + len(_WIDE.findall(text))
 
 
-def _plain(text: str) -> str:
+def plain(text: str) -> str:
+    """The text as its reader sees it, without what Markdown writes for a renderer."""
     for mark, instead in _MARKS:
         text = mark.sub(instead, text)
     return text.strip()
@@ -96,7 +97,7 @@ def _blocks(lines: list[str]) -> Iterator[str]:
         marked = _FENCE.match(line)
         if marked and not fence:
             if held:
-                yield _plain("\n".join(held))
+                yield plain("\n".join(held))
             fence, held = marked[1], [line]
         elif fence:
             held.append(line)
@@ -106,7 +107,7 @@ def _blocks(lines: list[str]) -> Iterator[str]:
         elif line.strip():
             held.append(line)
         elif held:
-            yield _plain("\n".join(held))
+            yield plain("\n".join(held))
             held = []
 
 
@@ -125,7 +126,7 @@ def _headed(text: str) -> Iterator[tuple[int, str, str, str]]:
         if level:
             yield level, title, anchor, "\n\n".join(block for block in _blocks(held) if block)
         if heading is not None:
-            level, title, held = len(heading[1]), _plain(heading[2]).replace("`", ""), []
+            level, title, held = len(heading[1]), plain(heading[2]).replace("`", ""), []
             own = heading[3] or anchor_of(title)
             anchor = f"{own}_{used[own]}" if used[own] else own
             used[own] += 1

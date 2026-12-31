@@ -82,7 +82,8 @@ def export_days(
     shut_after = open_until(sessions_held(workspace)[1])
     if last > shut_after:
         raise DataError(
-            f"the last year judges a strategy once, so an export ends by {shut_after.isoformat()}",
+            "the last year is held back for a strategy's test, so an export ends by "
+            f"{shut_after.isoformat()}",
             code="strategy_days.year_kept_shut",
         )
     days = closed_sessions(first, last, known_us=now_us) if first <= last else ()

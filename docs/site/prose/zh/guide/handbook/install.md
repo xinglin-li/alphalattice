@@ -12,6 +12,8 @@
 
 Claude Code 与 Codex 的插件通过 [uv](https://docs.astral.sh/uv/getting-started/installation/)（免费的安装工具）启动 AlphaLattice。尚未安装时，请先安装 uv，再重新打开应用。使用终端命令安装时，uv 会一并安装。
 
+缺少 uv 时，Claude Code 会在你的下一条消息下方提示。如果 Codex 显示 `alphalattice: failed (0 tools)`，请在终端运行 `uv --version`，如果未安装 uv，请先安装，再重新打开 Codex。
+
 ## Claude Code {#claude-code}
 
 需要 Claude Code 2.1.275 或更高版本。依次发送以下三条消息：

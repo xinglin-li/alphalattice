@@ -41,7 +41,7 @@ def plan_sec_filing_selection(
     accession_scope: frozenset[str] | None = None,
     read_earlier: frozenset[str] = frozenset(),
     former_ciks: tuple[str, ...] = (),
-    unread: tuple[SecUnreadFiling, ...] = (),
+    unread: tuple[SecUnreadFiling, ...] | None = None,
 ) -> SecFilingSelectionDraft:
     """Plan one issuer's selection from its cutoff-valid material inventory.
 

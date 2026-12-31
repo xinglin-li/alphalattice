@@ -31,6 +31,7 @@ from alphalattice.control.product_host.composition.company_reports import (
     Company,
     bring_reports,
     numbers,
+    registry_held,
     registry_of,
 )
 from alphalattice.control.product_host.composition.plain_refusals import refused
@@ -101,7 +102,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.questions import NETWORK_QUESTION, PRICES_QUESTION
 from alphalattice.kernel.telemetry import resolved_input
-from alphalattice.markets import Market, asked_market, market
+from alphalattice.markets import MARKETS, Market, asked_market, market
 from alphalattice.protocols.plugin_contract.readers import (
     MarketQuote,
     NotHeld,
@@ -484,9 +485,15 @@ _INDEX_ALIASES: Final = {
     ),
     **dict.fromkeys(
         ("hangseng", "hangsengindex", "hsi", "^hsi", "恒生指数", "恆生指數"),
-        ("Hang Seng", market("XHKG").reference),
+        (
+            "Hang Seng",
+            next(
+                (venue.reference for venue in MARKETS.values() if venue.name["en"] == "Hong Kong"),
+                None,
+            ),
+        ),
     ),
-    **dict.fromkeys(("csi300", "沪深300", "滬深300", "000300.ss"), ("CSI 300", None)),
+    **dict.fromkeys(("csi300", "沪深300", "滬深300", "000300", "000300.ss"), ("CSI 300", None)),
 }
 """Index names; SPY and the Hong Kong fund are the markets' references, and the Nasdaq-100
 fund is the QQQ named by the market data filing record."""
@@ -530,10 +537,10 @@ def market_name(asked: str, listed: Collection[str]) -> MarketName:
     """Read an index alias or bare exchange symbol without asking a provider to choose it."""
     name = asked.strip()
     plain = name.casefold()
-    exact = plain.startswith("index:") or plain.endswith((" index level", "点位", "點位"))
-    index_name = plain.removeprefix("index:").strip() if exact else plain
-    for ending in (" index level", "点位", "點位"):
-        index_name = index_name.removesuffix(ending).strip()
+    endings = (" index level", " level", "点位", "點位")
+    ending = next((one for one in endings if plain.endswith(one)), "")
+    exact = plain.startswith("index:") or bool(ending)
+    index_name = plain.removeprefix("index:").removesuffix(ending).strip()
     key = re.sub(r"[\s-]", "", index_name)
     if re.fullmatch(r"[0-9]{6}\.sh", key):
         key = f"{key[:-3]}.ss"
@@ -575,6 +582,21 @@ def market_names(asked: Sequence[str], workspace: Path) -> dict[str, MarketName]
         if repository is not None:
             listed = _members(repository)
     return {name: market_name(name, listed) for name in asked}
+
+
+def shared_fund_words(spellings: Mapping[str, MarketName]) -> list[str]:
+    """Name each set of requested names that uses the same fund for its prices."""
+    by_fund: dict[str, list[str]] = {}
+    for asked, spelling in spellings.items():
+        if spelling.symbol is not None:
+            by_fund.setdefault(spelling.symbol, []).append(asked)
+    return [
+        str(
+            worded("analysis.shared_tracking_fund", slots={"names": ", ".join(names), "fund": fund})
+        )
+        for fund, names in by_fund.items()
+        if len(names) > 1 and any(spellings[name].index is not None for name in names)
+    ]
 
 
 def _symbol(asked: str) -> str:
@@ -728,7 +750,7 @@ class _Asked:
         self.through = latest_settled_us_session(self.now)
         self.market = market_store(MarketDataRepository(self.workspace))
         self.listed = set() if self.market is None else {*_members(self.market)}
-        self._names: dict[str, str] | None = None
+        self._names: tuple[str | None, dict[str, str]] | None = None
         stands, names = self.listed | {INDEX}, tuple(dict.fromkeys(asked))
         self.spellings = {name: market_name(name, stands) for name in names}
         symbols = sorted(
@@ -776,16 +798,18 @@ class _Asked:
 
     @property
     def registry(self) -> SecIssuerRegistrySnapshot | None:
-        """The SEC's file of companies as the workspace's reviews hold it."""
+        """The SEC's file of companies as it stands here (`registry_held`)."""
         review = self.operations.review
-        return None if review is None else review.registry
+        return registry_held(self.workspace, None if review is None else review.registry)
 
     def names(self) -> dict[str, str]:
         """Each company's name by its symbol, as the SEC's file and the lists call it, read only
-        where a name asked is no list's symbol."""
-        if self._names is None:
-            self._names = _called(self.workspace, self.registry)
-        return self._names
+        where a name asked is no list's symbol, and again once that file has come."""
+        registry = self.registry
+        held = None if registry is None else registry.registry_hash
+        if self._names is None or self._names[0] != held:
+            self._names = held, _called(self.workspace, registry)
+        return self._names[1]
 
     def access(self) -> NetworkAccess:
         """What decides now whether this question may use the network. It names its companies, so
@@ -1013,8 +1037,10 @@ def fetch_prices(
         for one, each in here.days.items()
         if one != INDEX
     ]
-    # What the SEC knows of a company is read whether its prices pass our check or not.
-    nobody = {one.symbol for one in here.found.values() if not one.known}
+    # What the SEC knows of a company is read whether its prices pass our check or not. A symbol
+    # that neither the source nor the SEC's file knows has none; with no file here, it is read.
+    looked = here.registry is not None
+    nobody = {one.symbol for one in here.found.values() if looked and not one.known}
     shares += [
         Company(one, asked_listing(each.listing_id), each.first)
         for one, each in held.items()
@@ -1037,6 +1063,7 @@ def fetch_prices(
             clock=operations.goals.clock,
             permitted=lambda: files_of_a_question(here.workspace, here.access()),
         )
+        names = here.names()
         read = {symbol for symbol, told in reports.items() if "why" not in told}
         no_price = [one.symbol for one in shares if one.since is None and one.symbol in read]
         here.apart.enter(no_price, names)
@@ -1264,9 +1291,14 @@ def _bring(
             return Brought(
                 symbol, listed, True, first, symbol in came, last=own.last, currency=own.currency
             )
-        if first is None and code in {NO_PRICES, NO_SUCH_COMPANY} and not one.known:
-            return Brought(None, lack=lacking(name, unknown(name)))
         lack = lacks(name, code, first, step, check)
+        nameless = not one.known and symbol not in here.names()
+        if first is None and code in {NO_PRICES, NO_SUCH_COMPANY} and nameless:
+            nobody = lacking(name, unknown(name))
+            if here.registry is not None or symbol in here.markets:
+                return Brought(None, lack=nobody)
+            # With no file of the SEC's here, only that it has no price is known of it.
+            lack = replace(lack, nearest=nobody.nearest)
         secondary_allowed = bool(again.get(symbol, {}).get("may_ask_secondary_prices"))
         return Brought(
             symbol,

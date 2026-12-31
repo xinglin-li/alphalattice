@@ -546,6 +546,23 @@ def test_a_question_of_the_index_alone_says_that_it_did_not_come(bare: Any) -> N
         assert (refused["status"], refused["asked"]) == ("REFUSED", "SPY")
         assert refused["failure_code"] == "asked_names.not_in_time"
 
+    for name in ("000300", "000300.SS"):
+        refused = _ask(bare, "look", name)
+        assert refused["failure_code"] == "analysis.index_fund_not_held", refused
+        assert refused["index"] == "CSI 300"
+    for name in ("S&P 500 level", "index:S&P 500"):
+        refused = _ask(bare, "look", name)
+        assert refused["failure_code"] == "analysis.index_level_not_held", refused
+        assert refused["index"] == "S&P 500" and refused["fund"] == "SPY"
+
+    refused = _ask(bare, "look", "index:Hang Seng")
+    assert refused["failure_code"] == "analysis.index_level_not_held", refused
+    assert refused["fund"] == "2800.HK"
+
+    shared = _gap(bare, "SPY", "S&P 500")
+    assert shared["failure_code"] == "analysis.gap_same_name", shared
+    assert "SPY" in shared["detail"] and "S&P 500" in shared["detail"]
+
 
 def _gap(host: Any, *pair: str) -> dict[str, Any]:
     """How the gap between two shares behaves, as a person asks it."""

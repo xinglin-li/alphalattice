@@ -83,7 +83,12 @@ from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application import cli, cli_contract, cli_profile, request_offers
 from alphalattice.interface.local_application.answers import answer_problem
-from alphalattice.interface.local_application.cli_contract import worded
+from alphalattice.interface.local_application.cli_contract import (
+    ANSWER_LANGUAGE,
+    refusal_words,
+    worded,
+    worded_refusal,
+)
 from alphalattice.interface.local_application.client import LocalResearchClient
 from alphalattice.investment.portfolio_strategy_lab.application import model_trial, strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.application.dated_trial import DatedInputs
@@ -568,6 +573,40 @@ class TestOnOneHost:
         answers_here(monkeypatch, equal)
 
         unsaid = judge(live, "equal")
+        missing_chance = judge(
+            live,
+            "equal",
+            strategy_idea=ENTRY["strategy_idea"],
+            strategy_label=ENTRY["strategy_label"],
+        )
+        assert missing_chance["failure_code"] == "strategy_judge.entry_needed"
+        assert missing_chance["fields"] == [["strategy_chance"]]
+        assert missing_chance["detail"] == str(worded("strategy_judge.missing_strategy_chance"))
+        assert "next_action" not in missing_chance and "next_requests" not in missing_chance
+        assert (
+            refusal_words("strategy_judge.entry_needed")["detail"]
+            == "The judgment is missing fields."
+        )
+        assert unsaid["fields"] == [["strategy_idea"], ["strategy_label"], ["strategy_chance"]]
+        assert (
+            "300" in unsaid["detail"] and "60" in unsaid["detail"] and "0 to 1" in unsaid["detail"]
+        )
+
+        from alphalattice.control.product_host.composition.strategy_judge_task import (
+            missing_judgment_entry,
+        )
+
+        language = ANSWER_LANGUAGE.set("zh")
+        try:
+            assert refusal_words("strategy_judge.entry_needed")["detail"] == "此检验缺少必填字段。"
+            whole = worded_refusal(missing_judgment_entry((None, None, None)))
+            part = worded_refusal(missing_judgment_entry(("one idea", "one label", None)))
+        finally:
+            ANSWER_LANGUAGE.reset(language)
+        assert "缺少想法" in whole["detail"] and "缺少标签" in whole["detail"]
+        assert part["detail"] == "缺少概率\uff0c取值范围为 0 至 1。"
+        assert part["fields"] == [["strategy_chance"]] and "next_action" not in part
+
         status = finished(live, judge(live, "equal", **ENTRY))
         again, bare = judge(live, "equal", **ENTRY), judge(live, "equal")
 
@@ -615,6 +654,41 @@ class TestOnOneHost:
         assert judge(live, "equal")["since_written"] == since
         assert _json(live, f"/api/workbench/try?trial={card['trial']}")["since_written"] == since
         assert not (live.session.workspace / "strategies/.judging" / card["trial"]).exists()
+
+    @pytest.mark.proves("composition.a_verdict_is_not_given_back_for_another_first_day")
+    def test_a_verdict_is_not_given_back_once_earlier_years_are_in(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Asked by its name alone it says from when the file was judged and from when it would be
+        now, with the read of the verdict it has; with its idea it is judged from there, as one
+        more try. Each verdict is still read by its own id."""
+        written(live, "earlier-years", EQUAL + "\n# judged before the earlier years came in\n")
+        answers_here(monkeypatch, equal)
+        whole = strategy_trial.judged_span
+
+        def from_a_later_day(*args: Any, **more: Any) -> Any:
+            span = whole(*args, **more)
+            days = closed_sessions(span.first, span.last, known_us=more["now_us"])
+            return replace(span, first=days[30])
+
+        with monkeypatch.context() as before:
+            before.setattr(strategy_trial, "judged_span", from_a_later_day)
+            old = finished(live, judge(live, "earlier-years", **ENTRY))["scorecard"]
+            assert judge(live, "earlier-years") == old
+
+        bare = judge(live, "earlier-years")
+        assert bare["failure_code"] == "strategy_judge.entry_needed"
+        assert old["span"]["first"] in bare["detail"]
+        shown = bare["next_requests"]["earlier_verdict"]
+        assert shown == {"operation": "RECORD_SHOW", "record_id": old["trial"]}
+
+        new = finished(live, judge(live, "earlier-years", **ENTRY))["scorecard"]
+        assert new["trial"] != old["trial"]
+        assert new["span"]["first"] < old["span"]["first"]
+        assert new["span"]["first"] in bare["detail"]
+        assert new["files_tried"]["now"] == old["files_tried"]["when_judged"] + 1
+        assert judge(live, "earlier-years") == new
+        assert asking(live, None).request(shown)["id"] == old["trial"]
 
     @pytest.mark.proves("composition.positions_by_day_are_a_strategy_by_two_commands")
     def test_positions_handed_over_by_day_are_the_strategy_that_would_hold_them(
@@ -1926,16 +2000,27 @@ class TestOnOneHost:
 
     @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
     @pytest.mark.parametrize(
-        "code", [NO_ROOM, UNHELD, ENDED], ids=["no-memory-free", "memory-not-held", "ended-twice"]
+        ("code", "detail"),
+        [
+            pytest.param(NO_ROOM, "no file at {}", id="no-memory-free"),
+            pytest.param(UNHELD, "no file at {}", id="memory-not-held"),
+            pytest.param(ENDED, "it ended at its start, and again there", id="ended-twice"),
+        ],
     )
     def test_a_computer_that_cannot_run_the_file_leaves_its_try_open(
-        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch, code: str
+        self,
+        live: LocalPortfolioWebSession,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        code: str,
+        detail: str,
     ) -> None:
         """Refused before the file is given to its process: the Task says why and there is no
-        scorecard. The same command judges it once the computer can."""
+        scorecard. The same command judges it once the computer can. Only where a process ended
+        is told beside the code: any other refusal's text may be the file's own, with a path."""
 
         def unfit(*_: object) -> Child:
-            raise StrategyRefused(code, "not here")
+            raise StrategyRefused(code, detail.format(tmp_path / "their-own.csv"))
 
         name = code.rpartition("_")[2]
         written(live, name, EQUAL + f"    # {name}\n")
@@ -1947,7 +2032,9 @@ class TestOnOneHost:
 
         assert (refused["lifecycle"], "scorecard" in refused) == ("BLOCKED", False)
         assert refused["failure_code"] == code
-        assert refused["failure_cause"]["detail"] == "not here"
+        told = refused.get("failure_cause") or {}
+        assert told.get("detail") == (detail if code == ENDED else None)
+        assert code == ENDED or "their-own" not in json.dumps([refused, again])
         assert again["trial"] == first["trial"]
         assert "failed" not in finished(live, again)["scorecard"]
 
@@ -2103,12 +2190,13 @@ def learned(workspace: Path, inside: date) -> None:
 
 
 @pytest.mark.proves("composition.a_stopped_judgement_goes_on_under_its_own_try")
+@pytest.mark.parametrize("words", [{}, ENTRY], ids=["alone", "with-its-idea"])
 def test_a_cancelled_judgement_goes_on_where_it_stood(
-    own: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    own: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch, words: dict[str, Any]
 ) -> None:
-    """A cancelled judgement leaves its try open. Though the workspace has since learned another
-    session and a corrected price, the bare command goes on from the kept answers, at the moment
-    they began, to the scorecard of a file that answers the same and was left alone."""
+    """A cancelled judgement leaves its try open. Though another session and a corrected price are
+    in since, and earlier years that cannot be judged, the command, alone or with its idea, goes on
+    from the kept answers at the moment they began, to the scorecard of the file left alone."""
     read, moments = strategy_trial.strategy_days, set[int]()
 
     def reads(*args: Any, now_us: int, **known: Any) -> Any:
@@ -2130,7 +2218,13 @@ def test_a_cancelled_judgement_goes_on_where_it_stood(
     learned(own.session.workspace, date.fromisoformat(alone["span"]["last"]))
     asked.clear()
     moments.clear()
-    again = judge(own, "stopped")
+
+    def refuses(*_: Any, **__: Any) -> Any:
+        raise DataError("a factor lacks the earlier years", code="strategy_judge.list_not_prepared")
+
+    with monkeypatch.context() as since:
+        since.setattr(strategy_trial, "judged_span", refuses)
+        again = judge(own, "stopped", **words)
     status = finished(own, again)
     whole = document(own, first["trial"])
 

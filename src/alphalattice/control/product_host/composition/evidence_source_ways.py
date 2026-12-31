@@ -15,6 +15,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
+from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
     command_prefix,
@@ -350,7 +351,36 @@ def offered_installs(
 
 
 QUIET_INSTALL: Final = "evidence_review.materialization_has_no_admitted_documents"
-"""An install stopped because each issuer it named filed nothing to read in the window."""
+"""An install stopped because the index of each issuer it named answered, and none of them names a
+report to read in the window."""
+
+ISSUERS_SHORT: Final = (
+    QUIET_INSTALL,
+    "evidence_review.materialization_issuer_coverage_incomplete",
+)
+"""The stops of an install by what its issuers hold."""
+
+
+def found_quiet(code: str | None) -> bool:
+    """Whether a stopped install's code says so: one that an earlier version stopped with this code
+    may name indexes that failed, of which nothing is known."""
+    reason, _, counts = str(code or "").partition(":")
+    return reason == QUIET_INSTALL and (not counts or counts.endswith(" 0 failed"))
+
+
+INSTALL_OUTPUTS: Final = Path("runtime") / "evidence-install"
+"""Where an install keeps what each of its stages came to, by its Task."""
+
+
+def install_stop(workspace: Path, task_id: UUID) -> dict[str, Any]:
+    """The stop of an install by what its issuers hold, as it kept it: its code with the counts,
+    which a Task's own code may have no room for, and what each issuer came to; empty for one that
+    kept none."""
+    try:
+        kept = json.loads((workspace / INSTALL_OUTPUTS / f"{task_id}.json").read_bytes())
+    except FileNotFoundError:
+        return {}
+    return cast(dict[str, Any], kept.get("stopped", {}))
 
 
 SOURCE_MISSING: Final = "REFUSED_NO_ADMITTED_EVIDENCE_AUTHORITY"
@@ -554,7 +584,6 @@ def source_ways(
         "install": str(authority["install"]).replace("--entities <TICKER> ...", named),
         "choose": [value for value in authority["choose"] if value["arg"] != "--entities"],
         "before": authority["before"],
-        "covers": "Every issuer of this book, in place of the installed package; an issuer that "
-        "filed nothing in the window holds no document in a package.",
+        "covers": worded("evidence_review.package_covers"),
     }
     return ways

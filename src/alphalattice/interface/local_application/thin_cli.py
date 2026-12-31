@@ -400,12 +400,17 @@ def _process_stamp() -> _ProcessBuildProof:
 
 
 def _workspace_location(workspace: Path) -> bytes:
-    return os.fsencode(os.path.normcase(str(workspace.resolve())))
+    return os.fsencode(os.path.normcase(workspace))
+
+
+def issued_workspace_key(workspace: Path) -> str:
+    """Bind a request to the workspace spelling in its issued connection record."""
+    return tagged_blake3(identity_blake3(_workspace_location(workspace)))
 
 
 def workspace_connection_key(workspace: Path) -> str:
-    """Bind the request to the canonical workspace location."""
-    return tagged_blake3(identity_blake3(_workspace_location(workspace)))
+    """Bind new records and workspace identities to the canonical location."""
+    return issued_workspace_key(resolved_path(workspace))
 
 
 def connection_path(workspace: Path) -> Path:
@@ -475,7 +480,30 @@ def host_end(
     """The recorded end and, from that same read when a memory budget ended the tree, its kind,
     budget, peak and holders: each member's commit and resident bytes, or why none were read.
     An in-flight client must match its addressed Host instance."""
+    ended, tree, _path = host_end_receipt(workspace, instance=instance)
+    return ended, tree
+
+
+def host_end_receipt(
+    workspace: Path, *, instance: str | None = None
+) -> tuple[
+    Literal["spawn.host_aborted", "spawn.tree_memory_limit"] | None, dict[str, object], Path | None
+]:
+    """Read the canonical or older receipt with its actual confined path."""
     path = ended_path(workspace)
+    ended, tree, used = _read_end_receipt(path, instance)
+    if ended is not None:
+        return ended, tree, used
+    if (old := _prefixed_endpoint_path(data_root(), workspace)) is not None:
+        return _read_end_receipt(old.with_suffix(".ended"), instance)
+    return None, {}, None
+
+
+def _read_end_receipt(
+    path: Path, instance: str | None
+) -> tuple[
+    Literal["spawn.host_aborted", "spawn.tree_memory_limit"] | None, dict[str, object], Path | None
+]:
     record = _memory_end(path)
     if (
         isinstance(record, dict)
@@ -489,7 +517,7 @@ def host_end(
         }
         if "members" not in record and "members_absent" not in record:
             ended["ended_members_absent"] = "not recorded by its Host"
-        return TREE_MEMORY_LIMIT, ended
+        return TREE_MEMORY_LIMIT, ended, path
     try:
         abort = path.with_suffix(".abort")
         if _existing_end_receipt(abort):
@@ -497,15 +525,15 @@ def host_end(
                 line = trace.readline(160).rstrip(b"\r\n")
                 if line.startswith(ABORT_INSTANCE_PREFIX):
                     if instance is not None and line != ABORT_INSTANCE_PREFIX + instance.encode():
-                        return None, {}
+                        return None, {}, None
                     line = trace.readline(48).rstrip(b"\r\n")
                 elif instance is not None:
-                    return None, {}
+                    return None, {}, None
                 if line == b"Fatal Python error: Aborted":
-                    return HOST_ABORTED, {}
+                    return HOST_ABORTED, {}, abort
     except OSError:
         pass
-    return None, {}
+    return None, {}, None
 
 
 def delivery_loss(
@@ -530,7 +558,27 @@ def endpoint_path(root: Path, workspace: Path) -> Path:
 
 def legacy_endpoint_path(root: Path, workspace: Path) -> Path:
     """The record a 0.2.9 Host writes and the request key it accepts as the filename stem."""
-    return _endpoint_path(root, legacy_host_endpoint_sha256(_workspace_location(workspace)))
+    return _endpoint_path(
+        root, legacy_host_endpoint_sha256(_workspace_location(workspace.resolve()))
+    )
+
+
+def _prefixed_endpoint_path(root: Path, workspace: Path) -> Path | None:
+    """Find a still-serving endpoint issued under a Windows extended drive or UNC spelling."""
+    if os.name != "nt":
+        return None
+    ordinary = resolved_path(workspace)
+    name = os.fspath(ordinary)
+    prefix = os.sep * 2 + "?" + os.sep
+    if ordinary.drive.endswith(":"):
+        spelled = prefix + name
+    elif ordinary.drive.startswith(os.sep * 2) and not name.startswith(
+        (prefix, os.sep * 2 + "." + os.sep)
+    ):
+        spelled = prefix + "UNC" + os.sep + name[2:]
+    else:
+        return None
+    return _endpoint_path(root, blake3_filename(issued_workspace_key(Path(spelled))))
 
 
 def host_endpoint_paths(root: Path, workspace: Path) -> tuple[Path, Path, Path]:
@@ -1109,7 +1157,9 @@ def _root_contact(
                 continue
             record = read_host_endpoint(path)
             if record is None or (
-                record["instance"] == departing and Path(record["workspace"]).resolve() == workspace
+                record["instance"] == departing
+                and workspace is not None
+                and resolved_path(record["workspace"]) == path_spelling(workspace)
             ):
                 continue
             remaining = deadline - monotonic()
@@ -1119,8 +1169,8 @@ def _root_contact(
                 found.append((path, record, exchange))
         if len(found) == 1:
             path, record, exchange = found[0]
-            owner = Path(record["workspace"]).resolve()
-            foreign = workspace is not None and owner != workspace
+            owner = Path(record["workspace"])
+            foreign = workspace is not None and resolved_path(owner) != path_spelling(workspace)
             current = _current_build(record)
             legacy_key = (
                 path.stem if not current and path == legacy_endpoint_path(root, owner) else None
@@ -1182,7 +1232,7 @@ def _headers(record: Mapping[str, str], *, workspace_key: str | None = None) -> 
     return {
         "Content-Type": "application/json",
         CLIENT_HEADER: record["token"],
-        WORKSPACE_HEADER: workspace_key or workspace_connection_key(Path(record["workspace"])),
+        WORKSPACE_HEADER: workspace_key or issued_workspace_key(Path(record["workspace"])),
         INSTANCE_HEADER: record["instance"],
     }
 
@@ -1364,7 +1414,7 @@ def confirm_host_activity(contact: HostContact, provenance: Mapping[str, str]) -
 
 def _contact_record(path: Path, workspace: Path) -> dict[str, str] | None:
     record = read_host_endpoint(path)
-    if record is not None and Path(record["workspace"]).resolve() != workspace:
+    if record is not None and resolved_path(record["workspace"]) != path_spelling(workspace):
         raise ValueError("local_client.workspace_mismatch")
     return record
 
@@ -1376,7 +1426,10 @@ def _current_build(record: Mapping[str, str]) -> bool:
 
 
 def _observe_named(path: Path, workspace: Path, timeout: float) -> HostContact:
-    record = _contact_record(path, workspace)
+    return _observe_record(_contact_record(path, workspace), timeout)
+
+
+def _observe_record(record: dict[str, str] | None, timeout: float) -> HostContact:
     if record is None:
         return HostContact("ABSENT")
     exchange = _connect(record, timeout)
@@ -1427,13 +1480,20 @@ def connect_current_host(
         if workspace is None or mode == "held":
             return _root_contact(root, workspace, timeout)
         path = endpoint_path(root, workspace)
+        selected = path
+        record = _contact_record(path, workspace)
+        if record is None and (prefixed := _prefixed_endpoint_path(root, workspace)) not in {
+            None,
+            path,
+        }:
+            assert prefixed is not None
+            selected, record = prefixed, _contact_record(prefixed, workspace)
         if mode == "describe":
-            record = _contact_record(path, workspace)
             if record is None or (current_only and not _current_build(record)):
                 return HostContact("ABSENT")
             return HostContact("SERVING", record)
 
-        named = _observe_named(path, workspace, timeout)
+        named = _observe_record(record, timeout)
         found = named.serving
         if mode in {"discover", "late"}:
             if found is None:
@@ -1465,7 +1525,7 @@ def connect_current_host(
                 exchange.close()
                 raise
             if may_retire:
-                return _after_retirement(root, path, workspace, timeout, mode, path, found)
+                return _after_retirement(root, path, workspace, timeout, mode, selected, found)
             if mode in {"retire", "start"} and not may_start:
                 exchange.close()
                 return HostContact("REFUSED", failure_code=HOST_RESIDENT_INVALID)
@@ -1541,7 +1601,7 @@ def _after_retirement(
     previous: tuple[dict[str, str], http.client.HTTPConnection],
 ) -> HostContact:
     record, exchange = previous
-    workspace_key = old_path.stem if old_path != path else None
+    workspace_key = old_path.stem if old_path == legacy_endpoint_path(root, workspace) else None
     contact_deadline = monotonic() + timeout
     try:
         deadline = _retire(record, exchange, timeout, workspace_key=workspace_key)
@@ -1682,7 +1742,7 @@ def send(
     if len(body) > MAXIMUM_REQUEST_BODY_BYTES:
         exchange.close()
         return None
-    headers = {**_headers(record), WORKSPACE_HEADER: workspace_connection_key(workspace)}
+    headers = _headers(record)
     try:
         try:
             exchange.request("POST", OPERATIONS_PATH, body=body, headers=headers)

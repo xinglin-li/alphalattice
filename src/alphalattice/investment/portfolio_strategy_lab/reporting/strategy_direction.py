@@ -12,7 +12,7 @@ import numpy as np
 from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     TRADING_SESSIONS_PER_YEAR,
 )
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Lead, Word
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Adds, Lead, Word
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.history_file_research import ResearchTry
@@ -65,7 +65,7 @@ class Cause(NamedTuple):
 
 
 def direction(
-    scorecard: Mapping[str, Any], found: Lead, then: Word, needed: float | None, adds: Lead | None
+    scorecard: Mapping[str, Any], found: Lead, then: Word, needed: float | None, adds: Adds | None
 ) -> dict[str, Any]:
     """How far a judged file is from passing, its causes that weigh most and every kind of change
     known to answer one of them.
@@ -145,7 +145,7 @@ def _taken(scorecard: Mapping[str, Any], lead: float) -> list[Cause]:
     return [one for one in found if one.points < 0 and -one.points >= _TAKEN * abs(lead)]
 
 
-def _rests(scorecard: Mapping[str, Any], found: Lead, then: Word, adds: Lead | None) -> list[Cause]:
+def _rests(scorecard: Mapping[str, Any], found: Lead, then: Word, adds: Adds | None) -> list[Cause]:
     """What a lead above zero would be gone without."""
     lead, daily, causes = found.yearly, scorecard["daily"], list[Cause]()
     if not daily["sessions"]:

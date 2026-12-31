@@ -81,7 +81,8 @@ def start_records(
     Each family has its own subject. Its newest row points at the beginning of the last
     atomically written set of facts, so even the SQL range read excludes superseded bodies.
     Only the machine's unfinished plan can name workspaces beyond the one being opened.
-    A folder's exact plan subject points to its unfinished start row or records completion.
+    A folder's exact plan subject points to its accepted or started run until completion.
+    Read the latest progress beside the anchor so a named end survives a restart.
     Older versions used one fixed subject per workspace and deferred family, also exact
     lookups. Keep fact heads as the outer join loop so the log uses their row IDs.
     """
@@ -89,13 +90,20 @@ def start_records(
     legacy = f"{TARGET}/{legacy_id}"
     rows = log.read(
         """
-        WITH machine AS (
+        WITH machine_started AS (
             SELECT seq, attrs FROM event
             WHERE type=?1 AND subject_id=?3
                 AND json_extract(attrs,'$.kind') IN ('started','completed')
             ORDER BY seq DESC LIMIT 1
+        ), machine AS (
+            SELECT * FROM machine_started
+            UNION ALL
+            SELECT seq, attrs FROM event WHERE NOT EXISTS (SELECT 1 FROM machine_started)
+                AND seq=(SELECT seq FROM event WHERE type=?1 AND subject_id=?3
+                    AND json_extract(attrs,'$.kind')='accepted' ORDER BY seq DESC LIMIT 1)
         ), own AS (
-            SELECT json_extract(attrs,'$.started_seq') AS started_seq FROM event
+            SELECT coalesce(json_extract(attrs,'$.started_seq'),
+                json_extract(attrs,'$.accepted_seq')) AS progress_seq FROM event
             WHERE type=?1 AND subject_id=?4 ORDER BY event.seq DESC LIMIT 1
         ), legacy_subjects AS (
             SELECT ?5 AS subject_id
@@ -124,11 +132,18 @@ def start_records(
                 WHERE type=?2 AND subject_id=json_array(?3,folders.path,names.value)
                 ORDER BY seq DESC LIMIT 1) AS seq
             FROM folders, json_each(?8) names
+        ), anchors AS MATERIALIZED (
+            SELECT seq, subject_id, attrs FROM event WHERE seq IN (
+                SELECT seq FROM machine
+                UNION ALL SELECT progress_seq FROM own
+                UNION ALL SELECT seq FROM legacy
+            )
         )
         SELECT type,subject_id,attrs,seq FROM event WHERE seq IN (
-            SELECT seq FROM machine
-            UNION ALL SELECT started_seq FROM own
-            UNION ALL SELECT seq FROM legacy
+            SELECT seq FROM anchors
+            UNION SELECT (SELECT seq FROM event WHERE type=?1 AND subject_id=anchor.subject_id
+                ORDER BY seq DESC LIMIT 1)
+                FROM anchors anchor WHERE json_extract(anchor.attrs,'$.kind')<>'completed'
         )
         UNION ALL
         SELECT part.type,part.subject_id,part.attrs,part.seq FROM fact_heads
@@ -251,6 +266,7 @@ class UpgradeRunner:
         | None = None,
         switch: Switch | None = None,
         acknowledged: str | None = None,
+        acknowledged_plan: Mapping[str, Any] | None = None,
     ) -> None:
         """Read this upgrade's indexed progress once; the caller retains the writer's lifetime.
 
@@ -269,7 +285,10 @@ class UpgradeRunner:
         self._switch = switch
         self._switched = self._taken = False
         self._acknowledged, self._accepted = acknowledged, None
+        self._acknowledged_plan = acknowledged_plan
+        self.accepted_plan: dict[str, Any] | None = None
         self._ended: str | None = None
+        self._ended_code: str | None = None
         self._ids: dict[tuple[str, str], str] = {}
         self._done: set[str] = set()
         self._verified_inputs: dict[str, dict[str, InputStamp]] = {}
@@ -287,8 +306,10 @@ class UpgradeRunner:
             ]
         for event in records:
             self._ended = event["reason"] if event["kind"] == "ended" else None
+            self._ended_code = event.get("failure_code") if event["kind"] == "ended" else None
             if event["kind"] == "accepted":
                 self._accepted = event["plan"]
+                self.accepted_plan = event.get("offer")
             elif event["kind"] == "started":
                 self._plan = event["families"]
                 self._backups = event.get("backups")
@@ -317,7 +338,8 @@ class UpgradeRunner:
         except UpgradeEnded as error:
             if self._plan is not None or self._accepted is not None:
                 self._ended = error.failure.message
-                self._record("ended", reason=self._ended)
+                self._ended_code = error.failure.code
+                self._record("ended", reason=self._ended, failure_code=self._ended_code)
             raise
 
     def _run(self, began: float | None) -> bool:
@@ -338,14 +360,17 @@ class UpgradeRunner:
             )
         if self._acknowledged is not None and (self._accepted is None or self._ended is not None):
             self._register()
-            self._record("accepted", plan=self._acknowledged)
-            self._accepted, self._ended = self._acknowledged, None
+            offer = {"offer": dict(self._acknowledged_plan)} if self._acknowledged_plan else {}
+            self._record("accepted", plan=self._acknowledged, **offer)
+            self._accepted, self._ended, self._ended_code = self._acknowledged, None, None
         verified: dict[str, Any] | None
         try:
             self.log.flush()
             verified = self.backup_check(self.root, self.workspaces, self._backups)
         except UpgradeEnded:
             raise
+        except DataError as error:
+            raise UpgradeEnded(error.failure.message, code=error.failure.code) from error
         except Exception:
             verified = None
         if (
@@ -436,6 +461,11 @@ class UpgradeRunner:
     def ended(self) -> str | None:
         """Why this run ended by name, until it is run again; None while it goes on."""
         return self._ended
+
+    @property
+    def ended_code(self) -> str | None:
+        """The failure code retained by a named end, where the release recorded one."""
+        return self._ended_code
 
     @property
     def accepted(self) -> str | None:
@@ -530,11 +560,12 @@ class UpgradeRunner:
             self._record(kind, **attrs)
 
     def _record(self, kind: str, **attrs: object) -> None:
-        # A start and its folder's pointer commit together. Completion clears the pointer
-        # in the same transaction, including any final input decisions that commit with it.
+        # The acceptance before backups, start and completion share their folder's pointer.
+        points_to_acceptance = kind == "accepted" and self._plan is None
         scope = (
             self.subject.rpartition("/")[0]
-            if kind in {"started", "completed"} and self.subject.startswith(_WORKSPACE_PLANS)
+            if (points_to_acceptance or kind in {"started", "completed"})
+            and self.subject.startswith(_WORKSPACE_PLANS)
             else None
         )
         with self.log.unit() if scope is not None else nullcontext():
@@ -549,7 +580,11 @@ class UpgradeRunner:
                 self.log.record(
                     PROGRESS,
                     ("upgrade", scope),
-                    {"kind": "plan_state", "started_seq": seq if kind == "started" else None},
+                    {
+                        "kind": "plan_state",
+                        "started_seq": seq if kind == "started" else None,
+                        **({"accepted_seq": seq} if points_to_acceptance else {}),
+                    },
                     actor=("host", "upgrade"),
                     node="upgrade",
                 )

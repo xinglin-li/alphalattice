@@ -204,7 +204,8 @@ def test_a_take_stopped_while_it_writes_leaves_no_file_and_the_next_one_answers(
     asks = threading.Thread(target=lambda: said.append(_take(host, sql=SLOW)))
     asks.start()
     waited = threading.Event()
-    while not any(name.endswith(".partial") for name in _standing(host)) and asks.is_alive():
+    folder = host.workspace_session.workspace / "output" / "taken"
+    while asks.is_alive() and not any(folder.glob(".take-*.partial/answer.*")):
         waited.wait(0.02)
     assert asks.is_alive(), said
 
@@ -263,7 +264,12 @@ def test_a_capped_data_ask_keeps_its_whole_result_through_the_take_owner(host) -
     request = SimpleNamespace(
         operation="DATA_ASK", sql="SELECT range AS n FROM range(1004) ORDER BY n"
     )
+    folder = host.workspace_session.workspace / "output" / "taken"
+    folder.mkdir(parents=True, exist_ok=True)
+    personal = folder / ".table-20261225T160102000001.parquet.partial"
+    personal.write_bytes(b"the person's own file")
     answer = data_question.read_sql(cast(Any, request), host, caller="HUMAN")
+    assert personal.read_bytes() == b"the person's own file"
     assert answer["summary"].startswith("1,004 rows found. 1,000 shown.")
     assert (answer["total_rows"], answer["shown_rows"], len(answer["rows"])) == (1004, 1000, 1000)
     whole = answer["whole_table"]
@@ -294,3 +300,16 @@ def test_a_capped_answer_past_the_file_bound_counts_without_writing(
     assert told["total_rows"] == 7 and told["shown_rows"] == 2
     assert told["file_issue"] == {"code": "data_take.too_many_rows", "row_limit": 4}
     assert not file.exists()
+
+    file.write_bytes(b"another answer")
+    with duckdb.connect() as session:
+        told = sql_read.answer(
+            session,
+            statement="SELECT range FROM range(4)",
+            root=tmp_path,
+            rows=2,
+            count_all=True,
+            file=file,
+        )
+    assert told["file_issue"] == {"code": "data_take.not_written"}
+    assert file.read_bytes() == b"another answer"

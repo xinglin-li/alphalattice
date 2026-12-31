@@ -26,8 +26,8 @@
   "zh": "此前策略的固定权重组合无法解释的超额收益。"
  },
  "how": {
-  "en": "The new strategy's daily lead is regressed on the leads of earlier strategies on the same list. The most correlated ones come first, at most one for every {each} trading days. The intercept is the lead they do not explain.",
-  "zh": "以同一股票池上旧策略的日超额收益，对新策略的日超额收益作回归。优先纳入相关性最高的旧策略，每 {each} 个交易日最多一个。截距就是旧策略无法解释的部分。"
+  "en": "The new strategy's daily lead is regressed on the leads of earlier strategies on the same list, over the days they were all tested on. The most correlated ones come first, at most one for every {each} trading days. The intercept is the lead they do not explain.",
+  "zh": "以同一股票池上旧策略的日超额收益，对新策略的日超额收益作回归，只使用它们都检验过的交易日。优先纳入相关性最高的旧策略，每 {each} 个交易日最多一个。截距就是旧策略无法解释的部分。"
  },
  "formulas": [
   {
@@ -37,8 +37,8 @@
    },
    "tex": "(\\hat a, \\hat\\beta) = \\arg\\min_{a,\\, \\beta} \\sum_{t=1}^{n} \\Big(d_t - a - \\sum_{j=1}^{k} \\beta_j\\, d_{j,t}\\Big)^2",
    "where": {
-    "en": "$d_t$ is the new strategy's lead over its list on day $t$, and $d_{{j,t}}$ the lead of earlier strategy $j$, zero on a day it does not have. Least squares over $n$ days and $k$ earlier strategies gives the weights $\\hat\\beta_j$ and the intercept $\\hat a$, the mean daily lead that the weights leave over. Without earlier strategies, $\\hat a$ is the mean of $d_t$.",
-    "zh": "$d_t$ 为新策略第 $t$ 日的超额收益，$d_{{j,t}}$ 为此前第 $j$ 个策略当日的超额收益，缺失时按零计。用 $n$ 个交易日和 $k$ 个旧策略作最小二乘拟合，得到权重 $\\hat\\beta_j$ 和截距 $\\hat a$。截距就是这些权重无法解释的日均超额收益。没有旧策略时，$\\hat a$ 为 $d_t$ 的均值。"
+    "en": "$d_t$ is the new strategy's lead over its list on day $t$, and $d_{{j,t}}$ the lead of earlier strategy $j$. Least squares over the $n$ days they share and $k$ earlier strategies gives the weights $\\hat\\beta_j$ and the intercept $\\hat a$, the mean daily lead that the weights leave over. Without earlier strategies, $\\hat a$ is the mean of $d_t$.",
+    "zh": "$d_t$ 为新策略第 $t$ 日的超额收益，$d_{{j,t}}$ 为此前第 $j$ 个策略当日的超额收益。用共同检验过的 $n$ 个交易日和 $k$ 个旧策略作最小二乘拟合，得到权重 $\\hat\\beta_j$ 和截距 $\\hat a$。截距就是这些权重无法解释的日均超额收益。没有旧策略时，$\\hat a$ 为 $d_t$ 的均值。"
    },
    "source": "huberman87"
   },
@@ -63,8 +63,8 @@
   "harvey21"
  ],
  "ours": {
-  "en": "AlphaLattice estimates the standard error in blocks of trading days. If an earlier strategy has no data for a day, its lead for that day counts as zero.",
-  "zh": "按交易日区块估计标准误。此前的策略在某个交易日缺少数据时，当日超额收益按零计。"
+  "en": "AlphaLattice estimates the standard error in blocks of trading days. An earlier strategy that would leave fewer than half of the new one's days is left out.",
+  "zh": "按交易日区块估计标准误。若纳入某个旧策略会使共同交易日少于新策略的一半，则不纳入该策略。"
  },
  "library": [
   "numpy.linalg.lstsq"

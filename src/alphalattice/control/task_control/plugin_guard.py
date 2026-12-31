@@ -118,7 +118,7 @@ class Refused(Exception):
 
 
 if __package__:
-    from alphalattice.kernel.files import resolved_path
+    from alphalattice.kernel.files import path_spelling, resolved_path
 else:
     # The library interpreter runs this file with an isolated import path. Load the
     # same standard-library module by its installed location before guarding imports.
@@ -127,6 +127,7 @@ else:
     assert _path_spec is not None and _path_spec.loader is not None
     _paths = importlib.util.module_from_spec(_path_spec)
     _path_spec.loader.exec_module(_paths)
+    path_spelling = _paths.path_spelling
     resolved_path = _paths.resolved_path
 
 
@@ -229,9 +230,10 @@ class Guard:
         text = os.fsdecode(path)
         if directory not in (None, -1) and not os.path.isabs(text):
             return False  # relative to a directory descriptor the guard cannot place
-        absolute = os.path.normcase(os.path.abspath(text))
+        absolute = os.path.abspath(text)
         real = leads_to(absolute)
-        return real == absolute and (real == self.root or real.startswith(self.root + os.sep))
+        named = os.path.normcase(path_spelling(Path(absolute)))
+        return real == named and (real == self.root or real.startswith(self.root + os.sep))
 
     def _held(self, place: str) -> bool:
         real = leads_to(place)

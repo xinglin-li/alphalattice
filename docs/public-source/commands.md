@@ -152,7 +152,7 @@ Wait, with no timer, for a Task or a goal's work to end or need you.
 - `--each-stage` — With --task: also return as the Task verifies each stage (STAGE_VERIFIED), a coverage run's unit among them.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 
-- Next — Read the work with `task show`.
+- Next — It returns at the end, a stop, a question or its own cap, says which, and names the command that reads it.
 
 **Example**
 
@@ -181,7 +181,7 @@ Answers one SELECT over the views listed by `data show` with up to 1,000 rows an
 **Example**
 
 ```sh
-alphalattice data ask 'SELECT symbol, count(*) AS sessions FROM price GROUP BY symbol ORDER BY symbol'
+alphalattice data ask "SELECT symbol, count(*) AS sessions FROM price GROUP BY symbol ORDER BY symbol"
 ```
 
 **Answer excerpt**
@@ -223,7 +223,7 @@ Brings the daily prices, splits and dividends of up to 20 companies no index lis
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
-- Next — Ask about them with `analyze look` or `data ask`.
+- Next — `analyze look` and `data ask` read what it brought.
 
 **Example**
 
@@ -246,7 +246,7 @@ This command has no command-specific arguments.
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — See which market views and columns the workspace offers.
-- Next — Put a question with `data ask`.
+- Next — `data ask` answers a question put to them.
 
 **Example**
 
@@ -328,8 +328,8 @@ Records the person's answer to a question an agent asked or to a pending plugin 
 
 ```sh
 alphalattice decision answer --decision=01a2bfb2-020 \
-  '--answer=<approve or decline or another choice it offers, as they said>' \
-  '--person-said=<their words>' '--asked=<the question as that decision puts it>'
+  "--answer=<approve or decline or another choice it offers, as they said>" \
+  "--person-said=<their words>" "--asked=<the question as that decision puts it>"
 ```
 
 ### decision list
@@ -346,7 +346,7 @@ Lists everything waiting on a person, each with the request that takes it.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
-- Next — Ask the person, then `decision answer`.
+- Next — The person decides; `decision answer` passes it on.
 
 **Example**
 
@@ -390,12 +390,12 @@ Open the first use from the person's sentence and named date and, under its dele
 - [Shared options](#shared-options) — `--new-research`.
 
 - Other cases — `analyze look` for a question about one company; it needs none of this.
-- Next — Ask the person its one question, then run the step it offers.
+- Next — Where it asks, the person answers, and a yes is for that question alone.
 
 **Example**
 
 ```sh
-alphalattice first-use prepare '--sentence=<their request, in their own words>' --date=2026-12-30
+alphalattice first-use prepare "--sentence=<their request, in their own words>" --date=2026-12-30
 ```
 
 ### goal abandon
@@ -418,7 +418,7 @@ Closes an open goal as abandoned, recording why.
 **Example**
 
 ```sh
-alphalattice goal abandon '--reason=<their own reason>' 01a2bfb2-020
+alphalattice goal abandon "--reason=<their own reason>" 01a2bfb2-020
 ```
 
 ### goal attach
@@ -522,7 +522,7 @@ Records a decision, conclusion or open hypothesis in the goal's record.
 **Example**
 
 ```sh
-alphalattice goal note '--reason=<why this is noted>' --file=goal-statement.json 01a2bfb2-020
+alphalattice goal note "--reason=<why this is noted>" --file=goal-statement.json 01a2bfb2-020
 ```
 
 `goal-statement.json`:
@@ -553,12 +553,12 @@ Opens a goal from its declaration and binds this agent session to it; the Host m
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `goal take` to go on with work that is there.
-- Next — When it is answered, `goal submit`.
+- Next — `goal submit` ends it once the declared work is answered; before that it names what is missing.
 
 **Example**
 
 ```sh
-alphalattice goal open '--sentence=<their words>' --file=goal-declaration.json
+alphalattice goal open "--sentence=<their words>" --file=goal-declaration.json
 ```
 
 `goal-declaration.json`:
@@ -744,7 +744,7 @@ Shows what stopped a Task, what stays verified and what recovery its owner permi
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
-- Next — Go on with `recovery run`.
+- Next — It says whether the Task can go on; where it can, `recovery run` carries it on.
 
 **Example**
 
@@ -849,7 +849,7 @@ Requests cancellation of a Task, optionally against the Task version you read.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
-- Next — Confirm it with `task show`.
+- Next — `task show` says whether it has stopped.
 
 **Example**
 
@@ -915,7 +915,7 @@ Open or resume a five-minute trial in its own workspace.
 **Example**
 
 ```sh
-alphalattice tryout run '--sentence=<their request, in their own words>'
+alphalattice tryout run "--sentence=<their request, in their own words>"
 ```
 
 ### workbench link
@@ -926,7 +926,7 @@ Get a fresh single-use link from the serving Host.
 
 - `--output` — Save the full answer.
 
-- Next — Open it for the person in the app's own browser.
+- Next — It is for the person, in the app's own browser.
 
 **Example**
 
@@ -1288,7 +1288,7 @@ Run a model's file on a few made-up days in its own guarded process, or an insta
 - `--output` — Save the full answer.
 - `<name>` — The model: its file's name in the workspace's models/, without .py, or an installed model's id.
 
-- Next — Judge it with `strategy judge`.
+- Next — One that passes is tested over the past by `strategy judge`.
 
 **Example**
 
@@ -1341,7 +1341,7 @@ Write a model's file that runs as it stands into the workspace's models folder; 
 - `--like` — Start with a ridge ranker that tunes on purged folds of its training days.
 
 - Other cases — `strategy new` for a rule that says what to hold.
-- Next — Try it with `model check`.
+- Next — `model check` tries it.
 
 **Example**
 
@@ -1612,7 +1612,7 @@ Runs a kept plan as a Task, optionally testing a stated hypothesis.
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `strategy judge` for a rule that says what to hold.
-- Next — Follow it with `activity wait`, then `study show`.
+- Next — `activity wait` returns at its end, a stop or a question and says which; after the end, `study show` reads the result.
 
 **Example**
 
@@ -1973,7 +1973,7 @@ Answers a question over one share, a few or the whole list in steps: describes a
 **Example**
 
 ```sh
-alphalattice analyze table 'SELECT symbol, day, sector, close, volume FROM price' --steps \
+alphalattice analyze table "SELECT symbol, day, sector, close, volume FROM price" --steps \
   '[{"do":"sort","by":"ts_sum(close*volume, 21) / ts_sum(close*volume, 252)","outcome":"after_21"}]'
 ```
 
@@ -2314,8 +2314,8 @@ Stops the named or only running strategy and records the person's optional reaso
 **Example**
 
 ```sh
-alphalattice strategy deactivate '--person-said=<their words>' \
-  '--asked=<the one-line question as you asked it>' strongest-twenty-f7f044115561
+alphalattice strategy deactivate "--person-said=<their words>" \
+  "--asked=<the one-line question as you asked it>" strongest-twenty-f7f044115561
 ```
 
 ### strategy deploy
@@ -2335,7 +2335,7 @@ Asks the person one question about putting a strategy to work: what starts, what
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `strategy judge` for one that is not tested yet.
-- Next — Ask the person the question it gives.
+- Next — Its question is the person's to answer.
 
 **Example**
 
@@ -2389,7 +2389,7 @@ Judges a checked file, or up to thirty versions as one set; a bare repeat reads 
 **Example**
 
 ```sh
-alphalattice strategy judge example --idea 'Hold the sample list' --label 'Example strategy' --chance 0.5
+alphalattice strategy judge example --idea "Hold the sample list" --label "Example strategy" --chance 0.5
 ```
 
 **Answer excerpt**
@@ -2415,7 +2415,7 @@ This command has no command-specific arguments.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
-- Next — Change one with `strategy set-limit`.
+- Next — `strategy set-limit` changes one; a looser one needs the person's yes.
 
 **Example**
 
@@ -2443,7 +2443,7 @@ Write a strategy's file that runs as it stands into the workspace's strategies f
 
 - Use it — Create a strategy file to edit, from a working starter or from a kept table's column.
 - Other cases — A rule no file can hold (short, borrowed, stops or adds by its entry price, within the day) is written in your own code; `strategy check "<file>.csv"` tests its daily returns.
-- Next — Change its rule, then `strategy check`.
+- Next — `strategy check` tries the file, once its rule is changed.
 
 **Example**
 
@@ -2652,8 +2652,8 @@ Relays the person's answer on who reads a review's Analyst bundles; it stands fo
 **Example**
 
 ```sh
-alphalattice analyst-reads set '--mode=<SUBAGENTS or IN_SESSION, as they said>' --bundles=8 \
-  '--person-said=<their words>' --question-code=review.analyst_reads --question-id=01a2bfb2-020
+alphalattice analyst-reads set "--mode=<SUBAGENTS or IN_SESSION, as they said>" --bundles=8 \
+  "--person-said=<their words>" --question-code=review.analyst_reads --question-id=01a2bfb2-020
 ```
 
 ### analyst-reads show
@@ -2683,7 +2683,7 @@ Prepares a specialist's bundle and names its answer file, using the Task and rol
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
-- Next — Give the folder to that specialist, then `bundle submit`.
+- Next — The folder is for that specialist, whose answer `bundle submit` hands in.
 
 **Example**
 
@@ -2754,7 +2754,7 @@ Sets the person's relayed committee choice for later Daily dates without a floor
 **Example**
 
 ```sh
-alphalattice committee daily --enabled=true '--person-said=<their words>' \
+alphalattice committee daily --enabled=true "--person-said=<their words>" \
   --question-code=committee.daily --question-id=01a2bfb2-020
 ```
 
@@ -2772,7 +2772,7 @@ Opens the investment committee on a date's published positions, or reads the one
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
-- Next — Write each member's material with `bundle prepare`, then start that member.
+- Next — A member starts from its own material, which `bundle prepare` writes.
 
 **Example**
 
@@ -3008,12 +3008,12 @@ Quotes what one named company's own SEC filings say in the words given, each sen
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
-- Next — Of a list, open what it found with `evidence quote`.
+- Next — Of a list, `evidence quote` opens what it found.
 
 **Example**
 
 ```sh
-alphalattice evidence search '--phrase=gross booking value' ABNB
+alphalattice evidence search "--phrase=gross booking value" ABNB
 ```
 
 ### evidence select
@@ -3079,7 +3079,7 @@ Sets the consent to official SEC acquisition: documents per issuer, in all, and 
 **Example**
 
 ```sh
-alphalattice evidence-consent set --per-issuer=3 '--person-said=<their words>' \
+alphalattice evidence-consent set --per-issuer=3 "--person-said=<their words>" \
   --question-code=network.daily_updates --question-id=01a2bfb2-020
 ```
 
@@ -3173,13 +3173,13 @@ Set --enabled with --packages to schedule updates, or --capital-usd with --packa
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
-- Next — Read it back with `automation show`.
+- Next — `automation show` reads it back.
 
 **Example**
 
 ```sh
 alphalattice automation set --enabled=false '--packages=["strongest-twenty-f7f044115561"]' \
-  '--person-said=<their words>' '--asked=<the one-line question as you asked it>'
+  "--person-said=<their words>" "--asked=<the one-line question as you asked it>"
 ```
 
 ### automation show
@@ -3310,7 +3310,7 @@ Keeps the person's own words on how research should go from now on, which every 
 **Example**
 
 ```sh
-alphalattice direction keep '--said=<their words>'
+alphalattice direction keep "--said=<their words>"
 ```
 
 ### direction list
@@ -3350,7 +3350,7 @@ Takes back a direction of the person's, by their own words: no later research is
 **Example**
 
 ```sh
-alphalattice direction take-back --direction=01a2bfb2-020 '--said=<their words>'
+alphalattice direction take-back --direction=01a2bfb2-020 "--said=<their words>"
 ```
 
 ### experience about
@@ -3423,7 +3423,7 @@ Recalls the experiences best by relevance to a query, recency and importance in 
 **Example**
 
 ```sh
-alphalattice experience recall '--query=does last month'"'"'s loss turn around the month after'
+alphalattice experience recall "--query=does last month's loss turn around the month after"
 ```
 
 ### experience record
@@ -3444,7 +3444,7 @@ Records a review's note on an ended trial or Task, or on a goal, with its verdic
 
 ```sh
 alphalattice experience record --reviews=goal:01a2bfb2-020 \
-  '--verdict=<success or failure or inconclusive>' --file=review-note.json
+  "--verdict=<success or failure or inconclusive>" --file=review-note.json
 ```
 
 `review-note.json`:
@@ -3500,7 +3500,7 @@ Answers one read-only SELECT, as `data ask` does, over the history's views and t
 
 ```sh
 alphalattice experience sql \
-  '--statement=SELECT method, count(*) AS trials FROM experience GROUP BY method ORDER BY trials DESC'
+  "--statement=SELECT method, count(*) AS trials FROM experience GROUP BY method ORDER BY trials DESC"
 ```
 
 ### experience weigh
@@ -3594,12 +3594,12 @@ Records a data issue's option; for a company the book holds, on a person's yes o
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
-- Next — Go on with the update that waited for it.
+- Next — It says whether other decisions are left; what waited goes on once none is.
 
 **Example**
 
 ```sh
-alphalattice issue confirm --evidence-hash=blake3:0f93d1c8ab42 '--option=<option_it_offers>' \
+alphalattice issue confirm --evidence-hash=blake3:0f93d1c8ab42 "--option=<option_it_offers>" \
   --option-hash=blake3:4109b7592132 blake3:6be1a2045c7f
 ```
 
@@ -3631,7 +3631,7 @@ Lists data issues with evidence, options, decisions and grants by page or exact 
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
-- Next — Settle one with `issue confirm`.
+- Next — `issue confirm` settles one by a choice offered for it.
 
 **Example**
 
@@ -3670,8 +3670,8 @@ Takes back a person's decision to set a company aside for its price.
 **Example**
 
 ```sh
-alphalattice issue reopen '--person-said=<their words>' \
-  '--asked=<the one-line question as you asked it>' RKLB
+alphalattice issue reopen "--person-said=<their words>" \
+  "--asked=<the one-line question as you asked it>" RKLB
 ```
 
 ### issue revoke
@@ -3691,8 +3691,8 @@ Revokes a data-issue grant by its hash.
 **Example**
 
 ```sh
-alphalattice issue revoke --grant=blake3:9c02e7d1b6a4 '--person-said=<their words>' \
-  '--asked=<the one-line question as you asked it>'
+alphalattice issue revoke --grant=blake3:9c02e7d1b6a4 "--person-said=<their words>" \
+  "--asked=<the one-line question as you asked it>"
 ```
 
 ### portfolio-update plan
@@ -3802,8 +3802,8 @@ Records the person's word on a finished research, factor test or backtest, that 
 **Example**
 
 ```sh
-alphalattice record judge '--word=<adopted or redo or dropped, as they said>' \
-  '--person-said=<their words>' '--asked=<the one-line question as you asked it>' 01a2bfb2-020
+alphalattice record judge "--word=<adopted or redo or dropped, as they said>" \
+  "--person-said=<their words>" "--asked=<the one-line question as you asked it>" 01a2bfb2-020
 ```
 
 ### record list
@@ -3827,7 +3827,7 @@ Lists everything done in the workspace, the last moved first and a page at a tim
 
 - Use it — Find saved research entries before opening a specific record.
 - Other cases — `task list` for what is running now.
-- Next — Read stopped and quiet open work with `record list --state stopped`. Use `record show <id>` for the reason and tries on each row. The summary gives counts for queued tasks, pending decisions, tries without a verdict, and records without a reason. It gives commands for the first three and uses null for an incomplete task or decision count.
+- Next — `record list --state stopped` holds stopped and quiet open work, and `record show <id>` the reason and tries of a row. The summary gives counts for queued tasks, pending decisions, tries without a verdict, and records without a reason. It gives commands for the first three and uses null for an incomplete task or decision count.
 
 **Example**
 
@@ -3913,7 +3913,7 @@ Runs a planned research update as one Task, or reuses the identical completed on
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `research-update show` for the last update's result.
-- Next — Follow it with `activity wait`, then `research-update show`.
+- Next — `activity wait` returns at its end, a stop or a question and says which; after the end, `research-update show` reads the result.
 
 **Example**
 
@@ -4109,12 +4109,12 @@ Turns this workspace's network access on, or off by the person's own words alone
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `network show` to see how it stands.
-- Next — To turn it off, their own words are enough. To turn it on without their yes, it is answered with the question to ask them and its id: ask it, and send the call again with their words, the question's code and its id.
+- Next — Turning it off takes their own words alone. Turning it on without their yes is answered with the question to ask them and its id; the next call carries their words, the question's code and its id.
 
 **Example**
 
 ```sh
-alphalattice network set --enabled=false '--person-said=<their words>'
+alphalattice network set --enabled=false "--person-said=<their words>"
 ```
 
 ### network show
@@ -4182,8 +4182,8 @@ Applies a storage plan: deletes the Panel chunks, missing workspace or source's 
 **Example**
 
 ```sh
-alphalattice storage confirm --plan=blake3:4109b7592132 '--person-said=<their words>' \
-  '--asked=<the ask_now of that plan, word for word>'
+alphalattice storage confirm --plan=blake3:4109b7592132 "--person-said=<their words>" \
+  "--asked=<the ask_now of that plan, word for word>"
 ```
 
 ### storage plan
@@ -4284,8 +4284,8 @@ Turns reading the bound agent Sessions' usage on or off for this workspace.
 **Example**
 
 ```sh
-alphalattice usage-reading set --enabled=true '--person-said=<their words>' \
-  '--asked=<the one-line question as you asked it>'
+alphalattice usage-reading set --enabled=true "--person-said=<their words>" \
+  "--asked=<the one-line question as you asked it>"
 ```
 
 ### usage-reading show
@@ -4361,13 +4361,13 @@ Write a redacted problem report for review; sending needs the person's yes.
 - `--sentence` — Safe template: Report the <OPERATION> problem to the developers.
 - `--expected-route` — Expected registered operation names; omitted means untriaged.
 
-- Next — Show it to the person; it is sent only on their yes.
+- Next — It is the person's to read, and is sent only on their yes.
 
 **Example**
 
 ```sh
 alphalattice problem report --output output/report.json --sentence \
-  'Report the RESEARCH_UPDATE_RUN problem to the developers.'
+  "Report the RESEARCH_UPDATE_RUN problem to the developers."
 ```
 
 ### schema show
@@ -4385,7 +4385,7 @@ Prints the operation map, one command's request and answer schema, or the goal s
 **Example**
 
 ```sh
-alphalattice schema show 'strategy judge'
+alphalattice schema show "strategy judge"
 ```
 
 ### search docs
@@ -4409,7 +4409,7 @@ Start the Local Web Host on this workspace.
 - `--port`
 - [Shared options](#shared-options) — `--new-research`.
 
-- Next — Open the link it prints for the person, once.
+- Next — The link it prints is for the person, and is opened once.
 
 **Example**
 

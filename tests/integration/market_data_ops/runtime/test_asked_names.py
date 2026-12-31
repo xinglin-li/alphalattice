@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -36,7 +36,7 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     no_such_symbol,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
-from alphalattice.foundation.market_data_ops.storage import world, world_reads
+from alphalattice.foundation.market_data_ops.storage import duckdb, world, world_reads
 from alphalattice.foundation.market_data_ops.storage.action_audit import ActionAuditObservation
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel.egress import request_leaves
@@ -635,13 +635,26 @@ def test_an_asked_name_is_fetched_once_and_served_beside_the_lists(tmp_path: Pat
 def test_a_second_ask_for_a_name_waits_for_the_first(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, busy: tuple[str, ...]
 ) -> None:
-    """Two asks at one moment send one request, and both are told what came of it."""
-    source = Source()
+    """Two asks at one moment send one request, and both are told what came of it. One that reads
+    while the first makes the store, at its second table or its last, finds none yet."""
+    source, found = Source(), []
     source.hold = Event()
     source.busy.update(busy)
     # What was asked is remembered by the folder, and both cases may be given one of one name.
     folder = tmp_path / f"busy-{len(busy)}"
-    with _opened(folder) as asked, ThreadPoolExecutor(2) as people:
+    with _opened(folder) as asked, ThreadPoolExecutor(3) as people:
+
+        def read_before(make: Callable[..., None]) -> Callable[..., None]:
+            def making(connection: object) -> None:
+                if len(found) < 4:
+                    found.append(people.submit(asked.held, ["RKLB"]).exception(60))
+                    found.append(people.submit(asked.store).result(60))
+                make(connection)
+
+            return making
+
+        for step in ("ensure_market_schema", "_ensure_market_journal"):
+            monkeypatch.setattr(duckdb, step, read_before(getattr(duckdb, step)))
         turn = _Turn()
         monkeypatch.setitem(asked_names._turns, asked.path, turn)
         first = people.submit(asked.fetch, ("RKLB",), source, through=FRIDAY, observed_at=NOW)
@@ -652,6 +665,7 @@ def test_a_second_ask_for_a_name_waits_for_the_first(
         told = first.result()["RKLB"]
         assert told == replace(second.result()["RKLB"], fetched=not busy)
         assert (told.again, len(source.asked)) == (bool(busy), 1)
+        assert found == ([] if busy else [None] * 4)
 
 
 @pytest.mark.proves("market_data_ops.an_asked_name_is_sent_for_once")

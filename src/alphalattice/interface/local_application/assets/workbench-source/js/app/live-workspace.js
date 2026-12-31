@@ -1196,7 +1196,7 @@ const LiveWorkspace = (() => {
     }
   }
   /* How to go back to a backup: words for the person, and with them, once copied, the exact command, which needs no workspace that opens. */
-  const goBack=(bk,last)=>{const words=sayStorage('backup_ask',{when:when(last.created_at)});return toAsk(words,`${words}\nalphalattice backup restore --dir <new directory> --workspace-id ${app.workspace || '<workspace id>'} --root "${bk.backup_root}" --generation ${last.generation_hash}`);};
+  const goBack=(bk,last)=>{const words=sayStorage('backup_ask',{when:when(last.created_at)});return toAsk(words,[words,bk.restore_command,bk.commands_for].filter(Boolean).join('\n'));};
   /* The backups: when the last one was made, those that are kept, how to go back to one, and the one made now. */
   function backupCard() {
     const s=states.get('backups');

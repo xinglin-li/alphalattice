@@ -101,6 +101,10 @@
     "en": "Better, no better, or too few days to tell.",
     "zh": "更好、并不更好，或样本不足以判断。"
    },
+   "sure": {
+    "en": "Every version is in the count. The workspace counts the tries made in it; those run in a file of your own only you can count.",
+    "zh": "每个版本都已计入。工作区只统计在其中进行的尝试；用自己的文件运行的版本，只能由你自己计数。"
+   },
    "commands": [
     "strategy judge",
     "script run"
@@ -132,16 +136,37 @@
     "zh": "只剩一个版本，且不再改动。"
    },
    "gives": {
-    "en": "One result, and the end of this graph: a later change begins with other days or days yet to come.",
-    "zh": "一个结果，本图到此结束；此后的改动须另用其他日期或未来的日期检验。"
+    "en": "One result. A later change begins with other days or days yet to come.",
+    "zh": "一个结果；此后的改动须另用其他日期或未来的日期检验。"
    },
    "sure": {
-    "en": "Nothing was changed after they were first seen.",
-    "zh": "首次查看之后未再改动。"
+     "en": "Nothing was changed after they were first seen. The workspace can tell only of the reads its records hold.",
+     "zh": "首次查看之后未再改动。工作区只能说明其记录中已有的读取。"
    },
    "commands": [
-    "strategy deploy",
+    "strategy judge",
     "script run"
+   ]
+  },
+  "put-it-to-work": {
+   "settles": {
+    "en": "Whether the strategy is put to work, which is another question than whether it passed.",
+    "zh": "是否将策略投入使用；这与它是否通过检验是两个问题。"
+   },
+   "needs": {
+    "en": "The person's own yes to exactly that, whatever the verdict.",
+    "zh": "无论检验结论如何，都须用户本人明确同意投入使用。"
+   },
+   "gives": {
+    "en": "A strategy at work, or one that is only kept.",
+    "zh": "一个投入使用的策略，或仅作保留。"
+   },
+   "sure": {
+    "en": "It opens none of the kept days and proves nothing about them.",
+    "zh": "此举不会开启保留日期，也不能说明策略在这些日期上的表现。"
+   },
+   "commands": [
+    "strategy deploy"
    ]
   },
   "say": {

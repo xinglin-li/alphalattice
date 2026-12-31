@@ -144,7 +144,7 @@ def _lightgbm_parameters(seed=1729):
 
 
 RANKS = {"top_k": 17, "exit_rank": 18}
-"""The least a book holds, on the studies' twenty names: a draft's own ranks are 20 and 40."""
+"""Fixed tranche ranks for the risk-linked study fixtures."""
 
 
 @pytest.mark.usefixtures("review_on_the_store")
@@ -195,7 +195,8 @@ def test_completed_alpha_hands_off_to_portfolio_without_refitting(
         assert draft["status"] == "PORTFOLIO_DRAFT_READY", draft
         assert draft["numerical_call_count"] == 0
         assert yaml.safe_load(draft["yaml"]) == draft["document"]
-        draft["document"]["portfolio"].update(RANKS)
+        portfolio = draft["document"]["portfolio"]
+        assert (portfolio["top_k"], portfolio["exit_rank"]) == (20, 20)
         request = {"experiment_document": draft["document"]}
         plan = _json(live, "/api/experiments/plan", method="POST", payload=request)
         assert plan["status"] == "PLANNED", plan
@@ -214,6 +215,13 @@ def test_completed_alpha_hands_off_to_portfolio_without_refitting(
             == plan
         )
         assert len(live.session.task_control_registry.tasks()) == before
+        # Keep the holdings and turnover assertions on the book they were written for.
+        execution = deepcopy(draft["document"])
+        execution["portfolio"].update(RANKS)
+        plan = _json(
+            live, "/api/experiments/plan", method="POST", payload={"experiment_document": execution}
+        )
+        assert plan["status"] == "PLANNED", plan
         sent = _json(
             live,
             "/api/experiments/run",

@@ -16,23 +16,23 @@ pytestmark = pytest.mark.proves("data_layer.a_taken_table_is_whole_or_not_there"
 
 
 LEFT = ".table-20261225T160102000001.csv.partial"
-"""What a stopped take leaves."""
+"""A person's file that has a former staging filename."""
 
 
 def _standing(folder: Path) -> list[str]:
     return sorted(one.name for one in folder.iterdir())
 
 
-def test_a_table_takes_its_name_once_whole_and_what_a_stopped_take_left_goes(tmp_path) -> None:
+def test_a_table_takes_its_name_once_whole_and_other_files_stay(tmp_path) -> None:
     folder = tmp_path / "output" / "taken"
     folder.mkdir(parents=True)
-    kept = [".mine.partial", ".table-of-mine.csv.partial", "table-1.csv"]
-    for name in (LEFT, *kept):
+    kept = sorted([LEFT, ".mine.partial", ".table-of-mine.csv.partial", "table-1.csv"])
+    for name in kept:
         (folder / name).write_text("half", encoding="utf-8")
     with taken.staged(folder, parquet=False) as table:
-        assert _standing(folder) == kept, "a stopped take's own file is gone, and no other"
+        assert sorted(one.name for one in folder.iterdir() if one.is_file()) == kept
         table.staged.write_text("whole", encoding="utf-8")
-        assert not table.file.exists() and table.staged.name.startswith(".")
+        assert not table.file.exists() and table.staged.parent.name.startswith(".")
         table.name_it()
     assert table.file.read_text(encoding="utf-8") == "whole"
     assert _standing(folder) == [*kept, table.file.name]

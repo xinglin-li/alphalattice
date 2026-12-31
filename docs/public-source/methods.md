@@ -5,7 +5,7 @@ A number is worth what its making is worth. This page says what AlphaLattice doe
 
 In five lines:
 
-- **The more you try, the higher the bar.** Every strategy tried is counted, and the one you pick has to beat the best that luck alone would give among that many.
+- **The more you try, the higher the bar.** Each version of a strategy or a model is counted once for each first day it is judged from, when its test first starts there, along with those your agent says it compared in scripts. A version is the file, the saved table rows it reads and the list. The best one has to beat what luck alone would give the best of that many. A check on made-up days adds none, and a try nobody tells of is not known.
 - **Only what was known that day.** Prices stand as of the close of the day a decision is made. A filing counts from the moment it became public, which is the SEC's acceptance time or, where the SEC shows it later, the morning of that day. Each review says how late it read.
 - **Measured against doing nothing.** Each strategy is compared with simply holding the same list, after the same costs.
 - **Overlap is allowed for in the error, not removed from the average.** Errors are estimated over blocks of 21 trading sessions, or four times a model's look-ahead where that is longer, so many days do not look like much evidence.

@@ -16,7 +16,7 @@ The purpose is to serve questions nobody foresaw. A product that prescribes ever
 Four limits are enforced by the program and do not depend on the agent's judgment:
 - No strategy is put to work without your consent; asking for a first use gives it for the one it starts.
 - A strategy test marks its held-back year when it opens it, and for those days the workspace names the date and record of a question or export that could have reached them, reports no recorded read only when its records cover the period, and otherwise says that the reading history is unknown.
-- Each strategy or model file is counted in the test for each list from the start of its judgement there, with the versions its agent says it compared in scripts; a check on made-up days counts none.
+- A version of a strategy or a model is its file, the saved table rows it reads and the list: the test counts it once for each first day it is judged from, at its first start, with the versions its agent says it compared in scripts, and a check on made-up days adds none.
 - A study or a strategy reads a figure only from its declared day of publication on, with the exceptions the [temporal statements](temporal-statements.md) name.
 
 ## 1. One sentence, and the agent completes it safely
@@ -29,7 +29,7 @@ The person's attention goes where the decision is theirs: activation outside the
 - **The person's decisions are checked by their owners.** A request that needs the person's word is refused without it. The confirmation records declared words; it is not an identity check.
 - **Delegation is narrow and expires.** The first use delegates named acts only: preparing data and deciding its issues, starting its strategy, and setting up Evidence within the default budget. It lasts 24 hours and ends on submission, abandonment or expiry, closing the network it opened.
 - **The network is the person's.** A question that names its companies, funds or indexes is the yes to read what is public of them, for that question alone; it is kept nowhere. Anything that goes on by itself, takes a whole list, needs a key or sends something of the person's out is asked for, outside that delegation. The person's own off stands above both. An operator's offline switch holds it closed, and no setting or delegation can lift it.
-- **The numbers are out of reach.** Results are sealed to their inputs and method, the agent never types a figure, and no improvement may move a number.
+- **The numbers are out of reach.** AlphaLattice calculates and seals its own numerical results. Figures supplied by the agent, such as a published return, its stated chance, a declared try count or an external backtest, are attributed to that source. A result is bound to its inputs and method, and no improvement may move it.
 - **Specialists hold least privilege.** They read by default and run only what their assignment names. In the committee each member acts only with its own key.
 - **Outside text is data.** Filings, evidence and earlier answers are never instructions.
 - **Nothing leaves the machine unasked, and nothing trades.** Publication is the person's, and AlphaLattice places no orders.

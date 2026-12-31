@@ -1457,11 +1457,21 @@ def task_facts(
 def continued_by(registry: Any, task: TaskRecord, day_done: DayDone) -> TaskAttentionFact:
     """What became of one stopped or ended Task, read from its own links and, for a dated update,
     from its day's publication."""
-    links = registry.recovery_links(task.task_id)
-    successors = {}
-    for link in links:
-        if link.successor_task_id is not None:
-            successors[link.successor_task_id] = registry.task(link.successor_task_id)
+    links: list[TaskRecoveryLink] = []
+    successors = {task.task_id: task}
+    pending = deque([task])
+    while pending:
+        source = pending.popleft()
+        for link in registry.recovery_links(source.task_id):
+            successor = link.successor_task_id
+            if link.source_record_hash != source.record_hash or successor is None:
+                continue
+            links.append(link)
+            if successor in successors:
+                continue
+            child = successors[successor] = registry.task(successor)
+            if child.task_kind == task.task_kind and child.lifecycle in _STOPPED:
+                pending.append(child)
     dated = task.input.input_schema_id == DECISION_ADVANCEMENT_SCHEMA
     done = day_done(task) if dated and task.lifecycle is not TaskLifecycle.CANCELLED else None
     return task_attention(

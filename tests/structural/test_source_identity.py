@@ -1689,6 +1689,10 @@ _SCHEMA_DISPLAYS = frozenset(
             ("src/alphalattice/interface/local_application/goals.py", m)
             for m in ("GoalDeclaration", "GoalEnding", "GoalReferenceRequest", "GoalStatement")
         ),
+        (  # a refused goal says which of its fields to correct
+            "src/alphalattice/control/product_host/composition/portfolio_operations_dispatch.py",
+            "document",
+        ),
         (
             "src/alphalattice/control/product_host/composition/portfolio_operations_settings.py",
             "full_request_document",

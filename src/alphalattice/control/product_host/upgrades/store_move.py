@@ -40,7 +40,6 @@ from alphalattice.capabilities.domain_contracts.environment import package_versi
 from alphalattice.control.product_host.composition import first_start_plan as _planning
 from alphalattice.control.product_host.composition.first_start import (
     FirstStart,
-    refusal_reason,
 )
 from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
 from alphalattice.control.product_host.storage.backup import (
@@ -203,6 +202,7 @@ class StoreMove(OwedUpgrade):
                 self.plan = self.plan and replace(self.plan, subject=self._new_subject())
                 return
         self.failure = runner.ended or self.plan.refusal
+        self.failure_code = runner.ended_code
         self.state = "RUNNING" if self.failure is None else "ENDED"
 
     def _written_since(self, runner: UpgradeRunner) -> bool:
@@ -418,7 +418,6 @@ class StoreMove(OwedUpgrade):
         if plan is not None and plan.refusal and self.state != "RUNNING" and self.reads_again:
             self.plan = self._planned(plan.subject) or plan
         super().admit(plan_hash)
-        self.failure = None
 
     def run(self) -> None:
         """Back up, move every family, switch, and record what stays of the old store, under the
@@ -495,8 +494,7 @@ class StoreMove(OwedUpgrade):
             finally:
                 lease.close()
         except Exception as error:
-            ended = isinstance(error, UpgradeEnded)
-            self.state, self.failure = "ENDED" if ended else "FAILED", refusal_reason(error)
+            self.record_failure(error)
             raise
         self.state = "COMPLETED"
 
@@ -524,15 +522,6 @@ class StoreMove(OwedUpgrade):
                 except (WorkspaceBackupError, OSError):
                     return _gone([row["repository"]])
         return None
-
-    def _machine_anew(self) -> None:
-        """The data root's backup as it is owed once the acknowledgement stands in its log."""
-        assert self.plan is not None
-        backups = tuple(
-            _planning._machine_backup(self.root, 0) if row["kind"] == "machine" else row
-            for row in self.plan.backups
-        )
-        self.plan = replace(self.plan, backups=backups)
 
     def settle(self, tables: tuple[str, ...]) -> dict[str, object]:
         """Leave the moved tables and folders where they lie and record them in the run's folder,

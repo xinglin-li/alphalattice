@@ -524,7 +524,7 @@ def command(
         words["notes"],
         "notes",
         reference["instead"][language],
-        reference["next"][language],
+        reference.get("next", {}).get(language, ""),
     )
     links = [
         link(

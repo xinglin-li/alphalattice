@@ -255,6 +255,48 @@ def test_a_list_that_cannot_be_held_starts_no_try(
     assert (started, asked) == ([], [])
 
 
+@pytest.mark.proves("portfolio_strategy_lab.a_file_is_judged_where_it_can_be_shown_a_year")
+@pytest.mark.parametrize(
+    ("state", "refused_by"),
+    [
+        ("registered", "strategy_judge.too_few_prices"),
+        ("running", "strategy_judge.list_cannot_be_held"),
+        ("completed", "strategy_judge.list_cannot_be_held"),
+    ],
+)
+def test_a_thin_year_of_the_workspaces_own_list_starts_no_try(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str, refused_by: str
+) -> None:
+    """A list read as it is today is held to the share of priced days one read as it was then is:
+    the year is named before the file is asked anything, and nothing is counted. A try that had
+    begun before is not asked that, and goes on to what else its list lacks."""
+    side, started, asked = market(rows=73), list[int](), list[object]()
+    strategy = read_strategy(EQUAL_SHARES.encode())
+    days, entered = days_of(side), entry_and_start(tmp_path, side, strategy.hash)[0]
+    entered, thin = replace(entered, state=state), np.zeros_like(side.tradable)
+    monkeypatch.setattr(strategy_trial, "is_dated", lambda _: False)
+    monkeypatch.setattr(strategy_trial, "days_asked", lambda *_, **__: (days, None))
+    monkeypatch.setattr(strategy_trial, "market_then", lambda *_: None)
+    monkeypatch.setattr(
+        strategy_trial, "read_list_market", lambda *_, **__: replace(side, tradable=thin)
+    )
+    monkeypatch.setattr(strategy_trial, "ledger", lambda: (None, "w"))
+    monkeypatch.setattr(strategy_trial, "judged_before", lambda *_: True)
+    monkeypatch.setattr(strategy_trial, "FileRun", lambda *of, **_: asked.append(of))
+
+    with pytest.raises(DataError) as refused:
+        strategy_trial.judge_try(
+            *(tmp_path, FeatureCatalog.load(), strategy, entered, lambda: started.append(1)),
+            *(tmp_path,),
+            now_us=NOW,
+            lived={},
+            keep=str,
+        )
+
+    assert refused.value.failure.code == refused_by
+    assert (started, asked) == ([], [])
+
+
 @pytest.mark.proves("portfolio_strategy_lab.a_table_is_judged_on_the_days_and_names_it_has")
 def test_a_table_that_lacks_a_member_is_refused_before_any_child_is_asked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

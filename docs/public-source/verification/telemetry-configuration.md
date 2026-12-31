@@ -14,13 +14,13 @@ Any receiver of OpenTelemetry traces can take it, MLflow for one. MLflow takes t
 
 Local command history keeps schema-typed inputs, including product identifiers and names resolved by their owners, and agent SELECT statements up to 2,000 characters, when the whole input line stays within 4,096 bytes; otherwise none of its values is kept. Other inputs and exported command inputs keep only field names.
 
-`alphalattice script run <file.py>` keeps the script's file and what it printed, at most the first and last 32 KB of each and with credentials taken out, in the local history: as long as the research it was run for, or seven days where there was none, unless the setting `ALPHALATTICE_RETENTION_DAYS` sets another window. An agent reads both back with `record show`; the Workbench shows what was printed and never the code. The code reaches no report, export or span, and the printed text reaches an exported span only when content capture is switched on, as below.
+`alphalattice script run "<file.py>"` keeps the script's file and what it printed, at most the first and last 32 KB of each and with credentials taken out, in the local history: as long as the research it was run for, or seven days where there was none, unless the setting `ALPHALATTICE_RETENTION_DAYS` sets another window. An agent reads both back with `record show`; the Workbench shows what was printed and never the code. The code reaches no report, export or span, and the printed text reaches an exported span only when content capture is switched on, as below.
 
 Exported span attributes are checked for credentials and redacted. Prompt, message and result content is left out by default. Set `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=span_only` in the Host environment only if you choose to include content in exported spans. Credential redaction still applies when content is enabled. In a finished goal's steps, their names included, a file or folder of a computer is also taken out. A folder's name may hold spaces, so everything from where a path begins to the end of its line, or of the double quotes it stands in, reads `[path]`. Restart the Host to apply changes to export settings. The local history remains the record of truth.
 
 ## Native export and readings
 
-Start the Host, then run `alphalattice session exporters --workspace <explicit-workspace>` to
+Start the Host, then run `alphalattice session exporters --workspace "<explicit-workspace>"` to
 print Claude Code's exporter environment and the Codex user-configuration lines. Only
 after the person's yes, add `--configure-claude` to merge that environment into the
 project's local Claude Code settings. Other project keys remain; no user settings are

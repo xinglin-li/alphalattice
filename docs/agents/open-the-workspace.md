@@ -51,8 +51,9 @@ Other Workbench links, a page's too, open only after it.
 
 Name `--workspace` until this Session has a project binding.
 
-In a new project a question about a company needs no first use: run `alphalattice --workspace
-"workspaces/my-research" analyze look RKLB`; it asks once about the network and answers.
+In a new project a question about a company needs no first use: `alphalattice --workspace
+"workspaces/my-research" analyze look RKLB` answers it, and naming the company is the yes to read
+its prices.
 
 A Session binds itself on first workspace work. Its first research request opens a goal if it holds
 none.

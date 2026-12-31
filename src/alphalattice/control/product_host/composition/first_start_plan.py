@@ -76,9 +76,9 @@ def _free(path: Path) -> int:
     return shutil.disk_usage(path).free
 
 
-def _machine_backup(root: Path, written: int) -> dict[str, Any]:
+def _machine_backup(root: Path, written: int, *, repository: Path | None = None) -> dict[str, Any]:
     """The data root's latest generation if it holds the current head, else a new one's place."""
-    repository = default_backup_root("machine")
+    repository = default_backup_root("machine") if repository is None else repository
     generations = repository / "generations"
     named = os.listdir(generations) if generations.is_dir() else []  # a partial is .<name>
     latest = max(

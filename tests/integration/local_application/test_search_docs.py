@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import duckdb
 import numpy as np
 import pytest
 
@@ -1273,8 +1274,64 @@ def test_the_name_of_an_example_or_a_graph_in_plain_words_is_searched(no_model: 
         told = search_docs.answer(asked, cli.needs)
         assert not [one for one in told["found"] if {"example", "graph"} & one.keys()], asked
         assert "searched_by" in told or told["found"][0].keys() & {"page", "commands"}, asked
+    for asked in (
+        "Is test-a-rule the one for my idea?",
+        "The problem was broken down yesterday. Show NVDA's revenue.",
+        "How do I take a problem like this apart?",
+        "这类问题怎么拆解？",  # noqa: RUF001 - as people ask it
+    ):  # and no words bring the library: its eight names stand beside every answer as a fact
+        told = search_docs.answer(asked, cli.needs)
+        assert "graphs" not in told and "graph" not in {key for one in told["found"] for key in one}
+        assert [*told["task_graphs"]] == ["about", *search_docs.graphs()]
 
 
+ABSENT = """\
+economy | How fast did Portugal's economy grow in 2024?
+industry | How many cars were registered in Norway last month?
+rates | What does a ten-year German government bond yield?
+commodity | Spot price of a barrel of Brent crude today
+contract | How many days until the March copper futures contract expires?
+index | At how many points did the Nikkei 225 close?
+foreign | What revenue did Kweichow Moutai report for 2024?
+text | Who signed Reddit's listing prospectus?
+bars | Write a strategy on five-minute candles for Tesla
+news | What price target do analysts have for Nike?
+fund | What are the ten largest holdings of the QQQ fund?
+economy | 去年西班牙的失业率是多少？
+industry | 全国上个月新能源汽车销量多少辆？
+rates | 十年期国债到期收益率现在多少？
+contract | 沪铜三月合约的保证金比例是多少？
+index | 上证指数昨天收于多少点？
+foreign | 比亚迪去年的净利润是多少？
+bars | 用十五分钟 K 线写一个突破策略
+news | 分析师给特斯拉的目标价是多少？
+here | How has Nike done this year?
+here | What does Nike's 10-K say about its suppliers?
+here | How much debt does Boeing carry?
+here | Is my portfolio too risky?
+here | Buy the twenty steadiest stocks each month and test it
+here | Which did better, gold or bond funds?
+here | 耐克今年涨了多少？
+here | 波音的长期负债是多少？
+here | 我的组合风险大吗？"""  # noqa: RUF001 - as people ask it
+
+
+@pytest.mark.proves("local_application.a_question_for_what_is_not_here_is_told_so")
+def test_a_question_for_what_cannot_be_here_is_told_so_first(no_model: None) -> None:
+    """The kind it asks for with what comes nearest, in the first line of the answer; a question
+    for what is here is told nothing of the kind."""
+    told = []
+    for line in ABSENT.splitlines():
+        kind, _, asked = line.partition(" | ")
+        kinds = search_docs.absent("zh" if asked[-1] > "z" or asked[0] > "z" else "en")
+        said = search_docs.answer(asked, cli.needs).get("not_here")
+        told.append((kind, next((name for name, one in kinds.items() if one.if_asked == said), "")))
+    asked_for = [(kind, name) for kind, name in told if kind != "here"]
+    assert (len(asked_for), sum(kind == name for kind, name in asked_for)) >= (19, 16)
+    assert not [name for kind, name in told if kind == "here" and name]
+
+
+DATA_ASK = search_docs.requests()["commands"]["data ask"]
 FIGURES = """\
 How much did Starbucks take in last fiscal year?
 What was Netflix's net income in 2023?
@@ -1300,7 +1357,7 @@ Adobe 去年研发花了多少钱？
 
 @pytest.mark.proves("local_application.a_reported_figure_leads_to_the_command_that_reads_it")
 def test_a_question_for_a_figure_a_company_reports_leads_to_its_command(no_model: None) -> None:
-    """Whichever company and figure it names, in either language; the call shown reads a figure."""
+    """Whichever company and figure it names, in either language; its own call is the one shown."""
     asked = FIGURES.splitlines()
     first = [
         next((one["commands"][0] for one in told["found"] if "commands" in one), {})
@@ -1308,4 +1365,74 @@ def test_a_question_for_a_figure_a_company_reports_leads_to_its_command(no_model
     ]
     led = [one for one in first if one.get("command") == "alphalattice data ask"]
     assert (len(asked), len(led)) >= (20, 18)
-    assert all("FROM figure" in json.dumps(one["example"]) for one in led)
+    assert {one["example"]["read"]["fields"]["sql"] for one in led} == {
+        DATA_ASK["example"]["fields"]["sql"]
+    }
+    generated = "How much cash did Salesforce generate from operations in 2024?"
+    entry = first[asked.index(generated)]["figure"]  # named by no word of its own, so the nearest
+    assert entry["figure"] == "operating_cash_flow"
+
+
+OF_ONES_OWN = """\
+What's the loss on my portfolio?
+Show the top line of my CSV
+How many sales did the strategy make?
+How big was the largest loss of this strategy?
+What is the profit of my strategy after costs?
+How much cash does my portfolio hold?
+Show me the first line of the file I uploaded.
+Did the backtest end with a loss or a profit?
+What tax rate should the backtest assume on gains?
+How much interest does a margin account cost in the test?
+How many shares of each stock should I buy?
+Which of my positions lost the most money?
+What did the last rebalance cost?
+我的组合亏了多少？
+这个策略的利润是多少？
+我的持仓里还有多少现金？
+回测里的卖出次数是多少？"""  # noqa: RUF001 - as people ask it
+
+
+@pytest.mark.proves("local_application.a_reported_figure_leads_to_the_command_that_reads_it")
+def test_a_question_on_ones_own_strategy_or_file_is_not_led_to_a_companys_reports(
+    no_model: None,
+) -> None:
+    """A portfolio, a test and a file have a profit, a cost and cash too, and report none."""
+    for one in OF_ONES_OWN.splitlines():
+        told = search_docs.answer(one, cli.needs)
+        assert "FROM figure" not in json.dumps(told["found"]), one
+
+
+@pytest.mark.proves("local_application.a_reported_figure_leads_to_the_command_that_reads_it")
+def test_every_example_written_for_a_figure_reads_a_year_or_its_last_day() -> None:
+    """Each statement as it stands in the figure's entry. A quarter beside the year is left out,
+    and so is a day with a balance and no year; what nobody reports is worked out of two."""
+    flows = {"revenue": 200, "cost_of_sales": 120, "operating_income": 50, "tax": 10}
+    flows |= {"net_income": 40, "operating_cash_flow": 60, "capital_spending": 25, "dividends": 8}
+    flows |= {"research": 5, "interest": 3, "earnings_per_share": 2, "diluted_shares": 20}
+    flows |= {"buybacks": 7}
+    held = {"equity": 160, "long_term_debt": 80, "cash": 30, "receivables": 9, "inventory": 6}
+    held |= {"assets": 400}
+    day, year, quarter = "DATE '2025-12-31'", "DATE '2025-01-01'", "DATE '2025-10-01'"
+    rows = [(one, year, day, value) for one, value in flows.items()]
+    rows += [(one, quarter, day, value / 4) for one, value in flows.items()]
+    for one, value in held.items():
+        rows += [(one, on, on, value * more) for on, more in ((day, 1), ("DATE '2025-09-30'", 2))]
+    covers = (("DATE '2026-01-20'", 21), ("DATE '2025-10-20'", 22), ("DATE '2025-07-20'", 23))
+    rows += [("shares_outstanding", on, on, value) for on, value in covers]
+    values = ", ".join(
+        f"('AAPL', '{one}', {start}, {end}, {value}, 'USD', NULL)"
+        for one, start, end, value in rows
+    )
+    with duckdb.connect() as session:
+        columns = "symbol, figure, period_start, period_end, value, unit, until"
+        session.execute(f"CREATE TABLE figure AS SELECT * FROM (VALUES {values}) t({columns})")
+        told = {
+            name: [float(row[1]) for row in session.execute(one["example"]).fetchall()]
+            for name, one in DATA_ASK["figures"].items()
+        }
+    assert told.pop("shares_outstanding") == [21, 22]  # the last count of each year
+    worked = {"gross_profit": 80, "gross_margin": 0.4, "operating_margin": 0.25}
+    worked |= {"net_margin": 0.2, "tax_rate": 0.2, "return_on_equity": 0.25}
+    worked |= {"debt_to_equity": 0.5, "free_cash_flow": 35, "payout_ratio": 0.2}
+    assert told == {one: [value] for one, value in (flows | held | worked).items()}

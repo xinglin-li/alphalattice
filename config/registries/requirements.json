@@ -482,6 +482,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alternative_evidence.an_older_index_is_as_unknown_as_none": {
+      "description": "If an index that an earlier version read without counting every form were taken as one that names none, a company that spoke would be called silent after an upgrade.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alternative_evidence.availability_names_its_basis": {
       "description": "A document's availability names what it rests on: the official acceptance, a recorded import's capture, or the source's statement.",
       "owner": "alphalattice.evidence.alternative_evidence",
@@ -1416,6 +1422,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The Goal composition owner imports Host facilities that the unit layer cannot load."
+    },
+    "composition.a_verdict_is_not_given_back_for_another_first_day": {
+      "description": "If a verdict were given back once earlier years are in, a person would read the old days as the new ones, and be told nothing.",
+      "lower_layer": "The first day comes from the prices a served workspace holds, and the answer from its ledger.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 30
     },
     "composition.a_wake_is_never_lost": {
       "description": "A wake no session read is sent once: after a command killed with its turn, a Host stopped while the wake was held, and beside a Task whose record cannot be read.",
@@ -2664,6 +2677,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The forms are read from the tree DuckDB's own parser gives of each statement, and a unit may not load DuckDB."
+    },
+    "data_layer.a_verdict_stands_for_its_own_first_day": {
+      "description": "If a verdict answered for a first day it was not judged from, earlier years that came in would never be judged, and a second look at the same file would go uncounted.",
+      "lower_layer": "Which try stands and what is counted are read from the log's own projected rows, under its lock.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 5
     },
     "data_layer.a_version_is_known_by_its_file_and_its_rows": {
       "description": "If the order of a file's tables made another version of it, or newer rows did not, a research's number of versions would be used up by one version or passed by two.",
@@ -6176,6 +6196,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_figures_entry_is_shown_as_it_is_written": {
+      "description": "If a call were put together from a question, our program would choose the company, the days and the formula in the agent's place.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_files_card_shows_no_figure_of_its_own": {
       "description": "If a strategy file nobody has judged stood on the Strategies page with a figure, or under another name than its own, a person would trust a number nobody checked.",
       "owner": "alphalattice.interface.local_application",
@@ -6422,6 +6448,13 @@
       "layer": "integration",
       "lower_layer": "The search is SQLite's own full text and the installed encoder over every declared text, which no unit test may open.",
       "seconds": 2
+    },
+    "local_application.a_question_for_what_is_not_here_is_told_so": {
+      "description": "If an agent that asks for a country's output or an index's level were only shown commands, it would try each of them before it looked elsewhere.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "lower_layer": "A sentence is answered from the installed commands, pages and graphs, which a unit may not read.",
+      "seconds": 5
     },
     "local_application.a_question_opens_a_new_folder": {
       "description": "If a question opened a folder that holds files, or one in a project that has its workspace, a misspelt path would become a second workspace.",
@@ -7623,6 +7656,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.what_cannot_be_here_is_said_at_once_with_what_comes_nearest": {
+      "description": "If what cannot be here were told after what was found, or without what comes nearest, an agent would read it when its first tries had failed.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.what_follows_is_by_name": {
       "description": "What may follow an answer that succeeded stands by name, and each command it offers is told once in the words of its own card.",
       "owner": "alphalattice.interface.local_application",
@@ -7643,7 +7682,7 @@
       "lower_layer": "The kinds stand in the Host's, the filings', the review's and the strategy lab's own modules, which no unit test may open together."
     },
     "local_application.what_stands_here_and_what_does_not_is_told_as_a_fact": {
-      "description": "An agent asked for a figure we do not hold would go on trying our commands: it is told, with every answer and at its start, which kinds of data stand here and which do not, as their owners say.",
+      "description": "An agent asked for a figure we cannot hold would go on trying our commands, so it is told once which kinds of data can be here and which cannot, as their owners say.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -9789,6 +9828,13 @@
       "seconds": 20,
       "lower_layer": "The run crosses the served Host's HTTP route, its kept worker and the real CLI entry, which no unit can compose."
     },
+    "product_host.a_carried_review_keeps_the_day_of_each_reading": {
+      "description": "If a review carried to a later day gave that day to a holding whose new report nobody read, a person would take an old reading for a new one.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The sentence is made where the sealed run, the last review and the day's dossier meet."
+    },
     "product_host.a_change_of_the_strategies_waits_for_a_running_update_alone": {
       "description": "A strategy started, stopped or installed while a daily update runs would refuse that update midway, and one that waited for a day put off or stopped could wait for good.",
       "owner": "alphalattice.control.product_host",
@@ -10520,6 +10566,13 @@
       "seconds": 15,
       "lower_layer": "The names are told apart by a workspace's own list, its network setting and what its store holds, which a unit test has not."
     },
+    "product_host.a_quiet_stop_names_only_indexes_that_answered": {
+      "description": "If an install whose indexes failed ended as one whose companies filed nothing, a person would be sent past companies that nobody had read, and not to the retry.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The stop is judged over the plans and documents a real acquisition seals, and kept by the install's own Task."
+    },
     "product_host.a_read_only_readers_answer_is_the_hosts_to_write": {
       "description": "A Codex session that may only read can write no answer file, so its first use would stop at the review; and a Host that wrote any answer it was sent could replace one its reader had not sent.",
       "owner": "alphalattice.control.product_host",
@@ -10810,6 +10863,13 @@
     "product_host.a_set_is_held_to_the_number_its_research_declared": {
       "description": "If a set could be sent past the number of versions its research declared, thirty tries would pass where three were promised, and nobody would have said why.",
       "lower_layer": "What a set waits to enter is a Task of the running Host, and what the research holds is its log.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30
+    },
+    "product_host.a_set_is_judged_anew_from_another_first_day": {
+      "description": "If a set's table were given back once its versions begin on another day, the old days would read as the new ones for all of them.",
+      "lower_layer": "The first day comes from the prices a served workspace holds, and the table from its Task and ledger.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 30

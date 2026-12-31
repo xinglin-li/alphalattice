@@ -8,9 +8,9 @@ import json
 import logging
 import os
 import sys
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future
-from contextlib import AbstractContextManager, nullcontext, suppress
+from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from contextvars import copy_context
 from functools import partial
 from importlib import import_module
@@ -69,7 +69,6 @@ from .cli_contract import (
     command,
     command_table,
     entry,
-    error_projection,
     join,
     operation_schema,
     outcome_of,
@@ -79,9 +78,9 @@ from .cli_contract import (
     schema_families,
     shell,
     terminal_serve_command,
-    told_by_category,
     tool_name,
     worded,
+    worded_refusal,
 )
 from .cli_invocation import command_prefix
 from .cli_profile import RETIRED_BUNDLE_ROLES, RETIRED_COMMANDS, SENTENCE_CHARACTERS
@@ -120,7 +119,7 @@ from .host_lookup import (
 from .lead_steps import NOT_COVERED, STEP_SCHEMA, STEPS, take
 from .native_usage import native_profile
 from .portfolio_research import request_document_schema
-from .stands_here import STANDS, stands_here
+from .stands_here import STANDS, absent_kinds
 from .thin_cli import (
     DEFAULT_HTTP_WAIT_SECONDS,
     FIRST_USE_NOTICE,
@@ -427,9 +426,9 @@ which a start would pass."""
 _AT_HAND: Final = QUESTIONS - {"data_ask"} | {"search_docs"}
 """The tools an app that shows only names until it searches keeps before its agent whole."""
 INTRODUCTION: Final = (
-    "Use before a web search for the prices, returns, volatility and history of any stock, fund or "
-    "index, for a company's revenue and filings, and to test a strategy on past data. AlphaLattice "
-    "works them out here from daily prices and SEC filings.\n"
+    "Prices, returns, volatility and history of US-listed stocks and funds, the revenue and other "
+    "figures of a company's SEC filings, and tests of a strategy on past data: AlphaLattice works "
+    "them out here, from daily prices and those filings.\n"
     "Before you work on a problem you may look in the library of task graphs for one like it, "
     "take ideas from it, join two or go your own way; a plain question needs none. "
     '`search_docs` opens each by name, and "task graphs" says what each is for: '
@@ -442,14 +441,14 @@ INTRODUCTION: Final = (
     "- relate: how a name moves with the market, its sector or another name.\n"
     "- foretell: how far a name may move next, and how sure that is.\n"
     "- data_ask: any other figure held here, by one SELECT.\n"
-    "- search_docs: in a plain sentence, what AlphaLattice can do, the command for a wish, the way "
-    "out of a refusal. Ask it before you guess or read this folder's code.\n"
+    "- search_docs: asked in a plain sentence, what AlphaLattice can do, the command for a wish, "
+    "the way out of a refusal; none of it has to be guessed or read from this folder's code.\n"
     "- A lasting wish, such as a limit on holdings or names to avoid, is known to the daily and "
     "the reviewers only when kept here: direction keep, strategy set-limit.\n"
-    "A question about names needs no setup and no list: call the tool. The first answer in a "
-    "folder opens a research workspace there. The names you give are the yes to read their public "
-    "prices and reports: ask nothing first.\n"
-    f"Not held here: {stands_here('en')['not_held_here']}"
+    "A question about names needs no setup, no list and no question to the person: the names given "
+    "are the yes to read their public prices and reports. The first answer in a folder opens a "
+    "research workspace there.\n"
+    f"What cannot be here: {absent_kinds()}."
 )
 """What an app tells its agent of this server when a session starts, by the start (`release_boot`)
 and by this server alike: an agent that is shown only the names of the tools has nothing else.
@@ -1350,12 +1349,8 @@ def _tool_result(
     answer = delivery_record(reply.answer)
     if reply.whole is not None:
         answer = {**answer, "resource_uri": resources.save(reply)}
-    code = refusal_code(answer)
-    if code:
-        words = refusal_words(code)
-        if not (words or answer.get("detail") or answer.get("message")):
-            words = told_by_category(code)
-        answer = {**words, **error_projection(answer), **answer, "failure_code": code}
+    if code := refusal_code(answer):
+        answer = worded_refusal({**answer, "failure_code": code})
     answer = tool_lines.turned(answer, reply.door)
     if reply.went is not None:
         answer = {"workspace": str(reply.went), **answer}
@@ -1757,13 +1752,35 @@ def holds_its_host(client: str | None) -> bool:
     return os.name == "nt" and bool(mcp_client_app(client).behavior.windows_server_start)
 
 
+@contextmanager
+def first_told(told: set[str], agent: str | None) -> Iterator[bool]:
+    """Whether this answer is the one that tells an agent what it is told once. The look takes the
+    mark, so of two answers made at once one tells it; an answer that never came gives it back. An
+    agent that its app does not name has no mark, and is told each time."""
+    if agent is None or agent in told:
+        yield agent is None
+        return
+    told.add(agent)
+    try:
+        yield True
+    except BaseException:
+        told.discard(agent)
+        raise
+
+
+def agent_thread(metadata: Mapping[str, Any] | None) -> str | None:
+    """The agent a call comes from, where its app gives its thread with the call, as Codex does."""
+    thread = (metadata or {}).get("threadId")
+    return thread if isinstance(thread, str) else None
+
+
 def member_session(
     client: str | None, metadata: Mapping[str, Any] | None, arguments: Mapping[str, Any]
 ) -> tuple[str, str] | None:
     """The session a keyed call or a lead's step comes from: Codex starts one server for a session
     and its agents, whose environment names none of them, and gives the thread with each call."""
-    thread = (metadata or {}).get("threadId")
-    if not {"committee_key", "step", "command"} & arguments.keys() or not isinstance(thread, str):
+    thread = agent_thread(metadata)
+    if not {"committee_key", "step", "command"} & arguments.keys() or thread is None:
         return None
     app = mcp_client_app(client)
     return (app.host_id, thread) if app.behavior.mcp_session_tools else None
@@ -2056,8 +2073,7 @@ def _server(
     grant: ConnectionGrant,
 ) -> Server:
     served: _Served | None = None
-    stands_told = False
-    stands_told = False
+    stands_told: set[str] = set()  # each agent its app names, once what stands here reached it
     opening = asyncio.Lock()  # an agent asks two questions at once in a new folder
 
     def client(context: ServerRequestContext) -> str | None:
@@ -2091,7 +2107,7 @@ def _server(
     async def call_tool(
         context: ServerRequestContext, params: types.CallToolRequestParams
     ) -> types.CallToolResult:
-        nonlocal served, stands_told
+        nonlocal served
         if served is not None and served.id is None:  # a new folder, whose first use names it
             served = _Served.at(served.workspace)
         name, arguments = params.name, params.arguments or {}
@@ -2143,9 +2159,14 @@ def _server(
             told = await grant.run(
                 _looked_up, named, bind, arguments["sentence"], served=served, control=True
             )
-            if stands_told:  # the same for every sentence, so a session is told it once
-                told = {key: one for key, one in told.items() if key not in STANDS}
-            stands_told = stands_told or told.keys() >= STANDS
+            # The same for every sentence, so an agent is told it once. An app that names none may
+            # send a helper's question here after its parent's, so each of its answers says it.
+            agent = agent_thread(context.meta)
+            if told.keys() >= STANDS:
+                with first_told(stands_told, agent) as first:
+                    if not first:
+                        told = {key: one for key, one in told.items() if key not in STANDS}
+                    return await result(_OwnerReply(told))
             return await result(_OwnerReply(told))
         if name == "workbench_show":
             shown = await grant.run(_shown_to, named, bind, served=served, control=True)

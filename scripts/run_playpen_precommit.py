@@ -18,7 +18,7 @@ from typing import cast
 
 HOOK_STARTED = perf_counter()
 HOOK_BUDGET_SECONDS = 30
-"""The hook's budget (the person, 11-19): every guard step runs at commit, six at once."""
+"""The hook's budget (the person, 11-19): every guard step runs at commit, eight at once."""
 PLAYPEN_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLAYPEN_ROOT / "src"))
 from alphalattice.capabilities.domain_contracts import spawn  # noqa: E402

@@ -8645,13 +8645,13 @@
     "name": "coverage_words",
     "kind": "array",
     "required": false,
-    "meaning": "The dossier's coverage in words, including any prepared units awaiting Analyst answers. A quiet holding was checked and filed nothing in the window."
+    "meaning": "The dossier's coverage in words, including any prepared units awaiting Analyst answers. A holding counted as nothing filed was checked and filed none of the reports read here in the window."
    },
    {
     "name": "review_state_words",
     "kind": "object",
     "required": false,
-    "meaning": "Each issuer `review_state` in words: read with or without findings, checked with nothing filed (not unread), no passage delivered, or source missing."
+    "meaning": "Each issuer `review_state` in words: read with or without findings, checked with nothing to read (not unread), no passage delivered, or source missing."
    },
    {
     "name": "external_host_usage",

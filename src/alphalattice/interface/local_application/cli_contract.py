@@ -52,6 +52,9 @@ from alphalattice.interface.local_application.cli_invocation import (
 from alphalattice.interface.local_application.cli_invocation import command_prefix as command_prefix
 from alphalattice.interface.local_application.cli_refused import refused as refused
 from alphalattice.interface.local_application.message_catalog import catalog_words, filled
+from alphalattice.interface.local_application.portfolio_research_fields import (
+    STRATEGY_JUDGE_ENTRY_FIELDS,
+)
 from alphalattice.interface.local_application.request_offers import (
     STAND_IN,
     _powershell,
@@ -641,8 +644,9 @@ def refusal_words(
         "detail": (
             found.get("stop_detail", found["detail"]) if for_stop else found["detail"]
         ).replace("{subject}", subject),
-        "next_action": found["next_action"],
     }
+    if "next_action" in found:
+        words["next_action"] = found["next_action"]
     if found.get("message_id") and not (for_stop and "stop_detail" in found):
         words["detail"] = str(worded(found["message_id"])).replace("{subject}", subject)
         if "{version}" in str(words["detail"]):  # the installed release, from its one owner
@@ -908,7 +912,7 @@ def worded_refusal(
         **({} if body.get("detail") or not detail else {"detail": detail}),
         **(
             {}
-            if body.get("next_action") or body.get("next_requests") or not words
+            if body.get("next_action") or body.get("next_requests") or not words.get("next_action")
             else {"next_action": words["next_action"]}
         ),
     }
@@ -934,7 +938,19 @@ def _refusal_body_problem(body: dict[str, Any], *, label: str) -> str | None:
             and not choices(request)
         )
     ]
-    if not manual_route and not request_routes:
+    field_paths = body.get("fields")
+    missing_judgment_fields = (
+        code == "strategy_judge.entry_needed"
+        and not action
+        and not body.get("next_requests")
+        and isinstance(field_paths, list)
+        and bool(field_paths)
+        and all(
+            isinstance(path, list) and len(path) == 1 and path[0] in STRATEGY_JUDGE_ENTRY_FIELDS
+            for path in field_paths
+        )
+    )
+    if not (manual_route or request_routes or missing_judgment_fields):
         lacks.append(
             "a way on" if not action and not body.get("next_requests") else "a usable way on"
         )
@@ -2551,12 +2567,15 @@ def _workspace_opened() -> dict[str, Any]:
     return {"workspace_opened": {"workspace": folder, "detail": said}}
 
 
-def _for_one_shell(answer: Mapping[str, Any]) -> dict[str, Any]:
+_COMMAND_FIELDS: Final = ("next_command", "stop_command", "serve_command", "restore_command")
+
+
+def for_one_shell(answer: Mapping[str, Any]) -> dict[str, Any]:
     """The shell an answer's commands are written for, where not every one on this system reads
     them; nothing where any does."""
     offered = answer.get("next_commands") or ()
     lines = [*(offered.values() if isinstance(offered, Mapping) else offered)]
-    lines.append(answer.get("next_command"))
+    lines += [answer.get(one) for one in _COMMAND_FIELDS]
     shell_name = one_shell(*(line for line in lines if isinstance(line, str)))
     if shell_name is None:
         return {}
@@ -2629,6 +2648,13 @@ def envelope(
         cause = owner.get("failure_cause")
         if isinstance(cause, Mapping) and isinstance(cause.get("detail"), str):
             detail = cause["detail"]
+    if (
+        detail is None
+        and code
+        and refused(owner)
+        and not (owner.get("detail") or owner.get("message"))
+    ):
+        detail = worded_refusal(owner).get("detail")
     answer = cli_answer(
         operation=operation,
         outcome=outcome,
@@ -2651,7 +2677,7 @@ def envelope(
         | _workspace_opened()
         | _read_here(),
     )
-    answer |= _for_one_shell(answer)
+    answer |= for_one_shell(answer)
     if (said := REFUSAL_SAID.get()) is not None:
         code = str(answer["failure_code"] or refusal_code(owner) or answer["status"])
         said[:] = [code.partition(":")[0]]  # what follows may be the caller's own word

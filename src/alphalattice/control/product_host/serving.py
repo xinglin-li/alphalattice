@@ -64,6 +64,7 @@ from alphalattice.interface.local_application.cli_contract import (
     agent_provenance_headers,
     agent_session,
     client_refusal,
+    for_one_shell,
     join,
     refusal_words,
     shell,
@@ -289,7 +290,8 @@ def _refusal(
         answer["workspaces"] = workspaces
     if mcp_tool is not None:
         answer["mcp_tool"] = mcp_tool
-    line = json.dumps(answer | (launch_binding or {}) | (occupied_host or {}))
+    answer |= {**(launch_binding or {}), **(occupied_host or {})}
+    line = json.dumps(answer | for_one_shell(answer))
     if reply_to_parent:
         # The implicit launcher reserves this diagnostic line for the typed refusal.
         print(HOST_START_REPLY_PREFIX.decode("ascii") + line, file=sys.stderr, flush=True)  # noqa: TID251
@@ -664,6 +666,14 @@ def stop_command(workspace: Path) -> str:
     return join([*command_prefix(), "--workspace", str(workspace), "host", "stop"], shell())
 
 
+def stop_line(workspace: Path) -> str:
+    """The stop command as a sentence of the start holds it, with the one shell it is written for
+    where not every one on this system reads it."""
+    line = stop_command(workspace)
+    only = one_shell(line)
+    return f"`{line}`" if only is None else f"`{line}` in {only}"
+
+
 _TO_TRY: Final = ("analyze", "look", "AAPL")
 """A question any new workspace answers."""
 
@@ -722,7 +732,7 @@ def _served(
     )
     print(
         f"Loopback only. This Host (process {host.pid}) {lives}; "
-        f"`{stop_command(workspace)}` stops it. Log: {log_path}{idle}",
+        f"{stop_line(workspace)} stops it. Log: {log_path}{idle}",
         flush=True,
     )
     step = workbench_step(process_config().public)
@@ -892,7 +902,7 @@ def _root_held(workspace: Path, detail: str, seconds: float) -> HostStartOutcome
                     detail="A Host already serves this workspace.",
                     next_commands=[link_command(serving)],
                 )
-    print(json.dumps(answer), flush=True)
+    print(json.dumps(answer | for_one_shell(answer)), flush=True)
     return (
         HostStartOutcome.REUSED
         if answer["status"] == "ALREADY_SERVING"
@@ -1398,15 +1408,15 @@ def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
         # A detached launch holds the key it handed over and prints it itself (never on disk).
         shown = re.sub(r"key=[^&#]+", HANDED_KEY, url) if handed else url
         print(f"Portfolio Research workspace: {shown}")
-        stop_line = stop_command(arguments.workspace.resolve())
+        stops = stop_line(arguments.workspace.resolve())
         print(
             (
-                f"Loopback only. Send 'stop' or close stdin, or run `{stop_line}`, to stop."
+                f"Loopback only. Send 'stop' or close stdin, or run {stops}, to stop."
                 if tied
                 else "Loopback only. No standard input holds this Host, so it serves until "
-                f"`{stop_line}` or its process ends."
+                f"{stops} or its process ends."
                 if arguments.stop_on_stdin
-                else f"Loopback only. Ctrl-C or `{stop_line}` to stop."
+                else f"Loopback only. Ctrl-C or {stops} to stop."
             )
             + ("" if warnings_log is None else f" Log: {warnings_log}")
             + (

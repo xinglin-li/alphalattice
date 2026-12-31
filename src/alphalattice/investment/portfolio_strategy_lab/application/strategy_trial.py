@@ -77,6 +77,8 @@ from alphalattice.investment.portfolio_strategy_lab.application.carried_by impor
 from alphalattice.investment.portfolio_strategy_lab.application.dated_trial import (
     dated_inputs,
     is_dated,
+    priced_years,
+    require_priced,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     SESSIONS_WITHOUT_A_BAR,
@@ -275,8 +277,8 @@ def span_between(
         besides += f", and {ahead} for the return after its last score" if ahead else ""
         raise DataError(
             f"the workspace holds prices from {begins.isoformat()} to {held_through.isoformat()};"
-            " a file needs three years: one to be shown, one to be judged on, and the last,"
-            f" which is kept shut{besides}",
+            " a file needs just over three years: one to be shown, one to be judged on, and the"
+            f" last, which is kept shut{besides}",
             code="strategy_judge.history_too_short",
         )
     return span_of(sessions[starts], sessions[-1], of=of)
@@ -319,8 +321,8 @@ def judge_try(
         with how much more the first traded.
 
     Raises:
-        DataError: A day can no longer be read as it was known, or
-            `strategy_judge.list_cannot_be_held`, with what the list lacks.
+        DataError: A day can no longer be read as it was known, `strategy_judge.too_few_prices`,
+            with the year, or `strategy_judge.list_cannot_be_held`, with what the list lacks.
         StrategyRefused: What the file did wrong, with the day it did it on.
     """
 
@@ -337,6 +339,10 @@ def judge_try(
         market, asked, priced, on = _inputs(
             workspace, catalog, sessions, kept, lived, settled=settled, trial=entered
         )
+        # Each other list has its prices asked for as it is read; and a try that had begun, or has
+        # its verdict, was let in by the rule of its own time.
+        if priced is None and on is None and entered.state == "registered":
+            require_priced(priced_years(market))
         days = market.formation_sessions
         stood = partial(as_they_stood, workspace, now_us=kept.known_us, lived=lived, of=venue)
         learning = learning_of(

@@ -87,7 +87,7 @@ from alphalattice.control.task_control.runner import (
     StageExecutionResult,
 )
 from alphalattice.control.task_control.strategy_authoring import EXAMPLE, came_from
-from alphalattice.control.task_control.strategy_child import MACHINES, SLOW
+from alphalattice.control.task_control.strategy_child import ENDED, MACHINES, SLOW
 from alphalattice.control.task_control.strategy_file import (
     STRATEGY,
     StrategyFile,
@@ -142,6 +142,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     is_version_of,
     join,
     ledger,
+    open_try,
     said_in_scripts,
     start,
     tries_told,
@@ -225,6 +226,7 @@ if TYPE_CHECKING:
         TaskExecution,
         TaskExecutionCompatibility,
     )
+    from alphalattice.foundation.data_layer.history_file_tries import TableRead
     from alphalattice.foundation.data_layer.log import HostLog
     from alphalattice.interface.local_application.goals import Goal
 
@@ -476,7 +478,9 @@ class StrategyJudgeCommand:
             if not isinstance(error, StrategyRefused):
                 code = public_failure(error, self.declared.stopped)
                 return StageExecutionResult(StageDisposition.BLOCKED, failure_code=code)
-            seen = StageFailureCause(exception_type=type(error).__name__, detail=error.detail[:400])
+            seen = None
+            if error.code == ENDED:  # said by the Host alone; any other may hold the file's words
+                seen = StageFailureCause(exception_type=type(error).__name__, detail=error.detail)
             return StageExecutionResult(
                 StageDisposition.BLOCKED, failure_code=error.code, failure_cause=seen
             )
@@ -966,6 +970,8 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         if None in entered:
             if trial is None or any(part is not None for part in entered):
                 return missing_judgment_entry(entered)
+            if moved := first_day_moved(workspace, {trial: file}, now_us):
+                return missing_judgment_entry(entered) | moved
             compared = None if tried is None else (*works, tried)
             join(
                 log,
@@ -1158,6 +1164,49 @@ def standing_try(workspace: Path, file: AuthoredFile, now_us: int) -> str | None
         return trial
     model = isinstance(file, ModelFile)
     return trial if lists_stand(workspace, [trial], now_us, model=model) else None
+
+
+def first_day_moved(
+    workspace: Path, tries: Mapping[str, AuthoredFile], now_us: int
+) -> dict[str, Any] | None:
+    """Of `tries` with the file of each, the first that was judged from another day than a
+    judgement of its file would begin on now, as its answer says it with the read of its verdict.
+    None where each still stands: an open one goes on, and one whose file can be entered on no day
+    now has no other verdict to wait for."""
+    log, _ = ledger()
+    begins: dict[object, date | None] = {}
+    for trial, file in tries.items():
+        entered = entry_of(log, trial)
+        if entered.state in {"registered", "running"}:
+            continue
+        alike = (
+            file.learns,
+            file.universe,
+            getattr(file, "ahead", 0),
+            file.hash if _reads(file) else "",
+        )
+        if alike not in begins:
+            begins[alike] = _begins_now(workspace, file, now_us)
+        if (now := begins[alike]) is not None and now.isoformat() != entered.first:
+            slots = {"file": file.name, "judged_from": entered.first, "first": now.isoformat()}
+            read = {"operation": "RECORD_SHOW", "record_id": trial}
+            return {
+                "detail": worded("strategy_judge.another_first_day", slots=slots),
+                "next_requests": {"earlier_verdict": read},
+            }
+    return None
+
+
+def _reads(file: AuthoredFile) -> bool:
+    return bool(getattr(file, "tables", None))
+
+
+def _begins_now(workspace: Path, file: AuthoredFile, now_us: int) -> date | None:
+    """The first day a judgement of the file would be entered on now; None where none would be."""
+    try:
+        return _span_now(workspace, file, _bound(workspace, file), now_us).first
+    except (DataError, StrategyRefused, strategy_trial.ModelReadAhead):
+        return None
 
 
 def lists_stand(
@@ -1422,11 +1471,16 @@ def missing_judgment_entry(
 ) -> dict[str, Any]:
     """Name the fields still needed for a new entry without supplying their values."""
     missing = [
-        [name]
+        name
         for name, value in zip(STRATEGY_JUDGE_ENTRY_FIELDS, entered, strict=True)
         if value is None
     ]
-    return {**refused("strategy_judge.entry_needed"), "fields": missing}
+    detail = " ".join(str(worded(f"strategy_judge.missing_{name}")) for name in missing)
+    return {
+        **refused("strategy_judge.entry_needed"),
+        "fields": [[name] for name in missing],
+        "detail": detail,
+    }
 
 
 def checked_entry(
@@ -1440,7 +1494,8 @@ def checked_entry(
 ) -> FileEntry:
     """What is written before a checked file's first day, over the span this workspace can judge it
     on, the rows its check bound and the list it names; its idea, label and chance are `words`, and
-    `standing` is the try whose list still comes to the same (`standing_try`).
+    `standing` is the try whose list still comes to the same (`standing_try`). A try of the file
+    that is still open goes on over its own days, though none it would have now can be judged.
 
     Raises:
         StrategyRefused: What it asks that no past day has, or a table that moved since.
@@ -1453,15 +1508,19 @@ def checked_entry(
         raise DataError(words_of_it, code=NOT_HELD)
     if isinstance(file, StrategyFile):
         require_past_days(file)
-    tables = _tables().entered(workspace, file) if getattr(file, "tables", None) else {}
-    rows = tables_of(workspace, file, {name: one.content for name, one in tables.items()})
-    ahead = file.ahead if isinstance(file, ModelFile) else 0
-    venue = None if of is None else of.venue
-    if venue is not None and model:
+    if of is not None and of.venue is not None and model:
         raise DataError("A Hong Kong list is held by strategy files.", code=NOT_HELD)
-    span = strategy_trial.judged_span(
-        workspace, file.learns, now_us=now_us, ahead=ahead, of=venue, **rows
-    )
+    tables = _bound(workspace, file)
+    judge = _JUDGES[file.kind.noun]
+    run = {"file": file.hash, "judge": judge.version, "costs": judge.costs}
+    going = open_try(*ledger(), run, {name: one.content for name, one in tables.items()})
+    if going is not None and lists_stand(workspace, going[:1], now_us, model=model):
+        trial, entered = going
+        days = (date.fromisoformat(day) for day in (entered.first, entered.last))
+        span = strategy_trial.span_of(*days, of=None if of is None else of.venue)
+        entry = _entry(words, file, span, now_us, goal, entered.spec)
+        return replace(entry, tables=tables, same_list=trial)
+    span = _span_now(workspace, file, tables, now_us)
     of_list = (
         {}
         if of is None
@@ -1480,6 +1539,37 @@ def checked_entry(
     )
     entry = _entry(words, file, span, now_us, goal, of_list)
     return replace(entry, tables=tables, same_list=standing)
+
+
+def _bound(workspace: Path, file: AuthoredFile) -> Mapping[str, TableRead]:
+    """The rows its check bound of each table a file names; none where it names none.
+
+    Raises:
+        StrategyRefused: A table that moved since its check, or was let go.
+    """
+    bound: dict[str, TableRead] = _tables().entered(workspace, file) if _reads(file) else {}
+    return bound
+
+
+def _span_now(
+    workspace: Path, file: AuthoredFile, tables: Mapping[str, TableRead], now_us: int
+) -> strategy_trial.JudgedSpan:
+    """The span this workspace can judge a file on now, over these rows of the tables it names.
+
+    Raises:
+        DataError: As `strategy_trial.judged_span`, or a table it names cannot be read.
+        StrategyRefused: A table that starts too late.
+    """
+    rows = tables_of(workspace, file, {name: one.content for name, one in tables.items()})
+    of = read_list(file.universe)
+    return strategy_trial.judged_span(
+        workspace,
+        file.learns,
+        now_us=now_us,
+        ahead=file.ahead if isinstance(file, ModelFile) else 0,
+        of=None if of is None else of.venue,
+        **rows,
+    )
 
 
 def _entry(
@@ -1951,6 +2041,7 @@ __all__ = [
     "days_since",
     "few",
     "file_refused",
+    "first_day_moved",
     "lists_stand",
     "lists_unsettled",
     "predecessor_of",

@@ -2,11 +2,21 @@
 
 ## Is my data sent anywhere?
 
-AlphaLattice sends nothing to its makers. Your workspace, prices, research and backups stay on your computer. The app you use to talk to your agent has its own connection to its model. Data sources receive the details needed to fetch public data.
+By default your workspace, prices, research and backups stay on your computer, and AlphaLattice sends no analytics to its makers. This is what can leave:
 
-AlphaLattice sends nothing to a data source when the answer has current local data, while it computes a study, or while its network is off.
+| What is sent | To whom | When | Asked first | To stop it |
+| --- | --- | --- | --- | --- |
+| Your questions and what the agent reads, which can include your portfolio | Your agent app's model provider, not us | As the app works | The app decides | The app's settings, where it has them |
+| Ticker symbols, with dates to Yahoo | Yahoo Finance, or Market History for a US ticker after some Yahoo failures | You name a company, fund or index whose prices are missing here or old | Naming it is the yes, for that answer | Network off |
+| Company IDs, dates and search words | The SEC | You ask about filings or reported figures, or for a review | Naming a company is the yes, for that answer. A review or a search over a list needs a yes given before, such as the daily one | Network off |
+| A whole list's symbols | Yahoo Finance, and Wikipedia for its members | You prepare a list | Yes | Network off |
+| Price, list and filing requests for your lists and holdings | Yahoo Finance, Wikipedia, the SEC | First use, then daily. A short trial, for up to 24 hours | Once. Asking for the trial is its yes | Network off |
+| A request for model files | Hugging Face | First use, or installing a model pack for a workspace | Yes | Network off before it starts |
+| A request for program files | Our site, GitHub, PyPI, astral.sh | You install or upgrade, the plugin starts where its release is missing, or a data source's library is planned | You start it. The library's plan uses the workspace network, and its install asks | Stop the installer, or close the app. For a library, network off |
+| Trace details and metrics, and content if you turn that on | A receiver you choose | After you set up trace export | You set it up | Clear its endpoints and restart the workspace service |
+| A request for a page | The site a link leads to | You open the link | You open it | Leave it closed |
 
-While the local Host serves this folder, the AlphaLattice plugin in Claude Code asks before a shell command would end programs by name or pattern. That command can stop the local service, its running work, and other programs of yours. The prompt is Claude Code’s own. The hook reads the command locally and leaves commands aimed at a process ID to the app’s usual permissions. If the hook fails, the app’s permissions continue to apply. In this release only Claude Code offers this confirmation.
+Network off is the workspace switch in **Settings**. It stops the workspace's new data requests. One already sent is not called back.
 
 <a id="workspace-network-and-consent"></a>
 <a id="a-question-that-names-its-companies"></a>
@@ -16,32 +26,32 @@ While the local Host serves this folder, the AlphaLattice plugin in Claude Code 
 
 ## What leaves my computer, and when?
 
-- **Questions and context.** Your app sends them to its model with each chat. Use the app’s settings to stop it.
-- **Public data requests.** [Data sources](third-party-and-data.md) receive them when your query names the data or you give consent. Turn off the workspace network to stop them.
-- **Program files.** AlphaLattice downloads them from the [install sources](#connection-host-names) during installation or an upgrade. Stop the installation or upgrade to cancel the download.
-- **Model files.** AlphaLattice downloads them from Hugging Face at first use after consent. Turn off the workspace network before the download starts.
-- **Traces and metrics.** If you configure export, your receiver gets them. Clear the endpoints and restart the workspace service to stop sending them.
+Ask about prices that are already here and up to date, and nothing goes to a data source. Ask about a company's filings or figures, and the SEC may be checked for newer ones. Once you have agreed to filings, fetching a company's prices checks its filings too.
+
+A source learns which companies are asked about, including ones you hold, and sees your network address. How much you hold is not sent. The SEC also gets a contact address, by default ours.
+
+Beside the companies you name, AlphaLattice may fetch SPY to compare with, the SEC's list of companies, and exchange rates from Yahoo and the Federal Reserve. If more than 20 named companies lack current prices here, it fetches none of them.
+
+The yes that naming a company gives ends with the answer and is not saved. An earlier no, or a network you turned off, stands above it. The answer names what was fetched and on whose word. A request that failed may still have been sent.
+
+To quote a company, AlphaLattice opens up to three of its filings, or one annual report for each of up to five years you name. The answer carries the quotes, and that search does not keep the filings.
+
+A study's calculations send nothing.
+
+A data source you add shows its sites before you enable it, and receives its own key if it needs one. A database you connect gets its login and the query. A model install you run by yourself needs its own network permission. The switch covers neither that nor programs outside AlphaLattice.
+
+See the [words of each consent](verification/telemetry-configuration.md#workspace-network-and-consent) and the [sources' terms](third-party-and-data.md).
 
 <a id="connection-host-names"></a>
 
 <details>
 <summary>Host names</summary>
 
-- Data sources. Yahoo Finance uses finance.yahoo.com, query1.finance.yahoo.com, query2.finance.yahoo.com, fc.yahoo.com, guce.yahoo.com and consent.yahoo.com. Market History uses getmarkethistory.com. Wikipedia uses en.wikipedia.org. SEC EDGAR uses www.sec.gov, data.sec.gov and efts.sec.gov. Federal Reserve H.10 exchange rates use www.federalreserve.gov.
-- Program files. alphalattice.dev serves the installer. GitHub (github.com) and PyPI (pypi.org) serve the release and packages. The installer uses astral.sh to fetch uv when it is absent and points to docs.astral.sh for help.
-- Model files. Hugging Face uses huggingface.co and file delivery under hf.co.
+- Data sources. Yahoo Finance uses finance.yahoo.com, query1.finance.yahoo.com, query2.finance.yahoo.com, fc.yahoo.com, guce.yahoo.com and consent.yahoo.com. Market History uses getmarkethistory.com. Wikipedia uses en.wikipedia.org. The SEC uses www.sec.gov, data.sec.gov and efts.sec.gov. The Federal Reserve uses www.federalreserve.gov.
+- Program files. alphalattice.dev serves the installer. GitHub (github.com) and PyPI (pypi.org) serve the release and its packages, and may pass a download to their own file servers. The installer gets uv from astral.sh when it is absent and points to docs.astral.sh for help.
+- Model files. Hugging Face uses huggingface.co, hf.co and their subdomains.
 
 </details>
-
-A plugin you add uses the sources you authorize for it. Turning the workspace network off before the model download starts blocks the workspace download. A standalone model install requires its own network permission.
-
-Public-data requests include symbols, company names, dates and search terms. Since 0.3.3.1, naming a company, fund or index permits AlphaLattice to fetch its public data for that answer. A prior refusal or a network setting you turned off still applies. If more than 20 named companies lack local prices, none are fetched. The answer and activity record show what was fetched and why. The permission expires with the answer.
-
-Prices come from Yahoo Finance. During a Yahoo outage, only a US share's symbol is sent to Market History to obtain the daily close.
-
-A question that names a company can fetch its SEC figures and filing list, and read the text of up to five of its filings to quote what they say. That text is not kept. Any other reading of filings, such as a review or a search across a list, requires separate consent.
-
-AlphaLattice also asks before first use and daily updates, preparing a whole list, downloading a model outside first use, using your own or keyed sources, and exporting or sharing your material. See the [exact consent and trial rules](verification/telemetry-configuration.md#workspace-network-and-consent).
 
 <a id="native-export-and-readings"></a>
 
@@ -49,7 +59,7 @@ AlphaLattice also asks before first use and daily updates, preparing a whole lis
 
 ## Who can see my portfolio and research data?
 
-Your portfolio is visible to anyone with access to the workspace files. Your agent app can send the questions you ask, tool outputs and any research data it reads, including your portfolio, to its model. The app's privacy terms govern that transfer. The app may also search the web on its own. AlphaLattice's workspace switch governs AlphaLattice's data access. Use the app's own controls to manage what it sends.
+Anyone who can open your workspace, data or backup files can read your portfolio in them. Your agent app can send what it reads to its model provider, under that app's terms, and may search the web on its own. AlphaLattice's switch governs neither.
 
 <a id="what-is-kept-of-your-agents-usage"></a>
 <a id="separate-launch-counter"></a>
@@ -58,15 +68,20 @@ Your portfolio is visible to anyone with access to the workspace files. Your age
 
 ## Does AlphaLattice record what I ask or what I use?
 
-AlphaLattice's native session-usage reading never reads or stores session prompts or tool text. It keeps numerical usage, times and attribution in the workspace. Earlier readings and activity records remain when you turn reading off. See [usage and the separate launch counter](verification/telemetry-configuration.md#native-export-and-readings) for the fields and controls.
+Yes, on your computer. Trace export sends some of it on, if you set it up.
 
-The local command history keeps permitted typed inputs. A script's saved file and output stay as long as their associated research, or seven days by default if they have no associated research. The copies are bounded and credentials are removed. See [local history and export details](verification/telemetry-configuration.md#optional-trace-export) and [local data and backups](data-and-care.md).
+- **Usage.** If your app reports its usage, AlphaLattice keeps the counts, the times and the session they belong to, and discards prompts and tool text before storing anything. See [its fields and the launch counter](verification/telemetry-configuration.md#native-export-and-readings).
+- **Commands.** The local history keeps the inputs of AlphaLattice commands, which can include words you typed.
+- **Scripts.** The start and end of a script and its output stay as long as their research. Without one, they can be cleared after seven days by default. Credentials it recognizes are removed.
+- **Shell commands.** In Claude Code, while AlphaLattice serves this folder, its plugin asks before a command it recognizes ends programs by name or pattern. It reads the command here and does not keep it.
+
+More: [local history and export](verification/telemetry-configuration.md#optional-trace-export), [local data and backups](data-and-care.md).
 
 <a id="turn-the-network-off"></a>
 <a id="privacy-controls"></a>
 
 ## How do I turn it off?
 
-1. **Data requests and daily updates.** In **Settings**, turn off the workspace network, or say “Turn AlphaLattice's network off.” This stops SEC acquisition before its next request and turns off daily updates enabled at first use. An update already fetching data completes its current stage unless you cancel the task. AlphaLattice can continue from local data.
-2. **Session-usage reading.** In **Settings**, turn off **Usage reading** for the workspace. It starts enabled. To turn it off only for this session, use the [session controls](verification/telemetry-configuration.md#privacy-controls). The app's own session storage is controlled by the app.
-3. **Trace export.** If you configured export, remove the endpoints and restart the workspace service. The [export reference](verification/telemetry-configuration.md#optional-trace-export) lists the endpoint settings. The agent app's model and web connections have their own controls.
+1. **Data requests and daily updates.** In **Settings**, turn off the workspace network, or say “Turn AlphaLattice's network off.” New requests stop, the SEC's included, and so do daily updates enabled at first use. To end a running update, cancel its task. Data already here stays usable.
+2. **Session-usage reading.** In **Settings**, turn off **Usage reading** for the workspace. It starts enabled, and earlier readings stay. For one session, use the [session controls](verification/telemetry-configuration.md#privacy-controls).
+3. **Trace export.** Remove the [endpoints](verification/telemetry-configuration.md#optional-trace-export) and restart the workspace service.

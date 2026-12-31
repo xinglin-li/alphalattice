@@ -34,7 +34,7 @@ Your agent fills in whatever you leave out. Open the file to see it, or ask your
 2. **The idea is written down.** So is the chance you give it. Neither can be changed once the result is known.
 3. **Day by day.** Each day uses only what was known at the close. Trades happen at the next open and cost 0.05% of the amount traded.
 4. **Against the list.** The benchmark holds the same list in equal parts and pays the same costs.
-5. **The verdict.** It counts every test so far. See [Read the verdict](../guide/strategy-lead.md).
+5. **The verdict.** It counts every version whose test has started here so far, and those your agent says it compared in scripts. See [Read the verdict](../guide/strategy-lead.md).
 
 ## What you can ask {#ways}
 
@@ -50,7 +50,7 @@ Your agent fills in whatever you leave out. Open the file to see it, or ask your
 ## Limits {#limits}
 
 - It holds long positions only, without shorting or leverage, and trades once a day. Run any other rule in your own code, and [its daily returns are tested](outside.md#bring).
-- A backtest needs three years of prices, and a verdict needs four.
+- A backtest needs just over three years of prices, and a verdict just over four.
 - The most recent year is left out, so that repeated changes cannot be fitted to it. It is first used when you put the strategy to work.
 - On today's list, a t value above the threshold still reads **Undetermined**. A Nasdaq-100 workspace knows the members of each day and avoids this.
 - A strategy that passed can still lose money.

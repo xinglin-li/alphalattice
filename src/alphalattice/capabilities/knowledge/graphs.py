@@ -74,6 +74,8 @@ class Library(DomainModel):
     """What no arrangement of the nodes changes."""
     example: Told
     """What an example opened by its name says of itself."""
+    opened: Told
+    """What the graphs are and how one is opened, in one line beside their names."""
     none_fits: str
     offer: str
     own_code: str

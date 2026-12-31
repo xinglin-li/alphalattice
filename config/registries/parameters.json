@@ -605,6 +605,11 @@
 "count": 1,
 "description": "How many of the files that had shown a lead are named beside it."
 },
+"src/alphalattice/investment/portfolio_strategy_lab/application/files_before.py::_SHARED::0.5": {
+"class": "METHOD",
+"count": 1,
+"description": "The part of a file's days that must be left once an earlier one's are asked for as well: under it one short run would leave too few days to tell a good file by."
+},
 "src/alphalattice/capabilities/validation/chance.py::_LUCK::0.05": {
 "class": "METHOD",
 "count": 1,

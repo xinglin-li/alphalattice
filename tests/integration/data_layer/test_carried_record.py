@@ -182,6 +182,11 @@ def test_a_log_with_tries_of_its_own_gives_the_names_its_own_ids(tmp_path: Path,
         result = file_result(log, judged)
         assert result is not None and result.files_then == 5
         assert tries.counted(log, own).files == 1 and tries.counted(log).files == 2
+        # The verdict brought stands for the days it was judged on, and for no other first day.
+        begun_later = {**ENTRY.window, "valid_from": "2018-01-02"}
+        other = begun(log, "judged", window=begun_later)
+        assert other != judged and tries.counted(log).files == 3
+        assert file_result(log, judged) is not None
 
     origin_start, restored_start = (
         next(

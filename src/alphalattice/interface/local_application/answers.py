@@ -195,6 +195,10 @@ class TaskStatusAnswer(_Answer):
     `exception_type`, its message (`detail`, at most 400 characters), the `step`, the `unit` in
     hand and its `first_session` and `last_session`; a `MemoryError` there is the machine, not
     the work."""
+    issuer_coverage: dict[str, Any] | None = None
+    """An Evidence install stopped by what its issuers hold: those that `hold_a_document`, that
+    `filed_nothing` in the window, whose reports are `unread` here, each in words with the form,
+    the day and the address, and whose acquisition `failed`, of which nothing is known."""
     next_requests: dict[str, Any] | None = None
     """Where a BLOCKED Task, or one waiting on its recovery, goes on: `recovery`, its recovery
     view (`recovery show <task>`), and its owner's own requests where the Host has them. A

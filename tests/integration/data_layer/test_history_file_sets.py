@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from dataclasses import replace
 
 import pytest
@@ -158,6 +159,19 @@ def test_what_never_began_leaves_the_count_when_a_set_is_ended(log):
     assert tries.counted(log).files == 3
     sets.end_set(log, "w1", _enter(log, _version("50"), _version("60")), actor=AGENT)
     assert tries.counted(log, _alone(log, "30")).files == 4
+
+    # a set that began before a bar told first days apart: "10" had started, from another day
+    moved = _version("10")
+    window = dict(moved.entry.window) | {"valid_from": "2016-01-04"}
+    moved = replace(moved, entry=replace(moved.entry, window=window))
+    ran = _version("70")
+    older = _enter(log, moved, ran, _version("80"))
+    trial = sets.read_set(log, "w1", older).versions[1].trial
+    began = {"phase": "started", "span": secrets.token_hex(8), "workspace": "w1", "actor": AGENT}
+    log.record("trial", ("trial", trial), {"set": older, "files": 6}, **began)
+    tries.fail(log, "w1", trial, FileFault.REFUSED_ANSWER, actor=AGENT)
+    sets.end_set(log, "w1", older, actor=AGENT)
+    assert tries.counted(log, trial).files == 5, "one never began: a day more was no file then"
 
     for began in ((0, 2), (0,), (0, 1, 2)):  # the second never does, stopped after one, all do
         asked, before = goal(log, str(uuid7()), f"{began}"), tries.counted(log).files

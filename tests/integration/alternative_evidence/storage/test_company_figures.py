@@ -26,6 +26,7 @@ from alphalattice.foundation.data_layer import create_data_root, sql_read
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.store import StorePort, as_columns, stage
+from alphalattice.interface.local_application import search_docs
 from tests._support.history_fixtures import open_store_fixture, read_apart
 from tests.alternative_evidence_desk.sec_company_files import SEC_COMPANY_FILES
 
@@ -111,6 +112,10 @@ def test_each_day_reads_the_value_that_was_public_by_then(port: StorePort) -> No
     known = [ask(port, quarter + then.format(at)) for at in days]
     assert known == [[], [(1_080_119_000.0,)], [(1_080_119_000.0,)]]
     assert ask(port, quarter + " AND until IS NULL") == [(711_015_000.0,)]
+
+    written = search_docs.requests()["commands"]["data ask"]["figures"]  # each entry's example runs
+    told = {name: ask(port, one["example"].replace("AAPL", "APP")) for name, one in written.items()}
+    assert len(told) == 29 and all(told[one] for one in ("revenue", "net_income", "net_margin"))
 
 
 @pytest.mark.proves("alternative_evidence.a_question_reads_what_was_public_that_day")

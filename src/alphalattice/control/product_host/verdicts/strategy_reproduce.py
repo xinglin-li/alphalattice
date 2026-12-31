@@ -178,9 +178,14 @@ class StrategyReproduceCommand(StrategyJudgeCommand):
         left_out = []
         if "before_it" in scorecard:
             again |= self._before(log, trial, again, {})
-            if again["before_it"] != scorecard["before_it"] and self._lost(log, trial):
-                again["before_it"] = scorecard["before_it"]
-                why = "a result judged before it is not in this workspace"
+            kept_part, why = scorecard["before_it"], None
+            if again["before_it"] != kept_part:
+                if self._lost(log, trial):
+                    why = "a result judged before it is not in this workspace"
+                elif "days" in again["before_it"].keys() - kept_part.keys():
+                    why = "it was kept before only the days both were judged on were compared"
+            if why is not None:
+                again["before_it"] = kept_part
                 left_out.append({"field": "before_it", "why": why})
         differs, unsaid = held_against(scorecard, again)
         words = {

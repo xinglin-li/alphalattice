@@ -49,18 +49,71 @@ def test_a_file_that_is_the_mean_of_two_has_nothing_of_its_own() -> None:
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_file_is_set_against_those_before_it")
-@pytest.mark.parametrize("before", [[], [Earlier("x", "Lost", None)]], ids=["first", "no-days"])
+@pytest.mark.parametrize(
+    "before",
+    [
+        pytest.param([], id="first"),
+        pytest.param([Earlier("x", "Lost", None)], id="no-days"),
+    ],
+)
 def test_with_nothing_to_set_it_against_all_of_its_lead_is_its_own(before: list[Earlier]) -> None:
     """To the last digit, so its word is the one its count alone gives."""
     listed = np.random.default_rng(6).normal(0, 0.01, 600)
     ours = listed + np.random.default_rng(7).normal(0.0002, 0.004, 600)
-    own = led_days(kept(ours, listed))
+    own = led_days(kept(ours, listed, date(2021, 1, 1)))
     assert own is not None
 
     found = before_it(own, before)
 
     assert (found["yearly"], found["error"]) == tuple(lead(ours, listed))
     assert (found["judged"], found["against"], found["shown_by"]) == (len(before), 0, [])
+    assert "days" not in found, "all of its days are compared, and no file is left out"
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_file_is_set_against_those_before_it")
+def test_a_file_is_set_against_an_earlier_one_on_the_days_both_were_judged_on() -> None:
+    """The same returns again, over earlier years as well, have nothing of their own: the years the
+    first was not judged on are no lead beyond it. How many days they share is said; with all of
+    them shared nothing is."""
+    draw = np.random.default_rng(8)
+    listed = draw.normal(0, 0.01, 1000)
+    ours = listed + draw.normal(0.0005, 0.004, 1000)
+    own, again = led_days(kept(ours, listed)), kept(ours[400:], listed[400:], date(2021, 2, 4))
+    assert own is not None
+    other = kept(listed + draw.normal(0.0002, 0.004, 1000), listed)
+
+    found = before_it(own, [Earlier("a", "First", led_days(again))])
+    assert (found["yearly"], found["error"], found["days"], found["left_out"]) == (0.0, 0.0, 600, 0)
+    both = [Earlier("a", "First", led_days(again)), Earlier("b", "Other", led_days(other))]
+    assert (before_it(own, both)["days"], before_it(own, both)["against"]) == (600, 2)
+    whole = before_it(own, [Earlier("b", "Other", led_days(other))])
+    assert whole.keys() == {"yearly", "error", "judged", "against", "shown_by"}
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_file_is_set_against_those_before_it")
+@pytest.mark.parametrize("shared", [499, 0], ids=["fewer-than-half", "none"])
+def test_an_earlier_file_of_too_few_shared_days_is_not_compared(shared: int) -> None:
+    """One that would leave fewer than half of the days takes none of them away and none of the
+    lead, though its returns are this very file's; the others are compared as without it, each
+    named as itself."""
+    draw = np.random.default_rng(9)
+    listed = draw.normal(0, 0.01, 1500)
+    ours = listed + draw.normal(0.0005, 0.004, 1500)
+    like = 0.6 * ours + 0.4 * listed + draw.normal(0.0002, 0.002, 1500)
+    own = led_days(kept(ours[:1000], listed[:1000]))
+    assert own is not None
+    at = 1000 - shared
+    part = kept(ours[at : at + 500], listed[at : at + 500], date(2020, 1, 1) + timedelta(days=at))
+    short = Earlier("a", "Short", led_days(part))
+    other = Earlier("b", "Other", led_days(kept(like[:1000], listed[:1000])))
+
+    found, without = before_it(own, [short, other]), before_it(own, [other])
+
+    assert (found.pop("days"), found.pop("left_out")) == (1000, 1)
+    assert found == without | {"judged": 2}
+    assert [one["trial"] for one in found["shown_by"]] == ["b"]
+    alone = before_it(own, [short])
+    assert (alone["yearly"], alone["against"]) == (pytest.approx(own.lead.mean() * 252), 0)
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_file_is_set_against_those_before_it")

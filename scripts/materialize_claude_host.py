@@ -450,8 +450,10 @@ def command_block(role: str) -> str:
             "answers, continuations, files and waits. The assignment and lists below set "
             "your permissions.",
             SPECIALIST_COMMAND,
-            'Before new work, use `alphalattice experience recall --query "<sentence>"` for '
-            "the assigned method if history reads are permitted. Pass the assignment's cutoff "
+            '`alphalattice experience recall --query "<sentence>"` finds what earlier work here '
+            "taught: what was tried, how it ended, and which facts it cites no longer stand. It "
+            "bears on your work where the assigned method was used here before. Where history "
+            "reads are permitted, whether to look is yours. Pass the assignment's cutoff "
             "as `--known-at` and verify any lesson before you use it. If recall is refused, "
             "report its code and follow the offered recovery within the assignment. Hand a "
             "verified lesson to the lead when the answer is sealed. An authorized writer uses "

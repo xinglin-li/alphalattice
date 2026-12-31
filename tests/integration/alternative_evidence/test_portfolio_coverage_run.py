@@ -55,6 +55,10 @@ from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
     AlternativeEvidenceDocumentTaskAdapter,
 )
 from alphalattice.evidence.alternative_evidence.sources.admission import admit_official_source
+from alphalattice.evidence.alternative_evidence.sources.contracts import (
+    SecFilingInventoryRead,
+    inventory_read_key,
+)
 from alphalattice.foundation.data_layer import history
 from alphalattice.interface.local_application.cli import main as cli_main
 from alphalattice.interface.local_application.cli_contract import refusal_words
@@ -1071,7 +1075,7 @@ def test_units_prepared_under_two_packages_say_why_they_cannot_be_reviewed_toget
 
 
 def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cutoff(
-    book: Any, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    book: Any, tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Official acquisition reviews a wide book with quiet holdings at one cutoff."""
 
@@ -1088,8 +1092,8 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
     workspace, report = book
     # One quiet holding in each of three of the planned units: each filed its two periodic
     # reports a quarter before the cutoff, outside the 30-day window. A fourth filed since, on a
-    # form with no reading here.
-    quiet, foreign = ("QA03", "QA20", "QA41"), "QA30"
+    # form with no reading here, and so did a fifth, beside the two that are read.
+    quiet, foreign, beside = ("QA03", "QA20", "QA41"), "QA30", "QA31"
     registry = {item.ticker: (item.cik, item.legal_name) for item in coverage_registry().entries}
     filings: dict[str, list[ScenarioFiling]] = {}
     bodies: dict[str, bytes] = {}
@@ -1108,7 +1112,7 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
                 zip(("10-Q", "10-K"), months, ("2026-03-28", "2025-09-27"), strict=True)
             )
         ]
-        if entity == foreign:
+        if entity in {foreign, beside}:
             at = ("2026-08-03", "2026-08-03T20:00:00.000Z", "news.htm")
             filings[cik].insert(0, ScenarioFiling(f"{cik}-26-000060", "6-K", *at))
         claim = PLANTED_CLAIMS[COVERAGE_TOPICS[entity]]
@@ -1162,7 +1166,8 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
         run = adapter.run_of(task)
         assert run is not None and tuple(sorted(run.nothing_filed)) == quiet
         assert not set(quiet) & set(run.ordered_entity_ids)
-        assert [one.entity_id for one in run.unread] == [foreign]
+        assert [one.entity_id for one in run.unread_alone] == [foreign]
+        assert [one.entity_id for one in run.unread_beside] == [beside]
         assert len(run.units) == -(-(COVERAGE_BOOK_SIZE - len(quiet) - 1) // 8)
         assert {unit.request.evidence_as_of for unit in run.units} == {run.evidence_as_of}
         assert {value["state"] for value in adapter.unit_states(task).values()} == {"PREPARED"}
@@ -1185,11 +1190,18 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
         states = {issuer.entity_id: issuer.review_state for issuer in dossier.issuers}
         assert {entity: states[entity] for entity in quiet} == dict.fromkeys(quiet, "NOTHING_FILED")
         assert (dossier.coverage.nothing_filed_ending_weight_coverage or 0.0) > 0.0
-        number = int(registry[foreign][0])
-        link = f"https://www.sec.gov/Archives/edgar/data/{number}/{number:010d}26000060/news.htm"
-        assert dossier.coverage.unavailable_reasons[-1] == (
-            f"{foreign} is not reviewed: reports filed and not read here in the last 30 days: 1, "
-            f"the newest a 6-K of 2026-08-03, shown at {link} by the SEC"
+
+        def told(entity: str) -> str:
+            number = int(registry[entity][0])
+            return (
+                "reports filed and not read here in the last 30 days: 1, the newest a 6-K of "
+                f"2026-08-03, shown at https://www.sec.gov/Archives/edgar/data/{number}/"
+                f"{number:010d}26000060/news.htm by the SEC"
+            )
+
+        assert dossier.coverage.unavailable_reasons[-2:] == (
+            f"{foreign} is not reviewed: {told(foreign)}",
+            f"Beside what was read of {beside}: {told(beside)} (not covered by this review)",
         )
         assert foreign not in states and dossier.coverage.unreached_ending_weight_coverage > 0.0
 
@@ -1248,8 +1260,51 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
         assert asked(8) == (0, every)
         transport.searchable = False
         assert asked(2) == (1, every)
+        _assert_an_earlier_versions_run_calls_nobody_quiet(
+            service, run, sorted((*quiet, foreign)), monkeypatch
+        )
     finally:
         service.session.stop()
+
+
+def _assert_an_earlier_versions_run_calls_nobody_quiet(service, run, unread, monkeypatch) -> None:
+    """Sealed with the indexes it rests on before other forms were counted: it is not taken again
+    where the indexes may be read, and its dossier says who read them and when."""
+    review, adapter = service.review, service.review.evidence_task_adapter
+    artifacts, policy = adapter.runtime.artifacts, run.units[0].request.source_policy
+    window, budget = policy.sec_recent_8k_days, policy.maximum_documents_per_issuer
+    held = {"evidence_as_of": run.evidence_as_of, "policy_budget": budget}
+
+    def before(sealed, identity, **changed):
+        kept = {k: v for k, v in dict(sealed).items() if k not in {identity, "unread"}}
+        return seal_contract(type(sealed), identity, **kept | changed)
+
+    for entity in unread:
+        now = adapter._inventory_read(entity, window_days=window, **held).plan
+        plan = before(now, "plan_hash")
+        named = {"entity_id": entity, "event_window_days": window, **held}
+        capacity = plan.unit_capacity
+        key = inventory_read_key(**named, unit_capacity=capacity, unread_counted=False)
+        read = SecFilingInventoryRead(plan=plan, read_hash=key)
+        artifacts.publish("sec-inventory-reads", key, read)
+    older = before(run, "run_hash", nothing_filed=tuple(unread))
+    selector = BookSelector(result_hash=service.result_hash())
+    with monkeypatch.context() as earlier:
+        earlier.setattr(adapter, "run_of", lambda _task: older)
+        assert review.resolve_coverage(selector, evidence_as_of=run.evidence_as_of).run is older
+        again = review.resolve_coverage(
+            selector, evidence_as_of=run.evidence_as_of, read_inventory=True
+        )
+        assert again.run.unread == run.unread
+        dossier, *_ = review._review_dossier_read(selector, evidence_as_of=run.evidence_as_of)
+    assert not dossier.coverage.nothing_filed_ending_weight_coverage
+    said = "its list of filings was read on {day} by an earlier version, which did not count the"
+    said = said.format(day=run.evidence_as_of.date())
+    assert [
+        reason.partition(" is not reviewed: ")[0]
+        for reason in dossier.coverage.unavailable_reasons
+        if said in reason
+    ] == unread
 
 
 def test_every_coverage_floor_is_judged_by_one_rule_that_leaves_quiet_holdings_out() -> None:

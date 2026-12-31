@@ -32,9 +32,6 @@ from alphalattice.control.observation_runtime.telemetry.process_metrics import B
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
-from alphalattice.control.product_host.composition.first_start import (
-    refusal_reason,
-)
 from alphalattice.control.product_host.composition.forward_prewarm import (
     PortfolioForwardPrewarm,
 )
@@ -764,8 +761,8 @@ class LocalPortfolioWebSession:
     def _upgrade_web(self) -> LocalWebApplication:
         """The Host while its upgrade is owed: the Workbench's assets, /api/session, the plan and
         its progress on /api/upgrade, and its acknowledgement, which the CLI's `upgrade show` and
-        `upgrade acknowledge` reach through /api/client/operations. Every other path and
-        operation refuses `upgrade.in_progress` with the progress."""
+        `upgrade acknowledge` reach through /api/client/operations. The same authenticated
+        client can stop a Host waiting on acknowledgement. Other calls read the upgrade refusal."""
         web = workspace_web(self.workspace, self.host_instance)
         web.workspace_purpose = self.workspace_manifest.purpose
         serve_assets(web, ASSET_ROOT, workspace=self.workspace)
@@ -803,6 +800,9 @@ class LocalPortfolioWebSession:
         @web.route(*routes["UPGRADE_ACKNOWLEDGE"], mutates=True, traced=False)
         def _acknowledge(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
             with self._admitting:
+                if self.stop_requested():
+                    code = "local_application.dispatcher_closed"
+                    return refused(code) | refusal_words(code)
                 self._owed().admit(payload.get("upgrade_set_hash"))
                 self._upgrade_in_background()
             return self._owed().view()
@@ -822,9 +822,20 @@ class LocalPortfolioWebSession:
                     return self._owed().view()
                 if operation.operation == "UPGRADE_ACKNOWLEDGE":
                     return _acknowledge(query, {"upgrade_set_hash": operation.upgrade_set_hash})
+                if operation.operation == "HOST_STOP":
+                    with self._admitting:
+                        if self._owed().state in {"PENDING", "ENDED"}:
+                            if (stop := self.stop_host) is None:
+                                return refused("local_web.host_stop_unavailable", for_stop=True)
+                            return stop()
             except DataError as error:
                 return refused(error.failure.code)
-            return refused("upgrade.in_progress") | {"upgrade": self._owed().view()["first_start"]}
+            code = "upgrade.in_progress"
+            return (
+                refused(code)
+                | refusal_words(code)
+                | {"upgrade": self._owed().view()["first_start"]}
+            )
 
         return web
 
@@ -834,7 +845,7 @@ class LocalPortfolioWebSession:
         """Publish the connection the CLI reads to reach this Host's `web` at `url`."""
         version, code = host_build()
         connection = LocalResearchConnection(
-            workspace=str(self.workspace.resolve()),
+            workspace=str(self.workspace),
             workspace_id=self.workspace_id,
             url=url,
             instance=web.external_instance,
@@ -844,8 +855,7 @@ class LocalPortfolioWebSession:
             build_stamp=host_build_stamp(),
             launch="detached" if self.launched_detached else "foreground",
         )
-        publish_client_connection(connection, serving_host=serving_host)
-        self.client_connection = connection
+        self.client_connection = publish_client_connection(connection, serving_host=serving_host)
 
     def _upgrade_in_background(self) -> None:
         """Run the acknowledged upgrade off the request thread, then compose and serve in full."""
@@ -865,8 +875,8 @@ class LocalPortfolioWebSession:
                     first.run()
                 self._compose()
             except Exception as error:  # kept for /api/upgrade; the Host stays restricted
-                if first.state != "ENDED":
-                    first.state, first.failure = "FAILED", first.failure or refusal_reason(error)
+                if first.failure is None:
+                    first.record_failure(error)
 
         self._upgrading = Thread(target=finish, name="first-start-upgrade", daemon=False)
         self._upgrading.start()

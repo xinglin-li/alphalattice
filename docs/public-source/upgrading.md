@@ -11,13 +11,13 @@ after an upgrade may need a one-time rebuild of derived work.
 1. [Back up](#before-you-upgrade) your agent project's `.alphalattice/user/` folder, and write down
    the full path of your workspace and of your data folder.
 2. Stop the running AlphaLattice: press Ctrl+C in the terminal where `alphalattice serve` runs, or
-   run `alphalattice --workspace <workspace> host stop`. Wait until it has stopped.
+   run `alphalattice --workspace "<workspace>" host stop`. Wait until it has stopped.
 3. Install 0.3.3.1 with the line for your system from the [install page](install.md#in-a-terminal).
    It replaces the older tool. Your folders are not touched.
 4. Start your workspace again, from the folder that holds it. Keep the data folder you used before:
 
     ```text
-    alphalattice --workspace <workspace> serve
+    alphalattice --workspace "<workspace>" serve
     ```
 
     A workspace made by 0.2.10 or later remembers its data folder. For an older one, give the same
@@ -42,7 +42,7 @@ again. Then open a new session in the same folder.
 Start AlphaLattice again on the workspace you saved:
 
 ```text
-alphalattice --workspace <workspace> serve --no-browser --detach
+alphalattice --workspace "<workspace>" serve --no-browser --detach
 ```
 
 If startup asks for a terminal of your own, run the command it offers once there and tell the agent
@@ -67,7 +67,7 @@ From then on earlier releases refuse that data folder. Two things make the way b
 To return, ask your agent, or run the command yourself while 0.3.4 is still installed:
 
 ```text
-alphalattice --workspace <workspace> backup restore --data-root-backup
+alphalattice --workspace "<workspace>" backup restore --data-root-backup
 ```
 
 It changes nothing yet. It names the backup, says until when it holds your work, and gives the one
@@ -93,7 +93,7 @@ Read its explanation and follow its next step. If the problem remains, write a r
 file in your workspace:
 
 ```text
-alphalattice --workspace <workspace> problem report --output "<workspace>/output/report.json"
+alphalattice --workspace "<workspace>" problem report --output "<workspace>/output/report.json"
 ```
 
 Review the whole report before you share it, then [open an issue on GitHub](https://github.com/xinglin-li/alphalattice/issues)

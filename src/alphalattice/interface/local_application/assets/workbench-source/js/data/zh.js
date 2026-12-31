@@ -5141,7 +5141,6 @@ window.ALPHA_ZH = {
   "Preparing the workspace reads the market data provider over the network, which this workspace does not allow or has no source for; a person allows network access (`network set`), then confirm again.": "准备工作区要通过网络读取行情数据提供方，而这个工作区不允许联网或没有数据来源；由人允许联网（`network set`）后，再次确认。",
   // a strategy's activation, its refusals as the CLI's list generates them
   "The activation could not read what this book's installation recorded, so nothing was bound: prepare and install the strategy again from current studies, run its book over its whole support and activate that run.": "激活无法读取这个账本安装时记录的内容，因此没有绑定任何东西：请用当前的研究重新准备并安装该策略，在完整区间上运行其账本，并激活那次运行。",
-  "Only a strategy that runs forward updates daily, after one of its reviewed books is activated. `automation show` lists the strategies that run forward.": "只有向前运行的策略才会每日更新，前提是它的某个已复核账本已激活。`automation show` 会列出向前运行的策略。",
   "A book's opening state names a person's activation only with its time and its book: activate the book again.": "账本的初始状态只有带上激活时间及其账本，才算指明一次人的激活：请重新激活该账本。",
   "Running a strategy forward or stopping it is the person's decision: introduce the strategy from its book's controls, ask the person in one line and, on a clear yes, send this again with --person-said and --asked.": "让策略向前运行或停止它由用户决定：先根据其账本的控件介绍该策略，再用一句话询问用户，得到明确同意后，用 --person-said 和 --asked 再次发送此请求。",
   "A strategy runs forward from its book's last formation, decided from its first: run the book over its whole support (its components) and activate that run.": "策略从其账本的最后一个形成日向前运行，由第一个形成日起决定：请在完整区间（其各组件）上运行该账本，并激活那次运行。",

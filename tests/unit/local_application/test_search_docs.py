@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
@@ -18,6 +19,7 @@ from alphalattice.capabilities.knowledge import library_guides
 from alphalattice.capabilities.knowledge.known import entry_told, known_entries, known_sources
 from alphalattice.capabilities.knowledge.methods import methods
 from alphalattice.capabilities.knowledge.pages import SAID, page_sections, section_at
+from alphalattice.evidence.alternative_evidence.sources.reported_figures import RULE
 from alphalattice.foundation.feature_engine.catalog.papers import factor_formulas
 from alphalattice.interface.local_application import command_cards, search_docs, tool_lines
 from alphalattice.interface.local_application.cli import needs
@@ -51,6 +53,7 @@ SOURCE_FILES = {
     if (path := Path(owner).with_name(f"{name}.source.json"))
 }
 SHELF = search_docs.shelf()
+DATA_ASK = search_docs.requests()["commands"]["data ask"]
 CARDS = {name: command_cards.with_a_call(name) or {} for name in COMMANDS}
 
 
@@ -999,14 +1002,8 @@ def test_the_library_is_one_answer_and_each_graph_opens_whole_by_its_name() -> N
 
 
 @pytest.mark.proves("local_application.the_library_of_graphs_is_the_readers_to_choose_from")
-def test_an_answer_names_graphs_beside_each_other_and_chooses_none() -> None:
-    """Several, each with what it is for and nothing of its nodes, or none where all are far."""
-    names = tuple(GRAPHS)
-    for over, said in ((search_docs.REACH + 0.1, names[: search_docs.GRAPHS]), (0.0, None)):
-        paged = search_docs.PageSearch(_Paged(over), (COST,), (), (), names)
-        told = _told("does this rule work?", ("command", "strategy judge"), pages=paged)
-        assert told.get("graphs") == (said and search_docs._questions(said, "en"))
-        assert told.keys() <= {"status", "found", "graphs", "searched_by", "more"}
+def test_a_calls_example_is_the_commands_own_whatever_the_sentence_holds() -> None:
+    paged = search_docs.PageSearch(_Paged(0.0), (COST,), ())
     for asked in ("NVDA from 2024-01-02 to 2024-06-28", "hold forty names, each week again"):
         rows = _told(asked, ("command", "analyze look"), pages=paged)["found"][0]["commands"]
         card = CARDS["analyze look"]["example"]
@@ -1048,3 +1045,56 @@ def test_what_holds_no_word_of_the_sentence_is_told_as_the_nearest_only() -> Non
     assert told("fold a paper swan") == ("NEAREST_ONLY", [True, True])
     assert told("how much room is left", 1) == ("FOUND", [True, False])
     assert told("what does data ask take") == ("FOUND", [False, True])
+
+
+@pytest.mark.proves("local_application.a_figures_entry_is_shown_as_it_is_written")
+@pytest.mark.parametrize(
+    ("asked", "figure"),
+    [
+        pytest.param("What was Netflix's net income in 2023?", "net_income", id="its-name"),
+        pytest.param("奈飞 2023 年净利润是多少", "net_income", id="its-name-in-chinese"),
+        pytest.param("What is Microsoft's return on equity?", "return_on_equity", id="worked"),
+        pytest.param("英伟达去年的自由现金流有多少", "free_cash_flow", id="worked-in-chinese"),
+    ],
+)
+def test_the_entry_of_the_figure_asked_for_is_shown_as_it_is_written(
+    asked: str, figure: str
+) -> None:
+    """What it is, its formula and its example come from the entry whole: no company, day or form
+    of the sentence goes into a call."""
+    (first, *_) = _told(asked, ("command", "data ask"))["found"]
+    told, entry = first["commands"][0]["figure"], DATA_ASK["figures"][figure]
+    language = "zh" if asked[-1] > "z" else "en"
+    assert told == {
+        "figure": figure,
+        "is": entry["is"][language],
+        **{part: entry[part] for part in ("formula", "made_of") if part in entry},
+        "example": {"about": DATA_ASK["figure_example"][language], "sql": entry["example"]},
+    }
+
+
+@pytest.mark.proves("local_application.a_figures_entry_is_shown_as_it_is_written")
+def test_every_figure_that_is_read_is_named_for_the_search_in_both_languages() -> None:
+    """A figure added to the reports' reader is asked for by a name the search has to know."""
+    named = DATA_ASK["figures"]
+    worked = {name: one for name, one in named.items() if "formula" in one}
+    assert named.keys() - worked.keys() == RULE["figures"].keys()
+    for one in named.values():
+        assert all((one["en"], one["zh"], one["is"]["en"], one["is"]["zh"], one["example"]))
+    for one in worked.values():
+        assert {*re.findall("[a-z_]+", one["formula"])} == {*one["made_of"]} <= named.keys()
+
+
+@pytest.mark.proves("local_application.what_cannot_be_here_is_said_at_once_with_what_comes_nearest")
+@pytest.mark.parametrize(("nearer", "told"), [(0.01, True), (-0.01, False)], ids=["near", "far"])
+def test_a_kind_that_cannot_be_here_is_told_before_what_was_found(
+    nearer: float, told: bool
+) -> None:
+    """Said first where the sentence is nearer to it than `ABSENT`, and never in place of what was
+    found."""
+    index = _Paged(search_docs.ABSENT + nearer)
+    paged = search_docs.PageSearch(index, (), (), (), ("index", "news"))
+    answer = _told("How many points is it at?", ("command", "analyze look"), pages=paged)
+    assert [*answer][:2] == (["status", "not_here"] if told else ["status", "found"])
+    assert answer.get("not_here") == (search_docs.absent("en")["index"].if_asked if told else None)
+    assert answer["found"][0]["family"] == "analyze"

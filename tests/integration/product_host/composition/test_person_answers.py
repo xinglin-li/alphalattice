@@ -356,7 +356,8 @@ def test_the_answer_an_app_finds_holds_the_call_that_turns_it_off(
     rows = [row for one in told["found"] for row in one.get("commands", ())]
     (call,) = [row["example"]["run"] for row in rows if "example" in row]
     assert "`run`" in told["send_here"] and "`fields`" in told["send_here"]
-    assert len(json.dumps(told, ensure_ascii=False).encode()) <= search_docs.ANSWER_BYTES
+    room = search_docs.ANSWER_BYTES + search_docs.STANDS_BYTES
+    assert len(json.dumps(told, ensure_ascii=False).encode()) <= room
     assert "send_here" not in search_docs.answer(asked, cli.needs)
 
     assert call["fields"]["person_confirmation"]["words"] == "<their words>"

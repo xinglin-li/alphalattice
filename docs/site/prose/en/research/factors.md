@@ -48,7 +48,7 @@ It learns only from what was known at the time and is tested on the days after. 
 - Any list can test a factor by ranking every stock beside the whole list. A factor that only picks one industry shows up there too. Tests inside sectors, and the models that come with AlphaLattice, need a workspace with the S&P 500.
 - A model file of your own is tested on the list it names.
 - Trading costs are not counted. A factor that passes need not make money when traded.
-- A factor that rests on the level of a price, such as its monthly average, gets figures and no verdict: a later stock split changes that level, and nobody knew of it then. The same goes for rows picked by such a level: to leave out cheap shares, put the floor on the price traded that day or on the day's dollar volume; the answer gives your question written that way. The same holds for a query whose form does not show that splits leave it alone. A return, a ratio of one company's own prices, a price times its volume and a factor are judged as usual.
+- A factor that rests on the level of a price, such as its monthly average, gets figures and no verdict: a later stock split changes that level, and nobody knew of it then. The same goes for rows picked by such a level: to leave out cheap shares, put the floor on the price traded that day or on the day's dollar volume; the answer gives your question written that way. The same holds for a query whose form does not show that splits leave it alone. A return, a ratio of one company's own prices, a price times its volume and a factor are judged as usual; a value that lies exactly on a threshold may fall on either side of it by rounding.
 - On today's list, a t value above the threshold still reads **Undetermined**.
 
 ## How it is worked out {#methods}

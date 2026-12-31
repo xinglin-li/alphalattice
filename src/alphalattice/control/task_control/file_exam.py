@@ -163,16 +163,10 @@ def check_file[F: AuthoredFile](
         file = kind.read(source_of(workspace, kind, name))
         found = passed(workspace, kind, file, exam)
     except StrategyRefused as refused:
-        return {
-            "status": "FAILED",
-            kind.noun: name,
-            "failed": refusal_words(refused, kind.shown(name), kind),
-            **(
-                {"next_action": "CHANGE_THE_FILE_THEN_CHECK_AGAIN"}
-                if kind.noun != "strategy"
-                else {}
-            ),
-        }
+        finding = {kind.noun: name, "failed": refusal_words(refused, kind.shown(name), kind)}
+        if kind.noun == "strategy":
+            return {"status": "FAILED", **finding}
+        return {"status": "FAILED", **finding, "next_action": "CHANGE_THE_FILE_THEN_CHECK_AGAIN"}
     return {
         "status": "PASSED",
         kind.noun: name,

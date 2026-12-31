@@ -297,7 +297,7 @@ _FACTS: Final = {
     "scope": (
         "CRO.coverage",
         "evidence",
-        "Of the book's ending weight: filings read {read}; checked with nothing filed in "
+        "Of the book's ending weight: filings read {read}; checked with nothing to read in "
         "{days} days {nothing}; not reached {unread}. Read and checked together {together}; "
         "the review's in-scope weight {reviewed}, against the minimum {minimum}.",
     ),

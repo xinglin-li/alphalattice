@@ -52,7 +52,7 @@ from alphalattice.interface.local_application.cli_profile import (
 )
 from alphalattice.interface.local_application.command_cards import with_a_call
 from alphalattice.interface.local_application.glossary import word_asked, word_told
-from alphalattice.interface.local_application.stands_here import nearest_only, stands_here
+from alphalattice.interface.local_application.stands_here import absent, nearest_only, stands_here
 from alphalattice.interface.local_application.tool_shelf import MethodUse, method_uses
 from alphalattice.protocols.plugin_contract.source_reference import named_sources, source_rows
 
@@ -61,9 +61,10 @@ FOUND: Final = 3
 ANSWER_BYTES: Final = 2_400
 """The room the answer of a search takes as it is sent, with the card of the first command it holds;
 what does not fit is named in `more`. A command asked for by its bare name has `NAMED_BYTES`."""
-STANDS_BYTES: Final = 1_350
-"""The room beside it of what every such answer also says: what kinds of data stand here and what
-kinds do not (`stands_here`), and which of the things found nearness alone brought (`_brought`)."""
+STANDS_BYTES: Final = 2_650
+"""The room beside it of what an agent is told once (`stands_here`): what kinds of data can be here,
+what kinds cannot and what the library of task graphs holds; and of which things found nearness
+alone brought (`_brought`)."""
 _SHORT: Final = ("name", "gives", "how")
 _CORE: Final = (*_SHORT, "why", "assumes", "fails", "needs")
 _BESIDE: Final = ("library", "checked")
@@ -85,12 +86,13 @@ NAMED_BYTES: Final = 3_000
 _CAUTIONS: Final = ("instead", "next", "more", "page")
 """What of a card tells no field, no call and nobody's yes: when another command is the one, what
 comes next, the longer words for what it does, and its page."""
+ABSENT: Final = 0.1
+"""How near a kind of data that cannot be here is to be told before what was found: nearer than any
+command, entry or page, so that a question for what is here is seldom told of one."""
 OWN: Final = 0.0
 """How near a section of the agents' own pages is to be told beside the three."""
-GRAPHS: Final = 3
-"""How many graphs of the library an answer names beside what it found: a choice, never the one."""
 LIBRARY: Final = frozenset({"task graphs", "\u4efb\u52a1\u56fe"})
-"""What the library of task graphs is asked for by."""
+"""What the library of task graphs is asked for by, alone."""
 GRAPH_BYTES: Final = 4_000
 """The room one graph has, whole, as it is sent: it is asked for by its name alone."""
 LESSONS: Final = 2
@@ -115,6 +117,15 @@ _US: Final = re.compile(
 )
 """What a sentence that speaks of the product itself calls it."""
 
+_OWN_THING: Final = re.compile(
+    r"\b(?:(?:an?|the|this|that|my|our|your|each|its) (?:\w+ )?"
+    r"(?:portfolio|strategy|holdings|account|test)"
+    r"|portfolios|strategies|positions|trades|back-?tests?|rebalanc\w+|files?|csv)\b"
+    r"|\u7ec4\u5408|\u7b56\u7565|\u56de\u6d4b|\u6301\u4ed3|\u8c03\u4ed3|\u8d26\u6237|\u6587\u4ef6",
+    re.IGNORECASE,
+)
+"""What of the person's own has a profit, a cost or cash too, and reports none as a company does."""
+_COMPANY: Final = re.compile(r"\bcompan(?:y|ies)\b|\u516c\u53f8", re.IGNORECASE)
 _WRONG: Final = re.compile(
     r"refus|reject|den(?:y|ied)|error|fail|expired?|invalid|not allowed"
     r"|(?:can|could|does|did|would)(?: ?not|n't)"
@@ -146,7 +157,7 @@ _ENDING: Final = frozenset(
 _CALLABLE: Final = frozenset(
     {
         *("command", "does", "step_of", "same_as", "needs", "one_of", "only_in_a_terminal"),
-        *("decides", "whole", "changes"),
+        *("decides", "whole", "changes", "figure"),
     }
 )
 _KINDS: Final = {
@@ -173,11 +184,19 @@ type Target = tuple[str, str]
 `capability`, `page`) and its name in that kind."""
 
 
+_READS_FIGURES: Final = "data ask"
+"""What reads the figures companies report."""
+_FILINGS: Final[Target] = ("command", "evidence search")
+"""What reads a company's filings by their words, beside the figures it reports."""
+
+
 class Passage(NamedTuple):
     """One text the search reads, with everything it leads to."""
 
     text: str
     targets: tuple[Target, ...]
+    reported: str = ""
+    """The figure companies report that it names, which nothing of the person's own does."""
 
 
 def requests() -> dict[str, Any]:
@@ -267,8 +286,8 @@ def passages(
         yield Passage(f"{name}: {row['does']} {' '.join((*words['en'], *words['zh']))}", leads)
         if tasks := words.get("tasks"):
             yield Passage(f"{name}: {'. '.join(tasks)}", leads)
-        for figure in words.get("figures", {}).values():
-            yield Passage(f"{figure['en']}, {figure['zh']}", leads)
+        for key, figure in words.get("figures", {}).items():
+            yield Passage(f"{figure['en']}, {figure['zh']}", leads, reported=key)
     for block in requests()["guide"]:
         for row in block.get("rows", ()):
             if "limit" in row:
@@ -298,15 +317,15 @@ def passages(
 
 class PageSearch(NamedTuple):
     """The pages of one language beside what else is searched: an index over every passage of the
-    search, then what people ask of a section, then what each graph of the library is for and what
-    people say it is, then what agents ask of one of their own pages with that section's words,
-    then the pages' own words, and the section or the graph each of those leads to."""
+    search, then what people ask of a section, then how they ask for each kind of data that cannot
+    be here, then what agents ask of one of their own pages with that section's words, then the
+    pages' own words, and the section or the kind each of those leads to."""
 
     index: Any
     asked: tuple[str, ...]
     read: tuple[str, ...]
     agents: tuple[str, ...] = ()
-    graphs: tuple[str, ...] = ()
+    absent: tuple[str, ...] = ()
 
 
 def refusal_words_said() -> dict[str, str]:
@@ -393,22 +412,15 @@ def _paged(store: Path, installed: bool, needs: Needs, language: Language) -> Pa
         for name, one in pages.page_sections("agents").items()
     }
     others = [one for words in requests()["commands"].values() for one in words[language]]
-    done = {
-        name: (
-            getattr(one.question, language),
-            *getattr(one.such_as, language),
-            *(said for task in one.examples for said in getattr(shapes()[task].asks, language)),
-        )
-        for name, one in graphs().items()
-    }
     read = {
         pages.name_of(one, start): f"{section.page}. {'. '.join(section.headings)}. {words}"
         for one, section in sections.items()
         for start, words in pages.pieces(section.words)
     }
-    told = [*said.values(), *done.values()]
-    index = held.index.beside(told, [*own.values(), *read.values()], others)
-    return PageSearch(index, tuple(said), tuple(read), tuple(own), tuple(done))
+    kinds = absent(language)  # by what people say alone: a kind's own name also names what is here
+    asked = [*said.values(), *(one.said for one in kinds.values())]
+    index = held.index.beside(asked, [*own.values(), *read.values()], others)
+    return PageSearch(index, tuple(said), tuple(read), tuple(own), tuple(kinds))
 
 
 def _search(needs: Needs, language: Language) -> Search:
@@ -420,7 +432,7 @@ def _search(needs: Needs, language: Language) -> Search:
 
 
 def _shares(sentence: str, held: Search) -> dict[int, float]:
-    """The share each passage, page and graph holds of the sentence's own words, read once for a
+    """The share each passage and page holds of the sentence's own words, read once for a
     whole answer (`Passages.shares`)."""
     index = held.index if held.pages is None else held.pages.index
     shares: dict[int, float] = index.shares(sentence)
@@ -438,9 +450,9 @@ def _near_pages(
         return None, None
     from alphalattice.foundation.data_layer.passages import alone  # lazy: the first question
 
-    index, asked, read, agents, kept = held.pages
+    index, asked, read, agents, kinds = held.pages
     first = len(held.passages)
-    own = first + len(asked) + len(kept)
+    own = first + len(asked) + len(kinds)
     words = own + len(agents)
     step = next(iter(index.near(sentence, range(own, words), shares)), None) if agents else None
     how = ("page", agents[step[0] - own]) if step is not None and step[1] > OWN else None
@@ -454,27 +466,22 @@ def _near_pages(
     return (("page", asked[near[0] - first]), near[1] + ours), how
 
 
-def _near_graphs(sentence: str, held: Search, shares: Mapping[int, float]) -> list[str]:
-    """The `GRAPHS` graphs of the library nearest to the sentence, where one is within `REACH`."""
-    if held.pages is None or not held.pages.graphs:
-        return []
-    index, asked, kept = held.pages.index, held.pages.asked, held.pages.graphs
-    first = len(held.passages) + len(asked)
-    near = index.near(sentence, range(first, first + len(kept)), shares)
-    here = near[:GRAPHS] if near and near[0][1] > REACH else []
-    return [kept[place - first] for place, _ in here]
-
-
-def _questions(names: Iterable[str], language: Language) -> dict[str, str]:
-    """Each graph by its name, with the kind of question it is for."""
-    return {name: getattr(graphs()[name].question, language) for name in names}
+def _not_here(sentence: str, held: Search, shares: Mapping[int, float]) -> str | None:
+    """The kind of data that cannot be here which the sentence is nearest to, where it is nearer
+    than `ABSENT`."""
+    if held.pages is None or not held.pages.absent:
+        return None
+    first = len(held.passages) + len(held.pages.asked)
+    places = range(first, first + len(held.pages.absent))
+    near = next(iter(held.pages.index.near(sentence, places, shares)), None)
+    return held.pages.absent[near[0] - first] if near is not None and near[1] > ABSENT else None
 
 
 def _library(language: Language) -> dict[str, Any]:
     """Every graph of the library in one answer, and what they are to an agent that reads them."""
     head = " ".join(getattr(one, language) for one in (library().head, library().not_free))
-    none_fits = {"none_fits": library().none_fits}
-    return {"status": "FOUND", "head": head, "graphs": _questions(graphs(), language), **none_fits}
+    asked = {name: getattr(one.question, language) for name, one in graphs().items()}
+    return {"status": "FOUND", "head": head, "graphs": asked, "none_fits": library().none_fits}
 
 
 def _graph_told(name: str, language: Language) -> dict[str, Any]:
@@ -636,6 +643,55 @@ def _refusals_said(sentence: str, held: Search) -> list[str]:
     return list(dict.fromkeys(codes))
 
 
+def _figure_told(name: str, language: Language) -> dict[str, Any]:
+    """One figure that companies report, or that is worked out of two, as its entry is written:
+    what it is, its formula and the figures it is made of, and an example that says it is one."""
+    said = requests()["commands"][_READS_FIGURES]
+    entry = said["figures"][name]
+    example = {"about": said["figure_example"][language], "sql": entry["example"]}
+    parts = {key: entry[key] for key in ("formula", "made_of") if key in entry}
+    return {"figure": name, "is": entry["is"][language], **parts, "example": example}
+
+
+def _figure_asked(sentence: str, held: Search) -> str | None:
+    """The figure whose longest name stands in the sentence, else the one that led to the command;
+    none where something else did, or the sentence is of the person's own things."""
+    if _of_ones_own(sentence):
+        return None
+    said, spoken = requests()["commands"][_READS_FIGURES], _spoken(sentence)
+    named: dict[str, str] = {
+        name: key
+        for key, one in said["figures"].items()
+        for name in (*one["en"].split(", "), *one["zh"].split(", "))
+        if (name in sentence if _HAN.search(name) else _spoken(name) in spoken)
+    }
+    if named:
+        return named[max(named, key=len)]
+    near = (held.passages[place] for place, _ in held.index.search(sentence))
+    here = ("command", _READS_FIGURES)  # nearest by what it reads of a company, or of a market
+    return next((one.reported or None for one in near if here in one.targets), None)
+
+
+def _of_ones_own(sentence: str) -> bool:
+    return _OWN_THING.search(sentence) is not None and _COMPANY.search(sentence) is None
+
+
+def _figures_placed(
+    near: list[Passage], held: Search, shares: Mapping[int, float]
+) -> list[Passage]:
+    """The passages with the figures companies report behind the search of their filings, where that
+    holds more of the sentence's own words: both read what a company says of itself, and a
+    question on its active accounts or its largest customer only names a figure in passing."""
+    figure = next((at for at, one in enumerate(near) if one.reported), None)
+    words = next((at for at, one in enumerate(near) if _FILINGS in one.targets), None)
+    if figure is None or words is None or words < figure:
+        return near
+    share = {one.text: shares.get(place, 0.0) for place, one in enumerate(held.passages)}
+    if share[near[words].text] <= share[near[figure].text]:
+        return near
+    return [*near[:figure], near[words], *near[figure:words], *near[words + 1 :]]
+
+
 def ranked(sentence: str, held: Search, shares: Mapping[int, float]) -> list[Target]:
     """What the sentence is nearest to, the best first; of what it does not name, the nearest of
     each kind before a second of any (`_BY_KIND`), what is known first where the sentence is about
@@ -673,7 +729,10 @@ def ranked(sentence: str, held: Search, shares: Mapping[int, float]) -> list[Tar
     ]
     if (word := word_asked(sentence)[0]) is not None and word.method is not None:
         asked_for.append(word.method)
-    found = [held.passages[place].targets for place, _ in held.index.search(asked)]
+    of_ours = _of_ones_own(sentence)
+    near = [held.passages[place] for place, _ in held.index.search(asked)]
+    near = [one for one in near if not (one.reported and of_ours)]
+    found = [one.targets for one in _figures_placed(near, held, shares)]
     methods_ranked = [name for targets in found for kind, name in targets if kind == "method"]
     by_library = library_guides.library_matches(sentence, methods_ranked)
     order |= {
@@ -738,12 +797,17 @@ def _command(name: str, row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _carded(name: str, language: Language, *, whole: bool = False) -> dict[str, Any]:
-    """A command with all its card says: what it needs and a call that passes. One that is only
-    another's second name has that one's card."""
+def _carded(
+    name: str, language: Language, *, whole: bool = False, figure: str | None = None
+) -> dict[str, Any]:
+    """A command with all its card says, its own example among it, and beside it the entry of the
+    `figure` asked about where it reads those. One that is only another's second name has that
+    one's card."""
     if name not in tool_lines.names():
         name = whole_of(name)
     card = with_a_call(name, whole=whole, language=language) or {}
+    if name == _READS_FIGURES and figure is not None:
+        card = {**card, "figure": _figure_told(figure, language)}
     changes = tool_lines.effect_of(name) != "reads"
     return {**card, "command": f"alphalattice {name}", "changes": changes}
 
@@ -853,6 +917,7 @@ def _forms(
     opened: bool = False,
     primary: bool = False,
     carded: bool = False,
+    figure: str | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """One thing whole, and what an answer gives of it where that has no room: an entry of
     knowledge or a method whole in the sentence's language and in English, which takes less room
@@ -880,7 +945,8 @@ def _forms(
         return forms, compact
     whole = _entry(thing, nearest, held, language)
     if carded:
-        card = _carded(whole["commands"][0]["command"].removeprefix("alphalattice "), language)
+        first = whole["commands"][0]["command"].removeprefix("alphalattice ")
+        card = _carded(first, language, figure=figure)
         cards = [{**whole, "commands": [one]} for one in (card, _callable(card))]
         return [form for one in cards for form in (one, _without_verbs(one))], []
     if thing[0] != "knowledge":
@@ -1016,9 +1082,9 @@ def answer(
     sent: Callable[[dict[str, Any]], int] = _bytes,
 ) -> dict[str, Any]:
     """What the product has for one sentence, with what the workspace learned about it, and after it
-    what kinds of data stand here and what kinds do not (`stands_here`), the same for each: whether
-    the sentence can be answered here the reader judges. `sent` measures an answer in the form its
-    front sends it."""
+    what kinds of data can be here, what kinds cannot, and what the library of task graphs holds
+    (`stands_here`), the same for each: whether the sentence can be answered here, and which graph
+    helps, the reader judges. `sent` measures an answer in the form its front sends it."""
     named = "-".join(_SPOKEN.findall(sentence.lower()))
     if _bare(sentence) in LIBRARY:
         return _library(_language(sentence))
@@ -1041,7 +1107,7 @@ def _by_word(held: Search, shares: Mapping[int, float]) -> set[str]:
     """The name of each thing some passage of which holds a word of the sentence that says
     something of its subject."""
     kept, first = held.pages, len(held.passages)
-    after = () if kept is None else (*kept.asked, *kept.graphs, *kept.agents, *kept.read)
+    after = () if kept is None else (*kept.asked, *kept.absent, *kept.agents, *kept.read)
     inside = {name for at in shares if at < first for _, name in held.passages[at].targets}
     return inside | {after[at - first] for at in shares if at >= first}
 
@@ -1109,17 +1175,17 @@ def told(
     """At most `FOUND` things for one sentence, the nearest first, and after it the section of the
     agents' own pages that tells how to do it, within `ANSWER_BYTES` as it is `sent`: a family of
     commands, a refusal's way out, an entry of knowledge or a method's record, a section of a page,
-    or that it is not offered. A word of the glossary whose meaning is asked is explained before
-    them (`word`). A field of an answer that more than one method works out is told with each of
-    them, its command and when (`worked_out_by`). The graphs of the library nearest to it stand
-    beside them, each with the kind of question it is for (`graphs`): the reader sees whether one
-    fits, and opens it by its name. The first command told comes with its
-    card, or the least a call is made from, the others with their line (`_carded`). Nothing beside
-    it takes the room of that call; an entry or a method that is the nearest thing keeps its own,
-    and a command with no room behind it is told by its name. What the workspace itself learned has
-    room after the nearest, before the others (`_beside`). Each has its name in `more` until it has
-    its place, a command its whole name; a step the sentence names, whose whole is told, and a
-    command named right after a word of refusal stay there."""
+    or that it is not offered. A kind of data that cannot be here and that the sentence may be after
+    is told first of all, with what comes nearest to it (`not_here`). A word of the glossary whose
+    meaning is asked is explained before them (`word`). A field of an answer that more than one
+    method works out is told with each of them, its command and when (`worked_out_by`). The first
+    command told comes with its card, or the least a call is made from, the others with their
+    line (`_carded`). Nothing beside it takes the room of that call; an entry or a method that
+    is the nearest thing keeps its own, and a command with no room behind it is told by its
+    name. What the workspace itself learned has room after the nearest, before the others
+    (`_beside`). Each has its name in `more` until it has its place, a command its whole name; a
+    step the sentence names, whose whole is told, and a command named right after a word of
+    refusal stay there."""
     order = ranked(sentence, held, shares)
     language = _language(sentence)
     things = list(dict.fromkeys(_thing(one) for one in order))
@@ -1144,6 +1210,7 @@ def told(
         return thing[1] or nearest[thing][0]
 
     names = [called(thing) for thing in things[:most]]
+    figure = _figure_asked(sentence, held) if _READS_FIGURES in names else None
     begins, within, refused = _commands_named(sentence, held.commands)
     apart = [*(one for one in (*begins, *within) if whole_of(one) != one), *sorted(refused)]
     known = next((nearest[one][0] for one in things[:most] if one[0] == "knowledge"), None)
@@ -1155,8 +1222,10 @@ def told(
         if len({name for name, _ in by}) > 1
     }
     word, explained = word_asked(sentence)
+    kind = _not_here(sentence, held, shares)
     body: dict[str, Any] = {
         "status": "FOUND" if things or explained else "NOTHING_FOUND",
+        **({"not_here": absent(language)[kind].if_asked} if kind is not None else {}),
         **({"word": word_told(word, language)} if word and explained else {}),
         **({"worked_out_by": several} if several else {}),
         **({"learned_here": []} if first else {}),
@@ -1174,7 +1243,7 @@ def told(
         elif thing == known_thing:
             kept[thing] = _forms(thing, nearest[thing], held, language)[1][-1]
     call = {
-        thing: _forms(thing, nearest[thing], held, language, carded=True)[0][-1]
+        thing: _forms(thing, nearest[thing], held, language, carded=True, figure=figure)[0][-1]
         for thing in things[:most]
         if thing == does and things[0][0] != "knowledge"
     }  # the room of the first command's call, which only an entry or a method that leads takes
@@ -1219,6 +1288,7 @@ def told(
             opened=opened,
             primary=primary,
             carded=thing[0] == "family" and not any("commands" in one for one in body["found"]),
+            figure=figure,
         )
         if thing[0] == "knowledge" and not primary:
             forms, short = short, []  # its claim; the whole takes what room is left, at the end
@@ -1264,11 +1334,6 @@ def told(
 
     for name, thing in zip(names[:1], things, strict=False):
         place_first(name, thing, primary=True)
-    if near := _near_graphs(sentence, held, shares):
-        more.append("task graphs")
-        for many in (near, near[:2]):  # beside each other, or by the library's name alone
-            if "task graphs" in more:
-                place("task graphs", graphs=_questions(many, language))
     for lesson in own:
         told_here = [*body.get("learned_here", ()), lesson]
         name = lesson["experience"]

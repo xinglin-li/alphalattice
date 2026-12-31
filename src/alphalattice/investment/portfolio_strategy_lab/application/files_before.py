@@ -1,8 +1,10 @@
 """What a judged file adds to the files judged before it on the same list.
 
 The bar a lead has to pass counts the files tried and does not see what they are made of. Here the
-daily lead of a file is set against theirs (`spanning.added`), and what is left is its own. A day
-an earlier file was not judged on counts as its own too: nobody could have chosen that file by it.
+daily lead of a file is set against theirs (`spanning.added`) on the days they were judged on too,
+and what is left is its own: on another day an earlier file showed nothing, and what the later one
+did there says nothing of what it adds. An earlier file that would leave fewer than half of the
+days (`_SHARED`) is left out: it takes neither days nor lead.
 """
 
 from __future__ import annotations
@@ -21,6 +23,11 @@ from alphalattice.capabilities.validation.spanning import added
 
 NAMED: Final = 3
 """How many of the files that had shown a lead are named."""
+_SHARED: Final = 0.5
+"""The part of a file's days that must be left once an earlier one's are asked for as well. Over
+five years of made-up days, with five files of the same days and one of a single year, an edge of
+two deviations a year was called better in 98% of 400 trials with the short one left out; held to
+the days all six share, in 26%."""
 
 
 class LedDays(NamedTuple):
@@ -53,17 +60,23 @@ def before_it(own: LedDays, earlier: Sequence[Earlier]) -> dict[str, Any]:
     Returns:
         What it adds a year with its error (`yearly`, `error`), how many files were `judged`
         before it and how many it was set `against`, and the files that had shown most of its
-        lead (`shown_by`), each with its try, its name and its part a year.
+        lead (`shown_by`), each with its try, its name and its part a year. Where some of the
+        file's days were not shared, or a file was `left_out`, how many days (`days`) it stands on
+        and how many files were.
     """
     held = [one for one in earlier if one.days is not None]
-    known = np.full((own.lead.size, len(held)), np.nan)
+    judged = np.zeros((own.lead.size, len(held)), dtype=np.bool_)
+    leads = np.zeros(judged.shape)
     for column, one in enumerate(held):
         assert one.days is not None
         _, mine, theirs = np.intersect1d(
             own.sessions, one.days.sessions, assume_unique=True, return_indices=True
         )
-        known[mine, column] = one.days.lead[theirs]
-    found = added(own.lead, known)
+        judged[mine, column], leads[mine, column] = True, one.days.lead[theirs]
+    shared, compared = _shared(judged)
+    found = added(own.lead[shared], leads[np.ix_(shared, compared)])
+    days, left_out = int(shared.sum()), len(held) - compared.size
+    apart = {"days": days, "left_out": left_out} if left_out or days < own.lead.size else {}
     return {
         "yearly": found.mean * TRADING_SESSIONS_PER_YEAR,
         "error": None if found.error is None else found.error * TRADING_SESSIONS_PER_YEAR,
@@ -71,13 +84,29 @@ def before_it(own: LedDays, earlier: Sequence[Earlier]) -> dict[str, Any]:
         "against": found.against,
         "shown_by": [
             {
-                "trial": held[at].trial,
-                "name": held[at].name,
+                "trial": held[compared[at]].trial,
+                "name": held[compared[at]].name,
                 "yearly": part * TRADING_SESSIONS_PER_YEAR,
             }
             for at, part in found.shown[:NAMED]
         ],
+        **apart,
     }
+
+
+def _shared(
+    judged: npt.NDArray[np.bool_],
+) -> tuple[npt.NDArray[np.bool_], npt.NDArray[np.intp]]:
+    """The days, one row each, that the earlier files, one column each, were `judged` on as well,
+    and the places of the files that were judged on all of those: the ones that share the most are
+    asked first, and one that would leave fewer than `_SHARED` of the days is left out."""
+    days, compared = np.ones(judged.shape[0], dtype=np.bool_), []
+    for column in np.argsort(-judged.sum(axis=0), kind="stable"):
+        both = days & judged[:, column]
+        if both.sum() >= _SHARED * days.size:
+            days = both
+            compared.append(column)
+    return days, np.sort(np.asarray(compared, dtype=np.intp))
 
 
 __all__ = ["NAMED", "Earlier", "LedDays", "before_it", "led_days"]

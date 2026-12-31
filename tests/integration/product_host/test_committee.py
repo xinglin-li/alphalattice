@@ -4042,7 +4042,11 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
         patch.object(
             EvidenceReviewBundles,
             "prepare_agent_bundle",
-            lambda _, **given: {"view": given["view"], "directory": given["directory"]},
+            lambda _, **given: {
+                "view": given["view"],
+                "directory": given["directory"],
+                "selector": given["selector"],
+            },
         ),
     ):
         for index, (told, task_id, role, generation, status, read_count) in enumerate(
@@ -4072,6 +4076,38 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
             assert standing_reads[-1] == (task_id, status) and generation_reads[-1] == generation
             assert "review_standing" not in books[task_id], told
             readings[told] = actual["view"]
+
+        book_directories = []
+        for result_hash in (fixture_digest("a"), fixture_digest("b"), fixture_digest("a")):
+            selected = Request(
+                operation="AGENT_BUNDLE_PREPARE",
+                task_id=later,
+                agent_role="ALPHA",
+                result_hash=result_hash,
+            )
+            ready = specialist.run(review_operations.execute, app, selected, **caller)
+            book_directories.append(Path(ready["directory"]))
+        one, another, again = book_directories
+        assert one.parent == another.parent == (chosen / "alpha").resolve()
+        assert one != another and one == again
+
+        from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
+
+        books_by_default = [BookSelector(result_hash=fixture_digest(name)) for name in ("a", "b")]
+        defaults = iter([*books_by_default, books_by_default[0]])
+        app.review._review_selector = lambda _: next(defaults)
+        implicit = Request(
+            operation="AGENT_BUNDLE_PREPARE",
+            task_id=later,
+            agent_role="ANALYST",
+            evidence_unit_id="u01",
+        )
+        first_default, second_default, repeated = [
+            specialist.run(review_operations.execute, app, implicit, **caller) for _ in range(3)
+        ]
+        assert [first_default["selector"], second_default["selector"]] == books_by_default
+        assert first_default["directory"] != second_default["directory"]
+        assert repeated["directory"] == first_default["directory"]
 
         absent = UUID(int=123)
         unknown = Request(

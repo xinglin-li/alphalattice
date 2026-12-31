@@ -786,6 +786,7 @@ class ManifestNotRegistered(ValueError):
         """Keep the exact list reference for the workspace publication check."""
         self.name = name
         self.by_revision = by_revision
+        self.failure_code = f"market_data_ops.universe_manifest_missing:{name}"
         super().__init__(
             "workspace manifest revision is missing or ambiguous"
             if by_revision

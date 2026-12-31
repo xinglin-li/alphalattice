@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from alphalattice.control.product_host.composition import strategy_documents
+from alphalattice.control.product_host.composition import strategy_documents, strategy_judge_task
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
@@ -130,6 +130,34 @@ def test_a_verdict_comes_out_the_same_whatever_was_learned_since(
     assert of_days["at"] == days[9] and of_days["kept"] != of_days["again"]
     assert "word" not in restored and [one["field"] for one in restored["not_compared"]] == ["word"]
     assert of_tries() == before and not (workspace / f"strategies/.judging/{trial}-again").exists()
+
+
+def test_what_an_earlier_rule_said_of_its_own_part_is_left_as_it_was(
+    live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A verdict kept before a file was set against the earlier ones on the days they share keeps
+    what it said: that part is named as not compared, and the rest comes out the same. One of a
+    year too thin to be judged today is worked out again too."""
+    written(live, "kept-before", EQUAL + "\n# kept by an earlier rule\n")
+    answers_here(monkeypatch, equal)
+    of_now = strategy_judge_task.before_it
+
+    def by_the_earlier_rule(*asked: Any) -> dict[str, Any]:
+        return {name: of for name, of in of_now(*asked).items() if name not in ("days", "left_out")}
+
+    def on_fewer(*asked: Any) -> dict[str, Any]:
+        return of_now(*asked) | {"yearly": 0.01, "days": 60, "left_out": 0}
+
+    with monkeypatch.context() as earlier:
+        earlier.setattr(strategy_judge_task, "before_it", by_the_earlier_rule)
+        earlier.setattr(strategy_trial, "priced_years", lambda _: {})
+        card = finished(live, judge(live, "kept-before", **ENTRY))["scorecard"]
+    monkeypatch.setattr(strategy_judge_task, "before_it", on_fewer)
+    monkeypatch.setattr(strategy_trial, "priced_years", lambda _: {2025: 0.5})
+    said = came(live, card["trial"])
+
+    assert (said["reproduced"], said["differs"], said["word"]) == ("SAME", [], card["word"])
+    assert [one["field"] for one in said["not_compared"]] == ["before_it"]
 
 
 def test_one_that_was_stopped_is_gone_on_with(

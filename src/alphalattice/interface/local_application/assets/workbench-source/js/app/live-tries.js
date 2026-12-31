@@ -250,10 +250,10 @@ const LiveTries = (() => {
   function beside(one, v) {
     if (!v) return [];
     if (!v.before_it) return [[say('own'), html`<small>${say('not_asked')}</small>`]];
-    const {yearly, error, against, shown_by: shown} = v.before_it;
-    if (!against) return [];
+    const {yearly, error, against, days, left_out: out, shown_by: shown} = v.before_it, short = out ? html`<small>${t('report.strategy.prior_left_out', {count: count(out)})}</small>` : '';
+    if (!against) return out ? [[say('own'), short]] : [];
     const named = ({trial, name, better, yearly: part}) => html`<span>${one.tries.some((y) => y.trial === trial) ? btnAttrs(name, 'card', trial, 'text-btn') : name} <span class="num">${share(part)}</span></span>${better ? html`<small>${say('shown_better')}</small>` : ''}`;
-    return [[say('own'), html`<span class="num" data-tip="${say('own_tip')}" tabindex="0">${say('own_error', {value: share(yearly), error: plain(error)})}</span><small>${say('own_of', {n: count(against)})}</small>`],
+    return [[say('own'), html`<span class="num" data-tip="${say('own_tip')}" tabindex="0">${say('own_error', {value: share(yearly), error: plain(error)})}</span><small>${say('own_of', {n: count(against)})}</small>${days ? html`<small>${say('own_days', {days: count(days)})}</small>` : ''}${short}`],
       ...(shown.length ? [[say('shown_by'), html`${shown.map((one) => html`<div>${named(one)}</div>`)}`]] : [])];
   }
   /* What it is: its id, when it was asked for, over which companies and days and at what cost; how it trades; and how it was judged,

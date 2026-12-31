@@ -67,8 +67,8 @@
   "m": {
    "kind": "test",
    "says": {
-    "en": "Correct for all tries so far",
-    "zh": "按总尝试次数校正显著性"
+    "en": "Correct for the tries counted so far",
+    "zh": "按已计入的尝试次数校正显著性"
    },
    "option": "tries",
    "commands": [

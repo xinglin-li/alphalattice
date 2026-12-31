@@ -760,6 +760,7 @@ _PERSISTING_CALLS = frozenset(
         "publish_json",
         "publish_bytes",
         "publish_keyed_file",
+        "publish_new",
         "publish_model",
         "publish_research_workspace_manifest",
     }
@@ -1802,7 +1803,8 @@ def _derived(compute: Callable[[bytes], Any], data: bytes) -> str:
 class FileFacts:
     """Facts a whole-tree scan derives from one file's bytes alone, kept across processes.
 
-    A fact is computed from the bytes this lookup reads and kept under their SHA-256, with a
+    A fact is computed from the bytes this lookup reads and kept under their SHA-256 and the
+    scan's code version, so lines on different code keep theirs side by side, with a
     seal over the scan's code version, the fact's part, that key and the value; a row whose
     seal, JSON or shape (``valid``) does not hold is a miss and is recomputed, never served.
     The seal detects torn, stale, foreign or damaged rows; like the gate's mypy cache, the store
@@ -1810,13 +1812,15 @@ class FileFacts:
     The store is one SQLite file per scan, whatever its code version, in the directory the gate
     names (``SCAN_CACHE_ENV``), with no journal and no temporary file, so that one file is all it
     holds on disk and SQLite's own lock orders every writer, of any version. Another version's
-    rows fail their seal and are misses, which this run's rows replace in place. Opening it
+    rows are misses here. Opening it
     drops a file past the cap, and keeps the store off when another process holds that file.
     Closing it writes the run's new facts only when the scan returned and the file stays within
     ``SCAN_CACHE_BYTES``; otherwise it rewrites the store in place from the facts this run used,
     or empties it when they alone would not fit. The byte cap is the store's only bound, so a
     small run, such as a test's synthetic tree or a scan whose code a test patched, never evicts
-    a whole tree's facts; other versions' rows stay misses until the cap rewrites them away. An
+    a whole tree's facts; other versions' rows stay until the cap rewrites them away. The cap
+    counts the pages in use: a file keeps the size it once had, and its freed pages, counted,
+    emptied a store of 66 MB that held 0.2 at every write of every line. An
     unreadable store is rebuilt, and one another run is writing is left to it: this run computes
     every fact and keeps none, as it does with no directory named.
     """
@@ -1872,6 +1876,9 @@ class FileFacts:
             raise
         return db
 
+    def _key(self, data: bytes) -> str:
+        return f"{hashlib.sha256(data).hexdigest()} {self.version}"
+
     def _seal(self, part: str, key: str, value: str) -> str:
         return hashlib.sha256(f"{self.version}\0{part}\0{key}\0{value}".encode()).hexdigest()
 
@@ -1897,7 +1904,7 @@ class FileFacts:
         if self._db is None:
             self.misses += 1
             return json.loads(_derived(compute, data))
-        key = hashlib.sha256(data).hexdigest()
+        key = self._key(data)
         try:
             row = self._db.execute(
                 "SELECT value, seal FROM facts WHERE part = ? AND key = ?", (part, key)
@@ -1965,7 +1972,11 @@ class FileFacts:
         try:
             if returned and self._pending:
                 self._db.execute("BEGIN IMMEDIATE")
-                grown = store.stat().st_size + self._bytes(self._pending)
+                pages, freed, size = (
+                    self._db.execute(f"PRAGMA {name}").fetchone()[0]
+                    for name in ("page_count", "freelist_count", "page_size")
+                )
+                grown = (pages - freed) * size + self._bytes(self._pending)
                 if grown <= SCAN_CACHE_BYTES:
                     self._write(self._pending)
                 elif self._bytes(self._used) <= SCAN_CACHE_BYTES:

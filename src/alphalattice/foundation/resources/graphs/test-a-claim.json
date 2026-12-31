@@ -87,6 +87,10 @@
     "en": "The difference and how much it varies.",
     "zh": "差异及其波动。"
    },
+   "sure": {
+    "en": "What was run is what the claim says. A study works out what was declared to it, not what followed any event: those cases are measured in a file of your own.",
+    "zh": "所运行的正是命题所指。研究命令只执行已声明的研究，并不计算任意事件之后的变化；此类案例须用自己的文件衡量。"
+   },
    "commands": [
     "analyze table",
     "study run",

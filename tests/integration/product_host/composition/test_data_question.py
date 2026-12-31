@@ -55,6 +55,7 @@ from alphalattice.interface.local_application.message_catalog import catalog_wor
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
+from alphalattice.protocols.plugin_contract.readers import NotHeld
 from tests.integration.alternative_evidence.runtime.test_company_figures import Served
 from tests.integration.market_data_ops.runtime.test_asked_names import (
     NOW,
@@ -76,6 +77,7 @@ FILED = {
 
 
 NUMBERED = {"APP": "0001751008", "RKLB": "0001819994"}
+REGISTER = {"0": {"cik_str": 1751008, "ticker": "APP", "title": "AppLovin Corp"}}
 
 
 class Asked(Source):
@@ -820,6 +822,8 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         sent.append(request.url.path)
         if "1819994" in request.url.path:
             return httpx.Response(503)
+        if request.url.path.endswith("company_tickers.json"):
+            return httpx.Response(200, json=REGISTER)
         served = Served().get(str(request.url), maximum_bytes=32_000_000)
         return httpx.Response(200, content=served.content, headers={"Content-Type": JSON})
 
@@ -862,6 +866,48 @@ def test_who_may_only_read_sends_for_no_reports_where_every_price_stands(
     assert held["last_day"] == "2026-08-03" and not {"why", "reports"} & {*held}
     assert nothing["status"] == "PRICES_ASKED"
     assert _fetch(host, "APP")["companies"][0]["reports"]["read_now"] and sent
+
+
+@pytest.mark.proves("product_host.a_questions_companies_bring_their_prices")
+def test_a_symbol_without_a_price_is_looked_up_with_the_sec_before_it_is_nobodys(
+    workspace: Path, sent: list[str]
+) -> None:
+    """Where neither the workspace nor the source knows a symbol, the SEC's own file says whether a
+    company goes by it: one does, and keeps the source's word on its prices; one does not."""
+    source = Source()
+    source.halted.add("APP")
+    host = _host(workspace, source)
+    host.review = None
+    prices = PortfolioResearchOperationRequest(operation="DATA_FETCH", companies=("APP",))
+    host.execute = lambda request, *, caller: _fetch(host, *request.companies, caller=caller)
+
+    def unknown(name: str) -> NotHeld:
+        return NotHeld("analysis.name_unknown", asked=name, nearest=["APP"])
+
+    # A question of prices alone sends the SEC nothing, so it calls no symbol nobody's.
+    before = data_question.bring(prices.companies, host, "HUMAN", unknown)["APP"]
+    assert not sent and before.symbol == "APP"
+    assert before.lack.why == "asked_names.no_prices" and before.lack.nearest == ("APP",)
+    answer = _fetch(host, "APP", "NOPE")
+    app, nobody = answer["companies"]
+    assert [path for path in sent if path.endswith("company_tickers.json")] == sent[:1]
+    assert (app["symbol"], app["name"], app["why"]) == (
+        "APP",
+        "AppLovin Corp",
+        "asked_names.no_prices",
+    )
+    assert app["reports"]["read_now"] and app["reports"]["new_filings"] > 0
+    assert (nobody["why"], nobody["reports"]["why"]) == (
+        "asked_names.no_prices",
+        company_reports.NOT_A_FILER,
+    )
+    assert history.read_sql(statement="SELECT count(*) FROM figure WHERE symbol = 'APP'")["rows"][
+        0
+    ][0]
+    # The file stands for this Host now: its names are known, and who is in none of it is nobody.
+    sent.clear()
+    assert _fetch(host, "applovin")["companies"][0]["symbol"] == "APP" and not sent
+    assert data_question.bring(("NOPE",), host, "HUMAN", unknown)["NOPE"].symbol is None
 
 
 @pytest.mark.proves("composition.a_question_asked_is_the_yes_to_its_public_data")

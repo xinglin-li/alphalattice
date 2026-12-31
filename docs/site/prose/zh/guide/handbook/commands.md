@@ -120,7 +120,7 @@ alphalattice activity recent --limit=20
 
 - 接受的参数：`--output`、`--task`、`--max-wait`、`--notify`、`--each-stage`、`--section`。
 
-- 后续步骤 — 用 `task show` 查看这项工作。
+- 后续步骤 — 它在完成、停止、需要答复或等待到上限时返回，说明是哪一种，并给出查看用的命令。
 
 **示例**
 
@@ -142,7 +142,7 @@ alphalattice activity wait --task=01a2bfb2-020
 **示例**
 
 ```sh
-alphalattice data ask 'SELECT symbol, count(*) AS sessions FROM price GROUP BY symbol ORDER BY symbol'
+alphalattice data ask "SELECT symbol, count(*) AS sessions FROM price GROUP BY symbol ORDER BY symbol"
 ```
 
 **回答节选**
@@ -178,7 +178,7 @@ alphalattice data ask 'SELECT symbol, count(*) AS sessions FROM price GROUP BY s
 
 - 必填：`<companies>`。
 
-- 后续步骤 — 之后可用 `analyze look` 或 `data ask` 查询。
+- 后续步骤 — 取回的数据由 `analyze look` 和 `data ask` 读取。
 
 **示例**
 
@@ -195,7 +195,7 @@ alphalattice data fetch RKLB SPY
 没有专用参数。
 
 - 适用情形 — 查看工作区提供的市场数据视图与字段。
-- 后续步骤 — 用 `data ask` 查询。
+- 后续步骤 — `data ask` 回答对这些数据提出的问题。
 
 **示例**
 
@@ -257,8 +257,8 @@ alphalattice data take "SELECT symbol, day, close FROM price WHERE symbol = 'EXA
 
 ```sh
 alphalattice decision answer --decision=01a2bfb2-020 \
-  '--answer=<approve or decline or another choice it offers, as they said>' \
-  '--person-said=<their words>' '--asked=<the question as that decision puts it>'
+  "--answer=<approve or decline or another choice it offers, as they said>" \
+  "--person-said=<their words>" "--asked=<the question as that decision puts it>"
 ```
 
 ### decision list
@@ -269,7 +269,7 @@ alphalattice decision answer --decision=01a2bfb2-020 \
 
 - 可选：`--decision`、`--wait-seconds`。
 
-- 后续步骤 — 向用户提问后，用 `decision answer` 转达。
+- 后续步骤 — 由用户决定，`decision answer` 负责转达。
 
 **示例**
 
@@ -300,12 +300,12 @@ alphalattice decision wait --decision=01a2bfb2-020
 - 接受的参数：`--output`、`--sentence`、`--date`、`--list`、`--new-research`、`--dir`、`--package`、`--update`、`--as-of`、`--preparation`、`--max-wait`、`--notify`。
 
 - 其他情形 — 只问某家公司时用 `analyze look`，不需要首次使用。
-- 后续步骤 — 向用户提出其中的一个问题，再执行给出的下一步。
+- 后续步骤 — 若有提问，由用户回答；同意只针对该问题。
 
 **示例**
 
 ```sh
-alphalattice first-use prepare '--sentence=<their request, in their own words>' --date=2026-12-30
+alphalattice first-use prepare "--sentence=<their request, in their own words>" --date=2026-12-30
 ```
 
 ### goal abandon
@@ -322,7 +322,7 @@ alphalattice first-use prepare '--sentence=<their request, in their own words>' 
 **示例**
 
 ```sh
-alphalattice goal abandon '--reason=<their own reason>' 01a2bfb2-020
+alphalattice goal abandon "--reason=<their own reason>" 01a2bfb2-020
 ```
 
 ### goal attach
@@ -387,7 +387,7 @@ alphalattice goal list --page-size=10
 **示例**
 
 ```sh
-alphalattice goal note '--reason=<why this is noted>' --file=goal-statement.json 01a2bfb2-020
+alphalattice goal note "--reason=<why this is noted>" --file=goal-statement.json 01a2bfb2-020
 ```
 
 `goal-statement.json`:
@@ -412,12 +412,12 @@ alphalattice goal note '--reason=<why this is noted>' --file=goal-statement.json
 - 可选：`--reason`、`--from-step`、`<goal>`、`--opening-asks`、`--sentence`。
 
 - 其他情形 — 继续已有的工作，用 `goal take`。
-- 后续步骤 — 得出答案后，用 `goal submit`。
+- 后续步骤 — 所列工作都有答案后，由 `goal submit` 结束；否则它会说明还缺什么。
 
 **示例**
 
 ```sh
-alphalattice goal open '--sentence=<their words>' --file=goal-declaration.json
+alphalattice goal open "--sentence=<their words>" --file=goal-declaration.json
 ```
 
 `goal-declaration.json`:
@@ -548,7 +548,7 @@ alphalattice recovery run 01a2bfb2-020
 
 - 必填：`<task>`。
 
-- 后续步骤 — 用 `recovery run` 继续。
+- 后续步骤 — 结果会说明任务能否继续；可以继续时，由 `recovery run` 接着执行。
 
 **示例**
 
@@ -614,7 +614,7 @@ alphalattice recovery show 01a2bfb2-020
 - 必填：`<task>`。
 - 可选：`--expected`。
 
-- 后续步骤 — 用 `task show` 确认。
+- 后续步骤 — `task show` 显示任务是否已停止。
 
 **示例**
 
@@ -668,7 +668,7 @@ alphalattice task show 01a2bfb2-020
 **示例**
 
 ```sh
-alphalattice tryout run '--sentence=<their request, in their own words>'
+alphalattice tryout run "--sentence=<their request, in their own words>"
 ```
 
 ### workbench link
@@ -679,7 +679,7 @@ alphalattice tryout run '--sentence=<their request, in their own words>'
 
 - 接受的参数：`--output`。
 
-- 后续步骤 — 在应用自带的浏览器中为用户打开。
+- 后续步骤 — 供用户在应用自带的浏览器中打开。
 
 **示例**
 
@@ -895,7 +895,7 @@ alphalattice feature list
 
 - 接受的参数：`--output`、`<name>`。
 
-- 后续步骤 — 用 `strategy judge` 检验。
+- 后续步骤 — 通过后，由 `strategy judge` 用历史行情检验。
 
 **示例**
 
@@ -933,7 +933,7 @@ alphalattice model list
 - 接受的参数：`--output`、`<name>`、`--like`。
 
 - 其他情形 — 要写决定持仓的规则，用 `strategy new`。
-- 后续步骤 — 用 `model check` 试运行。
+- 后续步骤 — `model check` 对它试运行。
 
 **示例**
 
@@ -1121,7 +1121,7 @@ alphalattice study list
 - 可选：`--hypothesis`、`--sentence`、`--recovery-task-hash`、`--recovery-task-id`。
 
 - 其他情形 — 检验决定持仓的规则，用 `strategy judge`。
-- 后续步骤 — 用 `activity wait` 等它完成，再用 `study show` 查看。
+- 后续步骤 — `activity wait` 在它完成、停止或需要答复时返回，并说明是哪一种；完成后，`study show` 显示结果。
 
 **示例**
 
@@ -1367,7 +1367,7 @@ alphalattice analyze relate EXA EXB
 **示例**
 
 ```sh
-alphalattice analyze table 'SELECT symbol, day, sector, close, volume FROM price' --steps \
+alphalattice analyze table "SELECT symbol, day, sector, close, volume FROM price" --steps \
   '[{"do":"sort","by":"ts_sum(close*volume, 21) / ts_sum(close*volume, 252)","outcome":"after_21"}]'
 ```
 
@@ -1592,8 +1592,8 @@ alphalattice strategy days --first-day=2020-01-02 --last-day=2025-06-30
 **示例**
 
 ```sh
-alphalattice strategy deactivate '--person-said=<their words>' \
-  '--asked=<the one-line question as you asked it>' strongest-twenty-f7f044115561
+alphalattice strategy deactivate "--person-said=<their words>" \
+  "--asked=<the one-line question as you asked it>" strongest-twenty-f7f044115561
 ```
 
 ### strategy deploy
@@ -1606,7 +1606,7 @@ alphalattice strategy deactivate '--person-said=<their words>' \
 - 可选：`--dir`、`--person-said`、`--beside`、`--off-schedule`、`--in-place-of`。
 
 - 其他情形 — 尚未检验的策略，先用 `strategy judge`。
-- 后续步骤 — 向用户提出它给出的问题。
+- 后续步骤 — 它给出的问题由用户回答。
 
 **示例**
 
@@ -1636,7 +1636,7 @@ alphalattice strategy deploy quarterly-rising-days
 **示例**
 
 ```sh
-alphalattice strategy judge example --idea 'Hold the sample list' --label 'Example strategy' --chance 0.5
+alphalattice strategy judge example --idea "Hold the sample list" --label "Example strategy" --chance 0.5
 ```
 
 **回答节选**
@@ -1656,7 +1656,7 @@ alphalattice strategy judge example --idea 'Hold the sample list' --label 'Examp
 
 没有专用参数。
 
-- 后续步骤 — 用 `strategy set-limit` 修改。
+- 后续步骤 — `strategy set-limit` 用于修改；放宽须经用户同意。
 
 **示例**
 
@@ -1674,7 +1674,7 @@ alphalattice strategy limits
 
 - 适用情形 — 新建可编辑的策略文件，可从现有模板开始，也可按已保存表格的一列打分生成。
 - 其他情形 — 策略文件无法表达的规则（卖空、日内等）请自行编写代码，再用 `strategy check "<file>.csv"` 检验每日收益。
-- 后续步骤 — 改好规则后，用 `strategy check` 检查。
+- 后续步骤 — 改好规则后由 `strategy check` 试运行。
 
 **示例**
 
@@ -1810,8 +1810,8 @@ alphalattice strategy-book review --package=strongest-twenty-f7f044115561 --dir=
 **示例**
 
 ```sh
-alphalattice analyst-reads set '--mode=<SUBAGENTS or IN_SESSION, as they said>' --bundles=8 \
-  '--person-said=<their words>' --question-code=review.analyst_reads --question-id=01a2bfb2-020
+alphalattice analyst-reads set "--mode=<SUBAGENTS or IN_SESSION, as they said>" --bundles=8 \
+  "--person-said=<their words>" --question-code=review.analyst_reads --question-id=01a2bfb2-020
 ```
 
 ### analyst-reads show
@@ -1829,7 +1829,7 @@ alphalattice analyst-reads set '--mode=<SUBAGENTS or IN_SESSION, as they said>' 
 - 必填：`--role`。
 - 可选：`--dir`、`--unit`、`--receipt`、`--study`、`--handoff`、`--session`、`--basis`、`--result`、`--task`、`--tryout-ranking`、`--update-publication`、`--update`。
 
-- 后续步骤 — 把文件夹交给该专家，完成后用 `bundle submit` 提交。
+- 后续步骤 — 文件夹供该专家使用，其答复由 `bundle submit` 提交。
 
 **示例**
 
@@ -1881,7 +1881,7 @@ alphalattice bundle submit --dir=output/review/cro --file=agent-answer.json
 **示例**
 
 ```sh
-alphalattice committee daily --enabled=true '--person-said=<their words>' \
+alphalattice committee daily --enabled=true "--person-said=<their words>" \
   --question-code=committee.daily --question-id=01a2bfb2-020
 ```
 
@@ -1893,7 +1893,7 @@ alphalattice committee daily --enabled=true '--person-said=<their words>' \
 
 - 必填：`--update`。
 
-- 后续步骤 — 用 `bundle prepare` 为每位委员写好材料，再启动该委员。
+- 后续步骤 — 每位委员从自己的材料开始，材料由 `bundle prepare` 写成。
 
 **示例**
 
@@ -2049,12 +2049,12 @@ alphalattice evidence quote --search=01a2bfb2-020 --file=filing-quotes.json
 - 可选：`--year`。
 - 从以下几组参数中选一组：(`<companies>` 和 `--phrase`) 或 (`--file`)。
 
-- 后续步骤 — 查询名单时，用 `evidence quote` 打开找到的公告。
+- 后续步骤 — 查询名单时，找到的公告由 `evidence quote` 打开。
 
 **示例**
 
 ```sh
-alphalattice evidence search '--phrase=gross booking value' ABNB
+alphalattice evidence search "--phrase=gross booking value" ABNB
 ```
 
 ### evidence select
@@ -2095,7 +2095,7 @@ alphalattice evidence show --update=01a2bfb2-020
 **示例**
 
 ```sh
-alphalattice evidence-consent set --per-issuer=3 '--person-said=<their words>' \
+alphalattice evidence-consent set --per-issuer=3 "--person-said=<their words>" \
   --question-code=network.daily_updates --question-id=01a2bfb2-020
 ```
 
@@ -2152,13 +2152,13 @@ alphalattice review continue --dir=output/review
 - 可选：`--person-said`。
 - 从以下几组参数中选一组：(`--enabled` 和 `--packages`) 或 (`--package` 和 `--capital-usd`)。
 
-- 后续步骤 — 用 `automation show` 核对。
+- 后续步骤 — `automation show` 显示当前设置。
 
 **示例**
 
 ```sh
 alphalattice automation set --enabled=false '--packages=["strongest-twenty-f7f044115561"]' \
-  '--person-said=<their words>' '--asked=<the one-line question as you asked it>'
+  "--person-said=<their words>" "--asked=<the one-line question as you asked it>"
 ```
 
 ### automation show
@@ -2234,7 +2234,7 @@ alphalattice automation show
 **示例**
 
 ```sh
-alphalattice direction keep '--said=<their words>'
+alphalattice direction keep "--said=<their words>"
 ```
 
 ### direction list
@@ -2262,7 +2262,7 @@ alphalattice direction list
 **示例**
 
 ```sh
-alphalattice direction take-back --direction=01a2bfb2-020 '--said=<their words>'
+alphalattice direction take-back --direction=01a2bfb2-020 "--said=<their words>"
 ```
 
 ### experience about
@@ -2305,7 +2305,7 @@ alphalattice direction take-back --direction=01a2bfb2-020 '--said=<their words>'
 **示例**
 
 ```sh
-alphalattice experience recall '--query=does last month'"'"'s loss turn around the month after'
+alphalattice experience recall "--query=does last month's loss turn around the month after"
 ```
 
 ### experience record
@@ -2320,7 +2320,7 @@ alphalattice experience recall '--query=does last month'"'"'s loss turn around t
 
 ```sh
 alphalattice experience record --reviews=goal:01a2bfb2-020 \
-  '--verdict=<success or failure or inconclusive>' --file=review-note.json
+  "--verdict=<success or failure or inconclusive>" --file=review-note.json
 ```
 
 `review-note.json`:
@@ -2364,7 +2364,7 @@ alphalattice experience research --goal=01a2bfb2-020
 
 ```sh
 alphalattice experience sql \
-  '--statement=SELECT method, count(*) AS trials FROM experience GROUP BY method ORDER BY trials DESC'
+  "--statement=SELECT method, count(*) AS trials FROM experience GROUP BY method ORDER BY trials DESC"
 ```
 
 ### experience weigh
@@ -2414,12 +2414,12 @@ alphalattice experience sql \
 - 必填：`<case>`、`--evidence-hash`、`--option-hash`、`--option`。
 - 可选：`--grant`、`--person-said`。
 
-- 后续步骤 — 继续此前等待处理的更新。
+- 后续步骤 — 它会说明是否还有其他待定事项；全部处理后，等待的工作才会继续。
 
 **示例**
 
 ```sh
-alphalattice issue confirm --evidence-hash=blake3:0f93d1c8ab42 '--option=<option_it_offers>' \
+alphalattice issue confirm --evidence-hash=blake3:0f93d1c8ab42 "--option=<option_it_offers>" \
   --option-hash=blake3:4109b7592132 blake3:6be1a2045c7f
 ```
 
@@ -2438,7 +2438,7 @@ alphalattice issue confirm --evidence-hash=blake3:0f93d1c8ab42 '--option=<option
 
 - 可选：`--case`、`--cursor`、`--limit`。
 
-- 后续步骤 — 用 `issue confirm` 处理。
+- 后续步骤 — `issue confirm` 按给出的选项处理其中一项。
 
 **示例**
 
@@ -2464,8 +2464,8 @@ alphalattice issue list --limit=10
 **示例**
 
 ```sh
-alphalattice issue reopen '--person-said=<their words>' \
-  '--asked=<the one-line question as you asked it>' RKLB
+alphalattice issue reopen "--person-said=<their words>" \
+  "--asked=<the one-line question as you asked it>" RKLB
 ```
 
 ### issue revoke
@@ -2478,8 +2478,8 @@ alphalattice issue reopen '--person-said=<their words>' \
 **示例**
 
 ```sh
-alphalattice issue revoke --grant=blake3:9c02e7d1b6a4 '--person-said=<their words>' \
-  '--asked=<the one-line question as you asked it>'
+alphalattice issue revoke --grant=blake3:9c02e7d1b6a4 "--person-said=<their words>" \
+  "--asked=<the one-line question as you asked it>"
 ```
 
 ### portfolio-update plan
@@ -2539,8 +2539,8 @@ alphalattice issue revoke --grant=blake3:9c02e7d1b6a4 '--person-said=<their word
 **示例**
 
 ```sh
-alphalattice record judge '--word=<adopted or redo or dropped, as they said>' \
-  '--person-said=<their words>' '--asked=<the one-line question as you asked it>' 01a2bfb2-020
+alphalattice record judge "--word=<adopted or redo or dropped, as they said>" \
+  "--person-said=<their words>" "--asked=<the one-line question as you asked it>" 01a2bfb2-020
 ```
 
 ### record list
@@ -2553,7 +2553,7 @@ alphalattice record judge '--word=<adopted or redo or dropped, as they said>' \
 
 - 适用情形 — 在打开具体记录前，先检索已保存的研究条目。
 - 其他情形 — 查看正在运行的工作，用 `task list`。
-- 后续步骤 — 用 `record list --state stopped` 查看已停止或长期未更新的研究。用 `record show <id>` 查看每项研究的原因和尝试记录。汇总统计排队任务、待定事项、没有结论的尝试和未记录原因的条目，并给出前三项的查看命令。任务或事项列表不完整时，相应的计数为 null。
+- 后续步骤 — `record list --state stopped` 列出已停止或长期未更新的研究，`record show <id>` 显示每项研究的原因和尝试记录。汇总统计排队任务、待定事项、没有结论的尝试和未记录原因的条目，并给出前三项的查看命令。任务或事项列表不完整时，相应的计数为 null。
 
 **示例**
 
@@ -2619,7 +2619,7 @@ alphalattice record show 00000102
 - 可选：`--recovery-task-hash`、`--recovery-task-id`。
 
 - 其他情形 — 查看上次更新的结果，用 `research-update show`。
-- 后续步骤 — 用 `activity wait` 等它完成，再用 `research-update show` 查看。
+- 后续步骤 — `activity wait` 在它完成、停止或需要答复时返回，并说明是哪一种；完成后，`research-update show` 显示结果。
 
 **示例**
 
@@ -2734,12 +2734,12 @@ alphalattice cpu-budget set --cores=8
 - 可选：`--person-said`。
 
 - 其他情形 — 查看当前状态，用 `network show`。
-- 后续步骤 — 关闭联网，只需用户的原话。开启联网而没有用户的同意时，回答会给出要问的问题和它的编号；问过用户后，带上用户的原话、问题代码和编号再发一次。
+- 后续步骤 — 关闭联网，只需用户的原话。开启联网而没有用户的同意时，回答会给出要问的问题和它的编号；再次调用时带上用户的原话、问题代码和编号。
 
 **示例**
 
 ```sh
-alphalattice network set --enabled=false '--person-said=<their words>'
+alphalattice network set --enabled=false "--person-said=<their words>"
 ```
 
 ### network show
@@ -2784,8 +2784,8 @@ alphalattice source forget fed-rates
 **示例**
 
 ```sh
-alphalattice storage confirm --plan=blake3:4109b7592132 '--person-said=<their words>' \
-  '--asked=<the ask_now of that plan, word for word>'
+alphalattice storage confirm --plan=blake3:4109b7592132 "--person-said=<their words>" \
+  "--asked=<the ask_now of that plan, word for word>"
 ```
 
 ### storage plan
@@ -2846,8 +2846,8 @@ alphalattice upgrade acknowledge blake3:4109b7592132
 **示例**
 
 ```sh
-alphalattice usage-reading set --enabled=true '--person-said=<their words>' \
-  '--asked=<the one-line question as you asked it>'
+alphalattice usage-reading set --enabled=true "--person-said=<their words>" \
+  "--asked=<the one-line question as you asked it>"
 ```
 
 ### usage-reading show
@@ -2904,13 +2904,13 @@ alphalattice demo
 
 - 接受的参数：`--output`、`--sentence`、`--expected-route`。
 
-- 后续步骤 — 先交给用户查看，经用户同意后才发送。
+- 后续步骤 — 内容先由用户查看，经用户同意后才发送。
 
 **示例**
 
 ```sh
 alphalattice problem report --output output/report.json --sentence \
-  'Report the RESEARCH_UPDATE_RUN problem to the developers.'
+  "Report the RESEARCH_UPDATE_RUN problem to the developers."
 ```
 
 ### schema show
@@ -2924,7 +2924,7 @@ alphalattice problem report --output output/report.json --sentence \
 **示例**
 
 ```sh
-alphalattice schema show 'strategy judge'
+alphalattice schema show "strategy judge"
 ```
 
 ### search docs
@@ -2941,7 +2941,7 @@ alphalattice schema show 'strategy judge'
 
 - 接受的参数：`--stop-on-stdin`、`--detach`、`--resident`、`--no-resident`、`--no-browser`、`--new-research`、`--use-this-copy`、`--port`。
 
-- 后续步骤 — 为用户打开一次它给出的链接。
+- 后续步骤 — 它给出的链接供用户打开，打开一次即可。
 
 **示例**
 

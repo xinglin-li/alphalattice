@@ -359,7 +359,7 @@ def _send_end(
     headers = {
         "Content-Type": "application/json",
         CLIENT_HEADER: connection.token,
-        WORKSPACE_HEADER: client.workspace_connection_key(workspace),
+        WORKSPACE_HEADER: connection.workspace_key,
         INSTANCE_HEADER: connection.instance,
         **agent_provenance_headers(environ),
     }

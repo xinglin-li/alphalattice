@@ -171,8 +171,8 @@ class LogicalSourceCounts:
 
     Before any unit is packed, the record holds the logical source count:
     what remains to read, together with the
-    basis of each, the issuers that filed nothing in the window, those that filed
-    only on forms with no reading here (`unread`), the issuers
+    basis of each, the issuers that filed nothing in the window, what each filed on
+    forms with no reading here (`unread`; None where no index was read), the issuers
     whose every filing in it an earlier analysis read (`carried`), and those
     earlier readings, by issuer and filing.
     """
@@ -180,14 +180,15 @@ class LogicalSourceCounts:
     counts: dict[str, int]
     basis: dict[str, str]
     nothing_filed: frozenset[str] = frozenset()
-    unread: tuple[SecUnreadReports, ...] = ()
+    unread: tuple[SecUnreadReports, ...] | None = None
     carried: frozenset[str] = frozenset()
     read_filings: tuple[AlternativeEvidenceReadFiling, ...] = field(default=())
 
     @property
     def unpacked(self) -> frozenset[str]:
         """The issuers with nothing new to read, named by a run beside its units."""
-        return self.nothing_filed | self.carried | {one.entity_id for one in self.unread}
+        unread = {one.entity_id for one in self.unread or () if not self.counts[one.entity_id]}
+        return self.nothing_filed | self.carried | unread
 
 
 class AlternativeEvidenceCoverageIntent(AlternativeEvidenceContract):
@@ -322,12 +323,14 @@ class AlternativeEvidenceCoverageRun(AlternativeEvidenceContract):
     window, sorted: not packed, and reported as nothing filed -- never as no
     risk. Absent from the identity when empty, so every earlier run keeps its
     hash."""
-    unread: tuple[SecUnreadReports, ...] = Field(
-        default=(), max_length=512, exclude_if=lambda value: value == ()
+    unread: tuple[SecUnreadReports, ...] | None = Field(
+        default=None, max_length=512, exclude_if=lambda value: value is None
     )
-    """What the issuers with nothing to read here did file in the window, on forms with no
-    reading here, sorted by issuer: not packed, and reported as not reviewed, with the newest
-    report's day and address. Absent from the identity when empty."""
+    """What the issuers filed in the window on forms with no reading here, sorted by issuer, with
+    the newest report's day and address. One with nothing else in it is not packed, and reported
+    as not reviewed (`unread_alone`); beside what was read of the others it is told. None, and
+    absent from the identity, where they were not counted: over a recorded library, or in a run
+    sealed before they were."""
     carried: tuple[str, ...] = Field(
         default=(), max_length=512, exclude_if=lambda value: value == ()
     )
@@ -357,11 +360,17 @@ class AlternativeEvidenceCoverageRun(AlternativeEvidenceContract):
             raise ValueError("alternative_evidence.coverage_units_overlap")
         if (self.packing_rules_id is None) != (self.source_counts == ()):
             raise ValueError("alternative_evidence.coverage_packing_invalid")
-        filed_unread = tuple(one.entity_id for one in self.unread)
-        unpacked = (*self.nothing_filed, *filed_unread, *self.carried)
+        filed_unread = tuple(one.entity_id for one in self.unread or ())
+        unpacked = (
+            *self.nothing_filed,
+            *(one.entity_id for one in self.unread_alone),
+            *self.carried,
+        )
         for named in (self.nothing_filed, filed_unread, self.carried):
             if list(named) != sorted(set(named)):
                 raise ValueError("alternative_evidence.coverage_packing_invalid")
+        if set(filed_unread) & set(self.nothing_filed):
+            raise ValueError("alternative_evidence.coverage_packing_invalid")
         if len(unpacked) != len(set(unpacked)) or set(unpacked) & set(entities):
             raise ValueError("alternative_evidence.coverage_packing_invalid")
         if not self.units and not unpacked:
@@ -410,7 +419,20 @@ class AlternativeEvidenceCoverageRun(AlternativeEvidenceContract):
     @property
     def unpacked(self) -> frozenset[str]:
         """The issuers in no unit: carried, filed nothing, or filed only what is not read here."""
-        return frozenset((*self.carried, *self.nothing_filed, *(o.entity_id for o in self.unread)))
+        alone = (one.entity_id for one in self.unread_alone)
+        return frozenset((*self.carried, *self.nothing_filed, *alone))
+
+    @property
+    def unread_alone(self) -> tuple[SecUnreadReports, ...]:
+        """The reports not read here of the issuers with nothing else in the window."""
+        read = {*self.carried, *self.ordered_entity_ids}
+        return tuple(one for one in self.unread or () if one.entity_id not in read)
+
+    @property
+    def unread_beside(self) -> tuple[SecUnreadReports, ...]:
+        """The reports not read here of the issuers of which something else is read."""
+        read = {*self.carried, *self.ordered_entity_ids}
+        return tuple(one for one in self.unread or () if one.entity_id in read)
 
     @property
     def covered_entity_ids(self) -> frozenset[str]:
@@ -472,9 +494,10 @@ def index_quiet(
     *,
     evidence_as_of: datetime,
     window_days: int,
-) -> dict[str, SecUnreadReports | None]:
+) -> dict[str, SecFilingSelectionPlan]:
     """The issuers an index read at this cutoff found filing nothing to read in the window, each
-    with what it filed on forms with no reading here; None beside one that filed nothing.
+    with its plan, which says whether it filed nothing at all (`nothing_filed`) or what it filed
+    on forms with no reading here (`unread_reports`).
 
     What `sources_short` leaves out of a share, wherever the floor is judged: an issuer is
     quiet only by a plan of its own filing index read at exactly this cutoff under this
@@ -491,9 +514,9 @@ def index_quiet(
         The quiet issuers among the plans' issuers.
     """
     return {
-        entity: plan.unread_reports
+        entity: plan
         for entity, held in plans.items()
-        for plan in held
+        for plan in sorted(held, key=lambda one: one.unread is not None)  # one that counted wins
         if plan.evidence_as_of == evidence_as_of
         and plan.event_window_days == window_days
         and plan.nothing_to_read

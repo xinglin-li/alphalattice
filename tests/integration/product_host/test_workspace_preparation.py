@@ -632,11 +632,7 @@ def test_a_delegated_data_decision_carries_its_preparation_past_a_storage_stop(
         # Its own confirm, sent before any decision, is refused with the way to the issues.
         pending = agent.request(issues["next_requests"][f"continue:{stopped.task_id}"])
         code = "workspace_preparation.human_confirmation_required"
-        assert (pending["refused"], pending["status"], pending["failure_code"]) == (
-            code,
-            "REFUSED",
-            code,
-        ), pending
+        assert (pending["status"], pending["failure_code"]) == ("REFUSED", code), pending
         words = refusal_words(code)
         assert (
             pending["detail"] == words["detail"] and pending["next_action"] == words["next_action"]

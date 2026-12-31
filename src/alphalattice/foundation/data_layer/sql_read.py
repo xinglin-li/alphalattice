@@ -354,6 +354,8 @@ def _count_and_write(
 
     total = 0
     handles, writer = ExitStack(), None
+    created = None
+    counted = False
     issue: dict[str, Any] = {"code": "data_take.history_view"} if history else {}
     columns: list[str] = []
     try:
@@ -370,18 +372,22 @@ def _count_and_write(
                         {b"types": json.dumps(types).encode()}
                     )
                     sink = handles.enter_context(file.open("xb"))
+                    created = file
                     writer = handles.enter_context(
                         pq.ParquetWriter(sink, schema, compression="zstd")
                     )
                 writer.write_batch(batch.rename_columns(columns))
             except (OSError, pa.ArrowException):
                 issue = {"code": "data_take.not_written"}
+        counted = True
     finally:
         try:
             handles.close()
         except (OSError, pa.ArrowException):
             if not issue:
                 issue = {"code": "data_take.not_written"}
+        if created is not None and (issue or not counted):
+            created.unlink(missing_ok=True)
     details: dict[str, Any] = {"total_rows": total}
     if issue:
         details["file_issue"] = issue

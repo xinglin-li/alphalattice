@@ -27,7 +27,7 @@ These commands write down the steps, then make the measure and test it against l
 $rows = 'SELECT symbol, day, sector, close, volume FROM price'
 $ask = '[{"do":"sort","by":"ts_sum(close*volume, 21) / ts_sum(close*volume, 252)","outcome":"after_21"}]'
 Set-Content steps.json $ask
-alphalattice --workspace . analyze table $rows --steps '@steps.json'
+alphalattice --workspace . analyze table $rows --steps "@steps.json"
 ```
 
 The answer says whether the measure ranked stocks as their next month did, whether chance would explain that, and what limits the result.

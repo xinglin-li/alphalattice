@@ -6,6 +6,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import fields
 from typing import (
     Any,
+    Final,
     cast,
 )
 from uuid import UUID
@@ -75,6 +76,9 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     validate_request_document,
 )
+
+_STOP_FACTS: Final = frozenset({"next_action", "network_access", "issuer_coverage"})
+"""What a stop's answer takes from its owner's way on beside the words and the requests."""
 
 
 class PortfolioOperationsRecovery(_PortfolioOperationsCore):
@@ -621,7 +625,7 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
         way = self._stopped_way(task_id, code, state) if code else {}
         answer: dict[str, Any] = {
             "lifecycle": state,
-            **{key: way[key] for key in ("next_action", "network_access") if key in way},
+            **{key: value for key, value in way.items() if key in _STOP_FACTS},
         }
         answer["detail"] = way.get("detail") or stop_detail(
             projection.task_kind, code or "", "TASK_CONTROL"

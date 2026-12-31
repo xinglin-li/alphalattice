@@ -3,6 +3,7 @@
 import ast
 import json
 import re
+from http import HTTPStatus
 from pathlib import Path
 
 import pytest
@@ -53,7 +54,9 @@ def test_no_exit_gives_a_code_without_words() -> None:
     """A code no owner words is told by its category wherever it leaves: what holds, what to do
     and the line that keeps a report, in the reader's language."""
 
+    from alphalattice.control.product_host.composition.plain_refusals import explain
     from alphalattice.interface.local_application import cli_contract, mcp_stdio
+    from alphalattice.interface.local_application.web import LocalWebApplication
 
     registry = cli_contract.runtime_json("config/registries/refusals.json")
     of_each = {row.get("category"): code for code, row in registry["entries"].items()}
@@ -77,6 +80,28 @@ def test_no_exit_gives_a_code_without_words() -> None:
     tool = mcp_stdio._tool_result(mcp_stdio._OwnerReply({"failure_code": bare}), None)
     for answer in (host, tool.structured_content):
         assert (answer["detail"], answer["next_action"]) == (told["detail"], told["next_action"])
+
+    web = LocalWebApplication()
+    for code in registry["entries"]:
+        words = cli_contract.refusal_words(code)
+        owner = explain(code)
+        if owner.get("detail"):
+            assert words.get("detail"), code
+        if not words.get("detail"):
+            continue
+        refused = {"status": "REFUSED", "failure_code": code}
+        surfaces = {
+            "command": cli_contract.envelope(
+                operation=None, outcome="REFUSED", body=refused, elapsed_seconds=0
+            ),
+            "tool": mcp_stdio._tool_result(mcp_stdio._OwnerReply(refused), None).structured_content,
+            "HTTP": json.loads(web._refuse(HTTPStatus.BAD_REQUEST, code).body),
+            "pages": cli_contract.refusal_told(code),
+        }
+        assert all(answer["detail"] == words["detail"] for answer in surfaces.values()), (
+            code,
+            {route: answer.get("detail") for route, answer in surfaces.items()},
+        )
 
 
 def _open_values(value: object, offered: bool = False) -> list[str]:
@@ -195,6 +220,38 @@ def test_one_place_writes_a_command_for_a_shell() -> None:
         if quotes.search(path.read_text(encoding="utf-8"))
     }
     assert found == kept.keys(), sorted(found ^ kept.keys())
+
+
+@pytest.mark.proves("local_application.one_place_writes_a_command_for_a_shell")
+def test_a_command_in_our_words_reads_the_same_in_every_shell() -> None:
+    """A line to type that stands in a guide, a message, a page or an installer, once its reader has
+    filled it in: cmd reads no single quote, PowerShell takes a bare `@` for a variable of its own,
+    each breaks a path at its space, and Windows PowerShell drops the quotes inside an argument."""
+    root = SCRIPT.parents[1]
+    words = root / "src/alphalattice/interface/local_application"
+    texts = [
+        *(root / "docs").rglob("*.md"),
+        *root.glob("README*.md"),
+        *(root / "scripts/install").glob("install.*"),
+        root / "config/registries/messages.json",
+        *(words / one for one in ("requests.json", "refusal_words.json")),
+    ]
+    typed = re.compile(r"(?m)(?:`|^ *|\\n *)(alphalattice (?!-- )[^`\n]+)")
+    quoted = re.compile(r'"[^"`]*"')  # what stands in double quotes, every shell reads
+    odd = re.compile(r"'|\s@|(?:--workspace|--dir|--file|--output|--root|script run) <")
+    found = []
+    for path in texts:
+        text = path.read_text(encoding="utf-8")
+        if path.suffix == ".json":
+            text = text.replace('\\"', '"')
+        # A JSON argument has no form that every shell reads; its page says which shell it is for.
+        shown = re.sub(r"(?s)```sh\n(?:(?!```).)*'[\[\"-](?:(?!```).)*```", "", text)
+        found += [
+            (path.name, line[:90])
+            for line in typed.findall(shown)
+            if odd.search(quoted.sub("", line.rstrip("'")))
+        ]
+    assert found == [], (len(found), found[:12])
 
 
 def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> None:

@@ -36,15 +36,15 @@ Never save an answer to read it back, never cut it with `head`, `tail` or `cut`,
 with a script; `--output` keeps a record.
 
 Where a refusal adds `error_info`, read its registered category, exact reason and safe field paths;
-follow the original offered request. The category grants no retry or authority.
+an offered request that you take is sent as it stands. The category grants no retry or authority.
 
 ## A tool in place of a typed line
 
 Where your app lists the alphalattice server's tools, work by them and type no command: a line in
 these guides is the call of the same command. `alphalattice study show <id>` is `read` with
 `command: "study show"` and `fields: {"task_id": "<id>"}`; `run` takes one that starts, records,
-changes or exports. Make each call in an answer's `next_requests` as it stands, and fill only what
-its `to_give` names, the person's part in their own words.
+changes or exports. An offer you take from an answer's `next_requests` is sent as it stands; taking
+it is yours. Fill only what its `to_give` names, the person's part in their own words.
 
 `search_docs` with a command's words gives its fields and an example. Type a line where the tools
 are not listed, where an answer says only a terminal can do it, and as a specialist whose card

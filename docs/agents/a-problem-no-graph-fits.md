@@ -13,8 +13,8 @@ Most problems are not one of the graphs whole. This is how one is taken apart by
 
 ## Join what you know
 
-- A node that is one of the graphs is done as that graph is. What it gives must be what the next
-  needs: the same names, days, unit and basis.
+- A node may itself be a question that one of the graphs is about. What it gives serves the next
+  only in the same names, days, unit and basis.
 - Where an answer decides what comes next, write down both ways before you see the answer.
 - A way that turns back needs an end set before the first turn: how many times, or what would make
   another turn pointless.
@@ -25,10 +25,11 @@ Four things are not free. No strategy is put to work without the person's consen
 first use gives it for the one it starts. A strategy test marks its held-back year when it opens it,
 and for those days the workspace names the date and record of a question or export that could have
 reached them, reports no recorded read only when its records cover the period, and otherwise says
-that the reading history is unknown. Each strategy or model file is counted in the test for each
-list from the start of its judgement there, with the versions its agent says it compared in scripts;
-a check on made-up days counts none. A study or a strategy reads a figure only from its declared day
-of publication on, with the exceptions the temporal statements name.
+that the reading history is unknown. A version of a strategy or a model is its file, the saved table
+rows it reads and the list: the test counts it once for each first day it is judged from, at its
+first start, with the versions its agent says it compared in scripts, and a check on made-up days
+adds none. A study or a strategy reads a figure only from its declared day of publication on, with
+the exceptions the temporal statements name.
 
 If a node can be settled neither here nor by you, say which, and what would settle it. That is an
 answer.

@@ -84,6 +84,15 @@ class Lead(NamedTuple):
     """None over `TOGETHER` sessions or fewer, which hold no two runs of them to compare."""
 
 
+class Adds(NamedTuple):
+    """What a file earned a year beyond the files judged before it, and that number's error."""
+
+    yearly: float
+    error: float | None
+    sessions: int | None = None
+    """How many of the file's sessions it stands on; None for all of them."""
+
+
 def lead(
     strategy: FloatArray,
     held_list: FloatArray,
@@ -119,9 +128,9 @@ def tries_borne(found: Lead, sessions: int, *, together: int = TOGETHER) -> int:
     return bisect_left(range(1, MANY + 1), errors, key=needs)
 
 
-def added_needs(found: Lead, adds: Lead, files: int, sessions: int) -> float:
-    """What a file must add to those before it, once `files` were tried, for its lead to be more
-    than theirs.
+def added_needs(found: Lead, adds: Adds, files: int, sessions: int) -> float:
+    """What a file must add to those before it, once `files` were tried, for its lead over
+    `sessions` to be more than theirs.
 
     That it is asked at all is the published spanning test; that it is held to the wider of its own
     error and the whole lead's is ours. By its own error alone, the ten best of a hundred files
@@ -129,7 +138,8 @@ def added_needs(found: Lead, adds: Lead, files: int, sessions: int) -> float:
     real returns with no edge: the saving is tiny, and so steady that no error is left. By the
     wider, none did, and a true edge of two deviations a year was still found in 86.5% of them over
     five years, where its own error alone found 88%."""
-    return bar(files, sessions) * max(adds.error or 0.0, found.error or 0.0)
+    over = sessions if adds.sessions is None else adds.sessions
+    return bar(files, over) * max(adds.error or 0.0, found.error or 0.0)
 
 
 def word(
@@ -137,7 +147,7 @@ def word(
     files: int,
     sessions: int,
     *,
-    adds: Lead | None,
+    adds: Adds | None,
     todays_members: bool,
     together: int = TOGETHER,
 ) -> Word:
@@ -165,6 +175,7 @@ __all__ = [
     "REPEATS_SAID",
     "UNTOLD_SAID",
     "UNTOLD_WAY",
+    "Adds",
     "Lead",
     "Word",
     "added_needs",

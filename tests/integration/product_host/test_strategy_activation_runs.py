@@ -161,10 +161,14 @@ def test_a_reviewed_research_book_runs_forward_when_a_person_activates_it(
             method="POST",
             payload={"automation_enabled": True, "automation_package_ids": [PACKAGE]},
         )
-        # The refusal reads through the registered projection the HTTP seam answers with, so a
-        # field the projection later registers moves both sides together (1205-T1-6).
-        refused = {"refused": "research_update.automation_package_not_installed"}
-        assert (status, json.loads(body)) == (400, {**refused, **error_projection(refused)})
+        refused = json.loads(body)
+        failure = "research_update.automation_package_not_installed"
+        assert status == 400 and refused["failure_code"] == failure
+        assert refused["error_info"] == error_projection({"refused": failure})["error_info"]
+        assert refused["detail"].startswith("Only a strategy that runs forward updates daily")
+        assert refused["next_requests"]["automation"] == {
+            "operation": "RESEARCH_UPDATE_AUTOMATION_READBACK"
+        }
         recovery = operations.execute(
             PortfolioResearchOperationRequest(
                 **explain("research_update.automation_package_not_installed")["next_requests"][

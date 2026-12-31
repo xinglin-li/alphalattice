@@ -406,6 +406,7 @@ RULES = [
             ".claude/settings.json",
             ".claude-plugin/plugin.json",
             ".claude-plugin/marketplace.json",
+            ".claude-plugin/uv-notice.jsonl",
             "skills/**",
         ],
         "reason": (

@@ -137,6 +137,12 @@ REGISTER: dict[tuple[str, str, str], str] = {
         "BLOCKED,RECOVERY_REQUIRED",
     ): "a stopped update holds work, so the one in its place names itself in it and never ends it",
     (
+        "control/product_host/composition/strategy_activation_task.py",
+        "StrategyActivationCommand._blocked_first_use",
+        "BLOCKED,CANCELLED,RECOVERY_REQUIRED",
+    ): "a stopped retry, including one that lost its writer, leaves the earlier held-file stop "
+    "owed a continuation until an exact successor is live or succeeds",
+    (
         "control/product_host/composition/task_recovery.py",
         "task_facts",
         "BLOCKED,CANCELLED",
