@@ -1553,6 +1553,7 @@ class EvidenceReviewApplication:
                 and all(self.evidence_policy.matches(unit.request) for unit in sealed.units)
             ):
                 return ResolvedCoverage(resolved, sealed, prepare_only)
+        ciks = self._issuer_ciks()
         if (
             read_inventory
             and policy.mode is not AlternativeEvidenceMode.RECORDED
@@ -1566,7 +1567,7 @@ class EvidenceReviewApplication:
                 entities=resolved.scope.ordered_entity_ids,
                 evidence_as_of=evidence_as_of,
                 request_for=lambda entities: self.evidence_policy.request(
-                    ordered_entity_ids=entities, evidence_as_of=evidence_as_of
+                    ordered_entity_ids=entities, evidence_as_of=evidence_as_of, ciks=ciks
                 ),
                 earlier={
                     datetime.fromisoformat(str(task.input.payload["evidence_as_of"]))
@@ -1583,7 +1584,7 @@ class EvidenceReviewApplication:
             evidence_as_of=evidence_as_of,
             approved_source_families=self.evidence_policy.approved_source_families,
             request_for=lambda entities, as_of, read: self.evidence_policy.request(
-                ordered_entity_ids=entities, evidence_as_of=as_of, read_filings=read
+                ordered_entity_ids=entities, evidence_as_of=as_of, read_filings=read, ciks=ciks
             ),
             resource_binding_hash=binding,
             network_consent=policy.network_consent,

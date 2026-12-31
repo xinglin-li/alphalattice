@@ -35,6 +35,11 @@ from alphalattice.control.product_host.composition.evidence_source_ways import P
 from alphalattice.control.task_control.contracts import TaskLifecycle, WorkItemLifecycle
 from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
 from alphalattice.evidence.alternative_evidence.analysis.contracts import EvidenceTopic
+from alphalattice.evidence.alternative_evidence.contracts import (
+    AlternativeEvidenceIssuerNumbers,
+    AlternativeEvidenceRequest,
+    seal_contract,
+)
 from alphalattice.evidence.alternative_evidence.publication.contracts import (
     AlternativeEvidenceAnalysisPublication,
 )
@@ -1184,15 +1189,25 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
 
         # A plan carried on is as old as the index behind it: days later the question still starts
         # before that read, and once it is a week old the index is read, however new the plan.
-        def carried(days: float, *read: float) -> tuple[int, set[str]]:
+        def carried(days: float, *read: float, former: str = "") -> tuple[int, set[str]]:
             transport.reset_calls()
             at = run.evidence_as_of + timedelta(days=days)
+
+            def request_for(one: tuple[str, ...]) -> AlternativeEvidenceRequest:
+                asked = service.review.evidence_policy.request(
+                    ordered_entity_ids=one, evidence_as_of=at
+                )
+                if not former or one != ("QA05",):
+                    return asked
+                several = AlternativeEvidenceIssuerNumbers(entity_id="QA05", ciks=(cik, former))
+                held = dict(asked) | {"issuer_numbers": (several,)}
+                del held["request_hash"]
+                return seal_contract(AlternativeEvidenceRequest, "request_hash", **held)
+
             adapter.read_inventory(
                 entities=tuple(sorted(registry)),
                 evidence_as_of=at,
-                request_for=lambda one: service.review.evidence_policy.request(
-                    ordered_entity_ids=one, evidence_as_of=at
-                ),
+                request_for=request_for,
                 earlier={run.evidence_as_of + timedelta(days=day) for day in read},
             )
             return transport.search_calls, {u for u in transport.calls if "/submissions/" in u}
@@ -1200,6 +1215,9 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
         assert carried(3, 0, 1) == (1, set())
         (question,) = [url for url in transport.calls if "efts.sec.gov" in url]
         assert f"startdt={run.evidence_as_of.date() - timedelta(days=1)}" in question
+        # A plan of one number does not stand for a company asked for under two.
+        both = {filed, filed.replace(cik, "0000999999")}
+        assert carried(3.5, 0, 1, 3, former="0000999999") == (1, both)
         assert carried(7.5, 0, 1, 3) == (1, every - {filed, *refused.values()})
         assert asked(8) == (0, every)
         transport.searchable = False

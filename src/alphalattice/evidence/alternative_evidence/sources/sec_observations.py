@@ -45,6 +45,8 @@ class SecSubmissionsRead(_SecObservation):
 
     kind: Literal["submissions"] = "submissions"
     accessions: tuple[str, ...] | None = None
+    former_ciks: tuple[str, ...] = Field(default=(), exclude_if=lambda value: value == ())
+    """The earlier numbers whose lists are joined to that of `cik` in the payload."""
 
 
 class SecCompanyfactsRead(_SecObservation):

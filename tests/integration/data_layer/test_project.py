@@ -13,7 +13,12 @@ from pathlib import Path
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import create_data_root, experiences, operation_files
+from alphalattice.foundation.data_layer import (
+    create_data_root,
+    experiences,
+    operation_files,
+    panels,
+)
 from alphalattice.foundation.data_layer import project as projections
 from alphalattice.foundation.data_layer.chain import CHAIN_VERSION
 from alphalattice.foundation.data_layer.input_decisions import Deciding, Grant, SetAside
@@ -342,6 +347,7 @@ def history(tmp_path_factory):
         _list_work(log)
         _list_changes(log)
         _company_audits(log)
+        _panels(log)
     return root, artifacts
 
 
@@ -469,6 +475,28 @@ def _company_audits(log):
         for kind, subject, attrs, said in steps:
             given = (log, con, company_audits.EVENTS, AGENT["workspace"], kind, subject, attrs)
             tell(*given, occurred_us=T0, text=json.dumps(said))
+
+
+def _panels(log):
+    """A Panel is built on 13 November, put in use for a market and published; a later one takes
+    its place, and the first one's files are let go. Each hour is its event's own, and the day
+    a snapshot names is the last session its rows are of."""
+    for name, (text, spec) in panels.EVENTS.items():
+        _define(log, "event_type", name, text=text, spec=spec, **AGENT)
+    for number, day in enumerate(("2026-11-13", "2026-11-16"), start=1):
+        same = dict.fromkeys(panels.EVENTS["feature_panel.built"][1]["required"], f"r{number}")
+        same |= {"panel_binding_hash": f"b{number}", "panel_content_hash": f"c{number}"}
+        same |= {"as_of_session": day, "knowledge_cutoff_us": T0 + number}
+        same |= {"temporal_identity_hash": f"i{number}"}
+        kept = {"manifest_uri": f"s{number}.json", "metadata_hash": f"m{number}", "state": "ACTIVE"}
+        log.record("feature_panel.built", ("feature_panel", f"p{number}"), same, **AGENT)
+        log.record("feature_panel.activated", ("feature_panel_in_use", "us"), same, **AGENT)
+        snapshot = ("feature_panel_snapshot", f"s{number}")
+        log.record("feature_panel.published", snapshot, same | kept, **AGENT)
+    first, moved = ("feature_panel_snapshot", "s1"), {"state": "SUPERSEDED", "reason": "replaced"}
+    log.record("feature_panel.moved", first, moved, **AGENT)
+    gone = {"files": "EVICTED_BY_RETENTION", "eviction_plan_hash": "e1"}
+    log.record("feature_panel.files_checked", first, gone, **AGENT)
 
 
 def _input_decisions(log):

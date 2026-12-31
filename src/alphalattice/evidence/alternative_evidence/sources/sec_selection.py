@@ -23,7 +23,7 @@ def _material_inventory_entries(
     evidence_as_of: datetime,
 ) -> tuple[SecFilingInventoryEntry, ...]:
     return tuple(
-        SecFilingInventoryEntry(entity_id=entity_id, cik=cik, **row)
+        SecFilingInventoryEntry(**{"entity_id": entity_id, "cik": cik, **row})
         for row in sec_submission_fields(submissions, evidence_as_of=evidence_as_of)
     )
 
@@ -39,6 +39,7 @@ def plan_sec_filing_selection(
     unit_capacity: int,
     accession_scope: frozenset[str] | None = None,
     read_earlier: frozenset[str] = frozenset(),
+    former_ciks: tuple[str, ...] = (),
 ) -> SecFilingSelectionDraft:
     """Plan one issuer's selection from its cutoff-valid material inventory.
 
@@ -65,6 +66,7 @@ def plan_sec_filing_selection(
             unit_capacity=unit_capacity,
             capacity=capacity,
             accession_scope=accession_scope,
+            former_ciks=former_ciks,
         )
     window_start = evidence_as_of - timedelta(days=event_window_days)
     candidates = sorted(
@@ -91,9 +93,15 @@ def plan_sec_filing_selection(
             f"deferred beyond the {capacity}-document capacity (policy budget {policy_budget}, "
             f"admitted-set share {unit_capacity}).",
         )
+    limitations += tuple(
+        f"{entity_id}: filings of the window read under its former SEC number {former} too: "
+        f"{sum(entry.cik == former for entry in candidates)}."
+        for former in former_ciks
+    )
     return SecFilingSelectionDraft(
         entity_id=entity_id,
         cik=cik,
+        former_ciks=former_ciks,
         evidence_as_of=evidence_as_of,
         event_window_days=event_window_days,
         policy_budget=policy_budget,
@@ -120,6 +128,7 @@ def _plan_scoped_selection(
     unit_capacity: int,
     capacity: int,
     accession_scope: frozenset[str],
+    former_ciks: tuple[str, ...],
 ) -> SecFilingSelectionDraft:
     """Select only the issuer's named accessions under its budget.
 
@@ -133,7 +142,7 @@ def _plan_scoped_selection(
     found = tuple(entry for entry in ordered if entry.accession in accession_scope)
     limitations = [
         f"{entity_id}: accession {accession} is not in the cutoff-valid material "
-        f"submissions of CIK {cik}; not fetched."
+        f"submissions of CIK {', '.join((cik, *former_ciks))}; not fetched."
         for accession in sorted(accession_scope - {entry.accession for entry in found})
     ]
     if len(found) > capacity:
@@ -156,6 +165,7 @@ def _plan_scoped_selection(
     return SecFilingSelectionDraft(
         entity_id=entity_id,
         cik=cik,
+        former_ciks=former_ciks,
         evidence_as_of=evidence_as_of,
         accession_scope=tuple(sorted(accession_scope)),
         event_window_days=event_window_days,

@@ -21,7 +21,7 @@ const STATUS_ATTR = ' data-ui-role="status"';
 
 /* What can be pressed here. The example holds no workspace to change (`Data.example`), so each builder below asks this of what it draws:
  * a control whose press sends a change (`CHANGE_ACTIONS`), or opens what a Host alone gives (`HOST_ACTIONS`), keeps its place and its
- * state, stands unavailable, and its tip says why. */
+ * state, stands unavailable, and its tip says why. So does a link to the page a new study is written on (`lab`). */
 const heldBy = (action) => typeof Data === 'undefined' || !Data.example ? '' : CHANGE_ACTIONS.has(action) ? t('workbench.example.held') : HOST_ACTIONS.has(action) ? t('workbench.example.not_recorded') : '';
 const heldAttrs = (action) => heldBy(action) ? html` aria-disabled="true" data-tip="${heldBy(action)}"` : ''; // reached by the keyboard, where its tip is read
 
@@ -47,7 +47,8 @@ function typedBtn(label, action, value = '', cls = 'button', disabled = '', extr
   return html`<button type="button" class="${cls}" data-action="${action}" data-value="${(value)}"${off}${extra ? ' ' + extra : ''}${controlAttrs(cls)}>${label}</button>`;
 }
 function link(label, page, cls = 'button', extra = {}) {
-  return html`<a class="${cls}" href="${routeUrl(page, extra)}"${controlAttrs(cls)}>${label}</a>`;
+  const held = page === 'lab' && typeof Data !== 'undefined' && Data.example;
+  return html`<a class="${cls}"${held ? html` role="link" tabindex="0" aria-disabled="true" data-tip="${t('workbench.example.held')}"` : html` href="${routeUrl(page, extra)}"`}${controlAttrs(cls)}>${label}</a>`;
 }
 /* The state vocabulary. `badge` is the tinted pill, kept only where a word alone
  * would mislead: a refusal, an attention item, a decision, Historical. Everything that runs or

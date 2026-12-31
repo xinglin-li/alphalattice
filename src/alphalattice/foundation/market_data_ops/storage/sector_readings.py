@@ -334,7 +334,7 @@ def waiting(database: Path, manifest_revision: str | None = None) -> dict[str, d
     listing: those given since its list last said that none waits, and not taken since."""
     rows = _log_rows(
         "SELECT e.type, e.subject_id, x.text FROM event e LEFT JOIN event_text x USING (seq)"
-        " WHERE e.type IN (?, ?) AND e.workspace_id = ? ORDER BY e.seq",
+        " WHERE e.type IN (?, ?) AND e.workspace_id = ? ORDER BY +e.seq",
         (WAITING, TAKEN, world_reads.workspace(database)),
     )
     by_list: dict[str, dict[str, dict[str, Any]]] = {}

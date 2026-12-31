@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from itertools import takewhile
 from pathlib import Path
 from typing import Final, TypedDict
 
@@ -44,6 +45,13 @@ def since(cik: str) -> list[str]:
     return _along(_AFTER, cik)
 
 
+def numbers_since(cik: str, first: date) -> tuple[str, ...]:
+    """The numbers the company of `cik` has filed under on or after `first`, its present one
+    first."""
+    present, *earlier = numbers(since(f"{cik:0>10}")[-1])
+    return (present, *takewhile(lambda one: taken_over(one) >= first, earlier))
+
+
 def taken_over(cik: str) -> date:
     """The day another number took over from `cik`, an earlier one of a company. What it files from
     then on is a part of the company's, as Southwest Gas under its holding, and not the whole's."""
@@ -57,4 +65,4 @@ def _along(links: dict[str, str], cik: str) -> list[str]:
     return found
 
 
-__all__ = ["SUCCESSIONS", "Succession", "numbers", "since", "taken_over"]
+__all__ = ["SUCCESSIONS", "Succession", "numbers", "numbers_since", "since", "taken_over"]

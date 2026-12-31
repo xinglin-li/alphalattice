@@ -270,7 +270,7 @@ def test_a_lost_step_says_what_refused_it_and_each_attempt(
         call("experience record", 13, 15, code, failure_code="a.b"),
         call("experience record", 20, 25),
     ]
-    refused = [{"trace": one["trace_id"], "category": category} for one in calls[:2]]
+    refused = [{"trace": one["trace_id"], "code": "a.b", "category": category} for one in calls[:2]]
 
     shown = page(calls, refused=refused).answer()
 

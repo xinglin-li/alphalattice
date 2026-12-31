@@ -13,7 +13,7 @@ const STEPS=[
   step('read',ID,'filing','2 analysts read the filings',10,90,{more:'findings: 1'}),
   step('one','read','agent','Analyst 1',10,40,{more:'findings: 1',takes:[{facts:[{label:'Read',value:'Occidental'}]}],gives:[{findings:[FINDING]}]}),
   step('two','read','agent','Analyst 2',10,90,{more:'nothing found',gives:[said('Long wor\u2026',null,{cut:true})]}),
-  step('meet',ID,'review','The committee',100,200,{refused:[{call:'a-refused-call',code:'fixture.refused'}],gives:[{attempts:[{at:at(100),ok:false},{at:at(104),ok:true}]}]}),
+  step('meet',ID,'review','The committee',100,200,{refused:[{call:'a-refused-call',code:'fixture.refused'}],gives:[{attempts:[{at:at(100),ok:false,said:'Not in the form.'},{at:at(104),ok:true,said:'The form was corrected.'}]}]}),
   step('m1','meet','agent','Risk officer \u00b7 a challenge',100,150,{gives:[said('No.','Risk officer',{rests_on:['A fact.']})]}),
   step('m2','m1','review','Portfolio manager \u00b7 adopted',150,200,{takes:[said('No.','Risk officer',{rests_on:['A fact.']})],gives:[said('Adopted.','Portfolio manager',{rests_on:[]})]}),
 ];

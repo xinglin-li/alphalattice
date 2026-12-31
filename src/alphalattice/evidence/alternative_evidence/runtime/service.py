@@ -98,6 +98,7 @@ from ..sources.contracts import (
     AcquiredEvidenceSourceSet,
     SecFilingInventoryEntry,
 )
+from ..sources.issuer_numbers import since
 from ..sources.recorded import RecordedAcquisitionScope, RecordedEvidenceDocument
 from ..sources.sec_edgar import SecEdgarSource
 from ..storage import world as evidence_world
@@ -496,14 +497,15 @@ class VerifiedSourceLookup:
     ) -> tuple[AcquiredEvidenceDocumentReference, ...]:
         """List an issuer's committed references, one per accession.
 
-        Match by CIK where recorded or by security otherwise. This listing
+        Match by CIK where recorded, an earlier one of the issuer's included, or by security
+        otherwise. This listing
         does not read document bytes.
         """
         found: dict[str, AcquiredEvidenceDocumentReference] = {}
         for accession, references in self._index(None).items():
             for reference in references:
                 matches = (
-                    reference.source_cik == cik
+                    cik in since(reference.source_cik)
                     if reference.source_cik is not None and cik is not None
                     else reference.entity_id == entity_id
                 )

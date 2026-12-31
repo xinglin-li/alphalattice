@@ -113,6 +113,7 @@ from ..sources.contracts import (
     inventory_read_key,
 )
 from ..sources.filing_search import STANDING_DAYS, filed_since, standing_plan
+from ..sources.issuer_numbers import since
 from ..sources.recorded import (
     RecordedAcquisitionScope,
     RecordedEvidenceDocument,
@@ -1569,7 +1570,8 @@ class AlternativeEvidenceDocumentTaskAdapter:
                     policy_budget=policy.maximum_documents_per_issuer,
                 )
                 if read is not None:
-                    if read.plan.cik == ciks.get(entity) and read.index_read_at >= oldest:
+                    numbers = request.ciks(entity, ciks.get(entity, ""))
+                    if read.plan.ciks == numbers and read.index_read_at >= oldest:
                         last[entity] = read
                     break
         if not last:
@@ -2427,7 +2429,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
                                 "recheck_after": None,
                             }
                             for value in deferred
-                            if value.source_cik == cik
+                            if cik in since(value.source_cik)
                         ],
                         "document_types": sorted({value.document_type for value in held}),
                         "latest_accepted_at": (

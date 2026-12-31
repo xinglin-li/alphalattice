@@ -169,7 +169,7 @@ def test_a_strategy_that_fell_buys_again_on_a_yes_that_names_its_fall(
     _yes(live, limited, question, road, limit_opens="pair")
     assert _json(live, "/api/strategy/limits")["stopped"] == []
     held: Any = (live.operations.updates.history("h"), SimpleNamespace(events=()), date(2026, 9, 4))
-    book: Any = SimpleNamespace(strategy="pair")
+    book: Any = SimpleNamespace(strategy="pair", ordered_listing_ids=())
     days = [
         day_rules(live.operations, bound, book, *held) for bound in (under_way, bound_now("pair"))
     ]

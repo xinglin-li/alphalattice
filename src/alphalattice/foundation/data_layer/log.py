@@ -224,6 +224,7 @@ class HostLog:
             add_later_tables(con)
             # Index existing observation references and calls before the Host serves read requests.
             con.executescript("""
+                CREATE INDEX IF NOT EXISTS event_workspace_type ON event(workspace_id, type);
                 CREATE INDEX IF NOT EXISTS event_reflection_goal
                 ON event(workspace_id, json_extract(attrs, '$.subject.goal_id'), seq)
                 WHERE type = 'product.operation';

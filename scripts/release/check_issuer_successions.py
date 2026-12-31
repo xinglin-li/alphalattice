@@ -25,7 +25,7 @@ from alphalattice.evidence.alternative_evidence.sources.issuer_numbers import (
 from alphalattice.evidence.alternative_evidence.sources.sec_edgar import HttpxSecOfficialTransport
 from alphalattice.kernel.config import maintainer_entry
 
-_REPORTS: Final = ("10-K", "10-Q")
+_REPORTS: Final = ("10-K", "10-Q", "20-F", "40-F")
 _FORMS: Final = {"co", "company", "corp", "corporation", "inc", "limited", "llc", "ltd", "plc"}
 _COMPARED: Final = (
     "NetIncomeLoss",
@@ -95,8 +95,10 @@ def faults(transport: HttpxSecOfficialTransport, one: Succession) -> list[str]:
     before, after = (_figures(transport, one[key], one["since"]) for key in ("before", "cik"))
     both = before.keys() & after.keys()
     same = sum(_same(before[key], after[key]) for key in both)
-    # Its first words but the legal form, which the notice may write another way.
-    told = [[word for word in _words(name) if word not in _FORMS][:2] for name in names]
+    # Its first words but the legal form, which the notice may write another way,
+    # and but the place the SEC adds behind a stroke.
+    plain = [_words(name.split("/")[0]) for name in names]
+    told = [[word for word in words if word not in _FORMS][:2] for words in plain]
     named = any(words and " ".join(words) in said for words in told)
     return [
         why

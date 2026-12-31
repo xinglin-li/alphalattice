@@ -103,6 +103,7 @@ from alphalattice.evidence.alternative_evidence.documents.workspace import (
 )
 from alphalattice.evidence.alternative_evidence.retrieval.service import store_capability
 from alphalattice.evidence.alternative_evidence.runtime.coverage import index_quiet, sources_short
+from alphalattice.evidence.alternative_evidence.runtime.policy import issuer_numbers
 from alphalattice.evidence.alternative_evidence.runtime.service import (
     AlternativeEvidenceDocumentIntelligenceRuntime,
 )
@@ -1610,25 +1611,6 @@ def _acquire_sec_sources(
         ):
             raise ValueError("evidence_review.budget_exceeds_consent")
         now = clock()
-        request = seal_contract(
-            AlternativeEvidenceRequest,
-            "request_hash",
-            ordered_entity_ids=entities,
-            evidence_as_of=now if cutoff is None else cutoff,
-            acquisition_deadline=now + timedelta(minutes=15),
-            evidence_classes=(AlternativeEvidenceClass.SEC_FILING,),
-            source_policy=AlternativeEvidenceSourcePolicy(
-                maximum_documents_per_issuer=arguments.maximum_documents_per_issuer,
-                maximum_document_bytes=arguments.maximum_document_bytes,
-            ),
-            ttl_seconds=86400,
-            mode=AlternativeEvidenceMode.LIVE_OFFICIAL,
-        )
-        admission = seal_live_setup_admission(request.request_hash, now)
-        runtime = AlternativeEvidenceDocumentIntelligenceRuntime(
-            artifact_root=workspace / "runtime" / "artifacts",
-            workspace_root=workspace / "runtime" / "evidence-knowledge",
-        )
         transport = getattr(source, "_transport", None)
         counters = {
             "http_attempts": "request_count",
@@ -1638,7 +1620,33 @@ def _acquire_sec_sources(
         }
         before = {key: getattr(transport, field, None) for key, field in counters.items()}
         network_before = source.network_call_count
+        as_of = now if cutoff is None else cutoff
+        registry = source.acquire_registry(captured_at=now)
+        policy = AlternativeEvidenceSourcePolicy(
+            maximum_documents_per_issuer=arguments.maximum_documents_per_issuer,
+            maximum_document_bytes=arguments.maximum_document_bytes,
+        )
+        request = seal_contract(
+            AlternativeEvidenceRequest,
+            "request_hash",
+            ordered_entity_ids=entities,
+            evidence_as_of=as_of,
+            acquisition_deadline=now + timedelta(minutes=15),
+            evidence_classes=(AlternativeEvidenceClass.SEC_FILING,),
+            source_policy=policy,
+            issuer_numbers=issuer_numbers(
+                entities, {one.entity_id: one.cik for one in registry.entries}, as_of, policy
+            ),
+            ttl_seconds=86400,
+            mode=AlternativeEvidenceMode.LIVE_OFFICIAL,
+        )
+        admission = seal_live_setup_admission(request.request_hash, now)
+        runtime = AlternativeEvidenceDocumentIntelligenceRuntime(
+            artifact_root=workspace / "runtime" / "artifacts",
+            workspace_root=workspace / "runtime" / "evidence-knowledge",
+        )
         _registry, snapshot, source_set = runtime.acquire_live(
+            registry=registry,
             request=request,
             admission=admission,
             source=source,

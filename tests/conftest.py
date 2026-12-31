@@ -45,7 +45,7 @@ from devtools.evaluation.round_trip import (
     plan_admission_problem as observed_plan_admission_problem,
 )
 from devtools.pipeline import run_below_the_person
-from devtools.testing import isolation, lock_order
+from devtools.testing import isolation, lock_order, log_questions
 from devtools.testing.collection import CONTRACT as LAYER_CONTRACT
 from devtools.testing.collection import LANE_CONTRACT
 from tests import pytest_environment as environment
@@ -490,6 +490,14 @@ def _one_lock_order(request: pytest.FixtureRequest) -> Iterator[None]:
         pytest.fail("\n".join(refused), pytrace=False)
 
 
+@pytest.fixture(autouse=True)
+def _each_log_question_reads_what_it_names() -> Iterator[None]:
+    """A test fails by each question its product code asks that reads a whole workspace's events."""
+    yield
+    if refused := log_questions.take_refused():
+        pytest.fail("\n".join(refused), pytrace=False)
+
+
 @pytest.hookimpl(optionalhook=True)
 def pytest_testnodedown(node: Any, error: object) -> None:
     """xdist, in the main process: keep the lock orders a finished worker saw, or that it said
@@ -848,6 +856,7 @@ def pytest_configure(config: pytest.Config) -> None:
     unnamed = {"ALPHALATTICE_WORK_CENSUS", "ALPHALATTICE_PERFORMANCE_RUN"}
     if not (lock_order.installed() or any(map(os.environ.get, unnamed))):
         raise pytest.UsageError("lock_order.installed_late: a product lock was made first")
+    log_questions.install()
     # The test process's DuckDB driver, as each product process's entry installs it.
     from alphalattice.control.workspace_runtime import reader_threads
     from alphalattice.kernel import storage

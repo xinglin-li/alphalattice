@@ -45,6 +45,7 @@ READ_BY_EYE: dict[str, str | None] = {
     "0001326801": None,  # Meta Platforms: the product Facebook
     "0000092230": None,  # Truist: BB&T
     "0001437107": None,  # Warner Bros. Discovery: Discovery
+    "0002161815": None,  # Brookfield Corporation: Brookfield Asset Management, now apart
     "0001652044": None,  # Alphabet: Google, the company it took over from
     "0001466258": "特灵科技",  # Trane Technologies: Ingersoll Rand is another company now
     "0000896159": "安达保险",  # Chubb: the older Chubb it bought

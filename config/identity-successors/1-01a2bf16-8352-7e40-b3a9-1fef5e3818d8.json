@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.acquisition_binding",
+   "predecessor": "blake3:f13df53058ddb8c1b79b78d2671ff747d1a4ce92429d2ebcdc9e55e1462bf0e2",
+   "successor": "blake3:605ec419604fee7430bc2508b1458032d55c5bd27044e49c1631a235b9304706",
+   "change": "A day's review reads a company's filings under every SEC number it used in the review's 30 days.",
+   "reason": "A request that names no moved company reads the same lists, plans the same filings and seals the same bytes"
+  }
+ ]
+}

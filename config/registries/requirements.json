@@ -418,6 +418,20 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alternative_evidence.a_request_names_a_moved_companys_numbers": {
+      "description": "If a request left out a number its company used in the window, a month of filings would be missing; if one were named where nothing moved, every recorded review would change its identity.",
+      "lower_layer": "No layer below decides which numbers a request names; it is one pure function of the cutoff and the shipped moves.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "alternative_evidence.a_review_reads_every_number_of_its_window": {
+      "description": "If a review asked for a company's filings under its new SEC number alone, or took one of two lists for the whole, a filing of the month it moved in would be missing and nothing would say so.",
+      "lower_layer": "Which lists are asked, joined and opened is decided between the sealed request, the source and the store.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "integration",
+      "seconds": 5
+    },
     "alternative_evidence.a_review_reads_the_index_of_a_company_that_filed": {
       "description": "If a company that filed since the last read were taken for a quiet one, a day's review would pass over the very filing it was asked to read.",
       "owner": "alphalattice.evidence.alternative_evidence",
@@ -12029,6 +12043,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "testing.a_log_question_reads_the_events_it_names": {
+      "description": "If a question to the log that names an event's type or subject could read all its workspace's events, work would grow with every day, as the backup before a Daily once read 600 MB more each day.",
+      "owner": "devtools.testing",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "SQLite alone knows which index a question takes; the rule on a plan's words is a unit test."
+    },
     "testing.a_merge_is_budgeted_against_the_tip_it_lands_on": {
       "description": "The commit hook measures a merge's test budget against the tip its committer names in ALPHALATTICE_TEST_BUDGET_BASE, so a merge onto a tip ahead of develop is not charged with the changes beneath it; unset, the base is develop.",
       "owner": "devtools.testing",
@@ -12043,6 +12064,12 @@
     },
     "testing.a_performance_judge_refuses_by_name": {
       "description": "A performance judge that passes an operation over its budget, or a loop over its 2% bound, or rules before its 99% interval settles against the bound, lets a slowdown through or reads noise as one.",
+      "owner": "devtools.testing",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "testing.a_plan_by_the_workspace_alone_is_known": {
+      "description": "If a plan that goes by the workspace alone were not told from one that names more, the watch on the log's questions would refuse sound ones or pass the costly.",
       "owner": "devtools.testing",
       "layer": "unit",
       "seconds": 1

@@ -256,7 +256,7 @@ class AlternativeEvidenceAcquisitionService:
                 read = None if scope is not None else self._inventory_read(request, entity_id)
                 if (
                     read is not None
-                    and read.plan.cik == ciks.get(entity_id)
+                    and read.plan.ciks == request.ciks(entity_id, ciks.get(entity_id, ""))
                     and frozenset(
                         value.accession
                         for value in read.plan.deferred

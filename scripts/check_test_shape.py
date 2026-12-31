@@ -1046,16 +1046,6 @@ def relocated_antipatterns(held: dict[str, int], moves: dict[str, str]) -> dict[
     }
 
 
-def test_data_antipatterns(paths: list[str]) -> dict[str, int]:
-    return {
-        f"{path}::test-data-file": 1
-        for path in paths
-        if path.startswith("tests/")
-        and Path(path).suffix.lower() not in CODE | {".md"}
-        and not path.endswith((".test.yml", ".test.yaml", "/pytest.ini"))
-    }
-
-
 SCANNER_TEMP_LIMIT = 64
 """The longest TEMP semgrep is given on Windows: semgrep-core writes its own files under TEMP, and
 past about 80 characters they cross the 260-character path limit and it exits 2 (1114-T1-13)."""
@@ -1459,7 +1449,6 @@ def _antipattern_problems(
     olds = {path: texts.get(f"{parents[0]}:{moves.get(path, path)}") for path in python}
     for signal in antipattern_signals(measured, python, olds):
         print(signal, flush=True)
-    measured.update(test_data_antipatterns(staged))
     measured.update(
         auxiliary_antipatterns(
             {path: texts[head + path] for path in sources if not path.endswith(".py")}

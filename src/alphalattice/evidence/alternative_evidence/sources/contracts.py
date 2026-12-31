@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
-from typing import Literal, Self, TypedDict, cast, get_args
+from typing import Any, Final, Literal, NotRequired, Self, TypedDict, cast, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
@@ -487,9 +487,46 @@ def signal_rank(form: str, items: tuple[str, ...]) -> int:
 _SEC_MATERIAL_FORMS = frozenset(get_args(SecMaterialForm))
 
 
+_FILER: Final = "filerCik"
+"""The column a joined list has beside the SEC's own: the number each filing was made under."""
+
+
+def joined_submissions(lists: Sequence[tuple[str, Mapping[str, object]]]) -> dict[str, JsonValue]:
+    """One company's lists of filings as one, each filing with the number it was made under. One
+    that stands on several is of the first."""
+    columns: dict[str, list[Any]] = {name: [] for name in (*_REQUIRED, *_STATED, _FILER)}
+    seen: set[str] = set()
+    for cik, submissions in lists:
+        filings = submissions.get("filings")
+        recent = filings.get("recent") if isinstance(filings, Mapping) else None
+        if not isinstance(recent, Mapping) or not isinstance(recent.get(_REQUIRED[0]), list):
+            raise ValueError("alternative_evidence.sec_submissions_invalid")
+        count = len(recent[_REQUIRED[0]])
+        page = {name: recent.get(name) for name in (*_REQUIRED, *_STATED)}
+        if page["reportDate"] is None:
+            page["reportDate"] = [""] * count
+        for name in ("items", "size"):  # one of another length states nothing, as in a single list
+            stated = page[name]
+            if not isinstance(stated, list) or len(stated) != count:
+                page[name] = [None] * count
+        page[_FILER] = [cik] * count
+        try:
+            rows = list(zip(*page.values(), strict=True))
+        except (TypeError, ValueError) as error:
+            raise ValueError("alternative_evidence.sec_submissions_invalid") from error
+        for row in rows:
+            if row[0] not in seen:
+                for name, value in zip(page, row, strict=True):
+                    columns[name].append(value)
+        seen.update(row[0] for row in rows)
+    return {"filings": {"recent": columns}}
+
+
 class SecSubmissionFields(TypedDict):
     """Source fields shared by the child selector and the Host proof check."""
 
+    cik: NotRequired[str]
+    """The number it was made under, of a joined list."""
     accession: str
     form: SecMaterialForm
     report_date: date | None
@@ -500,6 +537,17 @@ class SecSubmissionFields(TypedDict):
     amendment_of_accession: str | None
     amendment_relation: Literal["NOT_APPLICABLE", "LINKED", "ORIGINAL_NOT_IN_RECENT_SUBMISSIONS"]
     items: tuple[str, ...]
+
+
+_REQUIRED: Final = (
+    "accessionNumber",
+    "filingDate",
+    "acceptanceDateTime",
+    "form",
+    "primaryDocument",
+)
+_STATED: Final = ("reportDate", "items", "size")
+"""What a list may leave out."""
 
 
 def sec_submission_fields(
@@ -514,14 +562,7 @@ def sec_submission_fields(
     recent = filings.get("recent")
     if not isinstance(recent, Mapping):
         raise ValueError("alternative_evidence.sec_submissions_invalid")
-    required_names = (
-        "accessionNumber",
-        "filingDate",
-        "acceptanceDateTime",
-        "form",
-        "primaryDocument",
-    )
-    columns = {name: recent.get(name) for name in required_names}
+    columns = {name: recent.get(name) for name in _REQUIRED}
     if any(not isinstance(value, list) for value in columns.values()):
         raise ValueError("alternative_evidence.sec_submissions_invalid")
     lengths = {len(value) for value in columns.values() if isinstance(value, list)}
@@ -540,7 +581,7 @@ def sec_submission_fields(
         item_values = [""] * row_count
     rows: list[dict[str, object]] = []
     for index in range(row_count):
-        row = {name: _submissions_column(columns[name])[index] for name in required_names}
+        row = {name: _submissions_column(columns[name])[index] for name in _REQUIRED}
         row["reportDate"] = report_dates[index]
         accepted = _sec_acceptance_clock(str(row["acceptanceDateTime"]))
         if accepted > evidence_as_of:
@@ -558,6 +599,12 @@ def sec_submission_fields(
             if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
                 size_of[str(_submissions_column(columns["accessionNumber"])[index])] = value
 
+    filers = recent.get(_FILER)
+    filer_of = (
+        dict(zip(_submissions_column(columns["accessionNumber"]), filers, strict=True))
+        if isinstance(filers, list)
+        else {}
+    )
     originals: dict[tuple[str, str], str] = {}
     entries: list[SecSubmissionFields] = []
     for row in rows:
@@ -589,6 +636,8 @@ def sec_submission_fields(
                 items=current_report_items(form, row["items"]),
             )
         )
+        if filer_of:
+            entries[-1]["cik"] = str(filer_of[accession])
     return tuple(entries)
 
 
@@ -797,6 +846,9 @@ class SecFilingSelectionDraft(AlternativeEvidenceContract):
     kind: Literal["SecFilingSelectionPlan"] = "SecFilingSelectionPlan"
     entity_id: str = Field(min_length=1, max_length=32)
     cik: str = Field(pattern=r"^[0-9]{10}$")
+    former_ciks: tuple[str, ...] = Field(default=(), exclude_if=lambda value: value == ())
+    """The earlier SEC numbers whose filings were read with those of `cik`: the issuer moved to a
+    new one inside the window. Absent from the identity when it did not."""
     evidence_as_of: datetime
     accession_scope: tuple[str, ...] = Field(
         default=(), max_length=4, exclude_if=lambda value: value == ()
@@ -847,7 +899,7 @@ class SecFilingSelectionDraft(AlternativeEvidenceContract):
         if accounted != self.discovered_count:
             raise ValueError("alternative_evidence.selection_plan_accounting_invalid")
         if any(
-            value.entity_id != self.entity_id or value.cik != self.cik
+            value.entity_id != self.entity_id or value.cik not in self.ciks
             for value in (*self.required, *self.events)
         ):
             raise ValueError("alternative_evidence.selection_plan_issuer_invalid")
@@ -859,6 +911,11 @@ class SecFilingSelectionDraft(AlternativeEvidenceContract):
             ):
                 raise ValueError("alternative_evidence.selection_plan_outside_scope")
         return self
+
+    @property
+    def ciks(self) -> tuple[str, ...]:
+        """The SEC numbers whose lists it was planned from, the issuer's present one first."""
+        return (self.cik, *self.former_ciks)
 
     @property
     def selected(self) -> tuple[SecFilingInventoryEntry, ...]:

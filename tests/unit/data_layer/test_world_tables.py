@@ -272,7 +272,8 @@ def test_a_table_no_close_dates_keeps_the_shape_it_was_registered_with() -> None
 
 
 def test_only_a_sector_counts_from_the_close_of_a_market() -> None:
-    """Of the product's own tables; each other's rows are known from a moment they name."""
+    """Of the product's own tables; each other's rows are known from a moment they name, a Panel's
+    from the hour the build that measured its factors began."""
     said = {name: table.declared for name, table in WORLD.items() if table.declared is not None}
     closes = {name: one.known for name, one in said.items() if one.market_close}
     assert closes == {"company_sector": "valid_from"}
@@ -280,4 +281,5 @@ def test_only_a_sector_counts_from_the_close_of_a_market() -> None:
         "public_at",
         "bound_from",
         "observed_at",
+        "measured_at",
     }

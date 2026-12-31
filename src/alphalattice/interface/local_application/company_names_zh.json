@@ -7,7 +7,7 @@
     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
     "query": "PREFIX wd: <http://www.wikidata.org/entity/>\nPREFIX wdt: <http://www.wikidata.org/prop/direct/>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n\nSELECT DISTINCT ?item ?cik ?label WHERE {\n  ?item wdt:P5531 ?cik ; rdfs:label ?label .\n  FILTER(LANG(?label) IN (\"zh-hans\", \"zh-cn\", \"zh\"))\n  FILTER NOT EXISTS { ?item wdt:P31 wd:Q5 . }\n}\n",
     "converter": "opencc-python-reimplemented 0.1.7 (t2s)",
-    "corrected": "42 issuers by READ_BY_EYE, build_company_names.py"
+    "corrected": "43 issuers by READ_BY_EYE, build_company_names.py"
   },
   "names": {
     "0000001800": "美国雅培",

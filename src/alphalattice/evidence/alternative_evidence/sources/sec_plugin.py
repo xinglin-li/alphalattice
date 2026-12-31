@@ -73,6 +73,7 @@ def interpret(observation: SecObservation, invocation_id: UUID) -> SecOutcome:
                     None if observation.accessions is None else frozenset(observation.accessions)
                 ),
                 read_earlier=frozenset(request.read_revisions[observation.entity_id]),
+                former_ciks=observation.former_ciks,
             ),
         )
     except ValueError as error:

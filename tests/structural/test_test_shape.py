@@ -79,9 +79,6 @@ def _antipattern_cases(monkeypatch) -> None:
     assert any(key.startswith(".github/workflows/example.yml::actionlint-") for key in auxiliary)
     assert auxiliary["test.sh::shellcheck-inline-disable"] == 1
     assert any(key.startswith("test.sh::shellcheck-SC") for key in auxiliary)
-    data = shape.test_data_antipatterns(["tests/a/data.csv", "tests/a/test_example.py"])
-    assert data == {"tests/a/data.csv::test-data-file": 1}
-    assert shape.antipattern_growth({}, data)
     assert shape.antipattern_growth(found, found) == []
     assert shape.antipattern_growth({}, found)
     loops = {
@@ -109,7 +106,7 @@ def _antipattern_cases(monkeypatch) -> None:
         shape.relocated_antipatterns(old, {"src/new.py": "src/old.py"}), new
     )
     assert shape.antipattern_growth(shape.relocated_antipatterns(old, {}), new)
-    for name in ("ruff_antipatterns", "test_data_antipatterns", "auxiliary_antipatterns"):
+    for name in ("ruff_antipatterns", "auxiliary_antipatterns"):
         monkeypatch.setattr(shape, name, lambda _: {})
     baseline = json.dumps({"counts": {"src/a.py::PGH003": 1}})
     snapshots = {
@@ -154,7 +151,7 @@ def _antipattern_cases(monkeypatch) -> None:
 
 
 def _split_antipattern_cases(monkeypatch, tmp_path) -> None:
-    for name in ("ruff_antipatterns", "test_data_antipatterns", "auxiliary_antipatterns"):
+    for name in ("ruff_antipatterns", "auxiliary_antipatterns"):
         monkeypatch.setattr(shape, name, lambda _: {})
     private = (
         "config/" + Path(shape.ANTIPATTERN_BASELINE).name.removesuffix(".json") + "-private.json"
@@ -717,7 +714,6 @@ def _git_backend(texts, paths, state=None):
 def _mock_ruff(monkeypatch):
     monkeypatch.setattr(shape, "ruff_test_findings", lambda snapshots: dict.fromkeys(snapshots, ()))
     monkeypatch.setattr(shape, "ruff_antipatterns", lambda snapshots: {})
-    monkeypatch.setattr(shape, "test_data_antipatterns", lambda paths: {})
 
 
 def test_the_shape_check_refuses_what_a_change_adds_and_spares_what_it_keeps(
