@@ -4261,7 +4261,7 @@ def _check_road_delivery(case, tmp_path, monkeypatch, capsys):
         return chain.send("step", document)
 
     if operation == "ACTIVITY_LIST":
-        monkeypatch.setattr(native_bridge, "codex_command", lambda: (None, None))
+        monkeypatch.setattr(native_bridge, "codex_command", lambda *, host: (None, None))
         monkeypatch.setenv("CODEX_THREAD_ID", "test-thread")
     verb = "first-use" if operation == "WORKSPACE_SHOW" and exit_code == 3 else "strategy-build"
     monkeypatch.setitem(client_module.AGENT_STEPS, verb, step)
@@ -4638,9 +4638,8 @@ def _check_strategy_flow_deadline(tmp_path, monkeypatch, case):
 
     monkeypatch.setattr(host, "request", timed)
     if case == "notify-deadline":
-        from alphalattice.interface.local_application import native_bridge
-
-        monkeypatch.setattr(native_bridge, "codex_command", lambda: (None, None))
+        monkeypatch.setenv("CODEX_THREAD_ID", "test-thread")
+        monkeypatch.setattr(native_bridge, "codex_command", lambda *, host: (None, None))
         monkeypatch.setattr(
             host, "activity", lambda: timed({"operation": "ACTIVITY_LIST"}), raising=False
         )

@@ -123,6 +123,7 @@ const c={URLSearchParams,app:{page:'goal'},render(){},closeDialog(){},openDialog
     throw Error('unexpected '+url);}}};
 const sharedWords=library.words(require('path').dirname(require('node:path').join(_appDir,'live-goals.js')));
 c.goalReferenceIntegrity=sharedWords.goalReferenceIntegrity;c.MESSAGE_KINDS=sharedWords.MESSAGE_KINDS;
+c.AGENT_APPS=library(_appDir).AGENT_APPS;
 library.countedWords(c,_appDir);
 library.context(c);
 vm.runInContext(fs.readFileSync(require('path').join(require('path').dirname(require('node:path').join(_appDir,'live-goals.js')),
