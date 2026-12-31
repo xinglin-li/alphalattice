@@ -9,6 +9,7 @@ import exchange_calendars
 import numpy as np
 import pytest
 
+from alphalattice.foundation.market_data_ops.sources.filings import filing_membership_clock
 from alphalattice.foundation.market_data_ops.sources.membership import (
     FORWARD_AS_OBSERVED,
     INITIAL_COHORT_BACKFILL,
@@ -152,8 +153,6 @@ def test_filing_membership_starts_when_its_filing_is_public(
     public_day: str, accepted_at: str | None, first_session: str
 ) -> None:
     """Filing dates without a time take the next formation, even on an early close."""
-    from alphalattice.foundation.market_data_ops.sources.filings import filing_membership_clock
-
     day = date.fromisoformat(public_day)
     default = exchange_calendars.exchange_calendar.GLOBAL_DEFAULT_START.date()
     assert (day < default) == (day.year == 1994)  # the owner holds a day the library's omits

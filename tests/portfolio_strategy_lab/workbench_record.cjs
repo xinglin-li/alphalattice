@@ -5,7 +5,7 @@ const {run,assert,vm,makeContext,check,q,settle,markupNodes,hasClass} = require(
 const {words,rowsOf,figuresOf} = require('./workbench_day.cjs');
 const {missing,countIn} = require('./page_lists.cjs');
 
-const NOW=new Date(1000*Math.floor(Date.now()/1000)).toISOString(),OLD='2026-12-01T15:00:00+00:00';
+const NOW='2026-12-27T12:00:00.000Z',OLD='2026-12-01T15:00:00+00:00';
 const DAY={day:'2026-12-23',book:'book',counts:{held:5,before:4,net:1,opened:2,increased:1,reduced:1,exited:1},net:null,verdict:{word:'review_passed',slots:{},tone:'good'},watched:0,waits:null,unreadable:null};
 const idOf=n=>'01a2a9e2-6d83-7e72-8295-'+String(n).padStart(12,'0');
 const work=(n,kind,title,more)=>({id:idOf(n),source:'goal',kind,title,asked:`What of ${title}?`,conclusion:`${title} came to something.`,conclusion_in_report:false,outcome:'ACHIEVED',lesson:null,state:'finished',reason:null,reason_code:null,why:null,word:'none',tries:0,passed:0,
@@ -32,6 +32,10 @@ function reader(answers={},hash='#page=requests') {
   const reads=[],own={'/api/workbench/record':listing(ALL),'/api/workbench/history?day=':{status:'DAYS',days:{'update-3':DAY,'update-1':{...DAY,day:'2026-12-22'}}},'/api/experience-research':{tries:[trial(idOf(8),4.6,0.089)]},'/api/workbench/try?':BOOKS(),...answers};
   own['/api/workbench/record?states=']??=STOOD;own['/api/workbench/process?of=']??=walked;
   const c=makeContext({hash,body:async url=>{reads.push(decodeURIComponent(url));const path=Object.keys(own).filter(one=>decodeURIComponent(url).startsWith(one)).sort((a,b)=>b.length-a.length)[0],answer=own[path];if(answer instanceof Error)throw answer;return typeof answer==='function'?answer(new URLSearchParams(url.split('?')[1])):answer||{};}}),p=c.probe;
+  c.Date = class RecordDate extends Date {
+    constructor(...parts) { super(...(parts.length ? parts : [new.target.now()])); }
+    static now() { return Date.parse(NOW); }
+  };
   c.setTimeout=fn=>{fn();return 1;};c.clearTimeout=()=>{};
   p.Data.tasks=()=>tasks;p.readRoute();
   const tasks=[],page=()=>String(p.LiveViews.page()),open=async()=>{for(let i=0;i<6;i++){page();await settle();}return page();};

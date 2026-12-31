@@ -1724,7 +1724,7 @@ def test_a_stage_raising_on_every_attempt_is_blocked_with_its_type_not_resumed_a
     task = registry.admit(input_envelope=envelope, goal=goal, plan=plan, observed_at=now).record
     allocation_refused = kind == "arrow-allocation"
     # A refused replacement names its source and target, together past the detail's bound.
-    denied = tuple(tmp_path.joinpath(*["a-long-workspace-folder"] * 8, name) for name in "ab")
+    denied = tuple(Path("denied", *(["a-long-workspace-folder"] * 9), name) for name in "ab")
     error_type, arguments = {
         "unnamed": (KeyError, ("a database error the owner does not classify",)),
         "arrow-allocation": (ArrowMemoryError, ("the allocator refused the request",)),

@@ -460,8 +460,12 @@ raise SystemExit(entry.main(sys.argv[1:]))
     user_site.mkdir(parents=True)
     (user_site / "dependencies.pth").write_text(sources[2] + "\n", encoding="utf-8")
     environment = dict(
-        os.environ, PYTHONPATH=os.pathsep.join(sources), PYTHONUSERBASE=str(userbase)
+        os.environ,
+        PYTHONPATH=os.pathsep.join(sources),
+        PYTHONUSERBASE=str(userbase),
+        PYTHONPYCACHEPREFIX=str(tmp_path.parent / "launcher-bytecode"),
     )
+    environment.pop("PYTHONDONTWRITEBYTECODE", None)
     arguments = ["--workspace", str(workspace), "serve", "--no-browser", "--stop-on-stdin"]
     output = (tmp_path / "host-output.log").open("w", encoding="utf-8")
     bound = suite_bound(request)

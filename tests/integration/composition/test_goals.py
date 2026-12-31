@@ -765,6 +765,8 @@ def test_an_opening_names_on_its_event_the_works_its_answer_shows(
     if failing == "search":
         monkeypatch.setattr(recall, "recall", fail)
     else:
+        earlier_works.bring_in()
+        monkeypatch.setattr(recall, "missing_half", lambda _log: "NOT_INSTALLED")
         monkeypatch.setattr(earlier_works, "taught", fail)
 
     opened = _opened(goals, declared=PLAIN | {"title": "Do calm names lead now?"})

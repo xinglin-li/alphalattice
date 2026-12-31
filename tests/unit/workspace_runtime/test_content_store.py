@@ -138,8 +138,17 @@ def test_a_proof_that_passed_is_made_once_until_its_source_changes(tmp_path, kep
         built.clear()
         prove()
         assert built == ["proof"]
-        for mark in range(content_store._PROOF_MARKS):
-            read(f"mark {mark}", nbytes=0)
+
+    with content_store.full_content_proof():
+        prove()
+        proof = content_store._FULL_PROOF.get()
+        assert proof is not None
+        values = content_store._proved_values(proof).values
+        # Fill a fresh proof to its real bound before asking for the one mark that evicts.
+        values.update(
+            (("fixture", mark), (None, 0)) for mark in range(content_store._PROOF_MARKS - 1)
+        )
+        read("overflow", nbytes=0)
         built.clear()
         prove()
         assert built == ["proof"]

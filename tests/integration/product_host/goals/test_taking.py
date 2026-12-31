@@ -28,6 +28,8 @@ from alphalattice.control.product_host.goals.taking import ROOM, WORKS, Line, fi
 from alphalattice.control.workspace_runtime.network_access import NETWORK_SWITCH
 from alphalattice.evidence.alternative_evidence.runtime.execution import PlatformIdentity
 from alphalattice.foundation.data_layer import directions, history
+from alphalattice.foundation.data_layer.history_entries import began_on
+from alphalattice.foundation.data_layer.history_file_tries import ledger
 from alphalattice.interface.local_application import goal_history
 from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
@@ -514,12 +516,16 @@ def test_a_research_cut_in_one_app_is_ended_in_another(
     first, second = Agent(live, "claude-code"), Agent(live, "codex")
     opened = first.send(operation="GOAL_OPEN", goal_declaration=QUESTION, person_sentence=SENTENCE)
     goal = opened["goal_id"]
+    original = None
     for name, rule in (("evenly", equal), ("nobody", nobody), ("slowly", when_let)):
         answers_here(monkeypatch, rule)
         written(live, name, EQUAL, above=f"# {name}\n")
         cut = _judge(first, name)
         if rule is not when_let:
             live.dispatcher.drain_for_tests(timeout=300)
+        if name == "evenly":
+            original = began_on(ledger()[0], goal)
+    assert original is not None
     assert reached.wait(120)
     taken = second.send(operation="GOAL_TAKE", record_id=goal)
     same = _judge(second, "slowly")
@@ -535,7 +541,12 @@ def test_a_research_cut_in_one_app_is_ended_in_another(
     assert failed.startswith("nobody: ") and "NOBODY" in failed
     entered, counted = stands["tries"]["entered"], stands["tries"]["files_counted"]
     assert entered == 3 <= counted  # the store counts its other workspaces' files too
-    span = {"from": "2025-08-04", "through": "2026-01-02", "version": 1, "moved": False}
+    span = {
+        "from": original.valid_from,
+        "through": original.valid_to,
+        "version": original.version,
+        "moved": False,
+    }
     assert stands["data"].items() >= span.items()
     assert "later_to" not in stands["data"], "days kept shut are no later prices"
     assert f"activity wait --goal {goal}" in taken["next_command"]

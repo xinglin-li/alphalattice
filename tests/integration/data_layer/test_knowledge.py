@@ -1129,9 +1129,10 @@ def test_a_lexical_commit_waits_out_a_reader_holding_its_meta(
     scanner: list[int] = []  # os.open shares read and write, never delete
 
     def pause(seconds: float) -> None:
-        paused.append(seconds)
-        if len(paused) == released_at:
-            os.close(scanner.pop())
+        if scanner:
+            paused.append(seconds)
+            if len(paused) == released_at:
+                os.close(scanner.pop())
 
     monkeypatch.setattr(kernel_files, "pause", pause)
     with HostLog.open(root) as log:
@@ -1153,8 +1154,10 @@ def test_a_lexical_commit_waits_out_a_reader_holding_its_meta(
             del refused  # its traceback holds the refused writer's lock
             gc.collect()
             assert (code, str(meta.parent) in message) == ("catalog.replace_blocked", True)
+            assert len(paused) == pauses
             os.close(scanner.pop())
         store.optimize()
         assert log.knowledge_lexical.index.searcher().num_docs == len(chunks)
         assert searcher.num_docs == 0  # held open through the commit, at its own snapshot
-    assert len(paused) == pauses
+    if released_at is not None:
+        assert len(paused) == released_at

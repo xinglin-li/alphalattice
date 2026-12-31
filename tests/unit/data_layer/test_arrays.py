@@ -455,7 +455,8 @@ def _rewritten(path: Path, body: bytes, *, mapped: bool = False) -> None:
 def _changed(path: Path, center: _Center) -> None:
     """The body rewritten in place with other values of its shape, under a new stamp."""
     scores = np.array([[9.0, 9.0], [9.0, 9.0]])
-    table = pq.read_table(path)
+    with pq.ParquetFile(path) as source:
+        table = source.read()
     sink = pa.BufferOutputStream()
     pq.write_table(
         table.set_column(0, "scores", pa.array(scores.reshape(-1))), sink, use_dictionary=False
