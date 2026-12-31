@@ -3,6 +3,8 @@ arithmetic, its conclusion, and what is refused."""
 
 from __future__ import annotations
 
+import json
+from importlib.resources import files
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -26,6 +28,7 @@ RNG = np.random.default_rng(11)
 MARKET = RNG.normal(0.0004, 0.01, len(SESSIONS))
 OURS = MARKET + RNG.normal(0.0006, 0.004, len(SESSIONS))
 WORTH = 10_000 * np.cumprod(1.0 + OURS)
+WORDS = json.loads((files("alphalattice.tools.table") / "words.json").read_text("utf-8"))
 
 
 def measured(
@@ -187,6 +190,29 @@ def test_a_short_rule_is_measured_beside_cash_and_noise_is_told_from_an_edge() -
     said = ["curve_lead_more_of" if borne > 1 else "curve_lead_borne", "curve_lead_luck_of"]
     assert [held["in_words"][0], lost["in_words"][0]] == said
     assert lost["in_words"][-1] == "curve_hides_told_its_tries" and lost["tries"] == borne + 1
+
+
+GAINS = [name for name in WORDS if name.startswith(("curve_lead_", "curve_own_"))]
+VERDICTS = ("more than", "told from luck", "tell that from luck", "超出", "优于", "区分", "排除")
+
+
+@pytest.mark.parametrize("name", GAINS, ids=GAINS)
+def test_no_gain_of_a_curve_gets_a_verdict_in_words(name: str) -> None:
+    """Past its mark or short of it, of one version too: of forty versions that know nothing, each
+    made from the best before it, the best passes the mark of forty two times in three."""
+    said = WORDS[name]
+    every = [said["en"], said["zh"], *(text for text in said.get("one", {}).values())]
+    assert not [text for text in every if any(verdict in text for verdict in VERDICTS)]
+
+
+@pytest.mark.parametrize("of", ["lead", "own"])
+@pytest.mark.parametrize("at", ["luck", "borne", "many", "luck_of", "more_of"])
+def test_a_gain_set_beside_its_mark_says_what_the_mark_is_of(of: str, at: str) -> None:
+    """The mark is of versions that were all fixed beforehand, which every sentence says, the one
+    of a single version too."""
+    said = WORDS[f"curve_{of}_{at}"]
+    english = [said["en"], *([said["one"]["en"]] if "one" in said else [])]
+    assert all("fixed before" in text for text in english) and "检验之前" in said["zh"]
 
 
 def test_the_best_of_many_versions_is_held_to_what_luck_brings_the_best() -> None:

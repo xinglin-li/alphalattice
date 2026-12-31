@@ -143,6 +143,28 @@ def test_a_lead_shown_on_todays_companies_cannot_be_told() -> None:
 
 
 @pytest.mark.proves("tools.a_difference_is_told_with_how_sure_it_is")
+def test_no_word_is_given_on_a_file_that_was_judged() -> None:
+    """The versions tried are not counted here, and the last of many that know nothing leads the
+    first by more than luck gives two: its lead is told with its error, whichever is named first,
+    and the others of the question keep their word and the lead they need."""
+    share = _course("A", 0.001 + SWING)
+    first, best = (
+        _course(name, by + SWING, kind="STRATEGY", judged=True)
+        for name, by in (("strategy:first", 0.0), ("strategy:best", 0.001 + SWING))
+    )
+    for pair in ((first, best), (best, first), (_course("KO"), best), (best, _course("KO"))):
+        told = _compare(*pair)
+        assert set(told.subjects[1].facts) == {"beside"} and not told.following
+        assert told.subjects[1].figures["lead_a_year"].error
+        assert not {"lead_needed", "more_years"} & told.subjects[1].figures.keys()
+        assert "tries_not_counted()" in told.sentence and "better()" not in told.sentence
+    with_it = _compare(_course("KO"), best, share).subjects[2]
+    alone = _compare(_course("KO"), share).subjects[1]
+    assert with_it.facts["verdict"] == "better"
+    assert with_it.figures["lead_needed"] == alone.figures["lead_needed"]
+
+
+@pytest.mark.proves("tools.a_difference_is_told_with_how_sure_it_is")
 def test_one_thing_by_two_names_leads_itself_by_nothing() -> None:
     """What rounding leaves between them is no lead."""
     ours = _course("book", 0.001 + SWING, kind="BOOK", cost="5", lived=date(2026, 12, 1))

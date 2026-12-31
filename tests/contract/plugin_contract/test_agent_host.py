@@ -404,8 +404,8 @@ def test_setup_lists_our_server_and_keeps_every_setting_of_the_persons(
     installed: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:
     """The entry starts this installation's own server. Another that stands under its name stays
-    as it is and is named, for its launch may be the person's own; so does a settings file we
-    cannot read."""
+    as it is and is named, for its launch may be the person's own, and in a project that holds
+    texts of ours those are still renewed; a settings file we cannot read stops setup."""
     monkeypatch.setattr(native_setup, "INSTALLED", installed)
     monkeypatch.setattr(native_setup, "ROOT", tmp_path)
     monkeypatch.setattr(native_setup.sys, "argv", ["native", "configure", "--host", "opencode"])
@@ -432,9 +432,10 @@ def test_setup_lists_our_server_and_keeps_every_setting_of_the_persons(
     assert after(json.dumps(made))[0] == json.dumps(made)
     for another in ({"command": ["mine"]}, {"codemode": True}):
         kept = json.dumps({"mcp": {"servers": {"alphalattice": ours | another}}})
-        text, refused = after(kept)
-        assert text == kept and refused["configuration_file"] == ".opencode/opencode.json"
-        assert "mcp.servers.alphalattice" in refused["detail"]
+        text, said = after(kept)
+        assert text == kept and "mcp.servers.alphalattice" in said["detail"]
+        named = said["kept"][0]["file"] if installed else said["configuration_file"]
+        assert named == ".opencode/opencode.json"
     text, refused = after('{"model": "a/b"} // mine')
     assert text == '{"model": "a/b"} // mine'
     assert refused["configuration_file"] == ".opencode/opencode.json"

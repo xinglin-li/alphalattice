@@ -22,6 +22,23 @@ after an upgrade may need a one-time rebuild of derived work.
 
     A workspace made by 0.2.10 or later remembers its data folder. For an older one, give the same
     data folder as before with `--data-root <data-folder>`.
+5. If your agent project was set up with `configure`, renew what it wrote there. The guides, the
+   specialists' cards and, on Codex, the line that starts AlphaLattice for your agent stay with the
+   version that wrote them until you do. Tell your agent:
+
+    ```text
+    Renew AlphaLattice's texts in this project.
+    ```
+
+    It renews every file you have not changed. A file you changed stays as it is: the answer names
+    it, and puts the current text in `.alphalattice/shipped/` for you to take from. Then open a new
+    session in the same folder.
+
+From 0.3.4 on, the first answer of a session says when its project still has the texts of an earlier
+version, with the command that renews them. It also says when the line that starts AlphaLattice for
+your agent names an earlier version and was changed by you: setup leaves that line alone, so the
+answer names the file and what to write there. The Plugins page of the Workbench says the same
+beside your app.
 
 If you use Claude Code or Codex with the plugin, the plugin installs its own copy: open `/plugin`
 and update AlphaLattice there, or in Codex run `codex plugin add alphalattice@alphalattice-tools`

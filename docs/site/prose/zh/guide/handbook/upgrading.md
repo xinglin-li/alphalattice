@@ -22,6 +22,16 @@
 
     0.2.10 及更高版本创建的工作区会记录其数据文件夹；更早的工作区需通过 `--data-root <data-folder>` 指定原数据文件夹。
 
+5. **更新项目里的说明。** 如果智能体项目是用 `configure` 接入的，其中的指南、专家说明，以及 Codex 用来启动 AlphaLattice 的那一行，在更新之前都停留在写入它们的版本。请对智能体说：
+
+    ```text
+    更新这个项目里的 AlphaLattice 说明。
+    ```
+
+    没有改动过的文件会全部更新。改动过的文件保持原样：回答会列出它们，并把当前版本放在 `.alphalattice/shipped/` 中，供取用。完成后，在同一文件夹中新建会话。
+
+从 0.3.4 起，如果项目里仍是旧版本的说明，会话的第一个回答会指出这一点，并给出更新所用的命令。如果启动 AlphaLattice 的那一行由你改动过、写的仍是旧版本，设置不会替换它，回答会写明是哪个文件、应改成什么。工作台的「插件」页也会在对应的应用旁注明。
+
 通过插件使用 Claude Code 或 Codex 时，插件自带程序副本，需单独更新：Claude Code 在 `/plugin` 中更新 AlphaLattice；Codex 重新运行 `codex plugin add alphalattice@alphalattice-tools`。更新后在同一文件夹中新建会话。
 
 ## 升级前的准备 {#before-you-upgrade}

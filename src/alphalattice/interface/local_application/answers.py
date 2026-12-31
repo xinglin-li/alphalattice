@@ -766,7 +766,9 @@ class ExperienceResearchAnswer(_Answer):
     and its deepest fall, or what stopped it. `t` is its lead in errors, `mark` what that had to
     pass when it was judged and `mark_today` what it would now. A span too short to tell has none
     of the three, and one of less than a year has its own lead, `over_the_span`, and no yearly. A
-    lead whose error is zero, as a file that holds its list has, has no `t`. A model's file says so
+    lead whose error is zero, as a file that holds its list has, has no `t`. `set_against` says
+    over how many `files` its word stands, `of` all the versions tried before it; one judged before
+    files were compared has none. A model's file says so
     in `kind`: like a study it has a `measure`, how its scores ranked the returns that followed, and
     beside it `lately`, the same of its last six months."""
 

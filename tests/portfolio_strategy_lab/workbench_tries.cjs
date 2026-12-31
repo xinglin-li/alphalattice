@@ -11,7 +11,7 @@ const scored=(t,yearly,mark,fall=-0.3)=>({...SPAN,t,mark,mark_today:2.83,lead:{y
 const TRIES=[
   tried(1,'Yearly winners',scored(1.08,0.054,1.66,-0.237)),
   tried(2,'Always invested',{...scored(1.66,0.082,1.98),changed_from:'try-1'}),
-  tried(3,'Cheap names too',{...scored(2.95,0.083,2.15,-0.379),changed_from:'try-2',word:'better',word_today:'better'}),
+  tried(3,'Cheap names too',{...scored(2.95,0.083,2.15,-0.379),changed_from:'try-2',word:'better',word_today:'better',set_against:{files:2,of:2}}),
   tried(4,'Half a year',{changed_from:'try-1',word:SHORT,word_today:SHORT,from:'2025-06-20',to:'2025-12-18',todays_members:false,lead:{over_the_span:0.021},deepest_fall:-0.05}),
   tried(5,'Broken file',{word:'did not run',word_today:'did not run',from:'2017-12-22',to:'2025-12-18',todays_members:true,failed:{code:'task_control.strategy_answer_invalid',what:'2017-12-22: it returned a number',change:'answer with shares'}}),
 ];
@@ -95,10 +95,11 @@ run('workbench_tries',async()=>{
     // the ones that were not compared are named, three at the most, and a passed try says what it is better than
     const files=['Short one','Other'].map((name,i)=>({trial:'left-'+i,name})),named=await leftOut({left_out:4,left_out_files:files});
     assert.ok(named.includes(r.in('t')('report.strategy.prior_left_out_named',{count:'4',names:'Short one, Other, '+r.in('t')('report.strategy.prior_more',{count:'2'})})),named);
-    const over=async(word,kept)=>{const row={...one,tries:one.tries.map(x=>x.trial==='try-3'?{...x,word,word_today:word}:x)},read=reader('#page=portfolio-studies&goal=winners&card=try-3',{'/api/workbench/try?':{...BOOKS,before_it:{...before,...kept}},'/api/experience-research?goal_id=winners':row});await read.open();read.in('LiveTries').opened(row,'try-3');await settle();return words(String(read.in('LiveTries').opened(row,'try-3').body));};
-    const some=r.in('t')('report.strategy.prior_over',{count:'8'}),none=r.in('t')('report.strategy.prior_over_list');
-    assert.ok((await over('better',{left_out:1})).includes(some));assert.ok((await over('better',{left_out:9,against:0,shown_by:[]})).includes(none));
-    assert.ok(!(await over(said,{left_out:1})).includes(some)&&!(await over('better',{judged:8})).includes(some));
+    // a word is read with what it stands over, beside the best one, on its dot and in the opened try alike
+    const over=async(word,kept)=>{const row={...one,tries:one.tries.map(x=>x.trial==='try-3'?{...x,set_against:undefined,word,word_today:word,...kept}:x)},read=reader('#page=portfolio-studies&goal=winners&card=try-3',{'/api/workbench/try?':{...BOOKS,before_it:before},'/api/experience-research?goal_id=winners':row}),page=await read.open();read.in('LiveTries').opened(row,'try-3');await settle();return {body:words(String(read.in('LiveTries').opened(row,'try-3').body)),best:led(page,'t'),dot:dots(page).find(n=>n.attrs['data-value']==='try-3').attrs['aria-label']};};
+    const [some,none,untested]=[['prior_over',{count:'8'}],['prior_over_list'],['prior_untested']].map(([key,slots])=>r.in('t')('report.strategy.'+key,slots)),of=(files,all)=>over('better',{set_against:{files,of:all}});
+    for(const [stood,sentence,compared] of [[await of(8,9),some,say('tries_over_of',{n:'8',of:'9'})],[await of(0,40),none,say('tries_over_of',{n:'0',of:'40'})],[await over('better',{}),untested,say('tries_not_asked')]]){assert.ok(stood.body.includes(sentence)&&stood.best.endsWith(sentence),stood.best);assert.ok(stood.dot.endsWith(say('tries_over')+' '+compared),stood.dot);}
+    for(const stood of [await of(9,9),await over(said,{set_against:{files:8,of:9}})]){assert.ok(![some,none,untested].some(one=>stood.body.includes(one)||stood.best.includes(one)),stood.best);assert.ok(!stood.dot.includes(say('tries_over')));}
   });
   await check('on a list of today\'s members a lead past the mark is no pass: it is counted apart, says why, and is offered for no use',async()=>{
     const tries=TRIES.map(x=>x.trial==='try-3'?{...x,word:UNTOLD,word_today:UNTOLD}:x),row=research('winners','Momentum',tries,{passed:0}),one=whole(row,tries);
@@ -141,7 +142,7 @@ run('workbench_tries',async()=>{
     const {r,card}=await of(some(1));assert.ok(words(card).includes('t 1.00 '+r.in('t')('workbench.page.tries_stands',{word:'Failed',mark:'2.83',n:'18'})),words(card));assert.ok(!card.includes('plot-level'),'and no picture of one dot');assert.ok(!words(card).includes('Best test'),'there is no best of one');
   });
   await check('where each version has a mark of its own it is held to that one: the best is one that passed though another came higher, else the one nearest its mark, and the line goes through them all',async()=>{
-    const own=(...rows)=>rows.map(([t,mark_today,word_today=LUCK],i)=>tried(i+1,'Rule '+(i+1),{...scored(t,0.05,1.7),mark_today,word_today}));
+    const own=(...rows)=>rows.map(([t,mark_today,word_today=LUCK],i)=>tried(i+1,'Rule '+(i+1),{...scored(t,0.05,1.7),mark_today,word_today,set_against:{files:i,of:i}}));
     const of=async(tries,owed=[])=>{const row=research('winners','Momentum',tries),detail={...whole(row,tries),search:{owed}},r=reader('#page=portfolio-studies',{'/api/workbench/researches':{researches:[row]},'/api/experience-research?goal_id=winners':detail}),markup=await r.open();return {markup,card:cardIn(markup,'t'),said:(word,mark)=>r.in('t')('workbench.page.tries_stands',{word,mark,n:'18'})};};
     const {markup,card,said}=await of(own([2.6,2.9],[2.5,2.3,'better']));assert.equal(led(markup,'t'),'Best test: t 2.50 '+said('Passed','2.30'));assert.deepEqual(figuresOf(markup).slice(0,2).map(([,value])=>value),['1/2','Rule 2']);
     const top=n=>Number(/top:([\d.]+)%/.exec(n.attrs.style)[1])*3,bars=/class="plot-level" d="M([^"]*)"/.exec(card)[1].split('L').map(at=>Number(at.split(' ')[1])),[failed,passed]=dots(card);assert.ok(top(failed)>bars[1]&&top(passed)<bars[2],`${top(failed)} ${top(passed)} ${bars}`);

@@ -408,7 +408,8 @@ def read_try(
     and the one it has today, its lead with the error and the bar it had to pass, and the deepest
     fall; for a file that did not run, what to change. The lead in errors is its `t`, beside the
     mark it had to pass then and the one of today. Over less than a year the lead is the span's own
-    and is never made a yearly one."""
+    and is never made a yearly one. Its word stands over the files it was `set_against`, `of` all
+    the versions tried before it; one judged before files were compared does not say."""
     lead = None if result.lead is None else Lead(result.lead, result.error)
     told = told_tries(scorecard, result)
     files_then, files_now = files_then + told, files_now + told
@@ -438,7 +439,16 @@ def read_try(
         "lead": shown,
         **marked,
         "deepest_fall": scorecard["strategy"]["deepest_fall"],
+        **_set_against(scorecard, files_then - 1),
     }
+
+
+def _set_against(scorecard: Mapping[str, Any], tried: int) -> dict[str, dict[str, int]]:
+    if (kept := scorecard.get("before_it")) is None:
+        return {}
+    against = kept["against"]
+    of = max(tried, kept.get("judged", against))
+    return {"set_against": {"files": against, "of": of}}
 
 
 def read_books(scorecard: Mapping[str, Any]) -> dict[str, Any]:
@@ -742,7 +752,7 @@ def _before_words(
     if adds is None:
         return [say("prior_untested")]
     kept = scorecard["before_it"]
-    over = _over_words(kept, scorecard["span"]["sessions"], then, say)
+    over = _over_words(kept, scorecard["span"]["sessions"], then, standing.files_then - 1, say)
     if not (count := kept["against"]):
         return over
     needed = added_needs(lead, adds, standing.files_then, scorecard["span"]["sessions"])
@@ -771,15 +781,16 @@ def _before_words(
 
 
 def _over_words(
-    kept: Mapping[str, Any], sessions: int, then: Word, say: Callable[..., str]
+    kept: Mapping[str, Any], sessions: int, then: Word, tried: int, say: Callable[..., str]
 ) -> list[str]:
-    """What a file's word stands over, where that is not every earlier file on all of its days: on
-    how many of its sessions it was set against them, what `better` is said of, and the files that
-    were not compared, which it may be the same idea as."""
+    """What a file's word stands over, where that is not every version its bar counts (`tried`, on
+    any list) on all of its days: on how many of its sessions it was set against them, what
+    `better` is said of, and the files of its list that were not compared, which it may be the
+    same idea as."""
     said, against = [], kept["against"]
     if (days := kept.get("days", sessions)) < sessions:
         said.append(say("prior_days", days=f"{days:,}", sessions=f"{sessions:,}"))
-    if then is Word.BETTER and against < kept.get("judged", against):
+    if then is Word.BETTER and against < max(tried, kept.get("judged", against)):
         said.append(say("prior_over", count=against) if against else say("prior_over_list"))
     if left_out := kept.get("left_out"):
         names = [str(one["name"]) for one in kept.get("left_out_files", ())]

@@ -289,6 +289,32 @@ def test_host_bind_refuses_unadmitted_paths_and_session_fields(live, monkeypatch
     assert not (project / ".codex" / BINDING_NAME).exists()
 
 
+@pytest.mark.proves("composition.a_session_is_told_once_of_older_texts")
+def test_a_sessions_first_answer_says_its_projects_texts_are_older(
+    live, monkeypatch, capsys, tmp_path
+):
+    """Nobody reads the upgrade page before something is wrong, so the answer that meets a new
+    Session says which release the texts are of and what renews them, and no later one does."""
+    from alphalattice.interface.local_application import native_setup
+
+    project = _project(live, "codex")
+    asked = []
+    older = native_setup.Older("0.3.1")
+    monkeypatch.setattr(
+        native_setup, "older_texts", lambda where, host: asked.append((where, host)) or older
+    )
+    said = []
+    for session in ("first", "first", "second"):
+        _session(monkeypatch, "codex", session)
+        cli.main(_research(live, tmp_path), serve=lambda _: 99)
+        said.append(json.loads(capsys.readouterr().out)["data"].get("session_binding"))
+    assert said[1] is None and asked == [(project, "codex")] * 2, said
+    for told in (said[0]["project_texts"], said[2]["project_texts"]):
+        assert (told["texts_from"], "0.3.1" in told["detail"]) == ("0.3.1", True)
+        renew = told["next_commands"]["renew"]
+        assert "native_setup" in renew and str(project) in renew and "configure" in renew
+
+
 @pytest.mark.proves("composition.session_observation_attribution")
 @pytest.mark.parametrize("held", [False, True])
 def test_a_project_binding_a_sandbox_denies_is_kept_in_the_workspace_and_said(

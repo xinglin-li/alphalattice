@@ -510,9 +510,9 @@ def test_what_a_file_adds_is_said_where_its_lead_passes(
 def test_better_is_said_only_of_what_was_compared(
     named: tuple[str, ...], left_out: int, beside: str
 ) -> None:
-    """How many of its days what it adds stands on, held to the bar of so many. Better is said of
-    the list and of as many files as were set against it; one judged on too few of those days is
-    named, as this file may be the same idea."""
+    """How many of its days what it adds stands on, held to the bar of so many; one judged on too
+    few of those days is named, as this file may be the same idea. Better is said of the list and
+    of the files set against it: of none tried on another list, nor of a script's versions."""
     kept = before(0.055, False)["before_it"]
     kept |= {"judged": 12 + left_out, "left_out": left_out}
     kept |= {"left_out_files": [{"trial": one, "name": one} for one in named]} if named else {}
@@ -538,10 +538,42 @@ def test_better_is_said_only_of_what_was_compared(
     after = alone["in_words"][lead + 1 : lead + 3]
     of = "Better is said of its list alone, and of no earlier file."
     assert alone["word"] == "better"
-    assert (of == after[0], apart in after[1]) == (bool(left_out),) * 2
+    assert (after[0], apart in after[1]) == (of, bool(left_out))
+    assert of not in read(0.06, then=1, now=13, before_it=none | {"judged": 0})["in_words"]
+    elsewhere = read(0.06, then=20, now=20, before_it=kept | {"days": sessions})["in_words"]
+    assert any(one.startswith("Better is said of its list and of the 12") for one in elsewhere)
     assert not any("Set against" in one for one in alone["in_words"])
     repeats = " ".join(read(0.06, then=13, now=13, before_it=kept | {"yearly": 0.0})["in_words"])
     assert "Better is said" not in repeats and beside in repeats
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize(
+    ("kept", "then", "over"),
+    [
+        pytest.param(before(0.055), 13, {"files": 12, "of": 12}, id="every-file"),
+        pytest.param(before(0.055), 41, {"files": 12, "of": 40}, id="some-on-other-lists"),
+        pytest.param({}, 13, None, id="judged-before-files-were-compared"),
+    ],
+)
+def test_a_line_of_a_research_says_how_many_files_its_word_stands_over(
+    kept: dict[str, Any], then: int, over: dict[str, int] | None
+) -> None:
+    """The files it was set against, of all that were tried before it: so its word is never read
+    without them."""
+    result = TryResult("blake3:a", 0.06, 0.015)
+
+    assert read_try(KEPT | kept, result, files_then=then, files_now=60).get("set_against") == over
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+def test_a_lead_past_the_mark_of_one_version_is_no_pass_in_words() -> None:
+    """What a publisher's file would bear is a sum, and its mark is of versions fixed beforehand."""
+    said = read(0.026, then=1, now=1, claim=claimed())
+
+    assert said["tries_borne"] == 1
+    [borne] = [one for one in said["in_words"] if "publisher tried" in one]
+    assert "fixed before" in borne and " passes " not in borne
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")

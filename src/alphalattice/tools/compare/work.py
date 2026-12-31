@@ -81,13 +81,18 @@ def answer(
     index = _index(found)
     first, others = _titled(subjects[0], index, say), subjects[1:]
     came = [_came(_titled(one, index, say), say) for one in subjects]
-    apart = [_judged_beside_the_index(found[0], one) for one in found]
-    leads, against = [], len(others) - sum(apart[1:])
+    judged = [found[0].judged or one.judged for one in found]
+    leads, against = [], len(others) - sum(judged[1:])
     for at, one in enumerate(others, start=1):
-        if apart[at]:  # its own judge gave its one verdict, over its list: the market's figures
+        if judged[at] and index in {first.name, one.name}:  # the market's figures alone
             subjects[at] = Subject(one.name, one.title, one.figures, {"beside": first.name})
-            judged = next(each.title for each in (one, subjects[0]) if each.name != index)
-            leads.append(say("judged_apart", title=judged))
+            title = next(each.title for each in (one, subjects[0]) if each.name != index)
+            leads.append(say("judged_apart", title=title))
+            continue
+        if judged[at]:  # its own judge gave its one verdict, with the versions tried counted
+            led = _ahead(days, at)[0]
+            subjects[at] = Subject(one.name, one.title, one.figures | led, {"beside": first.name})
+            leads.append(_led(_titled(subjects[at], index, say), first.title, say))
             continue
         figures, verdict = _beside(one.name, days, at, against, lacks)
         ahead = {"better": found[at], "worse": found[0]}.get(verdict)
@@ -162,6 +167,21 @@ def _moves(one: Course, days: Together) -> Array:
     return moves
 
 
+def _ahead(days: Together, at: int) -> tuple[dict[str, Figure], float, float]:
+    """Its lead over the first with the error, a year or over days fewer than one, and the two as
+    yearly rates."""
+    count = len(days.sessions)
+    ahead = days.returns[:, at] - days.returns[:, 0]
+    ahead[np.abs(ahead) <= _SAME] = 0.0
+    yearly, error = lead(ahead, np.zeros(count))
+    assert error is not None  # `LEAST` sessions are more than a run of them
+    span = 1.0 if count >= YEAR else count / TRADING_SESSIONS_PER_YEAR
+    basis = "a_year" if count >= YEAR else "over_the_days"
+    first, last = days.starts[0].item(), days.sessions[-1].item()
+    led = Figure(yearly * span, first, last, count, error * span)
+    return {f"lead_{basis}": led}, yearly, error
+
+
 def _beside(
     name: str, days: Together, at: int, against: int, lacks: list[Lack]
 ) -> tuple[dict[str, Figure], str]:
@@ -171,15 +191,9 @@ def _beside(
     the better one time in twenty over all the comparisons asked.
     """
     count = len(days.sessions)
-    ahead = days.returns[:, at] - days.returns[:, 0]
-    ahead[np.abs(ahead) <= _SAME] = 0.0
-    yearly, error = lead(ahead, np.zeros(count))
-    assert error is not None  # `LEAST` sessions are more than a run of them
+    figures, yearly, error = _ahead(days, at)
     needed = bar(2 * against, count) * error
-    span = 1.0 if count >= YEAR else count / TRADING_SESSIONS_PER_YEAR
-    basis = "a_year" if count >= YEAR else "over_the_days"
     first, last = days.starts[0].item(), days.sessions[-1].item()
-    figures = {f"lead_{basis}": Figure(yearly * span, first, last, count, error * span)}
     if count < SPOKEN_FROM:
         lacks.append(Lack(name, "verdict", _sessions(SPOKEN_FROM), count))
         return figures, "too short"
@@ -192,12 +206,6 @@ def _beside(
     if more <= LONG:  # in whole years, as the sentence says it
         figures["more_years"] = Figure(float(ceil(more)), first, last, count)
     return figures, "not told apart"
-
-
-def _judged_beside_the_index(first: Course, one: Course) -> bool:
-    """Whether of two things one is a file that was judged and the other the market's fund."""
-    kinds = {each.kind for each in (first, one)}
-    return "INDEX" in kinds and any(each.judged for each in (first, one))
 
 
 def _index(found: Sequence[Course]) -> str | None:
@@ -230,9 +238,11 @@ def _led(one: Subject, first: str, say: Say) -> str:
     """One thing's lead over the first, its error and what the two mean."""
     figures = one.figures
     basis = "a_year" if "lead_a_year" in figures else "over_the_days"
-    led, verdict = figures[f"lead_{basis}"], one.facts["verdict"]
+    led, verdict = figures[f"lead_{basis}"], one.facts.get("verdict")
     if not led.error and not led.value:
         word = say("same")
+    elif verdict is None:
+        word = say("tries_not_counted")
     elif verdict == "not told apart":
         more = figures.get("more_years")
         word = say("never") if more is None else say("later", years=int(more.value))

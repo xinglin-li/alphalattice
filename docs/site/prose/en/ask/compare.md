@@ -30,6 +30,7 @@ The 8.3 points are about twice the margin of 4.2, which is the standard error. A
 | Not told apart | The difference may be chance. The answer estimates how many more years it would take to tell |
 | Too few sessions | The two share fewer than 504 trading days, about two years |
 | Cannot be told | The one ahead is a strategy tested on today's companies, so its past looks better than it was |
+| No verdict here | One of them is a strategy file that was tested. This comparison does not count the versions tried, so read [the file's own verdict](../guide/strategy-lead.md) |
 
 By default the verdict uses every day the two share. When you give a starting date, the test starts there too.
 

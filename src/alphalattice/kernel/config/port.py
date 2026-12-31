@@ -60,6 +60,7 @@ _PUBLIC_NAMES = frozenset(
         "TRACEPARENT",
         "UV",
         "USERPROFILE",
+        "UV_CACHE_DIR",
         "UV_RUN_RECURSION_DEPTH",
         "UV_TOOL_BIN_DIR",
         "VIRTUAL_ENV",

@@ -826,3 +826,17 @@ def tool_bin(environment: Mapping[str, str], cwd: Path) -> Path:
             return Path(value).parent / "bin" if name == "XDG_DATA_HOME" else Path(value)
     home = environment.get("USERPROFILE" if os.name == "nt" else "HOME")
     return Path(home if home else Path.home(), ".local", "bin")
+
+
+def uv_cache(environment: Mapping[str, str], cwd: Path) -> Path:
+    """uv's cache, the folder `uv cache dir` names where no file of uv's sets another, read
+    without starting uv: UV_CACHE_DIR, then `%LOCALAPPDATA%/uv/cache` on Windows, and elsewhere uv's
+    folder in XDG_CACHE_HOME, by default `~/.cache` (uv's storage reference, "Cache directory")."""
+    if override := environment.get("UV_CACHE_DIR"):
+        return Path(os.path.abspath(cwd / override))
+    if os.name == "nt":
+        local = environment.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(local, "uv", "cache")
+    shared = environment.get("XDG_CACHE_HOME", "")
+    home = environment.get("HOME") or str(Path.home())
+    return Path(shared if Path(shared).is_absolute() else Path(home, ".cache"), "uv")

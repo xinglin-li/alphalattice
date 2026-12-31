@@ -2713,7 +2713,7 @@ def test_first_use_names_a_restart_only_for_an_unreceived_acceptance(
     operations = service.session.operations
     state = operations.roads.ledger.read(road)
     update = str(uuid4())
-    operations.roads.ledger.amended(road, {**state.inputs, "update_task_id": update})
+    operations.roads.ledger.amended(state, {**state.inputs, "update_task_id": update})
     bundle = EvidenceReviewBundles(service.review).agent_bundle(str(folder))
     assert bundle is not None
     store = operations.goals.store

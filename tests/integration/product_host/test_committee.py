@@ -3154,7 +3154,9 @@ def test_the_update_follows_the_recorded_road(
             inputs = {"book_task_id": str(UUID(int=19))}
             road = ledger.approve(EVIDENCE_REVIEW, inputs, caller=_CALLER, wake=None, requester={})
             store.attribute(first.goal_id, {"review_road": road})
-            ledger.amended(road, {**inputs, "update_task_id": TASK})
+            opened = ledger.read(road)
+            assert opened is not None
+            ledger.amended(opened, {**inputs, "update_task_id": TASK})
             if road_state == "REVIEW_PUBLISHED":
                 ledger.ended(road, "ENDED", {"status": "REVIEW_PUBLISHED"})
             elif road_state is not None and road_state != "OPEN":

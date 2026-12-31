@@ -1,5 +1,8 @@
 {
-  "known_today": {"en": "The figures use the prices and corrections available today.", "zh": "这些数据采用截至今日可用的行情及更正。"},
+  "known_today": {
+    "en": "The figures use the prices and corrections available today.",
+    "zh": "这些数据采用截至今日可用的行情及更正。"
+  },
   "through_close": {
     "en": "The last date counted was {last}.",
     "zh": "计算截至 {last}。"
@@ -80,6 +83,10 @@
   "judged_apart": {
     "en": "its own judge has said, over its own list, whether the lead of {title} is more than luck",
     "zh": "{title}的超额收益是否显著，以其自身名单的评估结论为准"
+  },
+  "tries_not_counted": {
+    "en": "whether that is more than luck is not said here, since the versions tried are not counted; a judged file's own verdict counts them",
+    "zh": "此处没有计入尝试过的版本，不判断差异是否显著，请以各文件自身的评估结论为准"
   },
   "cannot_be_told": {
     "en": "that cannot be told, since a strategy that seems ahead was tested on today's companies read back over the past",

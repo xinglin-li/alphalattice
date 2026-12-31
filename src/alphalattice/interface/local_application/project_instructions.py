@@ -25,6 +25,7 @@ from contextlib import suppress
 from functools import partial
 from pathlib import Path, PurePosixPath
 from stat import S_ISREG
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 
 from alphalattice.control.workspace_runtime.verified_facts import (
@@ -37,6 +38,7 @@ from alphalattice.foundation.data_layer.chain import digest
 from alphalattice.foundation.data_layer.experiences import keep_body
 from alphalattice.foundation.data_layer.log import HostLog, define_in
 from alphalattice.foundation.data_layer.root import data_root
+from alphalattice.interface.local_application import released_texts
 from alphalattice.interface.local_application.native_bridge import (
     NativeBridgeError,
     session_project,
@@ -278,26 +280,41 @@ def _written_ns(folder: Path) -> int:
 
 
 def whose(
-    files: Iterable[Mapping[str, Any]], shipped: Mapping[str, frozenset[str]]
+    files: Iterable[Mapping[str, Any]],
+    shipped: Mapping[str, frozenset[str]],
+    bodies: Mapping[str, bytes] = MappingProxyType({}),
 ) -> Literal["ours", "changed", "own"]:
-    """Whose a version of these `files` is, against what this release ships (`shipped_digests`):
-    `ours` as it is there, `changed` where a file of ours reads otherwise or the person added to
-    it, and the person's `own`."""
+    """Whose a version of these `files` is, against what was shipped (`shipped_digests`): `ours`
+    as this release or an earlier one shipped it, which its texts in `bodies` tell on whatever
+    computer it was written, `changed` where a file of ours reads otherwise or the person added
+    to it, and the person's `own`."""
     held = {str(one["path"]): one.get("blake3") for one in files}
     if not held.keys() & shipped.keys():
         return "own"
-    same = all(held[path] in shipped.get(path, ()) for path in held)
-    return "ours" if same else "changed"
+
+    def same(path: str) -> bool:
+        known = shipped.get(path, frozenset())
+        body = bodies.get(str(held[path]))
+        return held[path] in known or (
+            body is not None and digest(released_texts.plain(path, body)) in known
+        )
+
+    return "ours" if all(map(same, held)) else "changed"
 
 
 def shipped_digests() -> Mapping[str, frozenset[str]]:
-    """The digests each guidance file of this release may have in a project that has it whole."""
+    """The digests each guidance file of ours has in a project that has it whole: this release's,
+    of its text as it ships, as this installation writes it and in its plain form, and the plain
+    ones of each earlier release."""
     known: defaultdict[str, set[str]] = defaultdict(set)
+    for path, kept in released_texts.released().items():
+        known[path].update(kept)
     generated = generated_apps(RESOURCE_ROOT)
     for host in AGENT_HOSTS:
-        for version in shipped_guidance(host, generated.get(host)).versions:
-            for path, body in version.items():
-                known[path].add(digest(body))
+        shipped = shipped_guidance(host, generated.get(host))
+        for path in shipped.originals.keys() | shipped.written.keys():
+            for body in shipped.forms(path):
+                known[path] |= {digest(body), digest(released_texts.plain(path, body))}
     return {path: frozenset(digests) for path, digests in known.items()}
 
 

@@ -270,31 +270,31 @@
     "zh": "自 {first} 至 {last}，该曲线收益为 {curve}，{name} 为 {index}（含分红再投资）。"
   },
   "curve_lead_luck": {
-    "en": "It led {name} by {gain} points a year, give or take {error}: that cannot be told from luck.",
-    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点，无法与随机波动区分。",
+    "en": "It led {name} by {gain} points a year, give or take {error}: not past what luck gives one version that was fixed before it was tested.",
+    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点，未高于仅凭运气时一个版本所能达到的水平；这一比较只适用于检验之前就已确定的版本。",
     "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
   },
   "curve_lead_borne": {
-    "en": "It led {name} by {gain} points a year, give or take {error}: more than luck would give, for up to {borne} tries.",
-    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点，超出随机波动的范围；尝试过的版本不超过 {borne} 个时，这一结果成立。",
+    "en": "It led {name} by {gain} points a year, give or take {error}: past what luck gives the best of up to {borne} versions, which holds only for versions fixed before any was tested.",
+    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点，高于仅凭运气时最多 {borne} 个版本中最好的一个所能达到的水平；这一比较只适用于检验之前就已全部确定的版本。",
     "one": {
       "by": "borne",
-      "en": "It led {name} by {gain} points a year, give or take {error}: more than luck would give, if it was the only one tried."
+      "en": "It led {name} by {gain} points a year, give or take {error}: past what luck gives one version, which holds only for a version fixed before it was tested, and the only one tried."
     }
   },
   "curve_lead_many": {
-    "en": "It led {name} by {gain} points a year, give or take {error}: more than luck would give, even for a hundred tries.",
-    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点，超出随机波动的范围；即使尝试过一百个版本，这一结果仍然成立。",
+    "en": "It led {name} by {gain} points a year, give or take {error}: past what luck gives the best of a hundred versions, which holds only for versions fixed before any was tested.",
+    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点，高于仅凭运气时一百个版本中最好的一个所能达到的水平；这一比较只适用于检验之前就已全部确定的版本。",
     "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
   },
   "curve_lead_luck_of": {
-    "en": "It led {name} by {gain} points a year, give or take {error}. Of {tries} unlike versions that know nothing, luck alone takes the best to about {half}, and past {mark} one time in twenty: this cannot be told from luck.",
-    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点。{tries} 个互不相关、毫无预测能力的版本中，最好的一个仅凭随机波动约可达到 {half} 个百分点，超过 {mark} 个百分点的概率为二十分之一，因此无法与随机波动区分。",
+    "en": "It led {name} by {gain} points a year, give or take {error}. Luck takes the best of {tries} unlike versions to about {half}, and past {mark} one time in twenty: this is not past that, which holds only for versions fixed before any was tested.",
+    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点。{tries} 个互不相关、毫无预测能力的版本中，最好的一个仅凭随机波动约可达到 {half} 个百分点，超过 {mark} 个百分点的概率为二十分之一。这一结果未高于后一水平；这一比较只适用于检验之前就已全部确定的版本。",
     "never_one": "Said of two tries or more, since one try is told without what luck brings the best."
   },
   "curve_lead_more_of": {
-    "en": "It led {name} by {gain} points a year, give or take {error}. Of {tries} unlike versions that know nothing, luck alone takes the best to about {half}, and past {mark} one time in twenty: this is more than luck.",
-    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点。{tries} 个互不相关、毫无预测能力的版本中，最好的一个仅凭随机波动约可达到 {half} 个百分点，超过 {mark} 个百分点的概率为二十分之一，因此这一结果超出随机波动的范围。",
+    "en": "It led {name} by {gain} points a year, give or take {error}. Luck takes the best of {tries} unlike versions to about {half}, and past {mark} one time in twenty: this is past that, which holds only for versions fixed before any was tested.",
+    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点。{tries} 个互不相关、毫无预测能力的版本中，最好的一个仅凭随机波动约可达到 {half} 个百分点，超过 {mark} 个百分点的概率为二十分之一。这一结果高于后一水平，但这一比较只适用于检验之前就已全部确定的版本。",
     "never_one": "Said of two tries or more, since one try is told without what luck brings the best."
   },
   "curve_lead_lost_a_year": {
@@ -308,41 +308,41 @@
     "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
   },
   "curve_lead_short_a_year": {
-    "en": "It led {name} by {gain} points a year, give or take {error}: {sessions} sessions are too few to tell that from luck, which takes {needed}.",
-    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点；仅有 {sessions} 个交易日，不足以排除随机波动，至少需要 {needed} 个交易日。",
+    "en": "It led {name} by {gain} points a year, give or take {error}: {sessions} sessions are too few to set that beside what luck gives, which takes {needed}.",
+    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点；仅有 {sessions} 个交易日，不足以与仅凭运气所能达到的水平比较，至少需要 {needed} 个交易日。",
     "never_one": "A curve of fewer than sixty sessions is refused before any sentence."
   },
   "curve_lead_short_over_the_days": {
-    "en": "It led {name} by {gain} points over these days, give or take {error}: {sessions} sessions are too few to tell that from luck, which takes {needed}.",
-    "zh": "相对 {name}，区间超额收益为 {gain} 个百分点，误差为 {error} 个百分点；仅有 {sessions} 个交易日，不足以排除随机波动，至少需要 {needed} 个交易日。",
+    "en": "It led {name} by {gain} points over these days, give or take {error}: {sessions} sessions are too few to set that beside what luck gives, which takes {needed}.",
+    "zh": "相对 {name}，区间超额收益为 {gain} 个百分点，误差为 {error} 个百分点；仅有 {sessions} 个交易日，不足以与仅凭运气所能达到的水平比较，至少需要 {needed} 个交易日。",
     "never_one": "A curve of fewer than sixty sessions is refused before any sentence."
   },
   "curve_own_luck": {
-    "en": "On its own it made {gain} points a year above cash, give or take {error}: that cannot be told from luck.",
-    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点，无法与随机波动区分。",
+    "en": "On its own it made {gain} points a year above cash, give or take {error}: not past what luck gives one version that was fixed before it was tested.",
+    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点，未高于仅凭运气时一个版本所能达到的水平；这一比较只适用于检验之前就已确定的版本。",
     "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
   },
   "curve_own_borne": {
-    "en": "On its own it made {gain} points a year above cash, give or take {error}: more than luck would give, for up to {borne} tries.",
-    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点，超出随机波动的范围；尝试过的版本不超过 {borne} 个时，这一结果成立。",
+    "en": "On its own it made {gain} points a year above cash, give or take {error}: past what luck gives the best of up to {borne} versions, which holds only for versions fixed before any was tested.",
+    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点，高于仅凭运气时最多 {borne} 个版本中最好的一个所能达到的水平；这一比较只适用于检验之前就已全部确定的版本。",
     "one": {
       "by": "borne",
-      "en": "On its own it made {gain} points a year above cash, give or take {error}: more than luck would give, if it was the only one tried."
+      "en": "On its own it made {gain} points a year above cash, give or take {error}: past what luck gives one version, which holds only for a version fixed before it was tested, and the only one tried."
     }
   },
   "curve_own_many": {
-    "en": "On its own it made {gain} points a year above cash, give or take {error}: more than luck would give, even for a hundred tries.",
-    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点，超出随机波动的范围；即使尝试过一百个版本，这一结果仍然成立。",
+    "en": "On its own it made {gain} points a year above cash, give or take {error}: past what luck gives the best of a hundred versions, which holds only for versions fixed before any was tested.",
+    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点，高于仅凭运气时一百个版本中最好的一个所能达到的水平；这一比较只适用于检验之前就已全部确定的版本。",
     "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
   },
   "curve_own_luck_of": {
-    "en": "On its own it made {gain} points a year above cash, give or take {error}. Of {tries} unlike versions that know nothing, luck alone takes the best to about {half}, and past {mark} one time in twenty: this cannot be told from luck.",
-    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点。{tries} 个互不相关、毫无预测能力的版本中，最好的一个仅凭随机波动约可达到 {half} 个百分点，超过 {mark} 个百分点的概率为二十分之一，因此无法与随机波动区分。",
+    "en": "On its own it made {gain} points a year above cash, give or take {error}. Luck takes the best of {tries} unlike versions to about {half}, and past {mark} one time in twenty: this is not past that, which holds only for versions fixed before any was tested.",
+    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点。{tries} 个互不相关、毫无预测能力的版本中，最好的一个仅凭随机波动约可达到 {half} 个百分点，超过 {mark} 个百分点的概率为二十分之一。这一结果未高于后一水平；这一比较只适用于检验之前就已全部确定的版本。",
     "never_one": "Said of two tries or more, since one try is told without what luck brings the best."
   },
   "curve_own_more_of": {
-    "en": "On its own it made {gain} points a year above cash, give or take {error}. Of {tries} unlike versions that know nothing, luck alone takes the best to about {half}, and past {mark} one time in twenty: this is more than luck.",
-    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点。{tries} 个互不相关、毫无预测能力的版本中，最好的一个仅凭随机波动约可达到 {half} 个百分点，超过 {mark} 个百分点的概率为二十分之一，因此这一结果超出随机波动的范围。",
+    "en": "On its own it made {gain} points a year above cash, give or take {error}. Luck takes the best of {tries} unlike versions to about {half}, and past {mark} one time in twenty: this is past that, which holds only for versions fixed before any was tested.",
+    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点。{tries} 个互不相关、毫无预测能力的版本中，最好的一个仅凭随机波动约可达到 {half} 个百分点，超过 {mark} 个百分点的概率为二十分之一。这一结果高于后一水平，但这一比较只适用于检验之前就已全部确定的版本。",
     "never_one": "Said of two tries or more, since one try is told without what luck brings the best."
   },
   "curve_own_lost_a_year": {
@@ -356,13 +356,13 @@
     "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
   },
   "curve_own_short_a_year": {
-    "en": "On its own it made {gain} points a year above cash, give or take {error}: {sessions} sessions are too few to tell that from luck, which takes {needed}.",
-    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点；仅有 {sessions} 个交易日，不足以排除随机波动，至少需要 {needed} 个交易日。",
+    "en": "On its own it made {gain} points a year above cash, give or take {error}: {sessions} sessions are too few to set that beside what luck gives, which takes {needed}.",
+    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点；仅有 {sessions} 个交易日，不足以与仅凭运气所能达到的水平比较，至少需要 {needed} 个交易日。",
     "never_one": "Sixty sessions or more, since a shorter curve is refused before any sentence."
   },
   "curve_own_short_over_the_days": {
-    "en": "On its own it made {gain} points above cash over these days, give or take {error}: {sessions} sessions are too few to tell that from luck, which takes {needed}.",
-    "zh": "单独来看，区间收益比现金高 {gain} 个百分点，误差为 {error} 个百分点；仅有 {sessions} 个交易日，不足以排除随机波动，至少需要 {needed} 个交易日。",
+    "en": "On its own it made {gain} points above cash over these days, give or take {error}: {sessions} sessions are too few to set that beside what luck gives, which takes {needed}.",
+    "zh": "单独来看，区间收益比现金高 {gain} 个百分点，误差为 {error} 个百分点；仅有 {sessions} 个交易日，不足以与仅凭运气所能达到的水平比较，至少需要 {needed} 个交易日。",
     "never_one": "Sixty sessions or more, since a shorter curve is refused before any sentence."
   },
   "curve_own_whose": {

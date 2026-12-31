@@ -51,6 +51,7 @@ def test_setup_restarts_after_an_app_card_write_stops(
     monkeypatch.setattr(setup, "INSTALLED", False)
     monkeypatch.setattr(setup, "tool_command", lambda: ("alphalattice",))
     monkeypatch.setattr(setup, "native_profile", lambda _host: profile)
+    monkeypatch.setattr(setup.released_texts, "released", dict)
     relative = f"{role_folder}/{shipped.name}"
     expected = f"---\nname: factor\ntools: {read_tool}\n---\nAnalyze.\n".encode()
     card = project / relative
@@ -144,9 +145,9 @@ def test_deepseek_mcp_overlay_keeps_the_persons_profile(tmp_path, monkeypatch):
     personal.parent.mkdir()
     personal.write_bytes(b"# My own profile\n[]\n")
 
-    planned = setup._project_mcp_overlay(profile)
+    planned = setup._project_mcp_overlay(profile, [])
     setup._write_guidance(planned)
-    setup._write_guidance(setup._project_mcp_overlay(profile))
+    setup._write_guidance(setup._project_mcp_overlay(profile, []))
     overlay = tmp_path / ".dsh/alphalattice-mcp.patch.yml"
     entry = json.loads(overlay.read_bytes())[0]["insert"][0]
     assert entry["config"] == {
@@ -160,7 +161,7 @@ def test_deepseek_mcp_overlay_keeps_the_persons_profile(tmp_path, monkeypatch):
 
     overlay.write_bytes(b"# I replaced the project patch\n[]\n")
     with pytest.raises(setup._ConfigurationDiffers):
-        setup._project_mcp_overlay(profile)
+        setup._project_mcp_overlay(profile, [])
     assert overlay.read_bytes() == b"# I replaced the project patch\n[]\n"
 
 
@@ -174,5 +175,5 @@ def test_another_apps_overlay_is_left_to_its_own_setup(tmp_path, monkeypatch):
     original = b'{"own-format": true}\n'
     own.write_bytes(original)
 
-    assert setup._project_mcp_overlay(profile) == {}
+    assert setup._project_mcp_overlay(profile, []) == {}
     assert own.read_bytes() == original

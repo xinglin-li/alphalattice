@@ -213,10 +213,12 @@ def test_a_page_reads_two_versions_at_most_and_each_once(
         return real(blobs, versions)
 
     monkeypatch.setattr(workbench_team, "bodies", counted)
-    beside = studio.one(REVIEWER, version=5, against=2)
+    member = {"member": [studio.everyone()[REVIEWER]["id"]]}
+    asked.clear()  # the list reads each member's newest version, once
+    beside: Any = read_workbench_team(member | {"version": ["5"], "against": ["2"]})
     assert (beside["against"]["number"], beside["shown"]["number"]) == (2, 5)
-    studio.one(REVIEWER, version=5)
-    studio.one(REVIEWER, version=1)
+    read_workbench_team(member | {"version": ["5"]})
+    read_workbench_team(member | {"version": ["1"]})
     assert asked == [{5, 2}, {5, 4}, {1}], "no other version is read, and none twice"
 
 

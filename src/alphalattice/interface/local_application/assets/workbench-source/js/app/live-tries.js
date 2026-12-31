@@ -62,7 +62,7 @@ const LiveTries = (() => {
   function drawn(one, {shown = () => true, away = ''} = {}) {
     const top = best(one), ticked = away ? new Set() : DataTable.ticked('tries'), road = away === 'first' ? [] : roadOf(one);
     if (one.tries.length < 2 || !top && (!owed(one).length || !placedOf(one).length)) return '';
-    const said = (x) => { const {score, today} = scoreOf(x); return [[say('ended'), wordOf(x)], ...(score === undefined ? [] : [[say('t'), fmt(score, 2)], [say('needed'), fmt(today, 2)]])]; };
+    const said = (x) => { const {score, today} = scoreOf(x); return [[say('ended'), wordOf(x)], ...(score === undefined ? [] : [[say('t'), fmt(score, 2)], [say('needed'), fmt(today, 2)]]), ...(overOf(x) ? [[say('over'), x.set_against ? say('over_of', {n: count(x.set_against.files), of: count(x.set_against.of)}) : say('not_asked')]] : [])]; };
     const back = (x) => !shown(x) || ticked.size > 1 && !ticked.has(x.trial);
     const rows = one.tries.map((x, i) => ({key: away ? `${Researches.keyOf(one)}:${x.trial}` : x.trial, name: nameOf(x), told: x === top && one.tries.length <= MOST ? `${nameOf(x)} ${fmt(scoreOf(x).score, 2)}` : '', held: true, foot: count(i + 1), value: scoreOf(x).score, kind: kindOf(x) === 'passed' ? 'lead' : falls(x) ? 'short' : '', said: said(x), ink: ticked.has(x.trial) || x === top && !back(x) ? inkOf(x, ticked, top) : '', faded: back(x)}));
     const marks = one.tries.map((x) => scoreOf(x).today), printed = [...new Set(marks.filter(Number.isFinite).map((mark) => fmt(mark, 2)))];
@@ -74,7 +74,7 @@ const LiveTries = (() => {
   const roadSaid = (one) => roadOf(one).length ? html`<span class="plot-said"><span class="plot-key is-line">${say('road')}</span></span>` : '';
   /* The card opens with the best one's t value, said to be its where there is more than one, and how that stands to the mark. One try alone makes no picture of them: its course
    * stands beside its list's in the same place, with the same said of it. */
-  function stood(one, top) { const score = fmt(scoreOf(top).score, 2); return {value: html`<span class="hint" data-tip="${say('t_tip')} \u00b7 ${counted(one, top)}" tabindex="0">${one.tries.length > 1 ? say('led', {t: score}) : 't ' + score}</span>`, note: t('workbench.page.tries_stands', {word: wordOf(top), mark: fmt(scoreOf(top).today, 2), n: count(one.files_tried_in_all)})}; }
+  function stood(one, top) { const score = fmt(scoreOf(top).score, 2); return {value: html`<span class="hint" data-tip="${say('t_tip')} \u00b7 ${counted(one, top)}" tabindex="0">${one.tries.length > 1 ? say('led', {t: score}) : 't ' + score}</span>`, note: [t('workbench.page.tries_stands', {word: wordOf(top), mark: fmt(scoreOf(top).today, 2), n: count(one.files_tried_in_all)}), overOf(top)].filter(Boolean).join(I18N.zh ? '' : ' ')}; }
   function picture(one, shown) {
     const alone = one.tries.length === 1, x = alone && owed(one).length ? placedOf(one)[0] : best(one);
     if (!alone && owed(one).length) {
@@ -136,7 +136,7 @@ const LiveTries = (() => {
   function opened(one, key, toned = true) {
     const x = one.tries.find((y) => y.trial === key);
     if (!x || waits(x)) return null;
-    const short = kindOf(x) === 'short' ? note(say('too_short')) : UNTOLD.has(kindOf(x)) ? note(untoldOf(x)) : '', {value: v, error} = judged(x) ? Researches.tried(x.trial) : {}, body = ranks(x) ? short : !judged(x) ? broken(x) : error ? notRead(say('try_not_read'), error, '', btn(t('Try again'), 'researches-again')) : html`${short}${overOf(x, v)}${onward(x, v)}${claimed(v)}${returns(x, v)}${byYear(v)}`;
+    const short = kindOf(x) === 'short' ? note(say('too_short')) : UNTOLD.has(kindOf(x)) ? note(untoldOf(x)) : '', {value: v, error} = judged(x) ? Researches.tried(x.trial) : {}, body = ranks(x) ? short : !judged(x) ? broken(x) : error ? notRead(say('try_not_read'), error, '', btn(t('Try again'), 'researches-again')) : html`${short}${overOf(x) && note(overOf(x))}${onward(x, v)}${claimed(v)}${returns(x, v)}${byYear(v)}`;
     return {kind: stateOf(x), name: nameOf(x), measures: judged(x) || ranks(x) ? measures(x, v, toned) : [], body: html`${body}${toUse(x, v)}${changed(one, x, v)}${v ? html`${byMonth(x, v)}${lastBook(x, v)}` : ''}${x.failed ? html`${Panel.section(say('go_on'), toAsk(say('ask_again', {name: nameOf(x), id: x.trial.slice(-8)})), {ic: 'play'})}${others(one)}` : ''}`, aside: about(one, x, v || (ranks(x) ? Researches.tried(x.trial).value : null))};
   }
   /* What can be done with one that does not pass, before anything else of it: how far it is from passing, what holds it there and what
@@ -253,10 +253,11 @@ const LiveTries = (() => {
     const more = out - files.length, names = [...files.map(({name}) => name), ...(more ? [t('report.strategy.prior_more', {count: count(more)})] : [])];
     return t(files.length ? LEFT + '_named' : LEFT, {count: count(out), names: names.join(I18N.zh ? '\u3001' : ', ')});
   }
-  /* What a passed try is better than, where that is not every file tested before it. */
-  function overOf(x, v) {
-    const {against, judged: of = against} = v?.before_it || {};
-    return kindOf(x) !== 'passed' || !(against < of) ? '' : note(against ? t('report.strategy.prior_over', {count: count(against)}) : t('report.strategy.prior_over_list'));
+  /* What a passed try is better than, where that is not every version tested before it: it is read with its word wherever that stands. */
+  function overOf(x) {
+    if (kindOf(x) !== 'passed' || !judged(x)) return '';
+    const {files, of} = x.set_against || {};
+    return files === undefined ? t('report.strategy.prior_untested') : files >= of ? '' : files ? t('report.strategy.prior_over', {count: count(files)}) : t('report.strategy.prior_over_list');
   }
   function beside(one, v) {
     if (!v) return [];

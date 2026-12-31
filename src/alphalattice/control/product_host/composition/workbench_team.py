@@ -64,16 +64,24 @@ def _works(team: Team, member: Member) -> dict[str, set[int]]:
 
 
 def _row(
-    team: Team, member: Member, listed: frozenset[str], shipped: Mapping[str, frozenset[str]]
+    team: Team,
+    member: Member,
+    listed: frozenset[str],
+    shipped: Mapping[str, frozenset[str]],
+    held: Mapping[str, bytes] | None = None,
 ) -> dict[str, Any]:
+    """A member's row; the texts already `held` for its page serve, and no other is read there."""
     newest = member.versions[-1]
+    source = whose(newest.spec["files"], shipped, held or {})
+    if source == "changed" and held is None:  # its texts tell an earlier release's from theirs
+        source = whose(newest.spec["files"], shipped, bodies(data_root() / "blobs", [newest]))
     return {
         "id": member.lineage,
         "family": member.family,
         "key": member.key,
         "name": newest.spec["name"],
         "says": newest.text,
-        "source": whose(newest.spec["files"], shipped),
+        "source": source,
         "stands": member.stands,
         "version": newest.number,
         "changed_at": _at(newest),
@@ -104,7 +112,7 @@ def _opened(
     at = _first_moved(pairs) if asked is None and against else _asked(choices, asked)
     gone, chosen = pairs[at]
     change = None if before is None else changed(earlier, texts)._asdict()
-    answer = _row(team, member, listed, shipped_digests()) | {
+    answer = _row(team, member, listed, shipped_digests(), held) | {
         "versions": [
             {"number": one.number, "at": _at(one), "works": under[one.number]}
             for one in reversed(member.versions)

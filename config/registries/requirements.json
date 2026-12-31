@@ -1380,6 +1380,13 @@
       "seconds": 30,
       "lower_layer": "The CLI, Goal owner, live judge and workspace ledger must agree on the same exact try."
     },
+    "composition.a_session_is_told_once_of_older_texts": {
+      "description": "The first answer a Session gets in a project whose texts are of an earlier release names that release and the command that renews them, and no later answer repeats it.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It needs a Host at work that binds a Session, and what a second request of the same Session is told."
+    },
     "composition.a_stopped_judgement_goes_on_under_its_own_try": {
       "description": "If a stop began another try, a file could be run until chance favoured it, and each stop would raise the bar for every later file.",
       "owner": "alphalattice.control.product_host.composition",
@@ -1476,6 +1483,13 @@
       "owner": "alphalattice.control.product_host.composition",
       "layer": "integration",
       "seconds": 5
+    },
+    "composition.an_app_says_when_its_project_has_older_texts": {
+      "description": "The list of apps calls an app connected only where its project holds this release's texts, and else names the release they are of and what to ask for.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It reads the whole page from the owners of each kind, and a project set up on disk."
     },
     "composition.an_id_finds_its_work_whole": {
       "description": "If the end of an id a person sees did not open that work with its tries, its lessons and what it left, or opened another, an agent could not take it up again.",
@@ -6972,6 +6986,12 @@
       "layer": "contract",
       "seconds": 5
     },
+    "local_application.an_older_text_is_known_on_any_computer": {
+      "description": "A text, a rule or a server's entry is ours only by a launch that setup wrote there, in any quoting; one option more, another package or another installation makes it the person's.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.an_open_page_says_what_it_shows": {
       "description": "If what an open page says were kept beyond its form and its time, an agent would be told a typed search, a page long closed or an id nobody has.",
       "owner": "alphalattice.interface.local_application",
@@ -7504,6 +7524,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
+    },
+    "local_application.setup_renews_an_untouched_older_text": {
+      "description": "Setup renews what still reads as an earlier release wrote it, leaves what the person changed byte for byte, and names it; an older server that stays goes on being told.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It runs setup in a project from the shipped guides, and a unit test may not read a file outside its temporary folder."
     },
     "local_application.shipped_company_names_are_ones_a_person_reads": {
       "description": "Every shipped Chinese company name is Chinese with no bracket or gloss, and each name a reader corrected or refused stands as they left it.",
@@ -8716,6 +8743,13 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "The check asks Git to merge a staged tree into a real develop branch, so only a real repository can show the conflict it refuses."
+    },
+    "pipeline.a_cut_keeps_the_texts_of_the_release_before_it": {
+      "description": "Every release from 0.3.0 before the tree's own has the digests of the texts it wrote on record, or a project it set up is never renewed.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "It reads the tree's version, notes and record, and a unit test may not read a file outside its temporary folder."
     },
     "pipeline.a_gate_tool_off_its_lock_is_refused": {
       "description": "If a gate tool's installed version differed from uv.lock, an older Ruff would pass a commit without the rules it lacks, with no word of why.",

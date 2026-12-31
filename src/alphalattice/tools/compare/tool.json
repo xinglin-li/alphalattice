@@ -71,7 +71,7 @@
   "facts": {
     "verdict": {
       "type": "string",
-      "description": "`better` or `worse` than the first, `not told apart`, `cannot be told` where the one ahead is a strategy tested on today's companies, or `too short` under 504 sessions. Absent for a strategy file that was judged beside the index: its own judge gave its one verdict, over its own list."
+      "description": "`better` or `worse` than the first, `not told apart`, `cannot be told` where the one ahead is a strategy tested on today's companies, or `too short` under 504 sessions. Absent wherever either is a strategy file that was judged: the versions tried are not counted here, and its own judge gave its one verdict with them counted."
     },
     "beside": {
       "type": "string",

@@ -773,8 +773,10 @@ class StrategyJudgeCommand:
             read["in_words"][-1:-1] = limits_words(met)  # its last says what was not used
         if (tried := said_in_scripts(ledger()[0], trial)) is not None:
             read["files_tried"]["in_scripts_as_agent_said"] = tried
-            said = filled("strategy_judge.said_in_scripts", {"tried": f"{tried:,}"}, locale=locale)
-            read["in_words"] = [*read["in_words"], said]
+            if tried:
+                slots = {"tried": f"{tried:,}"}
+                said = filled("strategy_judge.said_in_scripts", slots, locale=locale)
+                read["in_words"] = [*read["in_words"], said]
         return {"status": "JUDGED", "trial": trial} | read
 
     def told(self, trial: str, standing: StandingResult) -> dict[str, Any]:
@@ -927,7 +929,7 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
     one of the open goal's the request works for, however many researches asked it."""
     request, operations = call.request, call.operations
     if request.another_comparison and request.tried_in_scripts is None:
-        return refused("strategy_judge.script_tries_needed")
+        return refused("strategy_judge.comparison_number_needed")
     named = request.strategy_file
     names = [named] if isinstance(named, str) else list(named)
     if request.strategy_vary is not None or len(names) > 1:

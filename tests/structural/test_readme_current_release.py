@@ -91,6 +91,26 @@ def test_agent_guides_are_checked_against_the_current_release() -> None:
     )
 
 
+@pytest.mark.proves("pipeline.a_cut_keeps_the_texts_of_the_release_before_it")
+def test_every_release_before_this_one_has_its_texts_on_record() -> None:
+    """Setup renews an untouched text of a release only where its digest is kept, so a release
+    that is missing here leaves every project it set up on its old texts. Each on record shipped
+    a text of its own, by which a project of it is told."""
+    kept = "src/alphalattice/interface/local_application/released-texts.json"
+    record = json.loads((ROOT / kept).read_text(encoding="utf-8"))
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    current = tuple(map(int, project["project"]["version"].split(".")))
+    notes = (ROOT / "docs/public-source/release-notes.md").read_text(encoding="utf-8")
+    named = re.findall(r"(?m)^## (\d+(?:\.\d+){2,3})$", notes)
+    older = {one for one in named if (0, 3) <= tuple(map(int, one.split("."))) < current}
+    missing = sorted(older - set(record["releases"]))
+    assert not missing, (
+        f"python scripts/release/project_upgrades.py --work <folder> record {' '.join(missing)}"
+    )
+    told = {release for texts in record["texts"].values() for release in texts.values()}
+    assert told == set(record["releases"]) and older
+
+
 def _launch_mismatches(
     root: Path, version: str, series: str, runtime: Sequence[bytes] = (), script: str | None = None
 ) -> dict[str, object]:

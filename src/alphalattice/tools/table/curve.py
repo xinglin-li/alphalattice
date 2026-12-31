@@ -1,7 +1,8 @@
 """What an account was worth by day, as somebody shows it, set beside the index over its own days.
 
-A curve says how a strategy did and nothing of how. It is held to the mark a judged file's lead is
-held to, one way alone: whether it led by more than luck would. Its own gain above cash is held to
+A curve says how a strategy did and nothing of how. It is set beside the mark a judged file's lead
+is held to, one way alone, which is where luck takes the best of so many versions fixed before any
+was tested: of versions made one from another it says nothing. Its own gain above cash is set beside
 the same mark, since a rule that sells short, or is mostly out of the market, is not measured by an
 index. What it hides is said each time, and no word of a judge's is given on it.
 
@@ -215,7 +216,7 @@ class _Over:
 
     def gained(self, moves: Array, tries: int | None, fewer: int | None) -> dict[str, Any]:
         """What the average stretch gained, a year or over days fewer than one, with its error;
-        for how many tries it would be more than luck, and what luck brings the best of `tries`,
+        the most tries whose mark it passes, and what luck brings the best of `tries`,
         and one time in twenty the best of the `fewer` that are told now."""
         error = error_of(moves, together=self.together)
         assert error is not None  # `enough` was asked first
@@ -358,9 +359,9 @@ def _missing(read: Mapping[str, Any], over: _Over) -> int:
 
 
 def _words(told: Mapping[str, Any], say: Say) -> list[str]:
-    """The answer in eight sentences at most, which an answer shows whole, the conclusion first:
-    whether the lead is more than luck, whether its own gain is, what both made, how the file was
-    read, and what a curve never shows."""
+    """The answer in eight sentences at most, which an answer shows whole: how the lead stands to
+    what luck gives, how its own gain does, what both made, how the file was read, and what a curve
+    never shows. None is a verdict."""
     own, beside, tries = told["above_cash"], told["beside"], told.get("tries")
     alone = _meant("own", own, told, say, tries=tries)
     days = {name: told[name] for name in ("first", "last")}
@@ -415,8 +416,8 @@ def _meant(
     tries: int | None,
     **named: Any,
 ) -> str:
-    """One gain with its error, and whether luck alone would give as much: beside what it brings the
-    best of so many tries where their number is told, else for how many it would still be more.
+    """One gain with its error, and how it stands to what luck alone gives: beside what it brings
+    the best of so many tries where their number is told, else the most whose mark it passes.
     `over` holds the days it is told of."""
     gain, borne, basis = held["value"], held["tries_borne"], _basis(over)
     slots = {"gain": f"{100 * abs(gain):.1f}", "error": f"{100 * held['error']:.1f}", **named}

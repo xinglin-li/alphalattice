@@ -335,6 +335,38 @@ def test_a_road_an_earlier_version_left_is_refused_by_name_and_left_as_it_is(
 
 
 @pytest.mark.proves("product_host.a_road_never_waits_on_its_own_caller")
+def test_a_late_input_sent_again_reads_the_road_no_more_than_a_call_without_it(
+    table_road: tuple[Roads, list[bool]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each read goes through the road's whole history under the owner's lock. One that is
+    recorded is read once more, as the road then stands."""
+    roads, _walking = table_road
+    spec = replace(_TABLE, inputs=("x", "y"), late={"y": "analyses"})
+    roads.specs["table"] = spec
+    folder = tmp_path / "analyst-u01"
+    folder.mkdir()
+    left = {"caller": "EXTERNAL_AUTOMATION", "wake": None, "requester": {}}
+    road_id = roads.ledger.approve(spec, bound_inputs(spec, {"x": "1"}), **left)
+    roads.ledger.checkpoint(road_id, "JUDGEMENT", "briefs", {"answer_folders": [str(folder)]})
+    read, reads = roads.ledger.read, []
+    monkeypatch.setattr(roads.ledger, "read", lambda road: reads.append(road) or read(road))
+
+    def reads_of(given: dict[str, str] | None) -> int:
+        reads.clear()
+        call = {"road": None, "decision": None, "checkpoint": None, "wake": None}
+        told = roads.run(
+            **call, given=given, road_id=road_id, wait_seconds=1, caller="EXTERNAL_AUTOMATION"
+        )
+        assert told["status"] == "JUDGEMENT", told
+        return len(reads)
+
+    plain = reads_of(None)
+    assert (reads_of({"y": "2"}), reads_of({"y": "2"})) == (plain + 1, plain)
+    kept = read(road_id)
+    assert kept is not None and kept.inputs["y"] == "2"
+
+
+@pytest.mark.proves("product_host.a_road_never_waits_on_its_own_caller")
 @pytest.mark.parametrize(
     ("row", "mover"),
     [

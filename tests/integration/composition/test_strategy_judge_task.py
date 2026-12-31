@@ -569,7 +569,9 @@ class TestOnOneHost:
         assert judged(**wrong)["failure_code"] != owed
         again = judged(tried_in_scripts=500)
         assert [one["code"] for one in again["warnings"]] == ["strategy_judge.same_comparison"]
-        assert judged(another_comparison=True)["failure_code"] == owed and tried() == before + 501
+        numberless = judged(another_comparison=True)
+        assert numberless["failure_code"] == "strategy_judge.comparison_number_needed"
+        assert tried() == before + 501
         assert "warnings" not in judged(tried_in_scripts=500, another_comparison=True)
         assert tried() == before + 1001
 

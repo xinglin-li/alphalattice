@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tomllib
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import suppress
 from ctypes.util import find_library
 from datetime import datetime
@@ -49,7 +49,12 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 )
 from alphalattice.control.workspace_runtime.content_store import replace_shared_file
 from alphalattice.control.workspace_runtime.lock import WorkspaceLock
-from alphalattice.interface.local_application import client, retrieval_environment, workbench_assets
+from alphalattice.interface.local_application import (
+    client,
+    released_texts,
+    retrieval_environment,
+    workbench_assets,
+)
 from alphalattice.interface.local_application.cli_contract import (
     BINDING_NOTICE,
     CLIENT_HEADER,
@@ -93,6 +98,7 @@ from alphalattice.interface.local_application.native_bridge import (
     codex_preflight,
     codex_queue_readiness,
     command_readiness,
+    declaration_setup,
     declares_product,
     fresh_path,
     session_binding,
@@ -117,9 +123,10 @@ from alphalattice.kernel.config import (
     PROJECT_DECLARATION_NAME,
     TERMINAL_SETUP_APP,
     agent_app,
+    project_declared,
 )
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.files import path_spelling, resolved_path
+from alphalattice.kernel.files import path_spelling, resolved_path, unlink_with_retry
 from alphalattice.kernel.resources import bundled_openmp, logical_cpu_count, open_file_limit
 
 if TYPE_CHECKING:
@@ -1221,26 +1228,64 @@ def _installed_command_renderer(
     return render
 
 
+class Kept(TypedDict, total=False):
+    """What setup left as the person changed it."""
+
+    file: str
+    new: str
+    """Where this release's text of the file stands, for the person to take from."""
+    entry: str
+    """The part of the file that was left, where the rest was written."""
+    starts: str
+    """The release a server entry that was left starts, where it names one."""
+
+
+SHIPPED_FOLDER: Final = ".alphalattice/shipped"
+"""Where a project keeps this release's text of a file the person changed. No app reads it."""
+
+
+def _project_file(relative: str) -> tuple[Path, bytes | None]:
+    """A file of the project by its path there, never through a link out of it, as it stands."""
+    path = ROOT / relative
+    if path.is_symlink() or not resolved_path(path).is_relative_to(path_spelling(ROOT)):
+        raise NativeBridgeError("native_bridge.configuration_path_invalid")
+    return path, path.read_bytes() if path.exists() else None
+
+
+def _own_release(relative: str, stands: bytes, ours: Iterable[bytes]) -> str | None:
+    """The release a file of the project still reads as, on whatever computer it was written:
+    empty for this one, the first that shipped it for an earlier one, None for the person's."""
+    same = released_texts.plain(relative, stands)
+    if any(same == released_texts.plain(relative, one) for one in ours):
+        return ""
+    return released_texts.release_of(relative, stands)
+
+
 def _guidance_document(
     relative: str,
     profile: HostProfile,
     original: bytes | None,
     data: bytes,
-    earlier: tuple[bytes, ...],
     role: bool,
+    kept: list[Kept],
+    *,
+    own: bool = False,
+    first: bool = True,
 ) -> tuple[Path, bytes, bytes | None]:
-    """Plan one guidance write after checking its project path and existing owner bytes. A file
-    setup makes has no `original`: whatever stands in its place is the person's."""
-    path = ROOT / relative
-    if path.is_symlink() or not resolved_path(path).is_relative_to(path_spelling(ROOT)):
-        raise NativeBridgeError("native_bridge.configuration_path_invalid")
+    """Plan one guidance write. A text that is our `own` is renewed. One the person changed stays
+    and goes to `kept`, with this release's beside it; the `first` setup of a project refuses it
+    instead, for none of ours stands there yet. A file setup makes has no `original`."""
+    path, previous = _project_file(relative)
     shipped = original is not None and ROOT == RESOURCE_ROOT
-    previous = original if shipped else path.read_bytes() if path.exists() else None
+    if shipped:
+        previous = original
     if relative == profile.configuration and previous is not None:
-        data = _merge_installed_declaration(data, previous, profile)
-    elif previous is not None and previous != data and not shipped and previous not in earlier:
-        field = "roles" if role else "guidance"
-        raise _ConfigurationDiffers(field, relative)
+        data = _merge_installed_declaration(data, previous, profile, kept, first=first)
+    elif previous is not None and previous != data and not shipped and not own:
+        if first:
+            raise _ConfigurationDiffers("roles" if role else "guidance", relative)
+        kept.append({"file": relative, "new": f"{SHIPPED_FOLDER}/{relative}"})
+        path, previous = _project_file(f"{SHIPPED_FOLDER}/{relative}")
     return path, data, previous
 
 
@@ -1282,9 +1327,13 @@ def _server_launch() -> list[str]:
     return [*launch, str(named)]
 
 
-def _own_server(profile: HostProfile) -> dict[Path, tuple[bytes, bytes | None]]:
+def _own_server(
+    profile: HostProfile, kept: list[Kept], *, first: bool = True
+) -> dict[Path, tuple[bytes, bytes | None]]:
     """The app's settings file with our server in it, where its declaration says how it lists one:
-    started as this installation's own command is, by the launch that found it."""
+    started as this installation's own command is, by the launch that found it. An entry that
+    another installation of ours wrote is renewed; one the person changed is refused at the
+    `first` setup of a project, and stays and goes to `kept` at a later one."""
     if profile.server is None:
         return {}
     path = ROOT / profile.configuration
@@ -1297,7 +1346,16 @@ def _own_server(profile: HostProfile) -> dict[Path, tuple[bytes, bytes | None]]:
     except (TypeError, ValueError):
         raise _ConfigurationDiffers("configuration", profile.configuration) from None
     if another is not None:
-        raise _ConfigurationDiffers("server", profile.configuration, server=another)
+        listed = joined
+        for name in profile.server.place:
+            listed = listed[name]
+        ours = {**profile.server.entry, "command": _server_launch()}
+        if released_texts.only_started_otherwise(listed[_SERVER_ID], ours):
+            listed[_SERVER_ID] = ours
+        elif first:
+            raise _ConfigurationDiffers("server", profile.configuration, server=another)
+        else:
+            kept.append(_kept_entry(profile.configuration, another, listed[_SERVER_ID]))
     if previous is not None and joined == settings:
         return {}
     if previous is None:
@@ -1312,32 +1370,49 @@ def _own_server(profile: HostProfile) -> dict[Path, tuple[bytes, bytes | None]]:
     return {path: (text.encode("utf-8"), previous)}
 
 
-def _project_mcp_overlay(profile: HostProfile) -> dict[Path, tuple[bytes, bytes | None]]:
-    """Write the project patch understood by DeepSeek Harness."""
-    relative = profile.first_request.overlay
-    if profile.patch != "cordis" or relative is None:
+def _overlay_place(profile: HostProfile) -> str | None:
+    return profile.first_request.overlay if profile.patch == "cordis" else None
+
+
+def _project_mcp_overlay(
+    profile: HostProfile, kept: list[Kept], *, first: bool = True
+) -> dict[Path, tuple[bytes, bytes | None]]:
+    """Write the project patch understood by DeepSeek Harness, by the rule of `_own_server`."""
+    if (relative := _overlay_place(profile)) is None:
         return {}
     command, *args = _server_launch()
-    patch = [
-        {
-            "insert": [
-                {
-                    "id": "mcp-alphalattice",
-                    "name": "@deepseek-ai/dsh-mcp-client",
-                    "config": {
-                        "transport": "stdio",
-                        "serverName": _SERVER_ID,
-                        "command": command,
-                        "args": args,
-                        "startupTimeoutMs": 30000,
-                    },
-                }
-            ]
-        }
-    ]
+    config: dict[str, object] = {
+        "transport": "stdio",
+        "serverName": _SERVER_ID,
+        "command": command,
+        "args": args,
+        "startupTimeoutMs": 30000,
+    }
+    entry = {"id": "mcp-alphalattice", "name": "@deepseek-ai/dsh-mcp-client", "config": config}
+    patch = [{"insert": [entry]}]
     data = (json.dumps(patch, indent=2, ensure_ascii=False) + "\n").encode()
-    path, written, before = _guidance_document(relative, profile, None, data, (), False)
+    own, starts = False, None
+    if (stands := _project_file(relative)[1]) is not None:
+        with suppress(ValueError, LookupError, TypeError):
+            held = json.loads(stands)
+            starts = released_texts.starts(held)
+            row = held[0]["insert"][0]
+            if released_texts.only_started_otherwise(row["config"], config):
+                row["config"] = config
+                own = held == patch
+    path, written, before = _guidance_document(
+        relative, profile, None, data, False, kept, own=own, first=first
+    )
+    if starts is not None and kept and kept[-1]["file"] == relative:
+        kept[-1]["starts"] = starts
     return {path: (written, before)}
+
+
+def _kept_entry(file: str, entry: str, stands: object) -> Kept:
+    kept: Kept = {"file": file, "entry": entry}
+    if entry.endswith(f".{_SERVER_ID}") and (release := released_texts.starts(stands)) is not None:
+        kept["starts"] = release
+    return kept
 
 
 def _guidance_still_admitted(path: Path, previous: bytes) -> None:
@@ -1366,14 +1441,14 @@ class ShippedGuidance(NamedTuple):
     """The cards of an app that has a form of its own, made from the shipped ones."""
     written: dict[str, bytes]
     """What setup writes, the commands as this installation runs them."""
-    earlier: tuple[dict[str, bytes], ...]
-    """The role files as another launch of this release wrote them, which setup replaces."""
     roles: frozenset[str]
+    otherwise: dict[str, bytes]
+    """The same where our command is found the other way: by its path, or by its name."""
 
-    @property
-    def versions(self) -> tuple[dict[str, bytes], ...]:
-        """Every form in which a file of a project is this release's own."""
-        return self.originals, self.made, self.written, *self.earlier
+    def forms(self, name: str) -> tuple[bytes, ...]:
+        """This release's own text of a file, as it ships and in each way that setup writes it."""
+        held = (self.originals, self.made, self.written, self.otherwise)
+        return tuple(texts[name] for texts in held if name in texts)
 
 
 def shipped_guidance(
@@ -1384,9 +1459,8 @@ def shipped_guidance(
     General guidance keeps the installed tool command. The bundle permissions use the
     same launch as the README and leave workspace, data root and key to the command.
     """
-    prefix = tool_command()
+    prefix, named = tool_command(), command_prefix(portable=True)
     profile = native_profile(host)
-    ordinary = _installed_command_renderer(prefix, profile)
     declaration = profile.configuration
     host_directory = Path(declaration).parent.as_posix()
     role_directory = profile.roles
@@ -1404,7 +1478,6 @@ def shipped_guidance(
         if profile.keeps_settings:
             inputs.append(declaration)
     originals = {name: (RESOURCE_ROOT / name).read_bytes() for name in sorted(set(inputs))}
-    legacy = originals.copy()
     server_files = set(generated["servers"]) if generated else set()
     generated_files = {
         name: text.encode("utf-8")
@@ -1415,34 +1488,71 @@ def shipped_guidance(
     generated_files.pop("AGENTS.md", None)
     if generic or any(name.startswith(role_directory + "/") for name in generated_files):
         made, own = {}, {}
-        if profile.role_tools is not None:
-            _, old = _own_cards(profile, command_prefix(portable=True), prefix)
-            legacy.update(old)
     else:
-        made, own = _own_cards(profile, command_prefix(portable=True), prefix)
+        made, own = _own_cards(profile, named, prefix)
     originals.update(generated_files)
-    rendered = {name: ordinary(data, name) for name, data in originals.items()} | own
-    if INSTALLED:
-        canonical = runtime_resources.SCRIPT_LIBRARIES_RESOURCE
-        destination = ".agents/script-libraries.json"
-        rendered[destination] = runtime_resources.resource_path(
-            RESOURCE_ROOT, canonical
-        ).read_bytes()
-    role_inputs = {
-        name: data for name, data in rendered.items() if name.startswith(role_directory + "/")
-    }
-    current: dict[str, bytes] = {}
-    prior: tuple[dict[str, bytes], ...] = ()
-    if (rules := profile.setup) is not None:
-        launch = bundle_tool_command()
-        recorded = project_layout.own_launch()
-        previous_launches = (prefix, recorded) if recorded is not None else (prefix,)
-        versions = _project_role_tools(prefix, (launch, *previous_launches), role_inputs, rules)
-        current = versions[launch]
-        prior = (role_inputs, *(versions[version] for version in previous_launches))
-    return ShippedGuidance(
-        originals, made, rendered | current, (legacy, *prior), frozenset(role_inputs)
-    )
+
+    def written(prefix: tuple[str, ...], own: dict[str, bytes]) -> dict[str, bytes]:
+        ordinary = _installed_command_renderer(prefix, profile)
+        rendered = {name: ordinary(data, name) for name, data in originals.items()} | own
+        if INSTALLED:
+            canonical = runtime_resources.SCRIPT_LIBRARIES_RESOURCE
+            destination = ".agents/script-libraries.json"
+            rendered[destination] = runtime_resources.resource_path(
+                RESOURCE_ROOT, canonical
+            ).read_bytes()
+        if (rules := profile.setup) is not None:
+            launch = bundle_tool_command()
+            cards = {name: data for name, data in rendered.items() if name.startswith(roles)}
+            rendered |= _project_role_tools(prefix, (launch,), cards, rules)[launch]
+        return rendered
+
+    roles = role_directory + "/"
+    texts = written(prefix, own)
+    other = released_texts.own_places()[:1] if prefix == named else named
+    otherwise = written(other, _own_cards(profile, other)[0] if made else {})
+    cards = frozenset(name for name in texts if name.startswith(roles))
+    return ShippedGuidance(originals, made, texts, cards, otherwise)
+
+
+class Renewal(NamedTuple):
+    """What setup did to the texts that stood in the project."""
+
+    release: str | None
+    """The release they were from, where they were an earlier one's."""
+    renewed: int
+    removed: tuple[str, ...]
+    kept: tuple[Kept, ...]
+
+
+def _retired_cards(
+    profile: HostProfile, written: Mapping[str, bytes], kept: list[Kept]
+) -> dict[Path, bytes]:
+    """The role cards an earlier release wrote under names this one no longer uses, each as it
+    stands; one the person changed goes to `kept`. A name that another app of this project still
+    uses is no retired one."""
+    folder = f"{profile.roles}/"
+    gone = [name for name in released_texts.released() if name.startswith(folder)]
+    stands = {name: _project_file(name) for name in gone if name not in written and "#" not in name}
+    stands = {name: found for name, found in stands.items() if found[1] is not None}
+    if not stands:
+        return {}
+    templates = generated_apps(RESOURCE_ROOT)
+    for other, app in AGENT_HOSTS.items():
+        with suppress(ValueError):
+            if other != profile.host_id and project_declared(ROOT, app.configuration, other):
+                for name in shipped_guidance(other, templates.get(other)).written:
+                    stands.pop(name, None)
+    retired: dict[Path, bytes] = {}
+    for name, (path, body) in stands.items():
+        assert body is not None
+        if released_texts.release_of(name, body) is not None:
+            retired[path] = body
+            continue
+        stem = name.partition(".md")[0]
+        now = next((one for one in written if one.startswith(f"{stem}.")), None)
+        kept.append({"file": name, **({"new": now} if now else {})})
+    return retired
 
 
 def _install_declarations(
@@ -1451,30 +1561,154 @@ def _install_declarations(
     *,
     generic: bool = False,
     servers: dict[Path, tuple[bytes, bytes | None]] | None = None,
-) -> None:
+) -> Renewal:
     """Project shipped guidance and match each bundle action to its installed launch."""
     profile = native_profile(host)
+    kept: list[Kept] = []
     if not INSTALLED and (ROOT != RESOURCE_ROOT or tool_command() == command_prefix(portable=True)):
         (made,) = _own_cards(profile, command_prefix(portable=True))
-        planned = (
-            _guidance_document(name, profile, None, card, (), True) for name, card in made.items()
-        )
-        cards = {path: (data, before) for path, data, before in planned}
-        _write_guidance(cards | _own_server(profile) | (servers or {}))
-        return
+        cards = {}
+        for name, card in made.items():
+            stands = _project_file(name)[1]
+            own = stands is not None and _own_release(name, stands, (card,)) is not None
+            path, data, before = _guidance_document(name, profile, None, card, True, kept, own=own)
+            cards[path] = data, before
+        server = _own_server(profile, kept) | _project_mcp_overlay(profile, kept)
+        _write_guidance(cards | server | (servers or {}))
+        return Renewal(None, 0, (), ())
     shipped = shipped_guidance(host, generated, generic=generic)
+    found = {
+        name: _own_release(name, stands, shipped.forms(name))
+        for name in shipped.written
+        if name != profile.configuration and (stands := _project_file(name)[1]) is not None
+    }
+    first = all(release is None for release in found.values())
     documents: dict[Path, tuple[bytes, bytes | None]] = {}
+    renewed = 0
     for name, text in shipped.written.items():
         path, data, before = _guidance_document(
             name,
             profile,
             shipped.originals.get(name),
             text,
-            tuple(version[name] for version in shipped.earlier if name in version),
             name in shipped.roles,
+            kept,
+            own=found.get(name) is not None,
+            first=first,
         )
         documents[path] = data, before
-    _write_guidance(documents | _own_server(profile) | (servers or {}))
+        renewed += bool(found.get(name))
+    retired = {} if first or not shipped.roles else _retired_cards(profile, shipped.written, kept)
+    server = _own_server(profile, kept, first=first)
+    server |= _project_mcp_overlay(profile, kept, first=first)
+    _write_guidance(documents | server | (servers or {}))
+    for path, stands in retired.items():
+        _guidance_still_admitted(path, stands)
+        unlink_with_retry(path)
+    older = [release for release in found.values() if release]
+    return Renewal(
+        released_texts.newest(older) if older else None,
+        renewed,
+        tuple(path.relative_to(ROOT).as_posix() for path in retired),
+        tuple(kept),
+    )
+
+
+class Older(NamedTuple):
+    """What an earlier release still does in a project."""
+
+    release: str
+    server: str | None = None
+    """The settings file whose entry for our server starts that release, where that alone is
+    older: setup leaves an entry that was changed, so this line is the person's to change."""
+
+
+def program_version() -> str:
+    """The release of the program that runs."""
+    return dict(package_versions(("alphalattice",)))["alphalattice"]
+
+
+def older_texts(project: Path, host: str) -> Older | None:
+    """What of an earlier release a project still has: the latest whose guide, skill, card or
+    server entry stands there as it wrote them, which setup renews; else the one that the entry
+    for our server names, whoever wrote that entry. None where all is this release's or the
+    person's own."""
+    if not INSTALLED:
+        return None
+    generated = generated_apps(RESOURCE_ROOT).get(host)
+    shipped = shipped_guidance(host, generated)
+    profile = native_profile(host)
+    settings = profile.configuration
+    found: list[str] = []
+    for name in shipped.written:
+        path = project / name
+        if path.is_symlink() or not path.is_file():
+            continue
+        stands = path.read_bytes()
+        if name != settings:
+            if stands != shipped.written[name]:
+                found.append(_own_release(name, stands, shipped.forms(name)) or "")
+            continue
+        table = f"mcp_servers.{_SERVER_ID}"
+        entry = released_texts.entry_of(stands.decode("utf-8", "replace"), table)
+        now = released_texts.entry_of(shipped.written[name].decode("utf-8"), table)
+        if entry is not None and now is not None and entry.splitlines() != now.splitlines():
+            found.append(released_texts.entry_release(settings, table, entry) or "")
+    if releases := [release for release in found if release]:
+        return Older(released_texts.newest(releases))
+    listed = generated["servers"] if generated else ()
+    for name in filter(None, dict.fromkeys((settings, _overlay_place(profile), *listed))):
+        starts, now = _server_starts(project / name), program_version()
+        if starts and released_texts.number(starts) < released_texts.number(now):
+            return Older(starts, name)
+    return None
+
+
+def _server_starts(path: Path) -> str | None:
+    """The release that the entry for our server in an app's settings names, if it names one."""
+    if path.is_symlink() or not path.is_file():
+        return None
+    text = path.read_text("utf-8-sig", errors="replace")
+    settings: object = None
+    with suppress(ValueError):
+        if path.suffix == ".toml":
+            settings = tomllib.loads(text)
+        elif path.suffix in {".yaml", ".yml"}:
+            yaml = importlib.import_module("yaml")  # lazy: only a YAML declaration needs it
+            settings = _read_server_yaml(text, yaml)
+        else:
+            settings = json.loads(_jsonc_text(text)[1])
+
+    def entries(held: object, name: object = None) -> Iterator[object]:
+        if isinstance(held, dict):
+            if _SERVER_ID in {name, held.get("name"), held.get("serverName")}:
+                yield {key: held.get(key) for key in ("command", "args")}
+            for key, inner in held.items():
+                yield from entries(inner, key)
+        elif isinstance(held, list):
+            for inner in held:
+                yield from entries(inner)
+
+    named = (released_texts.starts(entry) for entry in entries(settings))
+    return next((release for release in named if release is not None), None)
+
+
+def older_texts_said(project: Path, host: str) -> dict[str, Any] | None:
+    """What an answer says of a project where an earlier release still serves, and how that ends;
+    None where there is nothing to say."""
+    if (older := older_texts(project, host)) is None:
+        return None
+    now = program_version()
+    if older.server is not None:
+        slots = {"file": older.server, "release": older.release, "now": now}
+        detail = worded("native_setup.server_kept", slots=slots)
+        return {"starts": older.release, "program": now, "file": older.server, "detail": detail}
+    return {
+        "texts_from": older.release,
+        "program": now,
+        "detail": worded("native_setup.older_texts", slots={"release": older.release, "now": now}),
+        "next_commands": {"renew": declaration_setup(project, host)[0]},
+    }
 
 
 _PORTABLE_SERVER = "alphalattice-mcp"
@@ -1522,7 +1756,9 @@ def _merge_server_values(existing: Any, generated: Any) -> Any:
                 merged[key] = value
             elif key == _SERVER_ID:
                 if json.dumps(existing[key], sort_keys=True) != json.dumps(value, sort_keys=True):
-                    raise ValueError("native_bridge.existing_configuration_differs")
+                    if not released_texts.only_started_otherwise(existing[key], value):
+                        raise ValueError("native_bridge.existing_configuration_differs")
+                    merged[key] = value
             else:
                 merged[key] = _merge_server_values(existing[key], value)
         return merged
@@ -1536,7 +1772,8 @@ def _merge_server_values(existing: Any, generated: Any) -> Any:
         ours = [row for row in existing if isinstance(row, dict) and row.get("name") in names]
         before = {row["name"]: row for row in ours}
         if len(before) == len(ours) and len(after) == len(generated):
-            _merge_server_values(before, after)
+            if _merge_server_values(before, after) != {**after, **before}:
+                raise ValueError("native_bridge.existing_configuration_differs")
             return [*existing, *(after[name] for name in after if name not in before)]
     if existing == generated and type(existing) is type(generated):
         return existing
@@ -1544,10 +1781,11 @@ def _merge_server_values(existing: Any, generated: Any) -> Any:
 
 
 def _extend_jsonc(source: str, existing: Any, merged: Any) -> str:
-    """Insert the added entries at their original object or array without rewriting the rest."""
+    """Insert the added entries at their original object or array, and our own server's entry in
+    its place, without rewriting the rest."""
     masked, clean = _jsonc_text(source)
     decode = json.JSONDecoder().raw_decode
-    inserts: list[tuple[int, str]] = []
+    edits: list[tuple[int, int, str]] = []
     newline = "\r\n" if "\r\n" in source else "\n"
 
     def nonblank(start: int) -> int:
@@ -1561,9 +1799,14 @@ def _extend_jsonc(source: str, existing: Any, merged: Any) -> str:
             while clean[index] != "}":
                 key, after = decode(clean, index)
                 value_start = nonblank(nonblank(after) + 1)
-                if previous[key] != expected[key]:
-                    additions(value_start, previous[key], expected[key])
                 _, stop = decode(clean, value_start)
+                if previous[key] != expected[key] and key == _SERVER_ID:
+                    line = clean[clean.rfind("\n", 0, index) + 1 : index]
+                    indent = line[: len(line) - len(line.lstrip())]
+                    entry = json.dumps(expected[key], ensure_ascii=False, indent=2)
+                    edits.append((value_start, stop, entry.replace("\n", newline + indent)))
+                elif previous[key] != expected[key]:
+                    additions(value_start, previous[key], expected[key])
                 index = nonblank(stop)
                 if clean[index] == ",":
                     index = nonblank(index + 1)
@@ -1573,13 +1816,12 @@ def _extend_jsonc(source: str, existing: Any, merged: Any) -> str:
             closing = end - 1
             comma = "," if previous and not masked[:closing].rstrip().endswith(",") else ""
             new_values = json.dumps(added, ensure_ascii=False, indent=2)[1:-1].strip("\n")
-            inserts.append(
-                (closing, f"{comma}{newline}{new_values.replace(chr(10), newline)}{newline}")
-            )
+            added_text = f"{comma}{newline}{new_values.replace(chr(10), newline)}{newline}"
+            edits.append((closing, closing, added_text))
 
     additions(nonblank(0), existing, merged)
-    for position, text in sorted(inserts, reverse=True):
-        source = source[:position] + text + source[position:]
+    for start, stop, text in sorted(edits, reverse=True):
+        source = source[:start] + text + source[stop:]
     if json.loads(_jsonc_text(source)[1]) != merged:
         raise ValueError("native_bridge.existing_configuration_differs")
     return source
@@ -1759,8 +2001,13 @@ def _generated_server(
     return path, result, previous
 
 
-def _merge_installed_declaration(source: bytes, existing: bytes, profile: HostProfile) -> bytes:
-    """Admit product roles, MCP and the file's own settings without replacing any the person set."""
+def _merge_installed_declaration(
+    source: bytes, existing: bytes, profile: HostProfile, kept: list[Kept], *, first: bool
+) -> bytes:
+    """Admit product roles, MCP and the file's own settings without replacing any the person set.
+    A table that still reads as an earlier release wrote it is renewed in its place. One the
+    person changed stays and goes to `kept`, but the `first` setup of a project refuses a role's.
+    """
     if profile.toml is None:
         if not isinstance(json.loads(existing), dict):
             raise NativeBridgeError("native_bridge.configuration_path_invalid")
@@ -1781,11 +2028,26 @@ def _merge_installed_declaration(source: bytes, existing: bytes, profile: HostPr
         if not isinstance(declared, dict):
             raise NativeBridgeError("native_bridge.configuration_path_invalid")
         if name in declared:
-            if family == rules.roles_key and declared[name] != expected[family][name]:
+            if declared[name] == expected[family][name]:
+                continue
+            table = f"{family}.{name}"
+            stands = released_texts.entry_of(existing_text, table)
+            if (
+                stands is not None
+                and released_texts.entry_release(profile.configuration, table, stands)
+                and tomllib.loads(stands)[family][name] == declared[name]
+            ):
+                ours = released_texts.entry_of(shipped, table) or ""
+                ours = ours.replace("\n", "\r\n") if "\r\n" in stands else ours
+                existing_text = existing_text.replace(stands, ours, 1)
+            elif first and family == rules.roles_key:
                 raise _ConfigurationDiffers("roles", profile.configuration, profile=name)
+            else:
+                kept.append(_kept_entry(profile.configuration, table, declared[name]))
             continue
         (roles if family == rules.roles_key else servers).append(section)
-    updated = existing + b"\n" + "".join(roles).encode() if roles else existing
+    updated = existing_text.encode()
+    updated = updated + b"\n" + "".join(roles).encode() if roles else updated
     if servers:
         updated, without = updated + b"\n" + "".join(servers).encode(), updated
         try:
@@ -2526,6 +2788,31 @@ def _missing_setup(host: str) -> list[dict[str, Any]]:
     return steps
 
 
+def _said_of(renewal: Renewal, detail: object) -> dict[str, Any]:
+    """What setup's answer says of the texts it found: which release's it renewed, and what the
+    person changed, which stays."""
+    files = [one["file"] for one in renewal.kept if "entry" not in one]
+    said = [] if detail is None else [str(detail)]
+    if renewal.release is not None:
+        slots = {"release": renewal.release, "count": str(renewal.renewed)}
+        said.append(str(worded("native_setup.texts_renewed", slots=slots)))
+    if files:
+        said.append(str(worded("native_setup.texts_kept", slots={"files": ", ".join(files)})))
+    for one in renewal.kept:
+        slots = {"file": one["file"]}
+        if (release := one.get("starts")) is not None:
+            slots |= {"release": release, "now": program_version()}
+            said.append(str(worded("native_setup.server_kept", slots=slots)))
+        elif (entry := one.get("entry")) is not None:
+            said.append(str(worded("native_setup.entry_kept", slots=slots | {"entry": entry})))
+    return {
+        **({"detail": " ".join(said)} if said else {}),
+        **({"renewed_from": renewal.release} if renewal.release is not None else {}),
+        **({"removed": list(renewal.removed)} if renewal.removed else {}),
+        **({"kept": list(renewal.kept)} if renewal.kept else {}),
+    }
+
+
 def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
     """Configure this project or offer the sandbox-safe workspace route."""
     result: dict[str, Any]
@@ -2538,7 +2825,6 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
     check_app(AGENT_APPS / f"{host}.json", require_first_request=False)
     servers = {}
     profile = native_profile(host)
-    overlay = _project_mcp_overlay(profile)
     if generated and generated["servers"] and profile.toml is None and profile.server is None:
         launch = _server_launch()
         for name in generated["servers"]:
@@ -2602,7 +2888,7 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
             if steps[0]["who_decides"] == "AGENT" and steps[0]["commands"]:
                 result["next_command"] = steps[0]["commands"][0]
     else:
-        _install_declarations(host, generated, generic=app != host, servers=servers | overlay)
+        renewal = _install_declarations(host, generated, generic=app != host, servers=servers)
         removed = strip_product_hooks(ROOT, host)
         _configuration(host, require_roles=app == host)
         if app == host:
@@ -2622,7 +2908,9 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
             }
         result = {
             "status": (
-                "LOCAL_DECLARATIONS_CONFIGURED"
+                "LOCAL_DECLARATIONS_DIFFER"
+                if renewal.kept
+                else "LOCAL_DECLARATIONS_CONFIGURED"
                 if servers and app != host
                 else "LOCAL_DECLARATIONS_VALIDATED"
             ),
@@ -2642,9 +2930,10 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
             ),
             "continue_here": continuation,
         }
-        if overlay and (relative := profile.first_request.overlay) is not None:
+        if (relative := _overlay_place(profile)) is not None:
             command = join(["dsh", "--patch", relative], profile.shell)
             result["detail"] = worded("native_setup.mcp_overlay_launch", slots={"command": command})
+        result |= _said_of(renewal, result.get("detail"))
         if (folder := goes_with_its_task(workspace or ROOT)) is not None:
             result["continue_here"]["disclosure"] += f" {folder['en']}"
     return result

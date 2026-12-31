@@ -35,6 +35,7 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     record_evidence_source_consent,
 )
 from alphalattice.interface.local_application.cli_contract import (
+    BINDING_NOTICE,
     REQUEST_PROVENANCE,
     RequestProvenance,
 )
@@ -56,6 +57,7 @@ from alphalattice.interface.local_application.native_bridge import (
 from alphalattice.interface.local_application.native_setup import (
     admitted_session_project,
     autobind_session,
+    older_texts_said,
     unbound,
 )
 from alphalattice.interface.local_application.portfolio_research import (
@@ -119,6 +121,24 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
         if key in self.autobound:
             return
         self.autobound.add(key)
+        self._bind_once(key, workspace, goal)
+        if key in self.autobound:
+            self._say_older_texts(key, workspace)
+
+    def _say_older_texts(self, key: tuple[str, str], workspace: Path) -> None:
+        """Say on this answer, the Session's first here, that its project's texts are of an
+        earlier release, with the command that renews them. Nothing here refuses the request."""
+        with suppress(Exception):
+            found = self._session_binding(key, workspace)
+            project = None if found is None else found[0]
+            if project is None or project == autobind_root(workspace):
+                project = session_project(workspace.resolve(), key[0])
+            if (said := older_texts_said(project, key[0])) is not None:
+                held = BINDING_NOTICE.get() or {"status": "BOUND"}
+                BINDING_NOTICE.set({**held, "project_texts": said})
+
+    def _bind_once(self, key: tuple[str, str], workspace: Path, goal: Goal | None) -> None:
+        """Bind one Session that nothing binds yet (`_autobind`)."""
         try:
             if self._served(key, workspace):
                 return

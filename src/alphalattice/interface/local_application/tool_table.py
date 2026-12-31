@@ -592,9 +592,10 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "kind": "array",
             "required": False,
             "meaning": (
-                "Of a curve asked alone, its answer in sentences, the conclusion "
-                "first: whether its lead, and what it made above cash, are more than "
-                "luck would give, or would give the best of the versions tried."
+                "Of a curve asked alone, its answer in sentences, the lead first: how "
+                "far its lead, and what it made above cash, stand from what luck "
+                "gives the best of so many versions, all fixed before any was tested. "
+                "It is no verdict."
             ),
         },
         {
@@ -709,12 +710,13 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "apart, at this lead and as they swing now; absent past 50. "
                 "`verdict`: `better` or `worse` than the first, `not told apart`, "
                 "`cannot be told` where the one ahead is a strategy tested on today's "
-                "companies, or `too short` under 504 sessions. Absent for a strategy "
-                "file that was judged beside the index: its own judge gave its one "
-                "verdict, over its own list. `beside`: The first name, which each of "
-                "the others is compared with. A share no index list here holds says "
-                "so in `in_a_list`, with the first day of its prices in `prices_from` "
-                "and whether they came for this very question in `fetched_now`."
+                "companies, or `too short` under 504 sessions. Absent wherever either "
+                "is a strategy file that was judged: the versions tried are not "
+                "counted here, and its own judge gave its one verdict with them "
+                "counted. `beside`: The first name, which each of the others is "
+                "compared with. A share no index list here holds says so in "
+                "`in_a_list`, with the first day of its prices in `prices_from` and "
+                "whether they came for this very question in `fetched_now`."
             ),
         },
         _FORM["lacks"],

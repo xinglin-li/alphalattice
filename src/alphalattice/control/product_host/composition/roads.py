@@ -691,17 +691,15 @@ class RoadLedger:
         self._record("road.approved", road_id, attrs, {"inputs": dict(inputs)}, actor="agent")
         return road_id
 
-    def amended(self, road_id: str, inputs: Mapping[str, Any]) -> None:
+    def amended(self, state: RoadState, inputs: Mapping[str, Any]) -> None:
         """Record a late input as the road's latest approval: its inputs as they now stand."""
-        state = self.read(road_id)
-        assert state is not None
         attrs = {
             "road": state.road,
             "version": state.version,
             "caller": state.caller,
             **state.requester,
         }
-        self._record("road.approved", road_id, attrs, {"inputs": dict(inputs)}, actor="agent")
+        self._record("road.approved", state.road_id, attrs, {"inputs": dict(inputs)}, actor="agent")
 
     def _read(self) -> HostLog | None:
         """The log, when it holds road events at all: a read registers nothing."""
@@ -1256,12 +1254,14 @@ class Roads:
                 road_id = self.ledger.approve(
                     spec, inputs, caller=caller, wake=wake, requester=requester, advancing=True
                 )
+                state = self.ledger.read(road_id)
             elif state is not None and self._retired(state):
                 return refused(f"road.version_retired:{state.road}")  # nothing is written on it
-            if not fresh and late and (stopped := self._amend(road_id, late)) is not None:
-                return stopped
-            if fresh or late:  # written on since
-                state = self.ledger.read(road_id)
+            if not fresh and late:
+                stands = self._amend(state, late)
+                if isinstance(stands, dict):
+                    return stands
+                state = stands
             if state is None:
                 return refused("road.unknown")
             if next_mover(self.specs.get(state.road), state) == "NOBODY":
@@ -1359,12 +1359,12 @@ class Roads:
         return self._awaited(road_id, seen if past is None else past, ticket, deadline, past)
 
     def _amend(
-        self, road_id: str, given: Mapping[str, Any], *, handed: bool = False
-    ) -> dict[str, Any] | None:
+        self, state: RoadState | None, given: Mapping[str, Any], *, handed: bool = False
+    ) -> RoadState | dict[str, Any]:
         """A named road's late inputs, recorded before its walk reads them; under the owner's
-        lock. A value its step already read is refused unless it is the one read. An input the
+        lock. The road as it then stands, read again only where an input was recorded, or the
+        refusal: a value its step already read is refused unless it is the one read. An input the
         Host hands over (`handed`) only the Host's own call gives."""
-        state = self.ledger.read(road_id)
         spec = None if state is None else self.specs.get(state.road)
         if state is None or spec is None:
             return refused("road.unknown")
@@ -1377,25 +1377,27 @@ class Roads:
             return refused(str(error).partition(":")[0])
         changed = {k: v for k, v in given.items() if state.inputs.get(k) != v}
         if not changed or state.ended is not None:
-            return None
+            return state
         names = [step.name for step in spec.steps]
         reached = names.index(state.checkpoint[2]) if state.checkpoint else -1
-        seq, taken = state.checkpoint[0] if state.checkpoint else 0, self._taken.get(road_id, {})
+        seq = state.checkpoint[0] if state.checkpoint else 0
+        taken = self._taken.get(state.road_id, {})
         if any(reached >= names.index(late[k]) or taken.get(k) == seq for k in changed):
             used = refused("road.input_used")
             if state.checkpoint is not None:  # where the value it took went
                 used |= {"checkpoint_seq": seq, "checkpoint": state.checkpoint[3] or {}}
             return used
-        self.ledger.amended(road_id, {**state.inputs, **changed})
-        return None
+        self.ledger.amended(state, {**state.inputs, **changed})
+        return self.ledger.read(state.road_id) or state
 
     def given(self, road_id: str, inputs: Mapping[str, Any]) -> dict[str, Any] | None:
         """A late input the Host hands a road it approved, recorded as a named road's amendment
         is (`_amend`), then the road walked on: a step that holds until it arrives goes on.
         None once recorded, else the amendment's refusal."""
         with self._lock:
-            if (stopped := self._amend(road_id, inputs, handed=True)) is not None:
-                return stopped
+            stands = self._amend(self.ledger.read(road_id), inputs, handed=True)
+        if isinstance(stands, dict):
+            return stands
         self._queue_advance(road_id)
         return None
 

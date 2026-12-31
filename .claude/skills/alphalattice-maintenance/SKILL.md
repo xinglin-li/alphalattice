@@ -141,9 +141,11 @@ count before and after; there is no separate ledger.
      `alphalattice --workspace <workspace> backup restore --data-root-backup`. It changes nothing
      yet: it names the whole data root's backup from before the upgrade and gives the one question
      for the person. What was recorded since stays in the folder that is set aside.
-3. After: compare the layer with its backup; it must be unchanged. A local edit to a shipped file
-   that the upgrade replaced moves into its user file, rewritten for the new version. Then CLEAN
-   in full against the new version. Keep the last three backups.
+3. After: in a project that setup configured, run its `configure` again, as the operating reference
+   gives it. It renews each shipped text nobody changed, and names in `kept` each that was, with the
+   current text in `new`. Move that local edit into its user file, rewritten for the new version,
+   and put the current text in its place. Compare the layer with its backup; it must be unchanged.
+   Then CLEAN in full against the new version. Keep the last three backups.
 
 ## Read and record experience
 
@@ -179,5 +181,5 @@ Keep a separate user-layer lesson only when it changes how the next session shou
   past view of an issuer.
 - A product defect is fixed in code. Its lesson names the defect and ends with the fix; its
   redacted report is the person's to send, and nothing is sent for them.
-- Never edit a shipped file to keep a lesson, since an upgrade replaces it: the user file beside
-  it is the place.
+- Never edit a shipped file to keep a lesson, since an edited one keeps its old text at every
+  upgrade: the user file beside it is the place.

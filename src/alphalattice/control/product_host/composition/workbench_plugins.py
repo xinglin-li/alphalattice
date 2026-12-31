@@ -30,6 +30,11 @@ from alphalattice.interface.local_application.native_bridge import (
     NativeBridgeError,
     session_project,
 )
+from alphalattice.interface.local_application.native_setup import (
+    Older,
+    older_texts,
+    program_version,
+)
 from alphalattice.interface.local_application.strategy_page import (
     strategy_name,
     strategy_page,
@@ -458,13 +463,24 @@ def _apps(operations: _PortfolioOperationsCore, language: Language) -> Iterator[
         if host == UNNAMED:
             continue
         on = project is not None and _set_up(project, app.configuration, host)
+        older = _older(project, host) if on and project is not None else None
+        says, state = _word("app_says", language), "connected" if on else "apart"
+        asks = [] if on else [_word("app_ask", language, app=app.title)]
+        if older is not None and older.server is None:
+            says, state = _word("app_older_says", language, release=older.release), "older"
+            asks = [_word("app_renew_ask", language, app=app.title)]
+        elif older is not None:
+            slots = {"file": str(older.server), "release": older.release}
+            says = _word("app_older_server_says", language, release=older.release)
+            state = "older_server"
+            asks = [_word("app_server_ask", language, now=program_version(), **slots)]
         yield {
             "id": host,
             "name": app.title,
-            "says": _word("app_says", language),
-            "state": "connected" if on else "apart",
+            "says": says,
+            "state": state,
             "on": on,
-            "asks": [] if on else [_word("app_ask", language, app=app.title)],
+            "asks": asks,
         }
 
 
@@ -482,6 +498,14 @@ def _set_up(project: Path, configuration: str, host: str) -> bool:
         return project_declared(project, configuration, host)
     except ValueError:
         return False  # a mark that is not setup's own sets nothing up
+
+
+def _older(project: Path, host: str) -> Older | None:
+    """What of an earlier release the project's agents still read or start, if anything."""
+    try:
+        return older_texts(project, host)
+    except (OSError, ValueError):
+        return None  # a text that cannot be read is told by setup itself
 
 
 def _known(language: Language) -> Iterator[dict[str, Any]]:

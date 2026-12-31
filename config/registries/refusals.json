@@ -249,6 +249,7 @@
 "script.file_unreadable": {"owner": "alphalattice.interface.local_application", "category": "NOT_FOUND", "classification_note": "The path names no file this command can read."},
 "script.failed": {"owner": "alphalattice.interface.local_application", "category": "FAILED_PRECONDITION", "classification_note": "The file ended with an error of its own; what it printed says which."},
 "script.refused": {"owner": "alphalattice.interface.local_application", "category": "INTERNAL", "classification_note": "An owner refused without a code."},
+"strategy_judge.comparison_number_needed": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "It says that a number is of another comparison, and gives no number to count."},
 "strategy_judge.script_tries_needed": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "A script of the research read prices, and only its agent knows how many versions it compared; the bar for luck counts them."},
 "strategy_judge.search_overrun_reason_required": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A new strategy version exceeds its goal's declared search limit and the request gives no reason to continue."},
 "strategy_judge.changed_from_unknown": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "Use the earlier try ID, or a strategy file name for the bytes it holds now."},

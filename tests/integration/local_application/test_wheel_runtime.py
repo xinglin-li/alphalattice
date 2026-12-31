@@ -1630,9 +1630,12 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
             "& '" + ordinary_launcher.replace("'", "''") + "'",
             shlex.quote(Path(ordinary_launcher).as_posix()),
         )
+        if off_path and os.name == "nt":  # one line for every shell, the drive's letter unquoted
+            place = Path(launcher).as_posix()
+            prefixes = (f'{place[0]}"{place[1:]}"',) * 2
         shared = name == "AGENTS.md" or name.startswith(".agents/")
         if shared and re.search(r"(?:`|Bash\(|\n)alphalattice ", original):
-            assert launcher in shown or Path(launcher).as_posix() in shown
+            assert any(prefix in shown for prefix in prefixes)
             words = project_layout.runtime_json("config/registries/messages.json")["entries"][
                 "setup.tool.prefixes"
             ]["words"]["en"].format(powershell=prefixes[0], posix=prefixes[1])
@@ -1677,7 +1680,7 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         # The tools equality above already checks commands pinned to the bundle launcher.
         prose = original.split("\n---\n", 1)[1] if role else original
         if off_path and not shared and re.search(r"(?:`|Bash\(|\n)alphalattice ", prose):
-            assert launcher in shown or Path(launcher).as_posix() in shown
+            assert any(prefix in shown for prefix in prefixes)
 
     resources = list(resource_files())
     if off_path == "source":
@@ -1819,12 +1822,12 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         assert table in foreign_bytes
         conflict = foreign_bytes.replace(table, table + b'custom_setting = "kept"\n', 1)
         declaration.write_bytes(conflict)
-        assert native_setup.main() == 2
+        assert native_setup.main() == 0
         profile = json.loads(capsys.readouterr().out)
-        assert profile["failure_code"] == "native_bridge.existing_configuration_differs"
-        assert profile["configuration_file"] == ".codex/config.toml"
-        assert profile["next_action"] == "REMOVE_THE_CONFLICTING_PROFILE_THEN_CONFIGURE"
-        assert "[agents.alphalattice_factor]" in profile["detail"]
+        assert profile["status"] == "LOCAL_DECLARATIONS_DIFFER"
+        changed = {"file": ".codex/config.toml", "entry": "agents.alphalattice_factor"}
+        assert profile["kept"] == [changed]
+        assert changed["entry"] in profile["detail"]
         assert declaration.read_bytes() == conflict
         declaration.write_bytes(foreign_bytes)
     if host == "claude-code" and off_path is True:
@@ -1832,7 +1835,7 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         analyst, cro = [roles / f"alphalattice_{name}.md" for name in ("evidence_analyst", "cro")]
         before = {path: path.read_bytes() for path in (analyst, cro)}
         with monkeypatch.context() as ephemeral:
-            launch = ("uvx", "--isolated", "--from", "alphalattice", "alphalattice")
+            launch = (launcher,)  # a bundle's rule by the tool's place, as an earlier setup's
             ephemeral.setattr(project_layout, "own_launch", lambda: launch)
             host_profile = native_setup.native_profile(host)
             ordinary = native_setup._installed_command_renderer((launcher,), host_profile)
@@ -1847,31 +1850,31 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
             for role in (analyst, cro):
                 relative = role.relative_to(project).as_posix()
                 legacy = versions[launch][relative]
-                assert (
-                    b"Bash(uvx --isolated --from alphalattice alphalattice bundle submit:*)"
-                    in legacy
-                )
+                assert legacy != before[role] and launcher.replace("\\", "/")[3:].encode() in legacy
                 previous[role] = legacy
                 role.write_bytes(legacy)
             edited = previous[cro] + b"\nCustom role instructions.\n"
             cro.write_bytes(edited)
-            assert native_setup.main() == 2
-            assert json.loads(capsys.readouterr().out)["reason"] == (
-                "native_bridge.existing_configuration_differs"
-            )
-            assert analyst.read_bytes() == previous[analyst]
+            assert native_setup.main() == 0
+            changed = cro.relative_to(project).as_posix()
+            beside = f"{native_setup.SHIPPED_FOLDER}/{changed}"
+            assert json.loads(capsys.readouterr().out)["kept"] == [{"file": changed, "new": beside}]
+            assert analyst.read_bytes() == before[analyst]
             assert cro.read_bytes() == edited
+            assert (project / beside).read_bytes() == before[cro]
             cro.write_bytes(previous[cro])
             status = native_setup.main()
             configured = capsys.readouterr().out
             assert status == 0, configured
             assert {role: role.read_bytes() for role in (analyst, cro)} == before
+    guide = (project / "AGENTS.md").read_bytes()
     (project / "AGENTS.md").write_text("A person's own guide", encoding="utf-8")
-    assert native_setup.main() == (0 if off_path == "source" else 2)
-    refused = json.loads(capsys.readouterr().out)
+    assert native_setup.main() == 0
+    answered = json.loads(capsys.readouterr().out)
     if off_path != "source":
-        assert refused["reason"] == "native_bridge.existing_configuration_differs"
-        assert refused["detail"] and refused["next_action"]
+        assert answered["status"] == "LOCAL_DECLARATIONS_DIFFER"
+        assert [one["file"] for one in answered["kept"]] == ["AGENTS.md"]
+        assert (project / answered["kept"][0]["new"]).read_bytes() == guide
     assert (project / "AGENTS.md").read_text(encoding="utf-8") == "A person's own guide"
     if off_path == "source":
         return
@@ -1883,8 +1886,6 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         str(project),
         "doctor",
     ]
-    assert refused["next_commands"]["doctor"] == doctor
-    assert refused["next_commands"]["configure"][-3:] == ["configure", "--host", host]
     assert declaration.read_bytes() == foreign_bytes
 
     binding_path = project / ".codex/native-research.local.json"
