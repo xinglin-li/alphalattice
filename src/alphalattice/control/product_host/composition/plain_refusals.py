@@ -298,6 +298,9 @@ _STRATEGY_ACTIVATION_WORDS = {
         "from another book, stop it first."
     ),
     "strategy_activation.another_runs": catalog_words()["strategy_activation.another_runs"]["en"],
+    "strategy_activation.strategy_package_required": catalog_words()[
+        "strategy_activation.strategy_package_required"
+    ]["en"],
     "strategy_activation.update_unfinished": catalog_words()[
         "strategy_activation.update_unfinished"
     ]["en"],

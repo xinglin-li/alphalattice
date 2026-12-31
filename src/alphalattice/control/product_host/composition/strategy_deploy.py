@@ -13,7 +13,8 @@ a Host stopped at any moment comes back to one or the other, never to both or ne
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import TYPE_CHECKING, Annotated, Any, Final, Protocol
 from uuid import UUID
@@ -26,7 +27,10 @@ from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceTakeover,
 )
-from alphalattice.control.product_host.composition.strategy_activation import Record
+from alphalattice.control.product_host.composition.strategy_activation import (
+    Record,
+    StrategyActivation,
+)
 from alphalattice.control.product_host.composition.strategy_file_start import (
     FileHost,
     example_file,
@@ -43,12 +47,14 @@ from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.failure_codes import located_failure
 from alphalattice.interface.local_application.message_catalog import catalog_words, filled
+from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.questions import (
     BESIDE,
     DEPLOY_QUESTION,
     REPLACES,
     person_question,
 )
+from alphalattice.interface.local_application.strategy_page import strategy_name
 from alphalattice.investment.portfolio_strategy_lab.application.file_day import DayList
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.kernel.telemetry import resolved_input
@@ -112,6 +118,8 @@ class DeployTerms:
     """The one line on its own past, in each language."""
     file: FileTerms | None = Field(default=None, exclude_if=lambda value: value is None)
     """What only a judged file's have."""
+    called: dict[str, dict[str, str]] = Field(default_factory=dict, exclude=True)
+    """What the question calls each that runs now, in each language; no term, as its id is one."""
 
     def document(self) -> dict[str, Any]:
         """The terms as the question keeps them."""
@@ -173,6 +181,7 @@ def deploy_terms(
     own = name if file is None else file.runs_as
     said, slots = opening.past
     settings = host.automation.settings() if host.automation is not None else None
+    replaces = tuple(each for each in activations.running() if each != own)
     return DeployTerms(
         strategy=name,
         version=opening.package_hash,
@@ -184,7 +193,8 @@ def deploy_terms(
         record=opening.record,
         since=opening.since,
         behind=opening.behind,
-        replaces=tuple(each for each in activations.running() if each != own),
+        replaces=replaces,
+        called=_called(activations, replaces),
         schedule=settings.content_hash if settings is not None and settings.enabled else None,
         past={
             "en": filled(said, slots, locale="en"),
@@ -210,6 +220,21 @@ _RECORD: Final[dict[Record, str]] = {
     "GOES_ON": "strategy_deploy.goes_on",
     "BEGINS_AGAIN": "strategy_deploy.begins_again",
 }
+
+
+def _called(activations: StrategyActivation, running: Sequence[str]) -> dict[str, dict[str, str]]:
+    """What a person knows each running strategy by, in each language: its own name, with its id
+    where two have the same one."""
+    names: dict[str, dict[str, str]] = {each: {} for each in running}
+    languages: dict[str, Language] = {"en": "en", "zh-CN": "zh"}
+    for locale, language in languages.items():
+        said = {
+            each: activations.name_of(each) or strategy_name(each, language) for each in running
+        }
+        alike = Counter(said.values())
+        for each, name in said.items():
+            names[each][locale] = name if alike[name] == 1 or name == each else f"{name} ({each})"
+    return names
 
 
 def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str, Any]:
@@ -268,7 +293,9 @@ def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str,
     def worded(language: str, asked: str) -> str:
         said = {
             "name": terms.strategy if file is None else file.title,
-            "replaced": (", " if language == "en" else "、").join(terms.replaces),
+            "replaced": (", " if language == "en" else "、").join(
+                terms.called[each][language] for each in terms.replaces
+            ),
             "universe": terms.universe,
             "decides_on": terms.decides_on.isoformat(),
             "enters_on": terms.enters_on.isoformat(),
@@ -307,8 +334,11 @@ def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str,
         instead = catalog["strategy_deploy.in_place_of"]
         question["choices"] = {
             **{
-                REPLACES + name: {lang: words.format(name=name) for lang, words in instead.items()}
-                for name in terms.replaces
+                REPLACES + each: {
+                    locale: words.format(name=terms.called[each][locale])
+                    for locale, words in instead.items()
+                }
+                for each in terms.replaces
             },
             **({BESIDE: dict(catalog["strategy_deploy.beside"])} if beside else {}),
             "NO": question["choices"]["NO"],

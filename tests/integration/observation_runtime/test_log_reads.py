@@ -5,15 +5,16 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.control.observation_runtime.contracts import (
     ObservationAuthority,
     ObservationDraft,
@@ -36,6 +37,7 @@ from alphalattice.control.observation_runtime.question_digest import (
     TerminalResultRef,
 )
 from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
+from alphalattice.control.product_host.composition.result_standing import holdout_reading
 from alphalattice.control.product_host.composition.roads import RoadLedger
 from alphalattice.control.product_host.composition.workspace_activity import (
     OWN,
@@ -132,14 +134,102 @@ def _steps_to_a_call(log: Any, workspace: str) -> list[str]:
     return [step for step in steps if step.startswith(("SEARCH e", "SCAN e"))]
 
 
+def _prove_holdout_question(
+    kept, offset: int, sql: str | None, other_workspace: bool, possible: bool
+) -> None:
+    """Lap 1c's question can change the current claim without opening any study rows."""
+    activity, _reads = kept
+    workspace = activity.workspace_id
+    asked_at = NOW + timedelta(days=offset)
+    opened = history.opened_log()
+    assert opened is not None
+    log = opened[0]
+    trace_id, cli_span, host_span = uuid4().hex, uuid4().hex[:16], uuid4().hex[:16]
+    moments = {"occurred_us": int(asked_at.timestamp() * 1_000_000)}
+    moments["started_us"] = moments["occurred_us"] - 100
+    native = offset == 0
+    selector = "experience_statement" if native or not possible else "sql"
+    input_attrs = (
+        {} if sql is None else {telemetry.CALL_INPUTS: json.dumps({"values": {selector: sql}})}
+    )
+    queried_workspace = "another-research-workspace" if other_workspace else workspace
+    if not native:
+        log.record(
+            telemetry.SPAN_CLI_CALL,
+            attrs={telemetry.COMMAND: "data ask", telemetry.EXIT_CODE: 0} | input_attrs,
+            phase="completed",
+            workspace=queried_workspace,
+            trace=trace_id,
+            span=cli_span,
+            **moments,
+        )
+    operation = "DATA_TAKE" if sql and sql.startswith("WITH mine") else "DATA_ASK"
+    if native:
+        operation = "ANALYZE_LOOK"
+    host_attrs = {telemetry.OPERATION: operation}
+    sequence = log.record(
+        telemetry.SPAN_HOST_REQUEST,
+        attrs=host_attrs,
+        phase="completed",
+        workspace=queried_workspace,
+        trace=trace_id,
+        span=host_span,
+        parent_span=None if native else cli_span,
+        **moments,
+    )
+    [(record_id,)] = log.read("SELECT event_id FROM event WHERE seq = ?", (sequence,))
+    recorded = holdout_reading(workspace, (date(2026, 3, 1), date(2026, 3, 31)))
+    assert recorded["status"] == ("COULD_HAVE_READ" if possible else "NOT_OPENED")
+    assert recorded.get("record_id") == (record_id if possible else None)
+    words: Any = recorded["words"]
+    if possible:
+        assert recorded["day"] == asked_at.date().isoformat()
+        assert all(record_id in line and recorded["day"] in line for line in words.values())
+        assert "could have read" in words["en"]
+        assert "可能读取" in words["zh-CN"]
+    else:
+        assert "records no question" in words["en"]
+        assert "没有记录" in words["zh-CN"]
+
+
 @pytest.mark.proves(
     "observation_runtime.history_reads_answer_exactly_or_refuse",
     "observation_runtime.a_pages_calls_are_read_by_their_traces",
 )
-def test_a_correlated_read_follows_its_run_schema_and_whole_handle(kept) -> None:
+@pytest.mark.parametrize(
+    ("offset", "sql", "other_workspace", "possible"),
+    [
+        pytest.param(None, None, False, False, id="exact-reference"),
+        pytest.param(-1, "SELECT day FROM price", False, True, id="before-study"),
+        pytest.param(0, "SELECT day FROM price", False, True, id="during-study"),
+        pytest.param(1, "SELECT day FROM price", False, True, id="after-study"),
+        pytest.param(
+            1,
+            "SELECT day FROM price WHERE symbol = 'MSFT' AND day <= DATE '2026-02-28'",
+            False,
+            False,
+            id="ends-the-day-before",
+        ),
+        pytest.param(
+            1,
+            "WITH mine AS (SELECT day FROM price) SELECT day FROM mine",
+            False,
+            True,
+            id="agent-table",
+        ),
+        pytest.param(1, None, False, True, id="no-kept-selector"),
+        pytest.param(1, "SELECT day FROM price", True, False, id="another-workspace"),
+    ],
+)
+def test_a_correlated_read_follows_its_run_schema_and_whole_handle(
+    kept, offset: int | None, sql: str | None, other_workspace: bool, possible: bool
+) -> None:
     """An exact link follows no prefix, payload, other run or schema; a record's id is the id of
     the event that keeps it, and read by it the record is the one kept, a public *_token field
     included; a credential in one, and a kind the history keeps no event for, are refused."""
+    if offset is not None:
+        _prove_holdout_question(kept, offset, sql, other_workspace, possible)
+        return
     activity, reads = kept
     opened = history.opened_log()
     assert opened is not None

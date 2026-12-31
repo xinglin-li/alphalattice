@@ -3,9 +3,9 @@
 ## Read the digest of a closed question
 
 Read the digest once when the person asks to reflect on a Goal, Daily or review. Send the filled
-`REFLECTION_READ` request when the answer offers one. Otherwise use `reflection_read`, or
-`alphalattice reflection read --goal <goal>` (`--road-id <road>`, `--task <task>`), with the
-answer's Goal, road or review Task ID. If the person leaves the question unspecified, use this
+`REFLECTION_READ` request when the answer offers one. Otherwise run `alphalattice reflection read
+--goal <goal>` (`--road-id <road>`, `--task <task>`), with the answer's Goal, road or review Task
+ID. If the person leaves the question unspecified, use this
 session's latest closed answer and send its ID. The Host authorizes the read in the connected
 workspace.
 

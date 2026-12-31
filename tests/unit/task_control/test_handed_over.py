@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from datetime import date, timedelta
 from pathlib import Path
@@ -16,27 +15,21 @@ pytestmark = pytest.mark.proves("task_control.a_strategy_seen_elsewhere_is_told_
 
 
 @pytest.mark.parametrize(
-    ("name", "text", "kind", "column"),
+    ("name", "text", "kind"),
     [
-        ("held.csv", "Date,Ticker,Name,Weight\n", "POSITIONS", "Weight"),
-        ("shares.csv", "\ufeffday,symbol,target_pct,share of book\n", "POSITIONS", "share of book"),
-        ("signal.pine", "strategy('x')\n", "CODE", None),
-        ("bot.py", "raise SystemExit('it was run')\n", "CODE", None),
+        ("held.csv", "Date,Ticker,Name,Weight\n", "POSITIONS"),
+        ("shares.csv", "\ufeffday,symbol,target_pct,share of book\n", "POSITIONS"),
+        ("signal.pine", "strategy('x')\n", "CODE"),
+        ("bot.py", "raise SystemExit('it was run')\n", "CODE"),
     ],
 )
-def test_a_file_is_told_by_its_first_line_and_its_commands_name_it(
-    tmp_path: Path, name: str, text: str, kind: str, column: str | None
-) -> None:
-    """The first command reads the very file, by the column that holds what is asked for."""
+def test_a_file_is_told_by_its_first_line(tmp_path: Path, name: str, text: str, kind: str) -> None:
+    """The check describes the input it found."""
     (tmp_path / name).write_text(text, encoding="utf-8")
     told = what_to_bring(str(tmp_path / name), tmp_path / "ws")
     assert told is not None and told["kind"] == kind
     [need] = told["needs"]
-    if column is None:
-        assert list(need["commands"]) == ["write", "check", "judge"]
-        return
-    first = next(iter(need["commands"].values()))
-    assert str(tmp_path / name) in first and json.loads(first[4])[0]["of"] == column
+    assert need == {"kind": kind, "bring": kind.lower()}
     assert "claim_form" in told
 
 
@@ -129,7 +122,6 @@ def test_a_column_for_each_name_is_asked_for_a_row_a_day_first(tmp_path: Path) -
     (tmp_path / "wide.csv").write_text("Date,AAPL,MSFT,SPY\n", encoding="utf-8")
     told = what_to_bring(str(tmp_path / "wide.csv"), tmp_path / "ws")
     assert told is not None and told["kind"] == "POSITIONS"
-    assert not [word for word in told["needs"][0]["commands"]["lay_out"] if "wide.csv" in word]
     assert told["needs"][0]["bring"] == "positions_wide"
 
 

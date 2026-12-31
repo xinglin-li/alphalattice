@@ -36,6 +36,7 @@ from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.result_standing import holdout_reading
 from alphalattice.control.product_host.composition.strategy_documents import CATEGORY
 from alphalattice.control.product_host.composition.strategy_scorecards import (
     beside_its_question,
@@ -153,7 +154,11 @@ from alphalattice.foundation.feature_engine.runtime.dated_days import (
     REFERENCE_NOT_IN,
 )
 from alphalattice.foundation.feature_engine.runtime.file_lists import NOT_HELD
-from alphalattice.foundation.feature_engine.runtime.strategy_day_export import was_exported
+from alphalattice.foundation.feature_engine.runtime.strategy_day_export import (
+    export_record,
+    open_until,
+    was_exported,
+)
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
     closed_sessions,
@@ -706,6 +711,14 @@ class StrategyJudgeCommand:
             for verb, more in ways.items()
         }
 
+    def holdout_query_cutoff(self, statement: str | None) -> date | None:
+        """The export rule's last open date, if this query could reach the kept year."""
+        from alphalattice.foundation.data_layer.sql_read import could_read_days  # lazy: SQL scope
+
+        through = sessions_held(self.session.workspace)[1]
+        cutoff = open_until(through)
+        return cutoff if could_read_days(statement, cutoff + timedelta(days=1), through) else None
+
     def answer(
         self, trial: str, standing: StandingResult, *, language: Literal["en", "zh"] | None = None
     ) -> dict[str, Any]:
@@ -739,6 +752,17 @@ class StrategyJudgeCommand:
         )
         locale = "zh-CN" if (language or spoken()) == "zh" else "en"
         read = judge.read_scorecard(scorecard, standing, shut, since, say=_scorecard_words(locale))
+        if kept_year := read.get("kept_shut"):
+            first = date.fromisoformat(span["prices_through"]) + timedelta(days=1)
+            log, workspace = ledger()
+            days = (first, shut.through) if first <= shut.through else None
+            exported = None if days is None else export_record(log, workspace, *days)
+            reading = holdout_reading(workspace, days, exported=exported)
+            kept_year.update(
+                reading=reading["status"],
+                **{key: reading[key] for key in ("day", "record_id") if key in reading},
+            )
+            read["in_words"][-1:-1] = [reading["words"][locale]]
         if judge.kind is STRATEGY and (
             warning := _cash_warning(self.session.workspace, trial, scorecard)
         ):
@@ -945,7 +969,7 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
             trial = standing_try(workspace, file, now_us)
         if None in entered:
             if trial is None or any(part is not None for part in entered):
-                return refused("strategy_judge.entry_needed")
+                return missing_judgment_entry(entered)
             compared = None if tried is None else (*works, tried)
             join(
                 log,
@@ -1395,6 +1419,18 @@ def enter_example(workspace: Path, strategy: StrategyFile) -> str:
         span = strategy_trial.span_of(min(MEMBERS_KNOWN, through), through)
     entry = _entry((EXAMPLE_IDEA, strategy.name, EXAMPLE_CHANCE), strategy, span, now_us, None)
     return str(enter(log, held, entry, actor=_HOST).trial_id)
+
+
+def missing_judgment_entry(
+    entered: tuple[str | None, str | None, float | None],
+) -> dict[str, Any]:
+    """Name the fields still needed for a new entry without supplying their values."""
+    missing = [
+        [name]
+        for name, value in zip(STRATEGY_JUDGE_ENTRY_FIELDS, entered, strict=True)
+        if value is None
+    ]
+    return {**refused("strategy_judge.entry_needed"), "fields": missing}
 
 
 def checked_entry(

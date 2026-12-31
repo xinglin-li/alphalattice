@@ -1261,7 +1261,7 @@ class TestOnOneHost:
         last = judged("follow-2", strategy_change="Nothing yet.", strategy_label="the second")
 
         assert last["question_tries"]["left"] == 0
-        assert last["question_tries"]["nearest"]["trial"] in {first["trial"], last["trial"]}
+        assert last["question_tries"]["highest_lead"]["trial"] in {first["trial"], last["trial"]}
         assert last["next_commands"].keys() == first["next_commands"].keys()
         # The prices here end before today, so the account asks for a newer day before the person.
         assert follows(last, "account")["failure_code"] == "strategy_deploy.prices_behind"
@@ -2228,9 +2228,33 @@ def test_the_prices_kept_from_a_file_are_opened_once_and_its_scorecard_says_when
     written(live, "opened", EQUAL)
     card = finished(live, judge(live, "opened", **ENTRY))["scorecard"]
     assert "opened" not in card["kept_shut"]
-    log, _ = ledger()
+    log, workspace = ledger()
     standing = file_result(log, card["trial"])
     assert standing is not None
+    assert card["kept_shut"]["reading"] == "NOT_OPENED"
+    through = card["kept_shut"]["through"]
+    occurred = int(live.operations.dispatcher.clock().timestamp() * 1_000_000)
+    sequence = log.record(
+        "host.request",
+        attrs={
+            "operation": "DATA_ASK",
+            "call_inputs": json.dumps(
+                {"values": {"sql": f"SELECT day FROM price WHERE day = DATE '{through}'"}}
+            ),
+        },
+        phase="completed",
+        workspace=workspace,
+        trace=uuid4().hex,
+        span=uuid4().hex[:16],
+        occurred_us=occurred,
+        started_us=occurred,
+    )
+    [(record_id,)] = log.read("SELECT event_id FROM event WHERE seq = ?", (sequence,))
+    after_read = judge(live, "opened")
+    assert after_read["kept_shut"]["reading"] == "COULD_HAVE_READ"
+    assert after_read["kept_shut"]["record_id"] == record_id
+    assert after_read.get("word_today") == card.get("word_today")
+    assert "opened" not in after_read["kept_shut"]
     judging, judged_with = live.operations.judge_task, len(ran)
     named, changed = fixture_digest("its-list"), fixture_digest("its-list-changed")
     first, once = judging.open_the_year(card["trial"], standing.scorecard, named)

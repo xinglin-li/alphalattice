@@ -127,14 +127,11 @@ class RequestFields(RequestFieldModel):
     file_kind: Literal["model"] | None = None
     """`model` for a model's file, in models/; without it, a strategy's, in strategies/."""
     strategy_idea: str | None = Field(default=None, min_length=1, max_length=300)
-    """The idea a new file tries, in one sentence in the language the person asked in; kept
-    before its first day."""
+    """The idea a new file tries, in up to 300 characters in the person's language."""
     strategy_label: str | None = Field(default=None, min_length=1, max_length=60)
-    """A few words for what sets this version apart, in the language the person asked in; no two
-    versions share one."""
+    """A unique label of up to 60 characters in the person's language."""
     strategy_chance: float | None = Field(default=None, ge=0, le=1)
-    """The chance that a strategy beats holding its list after costs, or that a model's scores rank
-    what follows."""
+    """A probability from 0 to 1 of beating the list after costs or ranking later returns."""
     strategy_trial: str | None = None
     """The judged try whose verdict is worked out again, by the id its scorecard shows."""
     changed_from: str | None = None
@@ -142,12 +139,11 @@ class RequestFields(RequestFieldModel):
     A copy made of a judged file with `strategy new <strategy_name> --like <strategy_file>` needs
     no option."""
     strategy_change: str | None = Field(default=None, min_length=1, max_length=150)
-    """The one thing changed from that try, what it is now and was before, in the language the
-    person asked in; no two versions share one."""
+    """What changed from the previous try, in up to 150 characters in the person's language."""
     search_overrun_reason: str | None = Field(default=None, pattern=r"\S", max_length=240)
     """Why this search goes beyond the number of versions it declared."""
     strategy_considered: tuple[ConsideredIdea, ...] | None = Field(default=None, max_length=5)
-    """Up to five ideas considered and not run, each with why; an empty list for none."""
+    """Up to five ideas left untested, with up to 110 characters each for the idea and why."""
     strategy_claim: StrategyClaim | None = None
     """What the publisher of a strategy said: `source`, `public` (the day), `yearly` as a share,
     `costs` in basis points a side, `first`, `last`, `tried` versions. What was not said is left

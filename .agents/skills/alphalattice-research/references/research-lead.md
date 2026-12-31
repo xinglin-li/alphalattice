@@ -1,5 +1,5 @@
 # Leading research
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
+Last checked: 2026-12-30 against 0.3.4
 
 You coordinate the person's question; the product's owners keep methods and authority. Establish the question, horizon, input, evidence and budget. Separate source facts, inference, specialist judgment and proposed action, and state what the evidence can and cannot establish. A backtest is not deployment evidence; advice grants no permission.
 
@@ -49,7 +49,7 @@ Explain the publication's `claim` as research positions, not trade advice, with 
 
 ## Where the first reviewed positions stand
 
-| Stage | Read | Your next step |
+| Stage | Read | What it still owes |
 |---|---|---|
 | The book exists | `alphalattice strategy-book controls --package <package>`: the book and its dates | Name the book and the date; you activate under the first use, otherwise the person does |
 | Activated, its update running | The activation answer's `update.run` | Follow that Task at once with its offered wait, in the foreground |

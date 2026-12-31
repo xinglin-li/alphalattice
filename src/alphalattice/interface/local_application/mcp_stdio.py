@@ -21,7 +21,7 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 from time import monotonic
 from typing import Any, Final, NamedTuple, Protocol, TextIO, cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from anyio import (
     CancelScope,
@@ -119,6 +119,7 @@ from .host_lookup import (
 from .lead_steps import NOT_COVERED, STEP_SCHEMA, STEPS, take
 from .native_usage import native_profile
 from .portfolio_research import request_document_schema
+from .stands_here import STANDS, stands_here
 from .thin_cli import (
     DEFAULT_HTTP_WAIT_SECONDS,
     FIRST_USE_NOTICE,
@@ -131,6 +132,7 @@ from .thin_cli import (
     confirm_host_activity,
     connect_current_host,
     host_contact_lifetime,
+    leaves_hosts,
     one_command,
     serve_held,
     workspace_connection_key,
@@ -438,15 +440,15 @@ INTRODUCTION: Final = (
     "- compare: which did better, and whether by more than chance.\n"
     "- relate: how a name moves with the market, its sector or another name.\n"
     "- foretell: how far a name may move next, and how sure that is.\n"
-    "- data_ask: any other figure, by one SELECT.\n"
+    "- data_ask: any other figure held here, by one SELECT.\n"
     "- search_docs: in a plain sentence, what AlphaLattice can do, the command for a wish, the way "
     "out of a refusal. Ask it before you guess or read this folder's code.\n"
     "- A lasting wish, such as a limit on holdings or names to avoid, is known to the daily and "
     "the reviewers only when kept here: direction keep, strategy set-limit.\n"
     "A question about names needs no setup and no list: call the tool. The first answer in a "
     "folder opens a research workspace there. The names you give are the yes to read their public "
-    "prices and reports: ask nothing first. While AlphaLattice is being installed an answer says "
-    "so: send the same call again. A web search adds news."
+    "prices and reports: ask nothing first.\n"
+    f"Not held here: {stands_here('en')['not_held_here']}"
 )
 """What an app tells its agent of this server when a session starts, by the start (`release_boot`)
 and by this server alike: an agent that is shown only the names of the tools has nothing else.
@@ -888,7 +890,7 @@ def _command_call(
             uri = str(fields["saved_answer"])
             kept, issued = resources.read(uri, named, served=served, chosen=chosen)
         except MCPError as error:
-            return _OwnerReply(_refusal(error.error.message))
+            return _OwnerReply(_refusal(error.error.message, **(error.error.data or {})))
         chosen, goal = chosen or issued.asked, goal or issued.goal
     try:
         asked_of = chosen or named
@@ -903,7 +905,7 @@ def _command_call(
         workspace: Path | None = at[0]
         went = workspace if at[1] and tool_lines.effect_of(words) != "reads" else None
         if at[1] and workspace is not None and went is None and not _may_read(workspace, bind):
-            # its line would start a Host, or retire one
+            # its line would start one of several
             raise LocalResearchClientError("local_client.workspace_unbound")
     except LocalResearchClientError as error:
         if str(error) != _UNBOUND:
@@ -930,7 +932,12 @@ def _command_call(
         )
     if kept:
         fields = {**fields, "saved_answer": tool_lines.turned(json.loads(kept), door)}
-    with TemporaryDirectory(prefix="alphalattice-line-") as scratch, one_command():
+    unnamed = chosen is None and tool_lines.effect_of(words) == "reads"
+    with (
+        TemporaryDirectory(prefix="alphalattice-line-") as scratch,
+        one_command(),
+        leaves_hosts(unnamed),
+    ):
         typed = tool_lines.line_of(words, fields, Path(scratch))
         if workspace is not None:
             typed = [WORKSPACE_OPTION, str(workspace), *typed]
@@ -1121,7 +1128,8 @@ def _request(
     Session from binding, and the 12-14 Luna lead's `wait_task` was refused unbound on both days
     and polled a CLI wait instead. An unbound read uses the workspace this server served
     or the one the project recorded, whose Host its call may have started (`opened_by_a_read`); an
-    unbound change does where the two can only mean one (`_change_workspace`)."""
+    unbound change does where the two can only mean one (`_change_workspace`). A read whose call
+    names no workspace leaves the Host it finds, whatever led there, a binding too."""
     workspace: Path | None = None
     recorded_read = False
     retry = None
@@ -1129,7 +1137,8 @@ def _request(
         named = _asked_workspace(tool[1], named)
     elif tool is not None and tool[0] in _COMPOSED_RETRIES:
         retry = tool[1].get("workspace")
-    with one_command():
+    chosen = tool is not None and tool[1].get("workspace")
+    with one_command(), leaves_hosts(document["operation"] in READ_OPERATIONS and not chosen):
         try:
             # A specialist's submit is routed by its bundle, as the CLI routes it: the bundle's
             # workspace when no binding names one, and a binding that names another is refused.
@@ -1241,9 +1250,19 @@ class _SavedResource(NamedTuple):
     """The goal its call named, which its own next steps keep."""
 
 
-def _resource_refusal(code: str) -> MCPError:
-    """Report an unreadable or unauthorized resource with its exact reason."""
-    return MCPError(_RESOURCE_NOT_FOUND, code)
+def _resource_refusal(code: str, *, elsewhere: bool = False) -> MCPError:
+    """Report an unreadable resource, or explain why another connection cannot open it."""
+    detail = {"detail": worded("local_client.mcp_answer_elsewhere")} if elsewhere else None
+    return MCPError(_RESOURCE_NOT_FOUND, code, data=detail)
+
+
+def _answer_address(uri: str) -> bool:
+    """Recognize the opaque address format without inferring which question produced it."""
+    try:
+        identifier = UUID(uri.removeprefix(tool_lines.ANSWERS_AT))
+    except ValueError:
+        return False
+    return uri == f"{tool_lines.ANSWERS_AT}{identifier}"
 
 
 class _Resources:
@@ -1288,6 +1307,8 @@ class _Resources:
         With it, what it was issued as."""
         with self.lock:
             issued = self.issued.get(uri)
+        if issued is None and _answer_address(uri):
+            raise _resource_refusal("local_client.document_missing", elsewhere=True)
         scope = chosen or (None if issued is None else issued.asked) or named
         try:
             selected = _read_workspace(scope, served=served)
@@ -1617,13 +1638,14 @@ def opened_by_a_read(
         leaves = not holds_its_host(client)
         target = serve_target({"workspace": str(at[0])}, cwd=Path.cwd(), leaves=leaves)
         if not isinstance(target, dict) and _host_found(*target) == "ABSENT":
-            return _launched(*target, leaves)
+            with leaves_hosts():  # one that has come since the look is found by the launch itself
+                return _launched(*target, leaves)
     return None
 
 
 def _may_read(workspace: Path, bind: Callable[[Path], AbstractContextManager[None]]) -> bool:
-    """Whether the line of a read that names no workspace may run in the one it found: this build's
-    Host serves it, or none has it and it stands alone (`opened_by_a_read`)."""
+    """Whether the line of a read that names no workspace may run in the one it found, which starts
+    a Host where none has it: only of one that stands alone (`opened_by_a_read`)."""
     try:
         with bind(workspace):
             found = _host_found(workspace, None)
@@ -1631,7 +1653,7 @@ def _may_read(workspace: Path, bind: Callable[[Path], AbstractContextManager[Non
         return True  # the line refuses it by name before it asks for a Host
     except OSError:
         return False
-    return found == "SERVING" or (found == "ABSENT" and _stands_alone(workspace))
+    return found != "ABSENT" or _stands_alone(workspace)
 
 
 def _stands_alone(workspace: Path) -> bool:
@@ -1672,7 +1694,8 @@ def opened_by_a_question(
     if at is None or isinstance(at, dict):
         return at
     new = not (at / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()
-    answer = serve_workspace({"workspace": str(at)}, cwd=project, client=client)
+    with leaves_hosts():
+        answer = serve_workspace({"workspace": str(at)}, cwd=project, client=client)
     if new and answer["status"] in _SERVING:
         said = str(worded("local_client.workspace_opened")).format(workspace=at)
         return {**answer, "opened": said}
@@ -2032,6 +2055,8 @@ def _server(
     grant: ConnectionGrant,
 ) -> Server:
     served: _Served | None = None
+    stands_told = False
+    stands_told = False
     opening = asyncio.Lock()  # an agent asks two questions at once in a new folder
 
     def client(context: ServerRequestContext) -> str | None:
@@ -2065,7 +2090,7 @@ def _server(
     async def call_tool(
         context: ServerRequestContext, params: types.CallToolRequestParams
     ) -> types.CallToolResult:
-        nonlocal served
+        nonlocal served, stands_told
         if served is not None and served.id is None:  # a new folder, whose first use names it
             served = _Served.at(served.workspace)
         name, arguments = params.name, params.arguments or {}
@@ -2117,6 +2142,9 @@ def _server(
             told = await grant.run(
                 _looked_up, named, bind, arguments["sentence"], served=served, control=True
             )
+            if stands_told:  # the same for every sentence, so a session is told it once
+                told = {key: one for key, one in told.items() if key not in STANDS}
+            stands_told = stands_told or told.keys() >= STANDS
             return await result(_OwnerReply(told))
         if name == "workbench_show":
             shown = await grant.run(_shown_to, named, bind, served=served, control=True)

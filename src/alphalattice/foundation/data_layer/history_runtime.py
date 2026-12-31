@@ -1874,48 +1874,40 @@ def read_sql(
     and no page waits for it; as one gen_ai `search_memory` span. `waits` is run as that reader
     says (`StatementReader.read`); `factors` gives what the workspace that asks may read of its
     factors, and is called only for a statement that may name one. None if unavailable."""
-    preview = _search_memory(
-        "sql",
-        lambda read: len(read["rows"]),
-        statement=statement,
-        waits=waits,
-        factors=factors,
-    )
-    if preview is None or not count_capped or not preview["truncated"]:
-        return preview
-    if save_capped and (opened := _reader("asking")) is not None and opened[0].taken is not None:
-        try:
-            with taken.staged(opened[0].taken, parquet=True) as table:
-                found = _read_capped(statement, waits, factors, file=table.staged)
-                if found is not None and (whole := found.get("whole_table")) is not None:
-                    table.name_it()
-                    whole["path"] = str(table.file)
-                return found
-        except DataError as error:
-            found = _read_capped(statement, waits, factors)
-            if found is not None and found["truncated"]:
-                found.setdefault("file_issue", {"code": error.failure.code})
-            return found
-    return _read_capped(statement, waits, factors)
 
+    def ask(file: Path | None = None) -> dict[str, Any] | None:
+        return _search_memory(
+            "sql",
+            lambda read: len(read["rows"]),
+            statement=statement,
+            waits=waits,
+            factors=factors,
+            count_all=count_capped,
+            file=file,
+        )
 
-def _read_capped(
-    statement: str,
-    waits: Callable[[], str | None],
-    factors: Callable[[], Factors | None],
-    *,
-    file: Path | None = None,
-) -> dict[str, Any] | None:
-    """Read the exact row count and, when given a place, export that same table."""
-    return _search_memory(
-        "sql",
-        lambda read: len(read["rows"]),
-        statement=statement,
-        waits=waits,
-        factors=factors,
-        count_all=True,
-        file=file,
-    )
+    opened = _reader("asking") if count_capped and save_capped else None
+    folder = opened[0].taken if opened is not None else None
+    if folder is None:
+        return ask()
+
+    started = False
+    found = None
+    try:
+        with taken.staged(folder, parquet=True) as table:
+            started = True
+            found = ask(table.staged)
+            if found is not None and (whole := found.get("whole_table")) is not None:
+                whole["path"] = str(table.name_it())
+    except DataError as error:
+        if not started:
+            found = ask()
+        elif found is None:
+            raise
+        if found is not None and found["truncated"]:
+            found.pop("whole_table", None)
+            found.setdefault("file_issue", {"code": error.failure.code})
+    return found
 
 
 def take_table(
@@ -1944,8 +1936,8 @@ def take_table(
         )
         if found is None:
             return None
-        table.name_it()
-    return {"file": str(table.file), "bytes": table.file.stat().st_size} | found
+        file = table.name_it()
+    return {"file": str(file), "bytes": file.stat().st_size} | found
 
 
 def read_table(

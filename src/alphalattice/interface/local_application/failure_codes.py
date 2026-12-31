@@ -315,6 +315,7 @@ def bind_request_failure(
         schema = {"properties": {wrapper: schema}, "$defs": schema.get("$defs", {})}
         error.__dict__["request_location_prefix"] = (wrapper,)
     error.__dict__["request_location_schema"] = schema
+    error.__dict__["request_location_operation"] = request.get("operation")
 
 
 def bound_failure_details(error: BaseException, code: str) -> dict[str, object]:
@@ -356,7 +357,14 @@ def located_failure(
     reasons: dict[str, str] = {}
     allowed: dict[str, list[str]] = {}
     words: list[str] = []
-    items = error.errors(include_input=False, include_url=False)
+    operation = (
+        request.get("operation")
+        if request is not None
+        else error.__dict__.get("request_location_operation")
+    )
+    judge = operation == "STRATEGY_JUDGE"
+    lengths: dict[str, dict[str, int]] = {}
+    items = error.errors(include_input=judge, include_url=False)
     prefix = error.__dict__.get("request_location_prefix", ())
     locations = [(*prefix, *item["loc"]) for item in items]
     located = [tuple(map(str, path)) for path in locations]
@@ -402,21 +410,36 @@ def located_failure(
             if bound_schema is not None or kind == "value_error"
             else str(item.get("msg", kind))
         )
+        field = ".".join(location)
+        maximum = (item.get("ctx") or {}).get("max_length")
+        value = item.get("input")
+        if (
+            judge
+            and kind == "string_too_long"
+            and isinstance(maximum, int)
+            and isinstance(value, str)
+        ):
+            over = len(value) - maximum
+            lengths[field] = {"max_length": maximum, "over_by": over}
+            said = str(
+                worded("strategy_judge.field_too_long", slots={"maximum": maximum, "over": over})
+            )
         # An owner's code says what its rule expects, in its own words.
         expected = refusal_words(code).get("detail") if code is not None else None
-        words.append(f"{'.'.join(location)}: {said}" + (f" ({expected})" if expected else ""))
+        words.append(f"{field}: {said}" + (f" ({expected})" if expected else ""))
     answer: dict[str, object] = {
         "failure_code": fallback,
         "fields": fields,
         "reasons": reasons,
         "message": "; ".join(words)[:600],
         **({"allowed_fields": allowed} if allowed else {}),
+        **({"lengths": lengths} if lengths else {}),
     }
     if reasons == {"experience_known_at": "experience.known_at_invalid"}:
         code = reasons["experience_known_at"]
         answer["message_id"] = code
         answer.update(refusal_words(code))
-    if request is not None:
+    if request is not None and not judge:
         answer["next_action"] = "READ_CAPABILITIES_SCHEMA"
         answer.update(_way_back(fields, reasons, request, fallback))
     return {

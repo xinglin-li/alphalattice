@@ -91,4 +91,6 @@ alphalattice search docs "asked_names.source_busy"
 
 `--output` saves the whole of `data` to a file. `--view full` prints the whole answer, and `--section` reads the named parts alone.
 
+An answer link in an agent app works while the tool connection that issued it is open. A saved file can be reopened after that connection ends.
+
 For the terminal workflow, see [What should I do if a command stops?](https://alphalattice.dev/docs/guide/handbook/cli/#answers-and-refusals).

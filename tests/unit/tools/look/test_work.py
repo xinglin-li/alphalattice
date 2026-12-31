@@ -449,6 +449,7 @@ def test_a_historical_look_uses_the_requested_span_for_every_figure() -> None:
     first = date(2025, 12, 31)
     last = date(2026, 1, 6)
     told = _look(one, since=first.isoformat(), until=last.isoformat())
+    assert "known_today" in told.sentence
     figures = told.subjects[0].figures
     assert figures["return"].value == pytest.approx(0.2)
     assert figures["volatility_annualized"].value == pytest.approx(

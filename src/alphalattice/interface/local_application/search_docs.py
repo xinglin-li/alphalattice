@@ -52,6 +52,7 @@ from alphalattice.interface.local_application.cli_profile import (
 )
 from alphalattice.interface.local_application.command_cards import with_a_call
 from alphalattice.interface.local_application.glossary import word_asked, word_told
+from alphalattice.interface.local_application.stands_here import nearest_only, stands_here
 from alphalattice.interface.local_application.tool_shelf import MethodUse, method_uses
 from alphalattice.protocols.plugin_contract.source_reference import named_sources, source_rows
 
@@ -60,6 +61,9 @@ FOUND: Final = 3
 ANSWER_BYTES: Final = 2_400
 """The room the answer of a search takes as it is sent, with the card of the first command it holds;
 what does not fit is named in `more`. A command asked for by its bare name has `NAMED_BYTES`."""
+STANDS_BYTES: Final = 1_350
+"""The room beside it of what every such answer also says: what kinds of data stand here and what
+kinds do not (`stands_here`), and which of the things found nearness alone brought (`_brought`)."""
 _SHORT: Final = ("name", "gives", "how")
 _CORE: Final = (*_SHORT, "why", "assumes", "fails", "needs")
 _BESIDE: Final = ("library", "checked")
@@ -252,16 +256,19 @@ def passages(
     installed: Mapping[str, str],
 ) -> Iterator[Passage]:
     """Every text the search reads: a command with what a person says for it, and beside it with
-    what an agent has to do where it is the one, each leading to the command that does the whole
-    (`whole_of`), each row of the requests table, each refusal, each entry of knowledge in each
-    language by its title, its other names, its claim and what comes of ignoring it, each method's
-    record by its name, what is asked for it and what it gives, and each installed capability."""
+    what an agent has to do where it is the one, and each figure it reads by its names, all leading
+    to the command that does the whole (`whole_of`); each row of the requests table; each refusal;
+    each entry of knowledge in each language by its title, its other names, its claim and what
+    comes of ignoring it; each method's record by its name, what is asked for it and what it gives;
+    and each installed capability."""
     said = requests()["commands"]
     for name, row in here.items():
         words, leads = said.get(name, {"en": (), "zh": ()}), (("command", whole_of(name)),)
         yield Passage(f"{name}: {row['does']} {' '.join((*words['en'], *words['zh']))}", leads)
         if tasks := words.get("tasks"):
             yield Passage(f"{name}: {'. '.join(tasks)}", leads)
+        for figure in words.get("figures", {}).values():
+            yield Passage(f"{figure['en']}, {figure['zh']}", leads)
     for block in requests()["guide"]:
         for row in block.get("rows", ()):
             if "limit" in row:
@@ -505,45 +512,46 @@ def _graph_told(name: str, language: Language) -> dict[str, Any]:
     }
 
 
-def _task_told(name: str, language: Language) -> dict[str, Any]:
-    """A task whole: each step with its commands and where it leads, what is handed on, the rules
-    it meets and what can be done in place of what is not here."""
+def _example_told(name: str, language: Language) -> dict[str, Any]:
+    """One example that others have done, told as its parts and no order: each with the commands
+    that served it, what it gave, the rules it met and what can stand in place of what is not
+    here. What a reader takes of it, and when, is the reader's."""
 
     def say(words: Any) -> str:
         said: str = getattr(words, language)
         return said
 
     shape, shared = shapes()[name], shelf()
-    steps: dict[str, dict[str, Any]] = {}
-    for key, step in shape.steps.items():
-        roads = [
-            (f"{say(road.when)}: " if road.when else "") + road.end
-            for road in shape.roads
-            if road.start == key
-        ]
+    parts: list[dict[str, Any]] = []
+    for step in shape.steps.values():
         option = shared.kinds[step.kind].options[step.option]
         planned = None if option.planned is None else say(option.note or option.name)
-        steps[key] = {
-            "do": say(step.says),
-            **({"commands": list(step.commands)} if step.commands else {}),
-            **({"task": step.opens} if step.opens else {}),
-            **({"not_here_yet": planned} if planned else {}),
-            "then": "; ".join(roads),
-        }
+        parts.append(
+            {
+                "part": say(step.says),
+                **({"commands": list(step.commands)} if step.commands else {}),
+                **({"example": step.opens} if step.opens else {}),
+                **({"not_here_yet": planned} if planned else {}),
+            }
+        )
     instead = [
         {"asked": say(shared.kinds[kind].options[key].name), "do": say(one.do)}
         for one in shape.instead
         for kind, _, key in (one.option.partition("/"),)
     ]
     return {
-        "task": name,
-        "gives": say(shape.gives),
-        "how": say(shared.way),
-        "steps": steps,
-        "carry_on": say(shape.carries),
-        **({"holds": [say(shared.edges[one]) for one in shape.edges]} if shape.edges else {}),
+        "example": name,
+        "said": say(library().example),
+        "gave": say(shape.gives),
+        "parts": parts,
+        **({"held_to": [say(shared.edges[one]) for one in shape.edges]} if shape.edges else {}),
         **({"instead": instead} if instead else {}),
     }
+
+
+def _page_of(section: str) -> str:
+    """The page a section stands on, whose opening part has the page's own name."""
+    return section.partition("#")[0]
 
 
 def _page_told(sections: Sequence[str], sent: Callable[[dict[str, Any]], int]) -> dict[str, Any]:
@@ -1007,21 +1015,66 @@ def answer(
     workspace: Path | None = None,
     sent: Callable[[dict[str, Any]], int] = _bytes,
 ) -> dict[str, Any]:
-    """What the product has for one sentence, with what the workspace learned about it; `sent`
-    measures an answer in the form its front sends it."""
+    """What the product has for one sentence, with what the workspace learned about it, and after it
+    what kinds of data stand here and what kinds do not (`stands_here`), the same for each: whether
+    the sentence can be answered here the reader judges. `sent` measures an answer in the form its
+    front sends it."""
     named = "-".join(_SPOKEN.findall(sentence.lower()))
     if _bare(sentence) in LIBRARY:
         return _library(_language(sentence))
-    if named in graphs():
-        return {"status": "FOUND", "found": [_graph_told(named, _language(sentence))]}
-    if named in shapes():
-        return {"status": "FOUND", "found": [_task_told(named, _language(sentence))]}
-    if own := [one for one in pages.page_sections("agents") if one.startswith(f"agents/{named}#")]:
+    written = sentence.strip()  # a graph or an example opens by its name as it is written alone
+    if written in graphs():
+        return {"status": "FOUND", "found": [_graph_told(written, _language(sentence))]}
+    if written in shapes():
+        return {"status": "FOUND", "found": [_example_told(written, _language(sentence))]}
+    if own := [one for one in pages.page_sections("agents") if _page_of(one) == f"agents/{named}"]:
         return _page_told(own, sent)
     if (one := _own_line(sentence, sent)) is not None:
         return one
     held = _search(needs, _language(sentence))
-    return told(sentence, held, _learned(sentence, workspace), sent=sent)
+    shares = _shares(sentence, held)
+    found = told(sentence, held, shares, _learned(sentence, workspace), sent=sent)
+    return {**_brought(found, sentence, held, shares), **stands_here(_language(sentence))}
+
+
+def _by_word(held: Search, shares: Mapping[int, float]) -> set[str]:
+    """The name of each thing some passage of which holds a word of the sentence that says
+    something of its subject."""
+    kept, first = held.pages, len(held.passages)
+    after = () if kept is None else (*kept.asked, *kept.graphs, *kept.agents, *kept.read)
+    inside = {name for at in shares if at < first for _, name in held.passages[at].targets}
+    return inside | {after[at - first] for at in shares if at >= first}
+
+
+def _brought(
+    answer: dict[str, Any], sentence: str, held: Search, shares: Mapping[int, float]
+) -> dict[str, Any]:
+    """The answer, saying of each thing found that no word and no name of the sentence stands in
+    it, where nearness of meaning alone brought it (`nearest_only`). An answer of such things alone
+    is no `FOUND`: it is `NEAREST_ONLY`. How each was found is a fact; whether it helps the reader
+    judges."""
+    held_words, said = _by_word(held, shares), _spoken(sentence)
+    page_words = {_page_of(one) for one in held_words}
+
+    def by_nearness(entry: Mapping[str, Any]) -> bool:
+        lines = [one["command"].split()[1:3] for one in entry.get("commands", ())]
+        names = [" ".join(one) if " ".join(one) in held.commands else one[0] for one in lines]
+        for kind in ("knowledge", "method", "refusal", "not_offered", "source"):
+            names += [entry[kind]] if kind in entry else []
+        names += entry.get("also", ()) if "knowledge" in entry else ()
+        if "page" in entry:
+            return _page_of(entry["address"]) not in page_words
+        return not any(one in held_words or _spoken(one) in said for one in names)
+
+    mark = {"nearest_only": nearest_only(_language(sentence))}
+    marked = [{**one, **mark} if by_nearness(one) else one for one in answer["found"]]
+    alone = marked and all("nearest_only" in one for one in marked)
+    told_before = {"word", "worked_out_by"} & answer.keys()
+    return {
+        **answer,
+        **({"status": "NEAREST_ONLY"} if alone and not told_before else {}),
+        "found": marked,
+    }
 
 
 def _own_line(
@@ -1048,6 +1101,7 @@ def _own_line(
 def told(
     sentence: str,
     held: Search,
+    shares: Mapping[int, float],
     learned: Iterable[Mapping[str, Any]] = (),
     *,
     sent: Callable[[dict[str, Any]], int] = _bytes,
@@ -1066,7 +1120,6 @@ def told(
     room after the nearest, before the others (`_beside`). Each has its name in `more` until it has
     its place, a command its whole name; a step the sentence names, whose whole is told, and a
     command named right after a word of refusal stay there."""
-    shares = _shares(sentence, held)
     order = ranked(sentence, held, shares)
     language = _language(sentence)
     things = list(dict.fromkeys(_thing(one) for one in order))
@@ -1079,15 +1132,18 @@ def told(
     if how is not None:  # after the nearest and what is known of it, in a place of its own
         things.insert(1 + (things[1:2] == [("knowledge", "")]), how)
         most += 1
+    # What is known has one of the places; the thing it stood before follows where there is room.
+    follows = things[most : most + 1] if ("knowledge", "") in things[1:most] else []
     nearest: dict[Target, list[str]] = {}
     for target in order:
         nearest.setdefault(_thing(target), []).extend(target[1:] if target[0] != "family" else ())
-    names = [
-        _first_of(thing[1], nearest[thing], held)
-        if thing[0] == "family"
-        else thing[1] or nearest[thing][0]
-        for thing in things[:most]
-    ]
+
+    def called(thing: Target) -> str:
+        if thing[0] == "family":
+            return _first_of(thing[1], nearest[thing], held)
+        return thing[1] or nearest[thing][0]
+
+    names = [called(thing) for thing in things[:most]]
     begins, within, refused = _commands_named(sentence, held.commands)
     apart = [*(one for one in (*begins, *within) if whole_of(one) != one), *sorted(refused)]
     known = next((nearest[one][0] for one in things[:most] if one[0] == "knowledge"), None)
@@ -1226,6 +1282,11 @@ def told(
             place_thing(name, thing)
             if name in more:
                 body["found"] = fuller
+    for thing in follows:
+        more.append(name := called(thing))
+        place_thing(name, thing)
+        if name in more and not fits():
+            more.remove(name)
     if not body.get("learned_here", True):
         del body["learned_here"]
     _longer_page(body["found"], names, fits)

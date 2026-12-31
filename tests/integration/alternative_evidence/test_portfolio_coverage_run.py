@@ -662,6 +662,8 @@ def test_one_unit_failure_is_recorded_and_the_rest_of_the_book_goes_on(
         ]
         assert completed["next_requests"]["coverage"] == {"operation": "EVIDENCE_CRO"}
         assert completed["next_requests"]["network"] == {"operation": "NETWORK_ACCESS"}
+        ready = {f"packet_{unit}" for unit, one in states.items() if one["state"] == "PREPARED"}
+        assert {name for name in completed["next_requests"] if name.startswith("packet_")} == ready
         assert "preview" not in completed["next_requests"]
         assert completed["source_ways"] == ways
         listed = run_one(service, {"operation": "TASKS"})

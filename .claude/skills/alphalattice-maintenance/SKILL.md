@@ -4,7 +4,7 @@ description: Keep the person's AlphaLattice user layer (.alphalattice/user/), th
 ---
 
 # AlphaLattice Maintenance
-Date: 2026-10-10
+Date: 2026-12-30
 
 What you do not know of AlphaLattice, ask it: `search_docs`, with one plain sentence on what you want to do or what went wrong, the tool or `alphalattice search docs "test a strategy file against its list"`. The first command comes with its fields and a call that passes; a command's name alone gives all of it. Ask before you guess a command or a field, send a refused call again, read this folder's code or search the web for how AlphaLattice works.
 
@@ -137,6 +137,10 @@ count before and after; there is no separate ledger.
    - For other version changes, use the workspace and data root admitted by that release's upgrade instructions. The installation routes leave `.alphalattice/user/` in place.
    - A detached Host stops when idle by default. If the person chooses residency, pass
      `--resident` for that launch or set `ALPHALATTICE_HOST_RESIDENT=1` for future launches.
+   - **To return to an earlier release**, while the newer one is still installed:
+     `alphalattice --workspace <workspace> backup restore --data-root-backup`. It changes nothing
+     yet: it names the whole data root's backup from before the upgrade and gives the one question
+     for the person. What was recorded since stays in the folder that is set aside.
 3. After: compare the layer with its backup; it must be unchanged. A local edit to a shipped file
    that the upgrade replaced moves into its user file, rewritten for the new version. Then CLEAN
    in full against the new version. Keep the last three backups.

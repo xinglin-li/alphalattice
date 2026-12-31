@@ -232,7 +232,10 @@ def test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves(
     workspace, cold = spaces
     topology = FeatureInvalidationTopology(workspace.service.catalog)
     _, kept = build_and_publish(workspace, manifest, **build | {"refresh_sector": True})
+    observed_at = BUILT
     for ratios in ((3.0,), (3.0, 0.5)):
+        observed_at += timedelta(seconds=1)
+        round_build = build | {"observed_at": observed_at}
         before = kept
         if len(ratios) == 2:
             cold = fixture.panel_workspace(
@@ -245,7 +248,11 @@ def test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves(
         for ratio in ratios:
             split(cold, ratio)
         moved = rebase_moved(
-            workspace.service, listing, as_of_session=as_of, observed_at=BUILT, agreement=agreement
+            workspace.service,
+            listing,
+            as_of_session=as_of,
+            observed_at=observed_at,
+            agreement=agreement,
         )
         if len(ratios) == 2:
             assert "volume_zscore_21" in dict(moved)  # the reverse rounds the odd share volumes
@@ -254,14 +261,18 @@ def test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves(
             MarketDataChangeSet((change,)), history_start=fixture.SESSIONS[0], as_of_session=as_of
         ).invalidations  # fmt: skip
         if moved:
-            _, kept = build_and_publish(workspace, manifest, **build, invalidations=cells)
+            _, kept = build_and_publish(workspace, manifest, **round_build, invalidations=cells)
         else:
             kept = before
         again = rebase_moved(
-            workspace.service, listing, as_of_session=as_of, observed_at=BUILT, agreement=agreement
+            workspace.service,
+            listing,
+            as_of_session=as_of,
+            observed_at=observed_at,
+            agreement=agreement,
         )
         assert again == ()  # every stored cell now within the agreement of the cold computation
-        _, fresh = build_and_publish(cold, manifest, **build | {"refresh_sector": True})
+        _, fresh = build_and_publish(cold, manifest, **round_build | {"refresh_sector": True})
         held, rebuilt = panel(workspace, kept), panel(cold, fresh)
         spans = [
             (date.fromisoformat(c["first_session"]), date.fromisoformat(c["last_session"]))
@@ -292,7 +303,11 @@ def test_a_split_rebuilds_exactly_the_feature_cells_its_rescale_moves(
     split(workspace, 2.0, exact)  # isolate the exact-ratio control from the inexact split's Panel
     assert (
         rebase_moved(
-            workspace.service, exact, as_of_session=as_of, observed_at=BUILT, agreement=agreement
+            workspace.service,
+            exact,
+            as_of_session=as_of,
+            observed_at=observed_at + timedelta(seconds=1),
+            agreement=agreement,
         )
         == ()
     )

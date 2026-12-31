@@ -280,7 +280,7 @@ Give `strategy judge` what its publisher said as `--claim "@claim.json"`: the `s
 
 Every judged file that does not pass says how far it is from passing, the one or two causes that weigh most with their points a year, and what is known of each change that answers them.
 
-- **Each change is one more try.** The answer says how many tries the question has had, how many are left and which stands nearest to passing. A question has twelve unless you gave another number.
+- **Each change is one more try.** The answer says how many tries the question has had, how many are left and which has the highest lead against its error. A question has twelve unless you gave another number.
 - **Where winning back all of its costs and its idle money would still leave a file behind its list, the answer says by how much.**
 - **What comes next is not decided by the answer.** Whatever the verdict, the same two things can be done with the file: copy it for one change, or put it in an account with no real money, which asks you first. Your agent thinks through with you which of them, or neither, is worth it.
 

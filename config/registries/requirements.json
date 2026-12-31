@@ -4429,6 +4429,12 @@
       "lower_layer": "The runner's copies are made and removed through the file system's own modules, which a unit test may not hold.",
       "seconds": 1
     },
+    "evaluation.a_question_that_stands_in_a_build_is_known": {
+      "description": "If a question of a paper that stands in the build an arm was given went unseen, that arm would be marked for finding our own words.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_real_use_day_names_each_copy_of_its_storage_once": {
       "description": "A real use's day reads one disjoint census of its pinned roots and its folder and names each file or market relation held twice once, declared or undeclared, opening no database outside the run.",
       "owner": "devtools.evaluation",
@@ -4875,6 +4881,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.no_mark_is_told_while_a_reader_could_change_it": {
+      "description": "If marks of a sealed paper were told before the check of its readers is whole, another seed, size or exclusion chosen then would choose the result.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The marking starts its readers as programs, so its entry cannot run in a unit test; the rules it calls are tested there."
+    },
     "evaluation.nothing_shipped_holds_a_question_of_an_exam": {
       "description": "If what we ship held a question of an exam, the exam would measure our search against itself, and installing us would teach an agent the paper and nothing else.",
       "owner": "devtools.evaluation",
@@ -4896,7 +4909,7 @@
       "lower_layer": "Its claim is two separate worker processes contending for one run's golden under its controller, which only child processes can show."
     },
     "evaluation.overview_questions_follow_the_current_command_table": {
-      "description": "Each bilingual overview function has a question that checks the answer or a named page or agent check.",
+      "description": "Each bilingual overview function has a command that answers it, a command it leads to or a named page check.",
       "owner": "devtools.evaluation",
       "layer": "contract",
       "seconds": 10
@@ -6308,6 +6321,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_page_of_the_agents_opens_whole_by_its_name": {
+      "description": "If a page asked by its name came without what it opens with, or left a part out unnamed, an agent would act on half of it.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_pass_says_its_limits": {
       "description": "A review reads as a bare pass only when its route passes and no filing that exists went unread, the same word in the report and on every page.",
       "owner": "alphalattice.interface.local_application",
@@ -6455,6 +6474,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_reported_figure_leads_to_the_command_that_reads_it": {
+      "description": "If a question for a company's revenue or debt were led to a price command, one of the commonest questions would find no way to its answer.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "lower_layer": "A sentence is answered from the installed commands, pages and graphs, which a unit may not read.",
+      "seconds": 5
+    },
     "local_application.a_reports_page_stands_in_its_own_file": {
       "description": "If a report's page stood as text in the answer that names it, a completed goal's answer would be megabytes and its agent would search it for minutes.",
       "owner": "alphalattice.interface.local_application",
@@ -6535,6 +6561,13 @@
       "layer": "integration",
       "lower_layer": "The search is SQLite's own full text and the installed encoder over every declared text, which no unit test may open.",
       "seconds": 2
+    },
+    "local_application.a_sentence_never_opens_an_example": {
+      "description": "If a sentence were turned into the name of an example or a graph, our program would choose for the agent which one its question has.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "lower_layer": "A sentence is answered from the installed commands, pages and graphs, which a unit may not read.",
+      "seconds": 5
     },
     "local_application.a_session_reads_its_own_subagent_tool": {
       "description": "A guess in place of the tool Codex gave the session would take our roles from a session that has them, or offer one it refuses.",
@@ -6628,12 +6661,6 @@
     },
     "local_application.a_tasks_folder_is_told_before_it_is_used": {
       "description": "If a first use began in a folder that goes with its task and nobody said so, deleting the task would take the person's record, reports and strategy files with it.",
-      "owner": "alphalattice.interface.local_application",
-      "layer": "unit",
-      "seconds": 1
-    },
-    "local_application.a_tasks_name_gives_all_its_steps": {
-      "description": "If a task had to be put together from its commands one by one, an agent would search again for each step and miss some.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -6763,6 +6790,12 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 5
+    },
+    "local_application.an_example_opens_by_its_name_alone_and_orders_nothing": {
+      "description": "If a sentence opened an example of ours, or an example said what comes next, our program would choose the road and not the agent.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
     },
     "local_application.an_instruction_is_ours_changed_or_the_persons_own": {
       "description": "If a version of an agent's prompt were called ours when the person changed it, or an upgrade's own files changed when nobody did, the person could not tell their work from the product's.",
@@ -7120,6 +7153,12 @@
     },
     "local_application.mcp_tools_bind_only_declared_read_fields": {
       "description": "An MCP tool maps to one registered workspace operation and accepts only its bounded declared arguments.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.mcp_unheld_answer_explains_its_connection": {
+      "description": "A missing MCP answer link is explained as connection-local without guessing its original request.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -7539,12 +7578,24 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.what_nearness_alone_brought_is_told_so": {
+      "description": "If a command that only resembles the sentence were told as found, an agent would try it for something nothing here does.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.what_runs_now_is_named_in_plain_words": {
       "description": "If a kind of work had no plain name, the page that says what runs now would show the person its code.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The kinds stand in the Host's, the filings', the review's and the strategy lab's own modules, which no unit test may open together."
+    },
+    "local_application.what_stands_here_and_what_does_not_is_told_as_a_fact": {
+      "description": "An agent asked for a figure we do not hold would go on trying our commands: it is told, with every answer and at its start, which kinds of data stand here and which do not, as their owners say.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
     },
     "local_application.wikidata_labels_are_selected_by_cik": {
       "description": "The offline generator selects accepted Wikidata labels by CIK and records every omission.",
@@ -8413,11 +8464,11 @@
       }
     },
     "observation_runtime.a_pages_calls_are_read_by_their_traces": {
-      "description": "Were the calls of one page of the feed sought through the whole log, every page of a used workspace would wait seconds behind that read, since a Host answers one at a time.",
+      "description": "The feed reads page calls by trace, and a study names the recorded day and question when a same-workspace answer could have reached its sealed dates.",
       "owner": "alphalattice.control.observation_runtime",
       "layer": "integration",
       "seconds": 5,
-      "lower_layer": "Its proof is the plan SQLite makes over the log's own indexes, so it needs the log's SQLite."
+      "lower_layer": "The proof uses the log's SQLite indexes and verifies its stored Host event envelopes, workspace selectors and trace links."
     },
     "observation_runtime.a_task_start_reads_the_kept_load_without_waiting": {
       "description": "If each Task start sampled processor load itself, it would wait a quarter of a second while other Tasks run, at every start of first use and the Daily.",
@@ -9611,6 +9662,12 @@
       "owner": "alphalattice.investment.portfolio_strategy_lab",
       "layer": "integration",
       "seconds": 5
+    },
+    "portfolio_strategy_lab.workbook_notice_uses_the_entry_basis": {
+      "description": "A workbook disclosure uses the entry's fill date and listing labels and carries that coverage into an outcome-only publication.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
     },
     "product_host.a_backup_generation_is_proved_once_in_a_request": {
       "description": "A backup generation's seal, its validator and a read of it in one request hash its body once, as the request's verification census counts it.",
@@ -12725,6 +12782,12 @@
       "lower_layer": "The guards run in pytest's own setup and teardown hooks and wrap loaded modules, which the unit layer's audit refuses inside a test body.",
       "seconds": 1
     },
+    "testing.a_test_never_replaces_its_own_process": {
+      "description": "If a test could put another program in the place of the pytest process it runs in, its worker would vanish and the rest of the batch with it, under no test's name.",
+      "owner": "devtools.testing",
+      "layer": "unit",
+      "seconds": 1
+    },
     "testing.a_test_that_leaves_a_host_running_fails_by_name": {
       "description": "If a test that left a Host's worker running, or a module that left its history recording, passed, a later test on its worker would read another's threads and workspace and fail in its place.",
       "owner": "devtools.testing",
@@ -13095,6 +13158,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "tools.a_figure_says_how_many_names_it_compared": {
+      "description": "If one count stood for groups and correlation alike, a figure could claim companies it never compared, or a day that gave it nothing.",
+      "owner": "alphalattice.tools",
+      "layer": "unit",
+      "seconds": 1
+    },
     "tools.a_later_open_gap_stays_open_when_it_narrows": {
       "description": "A later wide gap that has not reached its fitted center remains open if its last observation narrows.",
       "owner": "alphalattice.tools",
@@ -13217,6 +13286,12 @@
     },
     "tools.things_are_compared_over_the_same_days_alone": {
       "description": "If two things were counted over different days, or across a day one has no price for, the person would compare what cannot be compared.",
+      "owner": "alphalattice.tools",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "tools.what_a_later_split_settles_gets_no_verdict": {
+      "description": "If a factor ranked by a price's level were given a verdict, a split made years later would have decided the ranking, and the agent would trust what nobody could know then.",
       "owner": "alphalattice.tools",
       "layer": "unit",
       "seconds": 1

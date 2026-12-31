@@ -719,6 +719,8 @@ class TestOnOneHost:
         assert "largest: 4" in question["words"] and "comes to 4 companies, 4" in question["words"]
         assert "whole capital" in question["words"] and "4 家公司" in question["words_zh"]
         assert set(question["choices"]) == {f"replace_{own}", "beside", "NO"}
+        assert "Running now: own." in question["words"] and own not in question["words"]
+        assert question["choices"][f"replace_{own}"]["en"] == "Yes: in place of own."
         started = say_yes(live, question, "beside")["activation_result"]
         beside = started["strategy_package_id"]
         assert started["replaced"] == [] and set(owner.running()) == {own, beside}
@@ -738,15 +740,10 @@ class TestOnOneHost:
         unnamed = _json(live, route, method="POST", payload={"change_reason": reason})
         assert unnamed["failure_code"] == "strategy_activation.strategy_package_required", unnamed
         assert set(owner.running()) == {own, beside} == set(unnamed["strategy_package_ids"])
-        stopped = _json(
-            live,
-            route,
-            method="POST",
-            payload={
-                "strategy_package_id": beside,
-                "change_reason": reason,
-            },
-        )
+        assert unnamed["detail"].startswith("Several strategies are at work")
+        relays = {"question": "Shall I stop it?", "words": "Yes, stop it."}
+        stop = {"operation": "STRATEGY_DEACTIVATE", "strategy_package_id": beside}
+        stopped = Agent(live).send(relays, **stop, change_reason=reason)
         assert (stopped["status"], stopped["stop_reason"]) == ("DEACTIVATED", reason)
         record = stopped["stop_record_id"]
         assert owner.running() == (own,)

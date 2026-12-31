@@ -393,11 +393,11 @@ def stage_digest[T](
 
 
 def stage_axis_digest(kind: str, axis: tuple[object, ...]) -> str:
-    """Name one ordered axis in the stage, using its exact values and canonical encoding."""
+    """Name an ordered axis using the stage's shared canonical proof."""
 
     def mint(values: tuple[object, ...]) -> str:
         with span("hash", "ordered_axis"):
-            digest = canonical_hash(values)
+            digest = stage_canonical_digest(values)
             _axis_identity = (kind, digest)
         return digest
 

@@ -57,7 +57,10 @@ OPENED_OUTSIDE: Final = (
 """What a scorecard says of a span that was exported for research."""
 NOT_ASKED: Final = message_entries()["report.strategy.prior_untested"]["words"]["en"]
 """What a scorecard says that keeps nothing of what its file adds to the earlier ones."""
-YEAR_OPEN: Final = "its prices are open to anyone; its factors were not given"
+YEAR_OPEN: Final = (
+    "the agent's own calls can read its prices and its factors; a table's result on returns ahead "
+    "counts as a look, and a recorded question that could have reached it as a possible read"
+)
 """What a scorecard says of the last year, which it did not judge on."""
 _RETURNS: Final = ("yearly_return", "yearly_volatility", "sharpe", "deepest_fall")
 """What a path of returns says of itself, on any days."""

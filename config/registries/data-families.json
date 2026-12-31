@@ -2397,12 +2397,13 @@
       "summary": "whole tables of the market's data an agent took to a file for its own scripts",
       "class": "derived",
       "tier": 4,
-      "home": "output/taken/table-<made>.csv or .parquet, written hidden beside it and renamed whole",
+      "home": "output/taken/table-<made>.csv or .parquet, written hidden beside it and published whole",
       "location": "workspace-file",
       "bytes": null,
       "retire": "the person's own copy: nothing in the product reads it back, and a stopped take's hidden file is removed by the next",
       "writers": [
-        "data_layer.taken:Table"
+        "data_layer.taken:Table",
+        "data_layer.sql_read:_count_and_write"
       ],
       "readers": []
     },

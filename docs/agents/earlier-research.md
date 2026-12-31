@@ -13,12 +13,13 @@ conclusions: they say what to test or avoid, never that a try passes.
 
 ## Ask what earlier research found
 
-When asked about earlier research, go directly to the history reads for recall, Goal briefs,
-recorded trials or a read-only SQL comparison. For dated work run
-`alphalattice experience recall --query "<sentence>"` with its cutoff as `--known-at` instead. For
-dated research, use an ISO-8601 `--known-at` with its offset. For others:
-`alphalattice experience brief --goal <goal-id>` for a Goal and `alphalattice experience list` for
-trials and notes.
+The history answers it, and no study is run for it:
+
+- `alphalattice experience recall --query "<sentence>"` finds the works most like a sentence. For
+  dated work give the cutoff as `--known-at`, an ISO-8601 time with its offset.
+- `alphalattice experience brief --goal <goal-id>` tells one Goal, and `alphalattice experience
+  list` the trials and notes.
+- `alphalattice data ask` counts or compares across them by a SELECT.
 
 When recall's `vector_half` names its models not installed, its hits come from full text alone: run
 its `pack.install` command only under the open Goal's model download delegation or the person's
@@ -27,13 +28,15 @@ names each cited fact that no longer stands, so do not reuse its lesson as curre
 
 ## Record what a work taught
 
-After a sealed answer or an ended Task or trial, record the verified hypothesis, method, conclusion
-and lesson through the Host's history. Restricted bundle specialists hand their findings back
-through their own routes. Use the maintenance Skill for the person's user layer.
+A research goal says what it taught as it ends, and the Host keeps that. After any other sealed
+answer, or an ended Task or trial, whether to keep a lesson is yours to judge; one that is kept goes
+into the Host's history with its verified hypothesis, method and conclusion. Restricted bundle
+specialists hand their findings back through their own routes. The person's user layer is the
+maintenance Skill's.
 
-After the first-use Goal seals and the maintainer gives you a verified lesson, the lead records it
-in the Host's history before closing. Save the verified hypothesis, method, conclusion and lessons
-with their evidence in the note file. Run `alphalattice --workspace "<workspace>" experience record
+A verified lesson the maintainer gives you after the first-use Goal seals is recorded by the lead.
+Save the verified hypothesis, method, conclusion and lessons with their evidence in the note file.
+Run `alphalattice --workspace "<workspace>" experience record
 --reviews "goal:<goal-id>" --verdict "<verdict>" --file
 "<workspace>/output/<session>/experience.json"` with the same installed command prefix. Use the
 sealed Goal's ID and the evidence's verdict (`success`, `failure` or `inconclusive`). Confirm the

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,10 +16,16 @@ from alphalattice.foundation.causal_outcomes.execution.contracts import (
     LocalQAMarketSnapshot,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
+from alphalattice.foundation.market_data_ops.storage.listing_terms import (
+    HeldListingTerms,
+    WorkbookCoverage,
+)
+from alphalattice.investment.portfolio_strategy_lab.application import decision_updates
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     PortfolioEntryBook,
     PortfolioObservedSettlement,
     PortfolioUpdatePublication,
+    line_at_close,
     settle_outcome,
 )
 from tests._support.identity_fixtures import fixture_digest
@@ -83,6 +90,87 @@ def _stored_before(value: PortfolioUpdatePublication) -> PortfolioUpdatePublicat
     return PortfolioUpdatePublication.model_validate(
         {**payload, "content_hash": canonical_hash(payload)}
     )
+
+
+@pytest.mark.proves("portfolio_strategy_lab.workbook_notice_uses_the_entry_basis")
+def test_workbook_disclosure_keeps_the_fill_axis_through_its_outcome(monkeypatch) -> None:
+    """A removed name keeps the single-share notice issued for its earlier fill."""
+    publication = _publication()
+    prior = SimpleNamespace(
+        history_hash=publication.checkpoint_hash,
+        ordered_listing_ids=("a", "b"),
+        listing_labels=("A", "Leaving"),
+    )
+    today = SimpleNamespace(
+        history_hash=publication.checkpoint_hash,
+        ordered_listing_ids=("a", "b", "c"),
+        listing_labels=("A", "Retained B", "New C"),
+    )
+    digest = fixture_digest("workbook")
+    kept = HeldListingTerms(100, False, FORMED, FORMED, digest, FORMED)
+    missing = kept._replace(board_lot=None, stamp_duty=None)
+    corrected = HeldListingTerms(200, False, HELD, HELD, digest, HELD)
+    schedule = publication.book.schedule
+
+    def formation(day, entry, sequence):
+        exit = entry + timedelta(days=1)
+        return CausalExecutionSchedulePoint(
+            sequence=sequence,
+            formation_session=day,
+            formation_close_at=_at(day, 20),
+            entry_session=entry,
+            entry_open_at=_at(entry, 13),
+            holding_end_session=exit,
+            holding_end_open_at=_at(exit, 13),
+            actual_session_span=2,
+        )
+
+    def observed(through, terms):
+        return LocalQAMarketSnapshot.create(
+            source_hash=fixture_digest("source"),
+            through=through,
+            ordered_listing_ids=today.ordered_listing_ids,
+            schedule=(
+                schedule,
+                formation(ENTERED, HELD, 2),
+                formation(HELD, HELD + timedelta(days=1), 3),
+            ),
+            bars=tuple(
+                CapturedMarketBar(name, "fixture", day, 10, 10, 10, 10, 100)
+                for day in (ENTERED, HELD)
+                if day <= through
+                for name in today.ordered_listing_ids
+            ),
+            actions=(),
+            venue="XHKG",
+            listing_terms=terms,
+        )
+
+    # The numerical fill is already decided on the old axis. Exercise the real line's
+    # publication before and after it reindexes and settles that fill.
+    fill = _settlement(publication.book, pretrade_weights=(0.5, 0.5))
+    monkeypatch.setattr(decision_updates, "settle_entry", lambda **_inputs: fill)
+    pending = SimpleNamespace(schedule=schedule)
+    previous = SimpleNamespace(
+        checkpoint_hash=publication.checkpoint_hash,
+        observed_through=FORMED,
+        book=publication.book,
+        pending_proposal=pending,
+        active_entry=None,
+    )
+    caught_up = observed(ENTERED, {"a": (kept,), "b": (missing,), "c": (missing,)})
+    entry = line_at_close(
+        checkpoint=today, previous_checkpoint=prior, previous=previous, observed=caught_up
+    )
+    coverage = WorkbookCoverage(FORMED, ("Leaving",))
+    assert entry.workbook_coverage == coverage
+    issued = _publication(
+        book=entry.book, active_entry=entry.active, workbook_coverage=entry.workbook_coverage
+    )
+    outcome = observed(HELD, {name: (corrected,) for name in today.ordered_listing_ids})
+    later = line_at_close(checkpoint=today, previous=issued, observed=outcome)
+    assert later.events[-1].phase == "OUTCOME_SETTLED"
+    assert later.workbook_coverage == coverage
 
 
 @pytest.mark.proves("portfolio_strategy_lab.readers_share_the_executors_weight_bound")

@@ -12,6 +12,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from functools import cache, partial
 from itertools import islice
+from sqlite3 import Error as SQLiteError
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, cast
 
 from alphalattice.capabilities.data import market_days
@@ -35,6 +36,10 @@ from alphalattice.control.product_host.composition.company_reports import (
     registry_of,
 )
 from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.product_host.composition.task_kinds import (
+    RESEARCH_EXPERIMENT_TASK_KIND,
+    STRATEGY_JUDGE_TASK_KIND,
+)
 from alphalattice.control.product_host.maintenance.data_update import PROFILE
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     activated_feature_specs,
@@ -50,7 +55,7 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
 from alphalattice.evidence.alternative_evidence.sources.reported_figures import RULE
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.factor_view import Factors
-from alphalattice.foundation.data_layer.sql_read import symbols_named, words_named
+from alphalattice.foundation.data_layer.sql_read import could_read_days, symbols_named, words_named
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
 from alphalattice.foundation.feature_engine.runtime.strategy_days import workspace_manifest
@@ -120,6 +125,8 @@ if TYPE_CHECKING:
     from .goals import GoalApplication
     from .operation_route_families import WorkspaceOperationCall
     from .reported_figures_task import ReportedFigures
+    from .research_experiments import ResearchExperimentApplication
+    from .strategy_judge_task import StrategyJudgeCommand
 
 _OF_REPORTS: Final = re.compile(r"\b(?:figure|filing)\b", re.IGNORECASE)
 """The views that hold what companies have reported, as a statement names them."""
@@ -168,6 +175,16 @@ class QuestionHost(Protocol):
     @property
     def workspace_session(self) -> WorkspaceApplicationSession:
         """The session that holds the workspace."""
+        ...
+
+    @property
+    def experiments(self) -> ResearchExperimentApplication:
+        """The workspace's recorded studies."""
+        ...
+
+    @property
+    def judge_task(self) -> StrategyJudgeCommand:
+        """The workspace's judged strategy files."""
         ...
 
     @property
@@ -342,6 +359,29 @@ def _send_for(
     return {**stopped, "companies": told, **said_once(uses)}
 
 
+def holdout_query_notice(
+    statement: str | None, operations: QuestionHost, caller: OperationCaller
+) -> str | None:
+    """Tell the caller before the answer exposes rows that could reach a sealed window."""
+    if caller not in {"INSTALLED_AGENT", "EXTERNAL_AUTOMATION"} or (
+        statement is not None and not could_read_days(statement, date.min, date.max)
+    ):
+        return None
+    try:
+        registry = operations.workspace_session.task_control_registry
+        cutoffs = []
+        if registry.has_tasks(RESEARCH_EXPERIMENT_TASK_KIND):
+            cutoffs.append(operations.experiments.holdout_query_cutoff(statement))
+        if registry.has_tasks(STRATEGY_JUDGE_TASK_KIND):
+            cutoffs.append(operations.judge_task.holdout_query_cutoff(statement))
+        cutoff = min((day for day in cutoffs if day is not None), default=None)
+    except (DataError, OSError, ValueError, SQLiteError):
+        return None
+    if cutoff is None:
+        return None
+    return worded("research_holdout.query_notice", slots={"day": cutoff.isoformat()})
+
+
 def read_sql(
     request: PortfolioResearchOperationRequest,
     operations: QuestionHost,
@@ -382,6 +422,21 @@ def read_sql(
         found["notes"] = [*found["notes"], f"{symbol}: {refusal_words(why)['detail']}"]
     if said_apart := _said_in_its_filings(statement, unread or {}):
         found["notes"] = [said_apart, *found["notes"]]
+    warning = (
+        holdout_query_notice(statement, operations, caller)
+        if request.operation == "DATA_ASK"
+        else None
+    )
+    if (
+        (issue := found.get("file_issue"))
+        and found.get("shown_rows") is not None
+        and issue.get("row_limit") is None
+    ):
+        summary = worded("data_ask.incomplete_file", slots={"shown": f"{found['shown_rows']:,}"})
+        found["notes"] = [str(summary), *found["notes"]]
+        if found.get("total_rows") is None:
+            summary = " ".join(filter(None, (warning, summary)))
+            return {"summary": summary} | found | sent
     if found.get("total_rows") is not None:
         fields = {
             "total": f"{found['total_rows']:,}",
@@ -398,8 +453,10 @@ def read_sql(
             )
         else:
             summary = worded("data_ask.capped_preview", slots=fields)
+        if warning:
+            summary = " ".join(filter(None, (warning, summary)))
         return {"summary": summary} | found | sent
-    return found | sent
+    return ({"summary": warning} if warning else {}) | found | sent
 
 
 def _said_in_its_filings(statement: str, unread: Collection[str]) -> str | None:
@@ -443,6 +500,109 @@ class _Found(NamedTuple):
     fits: tuple[dict[str, str | None], ...] = ()
     known: bool = True
     """Whether anything here has the name; a bare symbol only the source may have is taken so."""
+
+
+_INDEX_ALIASES: Final = {
+    **dict.fromkeys(
+        ("s&p500", "sp500", "^gspc", "spx", "标普500", "標普500", "标准普尔500"), ("S&P 500", INDEX)
+    ),
+    **dict.fromkeys(
+        ("nasdaq100", "nasdaq100index", "^ndx", "ndx", "纳指100", "纳斯达克100"),
+        ("Nasdaq-100", "QQQ"),
+    ),
+    **dict.fromkeys(
+        ("hangseng", "hangsengindex", "hsi", "^hsi", "恒生指数", "恆生指數"),
+        ("Hang Seng", market("XHKG").reference),
+    ),
+    **dict.fromkeys(("csi300", "沪深300", "滬深300", "000300.ss"), ("CSI 300", None)),
+}
+"""Index names; SPY and the Hong Kong fund are the markets' references, and the Nasdaq-100
+fund is the QQQ named by the market data filing record."""
+
+
+class MarketName(NamedTuple):
+    """A spelling offered to price readers, together with any substitution they must tell."""
+
+    symbol: str | None
+    index: str | None = None
+    code: str | None = None
+    alternatives: tuple[str, ...] = ()
+
+    def words(self, asked: str) -> str:
+        """Disclose the fund or the exchange symbol used to answer the name."""
+        if self.index is not None and self.symbol is not None:
+            return str(
+                worded("analysis.uses_index_fund", slots={"fund": self.symbol, "index": self.index})
+            )
+        if self.symbol is not None and self.symbol != asked:
+            return str(
+                worded("analysis.named_at_venue", slots={"asked": asked, "symbol": self.symbol})
+            )
+        return ""
+
+    def refusal(self, asked: str) -> NotHeld:
+        """Name the refusal and any supported spellings without choosing one."""
+        assert self.code is not None
+        return NotHeld(
+            self.code,
+            asked=asked,
+            **({"index": self.index} if self.index is not None else {}),
+            **({"fund": self.alternatives[0]} if self.index and self.alternatives else {}),
+            **(
+                {"nearest": list(self.alternatives)} if not self.index and self.alternatives else {}
+            ),
+        )
+
+
+def market_name(asked: str, listed: Collection[str]) -> MarketName:
+    """Read an index alias or bare exchange symbol without asking a provider to choose it."""
+    name = asked.strip()
+    plain = name.casefold()
+    exact = plain.startswith("index:") or plain.endswith((" index level", "点位", "點位"))
+    index_name = plain.removeprefix("index:").strip() if exact else plain
+    for ending in (" index level", "点位", "點位"):
+        index_name = index_name.removesuffix(ending).strip()
+    key = re.sub(r"[\s-]", "", index_name)
+    if re.fullmatch(r"[0-9]{6}\.sh", key):
+        key = f"{key[:-3]}.ss"
+    if found := _INDEX_ALIASES.get(key):
+        title, fund = found
+        if exact or fund is None:
+            return MarketName(
+                None,
+                title,
+                "analysis.index_level_not_held" if exact else "analysis.index_fund_not_held",
+                (fund,) if fund is not None else (),
+            )
+        return MarketName(fund, title)
+    if re.fullmatch(r"[0-9]{6}\.sh", plain):
+        return MarketName(key.upper())
+    if not re.fullmatch(r"[0-9]{1,6}", name):
+        return MarketName(asked)
+    if len(name) < 6:
+        return MarketName(f"{int(name):04d}.HK")
+    venues = {symbol for symbol in (f"{name}.SS", f"{name}.SZ") if symbol in listed}
+    if name == "000001":
+        venues.update((f"{name}.SS", f"{name}.SZ"))
+    elif not venues and name.startswith("6"):
+        venues.add(f"{name}.SS")
+    elif not venues and name.startswith(("00", "30")):
+        venues.add(f"{name}.SZ")
+    if len(venues) == 1:
+        return MarketName(next(iter(venues)))
+    if venues:
+        return MarketName(None, code="asked_names.several_fit", alternatives=tuple(sorted(venues)))
+    return MarketName(asked)
+
+
+def market_names(asked: Sequence[str], workspace: Path) -> dict[str, MarketName]:
+    """Resolve spellings before analysis picks a venue or reads a price."""
+    listed: Collection[str] = ()
+    if any(re.fullmatch(r"[0-9]{6}", name.strip()) for name in asked):
+        repository = market_store(MarketDataRepository(workspace))
+        if repository is not None:
+            listed = _members(repository)
+    return {name: market_name(name, listed) for name in asked}
 
 
 def _symbol(asked: str) -> str:
@@ -598,9 +758,25 @@ class _Asked:
         self.listed = set() if self.market is None else {*_members(self.market)}
         self._names: dict[str, str] | None = None
         stands, names = self.listed | {INDEX}, tuple(dict.fromkeys(asked))
-        symbols = sorted({one for one in map(_symbol, names) if _SYMBOL.fullmatch(one)})
+        self.spellings = {name: market_name(name, stands) for name in names}
+        symbols = sorted(
+            {
+                _symbol(one.symbol)
+                for one in self.spellings.values()
+                if one.symbol is not None and _SYMBOL.fullmatch(_symbol(one.symbol))
+            }
+        )
         former = cache(partial(_renamed, symbols))  # read once, where one is nobody's today
-        self.found = {name: _company(name, stands, self.names, former) for name in names}
+        self.found = {
+            name: _company(one.symbol, stands, self.names, former)
+            if one.symbol is not None
+            else _Found(
+                None,
+                one.code,
+                tuple({"symbol": symbol, "name": None} for symbol in one.alternatives),
+            )
+            for name, one in self.spellings.items()
+        }
         taken = dict.fromkeys(one.symbol for one in self.found.values() if one.symbol)
         self.apart = asked_names(self.workspace)
         self.ids = {one: self.apart.listing_id(one) for one in taken if one in stands}
@@ -900,6 +1076,9 @@ def fetch_prices(
             more: dict[str, object] = {"fits": list(one.fits)} if one.fits else {}
             if one.code == "asked_names.lookup_busy":
                 more["ask_again_at"] = (here.now + _LOOKED).isoformat(timespec="seconds")
+            spelling = here.spellings[name]
+            if spelling.index is not None:
+                more["index"] = spelling.index
             return {"asked": name, **_why(one.code), **more}
         known = {"asked": name, "symbol": one.symbol, "name": names.get(one.symbol)}
         known |= {"reports": reports[one.symbol]} if one.symbol in reports else {}
@@ -946,6 +1125,13 @@ def fetch_prices(
         used = here.access().use()
         under = "ASKED" if read and not agreed else used["under"]
         answer["network_use"] = {**used, "under": under, "words": _read_now(priced, read)}
+    spoken = [words for name, one in here.spellings.items() if (words := one.words(name))]
+    if spoken:
+        detail = " ".join([*spoken, str(answer.get("detail", ""))]).strip()
+        answer = {
+            "detail": detail,
+            **{key: value for key, value in answer.items() if key != "detail"},
+        }
     return answer | {
         "through": str(through),
         "companies": [tell(name, one) for name, one in here.found.items()],

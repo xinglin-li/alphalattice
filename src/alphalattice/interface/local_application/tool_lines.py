@@ -43,6 +43,7 @@ from alphalattice.interface.local_application.cli_profile import (
 )
 from alphalattice.interface.local_application.command_forms import WITHHELD, Field
 from alphalattice.interface.local_application.goals import whole_answers
+from alphalattice.interface.local_application.portfolio_research_fields import judge_file_name
 from alphalattice.interface.local_application.request_offers import STAND_IN, split
 from alphalattice.interface.local_application.thin_cli import WORKSPACE_OPTION
 
@@ -202,6 +203,8 @@ def settled(name: str, given: Mapping[str, Any], roots: Collection[Path] = ()) -
     without it, and a value in another writing of itself. A person's yes is never read into one.
     A path is its document's where it names a file from the `roots` (`documents_read`)."""
     given = cli_contract.reconcile_sql(cli_contract.SQL_COMMANDS.get(name), dict(given))
+    if name == "strategy judge":
+        given = judge_file_name(given)
     own = fields_of(name)
     by_option = {
         one.option[2:].replace("-", "_"): field for field, one in own.items() if one.option

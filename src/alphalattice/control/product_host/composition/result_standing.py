@@ -16,9 +16,13 @@ The launch budget is an agent session's, which every answer carries as
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import date
+from sqlite3 import Error as SQLiteError
 from typing import Any, Final, Literal, Self, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from alphalattice.interface.local_application.message_catalog import filled
 
 Comparison = Literal["COMPARED", "NOT_COMPARED", "NOT_APPLICABLE"]
 Execution = Literal["SUCCEEDED", "RUNNING", "STOPPED", "NOT_STARTED"]
@@ -65,10 +69,7 @@ _STATEMENTS: Final[Mapping[str, Mapping[str, str]]] = {
             "Exploration evidence on a sample of its input's names: it cannot become a strategy "
             "until the same declaration runs on the whole universe."
         ),
-        "QUALIFIED": (
-            "Qualified: its family's qualification found a stable candidate set; the sealed "
-            "holdout is unread."
-        ),
+        "QUALIFIED": "research_holdout.qualified",
         "NOT_QUALIFIED": "Not qualified: its family's qualification found no stable current model.",
         "SCREENED_OUT": (
             "Screening found no detectable out-of-sample effect, so nothing was carried further."
@@ -152,10 +153,57 @@ class ResultStanding(BaseModel):  # type: ignore[misc]
             **marks,
             reasons=given,
             statements=tuple(
-                _STATEMENTS[key][value].format(reason=given.get(key, ""))
+                filled(_STATEMENTS[key][value], {}, locale="en")
+                if value == "QUALIFIED"
+                else _STATEMENTS[key][value].format(reason=given.get(key, ""))
                 for key, value in marks.items()
             ),
         )
+
+
+def holdout_reading(
+    workspace: str,
+    days: tuple[date, date] | None,
+    *,
+    exported: tuple[date, str] | None = None,
+) -> dict[str, Any]:
+    """State a study's sealed days against successful questions in its own workspace.
+
+    The retained SQL can show that an answer could not reach the dates. It does not prove
+    that an answer returned rows for those dates. The study and its saved bundles are unchanged.
+    """
+    from alphalattice.foundation.data_layer.calls import data_questions  # lazy: sealed studies only
+    from alphalattice.foundation.data_layer.history import opened_log  # lazy: the Host log
+    from alphalattice.foundation.data_layer.sql_read import could_read_days  # lazy: SQL scope only
+
+    state = "READING_UNAVAILABLE"
+    slots: dict[str, str] = {}
+    opened = opened_log()
+    if exported is not None:
+        day, record_id = exported
+        state, slots = "EXPORTED", {"day": day.isoformat(), "record_id": record_id}
+    elif days is not None and opened is not None:
+        state = "NOT_OPENED"
+        try:
+            for question in data_questions(opened[0], workspace):
+                if could_read_days(question.sql, *days):
+                    state = "COULD_HAVE_READ"
+                    slots = {
+                        "day": question.day.isoformat(),
+                        "record_id": question.record_id,
+                    }
+                    break
+        except SQLiteError:
+            state = "READING_UNAVAILABLE"
+    key = "research_holdout." + state.lower()
+    return {
+        "status": state,
+        **slots,
+        "words": {
+            "en": filled(key, slots, locale="en"),
+            "zh-CN": filled(key, slots, locale="zh-CN"),
+        },
+    }
 
 
 def study_standing(body: Mapping[str, Any]) -> ResultStanding:

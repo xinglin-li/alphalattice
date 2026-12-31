@@ -9,9 +9,9 @@ A command's words joined by underscores are its name and its options are its arg
 of one says each. No function is written here: each is made at its first use from the command line's
 own table, so a command added there is here. What is here answers at once and writes nothing beside
 your file; the name of any other command says why it is typed. An answer is the command's JSON as a
-dict; `data_ask` and `data_take` give a pandas table, with what was said of it in `table.attrs`. A
-refusal raises `Refused`. Each call is a step of the work with the run above it, from any thread or
-child process of the file.
+dict; `data_ask` and `data_take` give a pandas table of every row, with what was said of it in
+`table.attrs`. A refusal raises `Refused`. Each call is a step of the work with the run above it,
+from any thread or child process of the file.
 """
 
 from __future__ import annotations
@@ -47,6 +47,10 @@ MOST_CALLS: Final = 1_000
 _ALSO: Final = frozenset({"DATA_FETCH", "DATA_TAKE"})
 """What is no read of the table's and still answers at once with nothing written beside the file."""
 _TABLES: Final = frozenset({"DATA_ASK", "DATA_TAKE"})
+_PREVIEW: Final = frozenset(
+    {"columns", "types", "rows", "truncated", "summary", "total_rows", "shown_rows", "whole_table"}
+)
+"""What an answer says of its first rows alone, which a script given every row has no use for."""
 _calls = itertools.count(1)
 
 
@@ -110,9 +114,11 @@ def _argument(field: str) -> str:
 def _function(
     name: str, command: str, operations: tuple[str, ...], table: Mapping[str, Any]
 ) -> Callable[..., Any]:
-    """A command as a function: its own words, its fields as arguments, its named one first."""
+    """A command as a function: its own words, its fields as arguments, and first the one it names
+    by its place, or its SELECT."""
     allowed = sorted({one for op in operations for one in table["fields"][op]["allowed"]})
-    first = next((table["positional"][op] for op in operations if op in table["positional"]), None)
+    placed = {**table["recorded_selects"], **table["positional"]}
+    first = next((placed[op] for op in operations if op in placed), None)
     fields = {_argument(one): one for one in allowed if one not in {first, "table_format"}}
     if first is not None:
         fields = {first: first, **fields}
@@ -129,7 +135,11 @@ def _function(
     )
 
     def call(*args: Any, **named: Any) -> Any:
-        bound = signature.bind(*args, **named).arguments
+        try:
+            bound = signature.bind(*args, **named).arguments
+        except TypeError as error:
+            told = f"{name}: {error}. It takes {', '.join(fields) or 'nothing'}."
+            raise Refused("script.argument_unknown", {"message": told}) from error
         given = {fields[one]: _sent(types[fields[one]], value) for one, value in bound.items()}
         given = {one: value for one, value in given.items() if value is not None}
         chosen = [op for op in operations if {*given} <= {*table["fields"][op]["allowed"]}]
@@ -179,9 +189,20 @@ def _answer(command: str, operation: str, given: dict[str, Any]) -> Any:
     answer = _exchange(command, document, given, Path(workspace))
     if operation not in _TABLES:
         return answer
+    if whole := answer.get("whole_table"):  # the Host saved every row: the script is given them
+        said = {one: value for one, value in answer.items() if one not in _PREVIEW}
+        return made_table({**said, "file": whole["path"]})
     if answer.pop("truncated", False):
-        raise Refused("script.table_cut")
+        raise Refused("script.table_cut", {**answer, "message": _cut(answer)})
     return made_table(answer)
+
+
+def _cut(answer: Mapping[str, Any]) -> str:
+    """How many rows an answer had, why no file holds them, and how to ask for less."""
+    issue = answer.get("file_issue") or {}
+    why = "" if "row_limit" in issue or not issue else refusal_words(issue["code"])["detail"]
+    said = (answer.get("summary"), worded(why), worded(refusal_words("script.table_cut")["detail"]))
+    return " ".join(str(one) for one in said if one)
 
 
 def _exchange(

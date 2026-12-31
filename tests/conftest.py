@@ -45,7 +45,7 @@ from devtools.evaluation.round_trip import (
     plan_admission_problem as observed_plan_admission_problem,
 )
 from devtools.pipeline import run_below_the_person
-from devtools.testing import isolation, lock_order, log_questions
+from devtools.testing import isolation, lock_order, log_questions, own_process
 from devtools.testing.collection import CONTRACT as LAYER_CONTRACT
 from devtools.testing.collection import LANE_CONTRACT
 from tests import pytest_environment as environment
@@ -61,6 +61,7 @@ except ModuleNotFoundError as missing:  # a test's own small checkout, built wit
 
 
 run_below_the_person()  # before a run starts its workers, which take this process's class
+own_process.install()
 
 # Initial conftests import shared fixtures before pytest_sessionstart makes this process's roots in
 # its basetemp. Until then they are named, never made, so a run stopped before its session starts
@@ -487,6 +488,14 @@ def _one_lock_order(request: pytest.FixtureRequest) -> Iterator[None]:
     orders.test = request.node.nodeid
     yield
     if refused := orders.take_refused():
+        pytest.fail("\n".join(refused), pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_test_replaces_its_process() -> Iterator[None]:
+    """A test fails by each `os.exec*` it reached, though the product caught the refusal."""
+    yield
+    if refused := own_process.take_refused():
         pytest.fail("\n".join(refused), pytrace=False)
 
 

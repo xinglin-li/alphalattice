@@ -1,8 +1,24 @@
 """Required and permitted fields for each local research operation."""
 
+from typing import Any
+
 from .tool_table import REQUIREMENTS
 
 STRATEGY_JUDGE_ENTRY_FIELDS = ("strategy_idea", "strategy_label", "strategy_chance")
+
+
+def judge_file_name(fields: dict[str, Any]) -> dict[str, Any]:
+    """Read one unambiguous spelling of the authored file before the field contract."""
+    alternatives = {"plugin_name", "strategy_name"} & fields.keys()
+    if "strategy_file" in fields or len(alternatives) != 1:
+        return fields
+    (alias,) = alternatives
+    if not isinstance(fields[alias], str):
+        return fields
+    own = fields.copy()
+    own["strategy_file"] = own.pop(alias)
+    return own
+
 
 data_issue_fields = frozenset(
     {
@@ -836,7 +852,7 @@ requirements = {
     # name one retained Task. An answer names only the bundle's directory;
     # the Host holds its assignment and exact permitted references.
     "AGENT_BUNDLE_PREPARE": (
-        frozenset({"agent_role", "bundle_directory"}),
+        frozenset({"agent_role"}),
         frozenset(
             {
                 "agent_role",

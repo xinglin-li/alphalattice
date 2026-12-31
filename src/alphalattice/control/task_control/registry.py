@@ -2899,11 +2899,13 @@ class DuckDbTaskControlRegistry:
             "tasks", lambda: self._read(lambda c: self._tasks_from(c, self.workspace_id))
         )
 
-    def record_collection(self) -> TaskRecordBatch:
-        """Read every canonical row, retaining peers beside named unreadable records."""
+    def record_collection(self, *, task_kind: str | None = None) -> TaskRecordBatch:
+        """Read canonical rows, retaining peers beside named unreadable records."""
         return self._answered(
-            "record_collection",
-            lambda: self._read(lambda c: self._record_collection_from(c, self.workspace_id)),
+            ("record_collection", task_kind),
+            lambda: self._read(
+                lambda c: self._record_collection_from(c, self.workspace_id, task_kind)
+            ),
         )
 
     def has_tasks(self, task_kind: str) -> bool:
@@ -2950,14 +2952,17 @@ class DuckDbTaskControlRegistry:
 
     @staticmethod
     def _record_collection_from(
-        connection: sqlite3.Connection, workspace_id: str
+        connection: sqlite3.Connection, workspace_id: str, task_kind: str | None = None
     ) -> TaskRecordBatch:
         records: list[TaskRecord] = []
         refused_task_ids: list[str] = []
+        kind = "" if task_kind is None else " AND task_kind = ?"
+        args = (workspace_id,) if task_kind is None else (workspace_id, task_kind)
         for stored_id, document in connection.execute(
             "SELECT task_id, record_json FROM workspace_task WHERE workspace_id = ?"
-            " ORDER BY admission_sequence NULLS FIRST, admitted_us, task_id",
-            [workspace_id],
+            + kind
+            + " ORDER BY admission_sequence NULLS FIRST, admitted_us, task_id",
+            args,
         ).fetchall():
             try:
                 record = DuckDbTaskControlRegistry._verified_record(str(stored_id), document)

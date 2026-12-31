@@ -56,8 +56,9 @@ never a target, so answer its message by M alias. A stance may give a holding it
 OBJECT) beside the agenda points; a holding's objection leads the report as a suggestion.
 
 A refused message names the rule it broke and the aliases it may use, and where only its shape or a
-typed name is wrong, offers the same message corrected: send that as it stands. The research Skill's
-reference `committee` gives each rule with a corrected example.
+typed name is wrong, offers the same message corrected: send that as it stands. For any other, put
+its code to `search_docs` and change only what the rule names. The research Skill's reference
+`committee` gives each rule with a corrected example.
 
 ## The rulings and the verdict
 
@@ -69,10 +70,6 @@ DECLINE endorsement of action on the positions only for a book-level hard defect
 affecting the book, a breached book Risk bound, or key evidence missing for the book as a whole),
 naming it, and it preserves the research record and positions; FOR_THE_PERSON only for a named
 decision of the person; PROCEED when nothing needs noting.
-
-A refused message names the rule it broke and the aliases it may use, and where only its shape or a
-typed name is wrong, offers the same message corrected: send that as it stands. For any other, put its code to
-`search_docs` and change only what the rule names.
 
 ## The report and the person's decision
 

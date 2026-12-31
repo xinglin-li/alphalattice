@@ -1,5 +1,6 @@
 """The file of a taken table: hidden while it is written, named once whole, gone when it fails."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pyarrow as pa
@@ -92,3 +93,21 @@ def test_a_file_another_program_holds_costs_its_reader_no_row(
         scanner.setattr(files, "pause", lambda _seconds: None)
         assert taken.once(file).column("n").to_pylist() == [1, 2]
     assert file.exists() is stays
+
+
+@pytest.mark.parametrize("arrives_during_take", [False, True])
+def test_a_taken_table_keeps_the_file_at_its_first_name(tmp_path, monkeypatch, arrives_during_take):
+    """A file already there, including one put there during the take, keeps its bytes."""
+    instant = datetime(2026, 12, 30, 12, 10, tzinfo=UTC)
+    monkeypatch.setattr(taken, "utc_now", lambda: instant)
+    existing = tmp_path / "table-20261230T121000000000.parquet"
+    if not arrives_during_take:
+        existing.write_bytes(b"the person owns this")
+    with taken.staged(tmp_path, parquet=True) as table:
+        table.staged.write_bytes(b"the whole answer")
+        if arrives_during_take:
+            existing.write_bytes(b"the person owns this")
+        published = table.name_it()
+        assert existing.read_bytes() == b"the person owns this"
+        assert published != existing and published.read_bytes() == b"the whole answer"
+    assert sorted(tmp_path.iterdir()) == sorted([existing, published])

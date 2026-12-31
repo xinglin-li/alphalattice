@@ -424,24 +424,57 @@ def preview_units(
     return units, count
 
 
-def brought(app: _Review, task: TaskRecord) -> dict[str, dict[str, Any]]:
-    """What a finished Task of the review leads to, for the one book it was asked for: a
-    preparation's packets that no analysis answers yet, the book's review state and the road that
-    reviews it. Before its end there is none of it."""
-    named = cast(dict[str, Any], app.task_subject(task).get("next_requests") or {}).get("subject")
-    if task.lifecycle is not TaskLifecycle.SUCCEEDED or named is None:
+def brought(
+    app: _Review, task: TaskRecord, *, book: BookSelector | None = None
+) -> dict[str, dict[str, Any]]:
+    """What a finished Task of the review leads to, for the book named, else the only one it was
+    asked for: a preparation's packets that no analysis answers yet, the book's review state and
+    the road that reviews it. A preparation that several books share names each and chooses none.
+    Before its end there is none of it."""
+    if task.lifecycle is not TaskLifecycle.SUCCEEDED:
         return {}
-    fields = {key: value for key, value in named.items() if key != "operation"}
-    book = TypeAdapter(BookSelector).validate_python(fields)
+    if book is None:
+        shared = _admitted_books(app, task)
+        if len(shared) != 1:
+            return {f"book_{at}": _state_of(one) for at, one in enumerate(shared, 1)}
+        (book,) = shared
     purpose = task.input.payload.get("purpose")
-    prepared = purpose != "SUBMITTED_ANALYSIS"
-    ways: dict[str, dict[str, Any]] = {
-        **(app.packet_requests(book, task_id=task.task_id) if prepared else {})
-    }
+    ways: dict[str, dict[str, Any]] = (
+        {} if purpose == "SUBMITTED_ANALYSIS" else {**_unanswered_packets(app, book, task)}
+    )
     if purpose == "CONTINUE_READING":
         # Its reader holds every earlier part already: this session's windows beside the whole.
         ways["packet_session_windows"] = {**ways["packet"], "evidence_detail": "session_windows"}
-    return {**ways, "book": named, **app.review_offer(book)}
+    return {**ways, "book": _state_of(book), **app.review_offer(book)}
+
+
+def _admitted_books(app: _Review, task: TaskRecord) -> list[BookSelector]:
+    """The books a Task of the review was asked for, each once, in the order they asked."""
+    subjects = cast(list[dict[str, Any]], app.task_subject(task).get("subjects") or [])
+    apart = {"operation", "admitted_at", "selection"}
+    asked = [{key: said[key] for key in said.keys() - apart} for said in subjects]
+    return [*dict.fromkeys(map(TypeAdapter(BookSelector).validate_python, asked))]
+
+
+def _state_of(book: BookSelector) -> dict[str, str]:
+    return {"operation": "EVIDENCE_CRO", **book.request_fields()}
+
+
+def _unanswered_packets(
+    app: _Review, book: BookSelector, task: TaskRecord
+) -> dict[str, dict[str, str]]:
+    """The packets a finished preparation holds for a book and no analysis answers yet: those of
+    the units it prepared, where it has units."""
+    offers = app.packet_requests(book, task_id=task.task_id)
+    adapter = app.evidence_task_adapter
+    if adapter is None or not any(offer.get("evidence_unit_id") for offer in offers.values()):
+        return offers
+    states = adapter.unit_states(task)
+    return {
+        name: offer
+        for name, offer in offers.items()
+        if states[offer["evidence_unit_id"]]["state"] == "PREPARED"
+    }
 
 
 def resume_offers(
@@ -456,13 +489,7 @@ def resume_offers(
         or resumable[0].lifecycle is not TaskLifecycle.SUCCEEDED
     ):
         return {}
-    states = app.evidence_task_adapter.unit_states(resumable[0])
-    return {
-        name: offer
-        for name, offer in app.packet_requests(selector, task_id=resumable[0].task_id).items()
-        if offer.get("evidence_unit_id")
-        and states[offer["evidence_unit_id"]]["state"] == "PREPARED"
-    }
+    return _unanswered_packets(app, selector, resumable[0])
 
 
 def preview_binding(

@@ -1263,6 +1263,8 @@ def test_cli_selects_only_the_declared_local_retrieval_environment(tmp_path, mon
     interpreter = tmp_path / "declared-python.exe"
     interpreter.write_bytes(b"selector-test-only")
     monkeypatch.setattr(retrieval_environment, "interpreter_path", lambda: interpreter)
+    # A Mac with no OpenMP of its own would start this very process again.
+    monkeypatch.setattr(web_launcher, "openmp_search_is_late", lambda: False)
 
     monkeypatch.setattr(importlib.util, "find_spec", lambda _name: None)
     spawned = []

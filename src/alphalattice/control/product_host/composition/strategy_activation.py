@@ -2034,6 +2034,13 @@ class StrategyActivation:
             "horizon": None,
         }
 
+    def name_of(self, package_id: str) -> str | None:
+        """The name a bound strategy file gives itself; None for an installed package."""
+        for row in self.manifest().decision_updates or ():
+            if row.strategy_package_id == package_id and row.runs is not None:
+                return str(self._file_state(row)["name"])
+        return None
+
     def running(self, manifest: ResearchWorkspaceManifest | None = None) -> tuple[str, ...]:
         """The strategies that run forward, by id: each file, and each package the activation
         record binds that is installed as bound (`_state`'s `ACTIVE`), read from the bindings

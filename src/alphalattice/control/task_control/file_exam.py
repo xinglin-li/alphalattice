@@ -167,7 +167,11 @@ def check_file[F: AuthoredFile](
             "status": "FAILED",
             kind.noun: name,
             "failed": refusal_words(refused, kind.shown(name), kind),
-            "next_action": "CHANGE_THE_FILE_THEN_CHECK_AGAIN",
+            **(
+                {"next_action": "CHANGE_THE_FILE_THEN_CHECK_AGAIN"}
+                if kind.noun != "strategy"
+                else {}
+            ),
         }
     return {
         "status": "PASSED",

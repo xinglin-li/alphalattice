@@ -744,6 +744,15 @@ def _factor_report(body: dict[str, Any]) -> str:
     )
 
 
+def _holdout_words(body: dict[str, Any]) -> str:
+    """Render both forms of the current reading supplied by the result's owner."""
+    reading = body.get("holdout_reading")
+    if not reading:
+        return ""
+    words = reading["words"]
+    return f'<p lang="en">{_text(words["en"])}</p><p lang="zh-CN">{_text(words["zh-CN"])}</p>'
+
+
 def factor_report_section(body: dict[str, Any]) -> str:
     """Render the selected immutable facts; JSON remains the exact machine view. A factor that
     would pass on today's members reads as the Workbench says it, and why."""
@@ -796,6 +805,7 @@ def factor_report_section(body: dict[str, Any]) -> str:
         "<h1>Factor research evidence</h1>"
         "<p>Development evidence only. No Foundation admission, strategy activation"
         " or timely advice.</p>"
+        + _holdout_words(body)
         + _study_context(body)
         + f"<dl><dt>Status</dt><dd>{_text(body.get('status'), 'status')}</dd>"
         f"<dt>Method</dt><dd>{_text(program.get('kind'))}</dd>"
@@ -845,8 +855,8 @@ def alpha_report_section(body: dict[str, Any]) -> str:
         qualification = body["alpha_qualification"]
         return (
             "<h1>Alpha family qualification</h1>"
-            "<p>Qualified over the whole attempted family, the sealed holdout unread; not a "
-            "current strategy activation.</p>"
+            "<p>Qualification covers the whole attempted family.</p>"
+            + _holdout_words(body)
             + _study_context(body)
             + _facts(
                 {
@@ -931,6 +941,7 @@ def alpha_report_section(body: dict[str, Any]) -> str:
         "<h1>Alpha development evidence</h1>"
         "<p>Development measurement only. A named research Foundation is not strategy activation, "
         "independent scientific validation or timely advice. No winner is selected.</p>"
+        + _holdout_words(body)
         + _study_context(body)
         + _facts(facts)
         + "<p>Counts describe the completing execution; verified children may come "

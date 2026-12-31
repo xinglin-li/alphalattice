@@ -5581,7 +5581,7 @@
     "name": "limitations",
     "kind": "array",
     "required": true,
-    "meaning": "What the Foundation does not claim, as codes: `RESEARCH_ONLY_NOT_CURRENT`, `NO_PROSPECTIVE_VALIDATION`, `RISK_AND_STRATEGY_NOT_ADMITTED`, `SEALED_HOLDOUT_UNREAD`."
+    "meaning": "What the Foundation does not claim, as codes: `RESEARCH_ONLY_NOT_CURRENT`, `NO_PROSPECTIVE_VALIDATION`, `RISK_AND_STRATEGY_NOT_ADMITTED`."
    },
    {
     "name": "attributed_goal_id",
@@ -5627,7 +5627,7 @@
     "name": "limitations",
     "kind": "array",
     "required": true,
-    "meaning": "What the Foundation does not claim, as codes: `RESEARCH_ONLY_NOT_CURRENT`, `NO_PROSPECTIVE_VALIDATION`, `RISK_AND_STRATEGY_NOT_ADMITTED`, `SEALED_HOLDOUT_UNREAD`."
+    "meaning": "What the Foundation does not claim, as codes: `RESEARCH_ONLY_NOT_CURRENT`, `NO_PROSPECTIVE_VALIDATION`, `RISK_AND_STRATEGY_NOT_ADMITTED`."
    },
    {
     "name": "actor",
@@ -5685,7 +5685,7 @@
     "name": "limitations",
     "kind": "array",
     "required": true,
-    "meaning": "What the Foundation does not claim, as codes: `RESEARCH_ONLY_NOT_CURRENT`, `NO_PROSPECTIVE_VALIDATION`, `RISK_AND_STRATEGY_NOT_ADMITTED`, `SEALED_HOLDOUT_UNREAD`."
+    "meaning": "What the Foundation does not claim, as codes: `RESEARCH_ONLY_NOT_CURRENT`, `NO_PROSPECTIVE_VALIDATION`, `RISK_AND_STRATEGY_NOT_ADMITTED`."
    }
   ]
  },
@@ -5731,7 +5731,7 @@
     "name": "limitations",
     "kind": "array",
     "required": true,
-    "meaning": "What the Foundation does not claim, as codes: `RESEARCH_ONLY_NOT_CURRENT`, `NO_PROSPECTIVE_VALIDATION`, `RISK_AND_STRATEGY_NOT_ADMITTED`, `SEALED_HOLDOUT_UNREAD`."
+    "meaning": "What the Foundation does not claim, as codes: `RESEARCH_ONLY_NOT_CURRENT`, `NO_PROSPECTIVE_VALIDATION`, `RISK_AND_STRATEGY_NOT_ADMITTED`."
    },
    {
     "name": "json",

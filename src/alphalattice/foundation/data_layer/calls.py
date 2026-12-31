@@ -13,9 +13,11 @@ says.
 from __future__ import annotations
 
 import json
+import sys
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from datetime import UTC, date, datetime
 from statistics import quantiles
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 
@@ -27,6 +29,8 @@ if TYPE_CHECKING:
 type By = Literal["agent", "person", "other"]
 type Went = Literal["answered", "refused", "unanswered", "unfinished"]
 type Refusal = Literal["rule", "fields", "fault", "unnamed"]
+DATA_QUESTION_PAGE: Final = 128
+"""One indexed page of a workspace's retained SQL requests."""
 ENOUGH: Final = 20
 """The answered calls from which a middle is told."""
 _TERMINAL: Final = "terminal"
@@ -215,6 +219,55 @@ class Counted(NamedTuple):
     """The seconds half of the answered took at most; None where too few were answered."""
     ninetieth: float | None
     last_us: int | None
+
+
+class DataQuestion(NamedTuple):
+    """One answered SQL request, and its kept selector if the log could keep it."""
+
+    record_id: str
+    day: date
+    sql: str | None
+
+
+def data_questions(log: HostLog, workspace: str) -> Iterator[DataQuestion]:
+    """Read a workspace's completed SQL requests, with native or parent CLI selectors.
+
+    The requests are read by the workspace/type index. Each refusal and parent call is
+    looked up within its own trace. A kept request can have no attributable selector.
+    """
+    before = sys.maxsize
+    while batch := log.read(
+        f"""SELECT h.seq, h.event_id, h.occurred_us,
+          coalesce(json_extract(h.attrs, '$.{telemetry.CALL_INPUTS}'), (
+            SELECT json_extract(c.attrs, '$.{telemetry.CALL_INPUTS}') FROM event c
+            WHERE c.trace_id = h.trace_id AND c.span_id = h.parent_span_id
+              AND +c.workspace_id = h.workspace_id
+              AND c.type = '{telemetry.SPAN_CLI_CALL}' AND c.phase = 'completed'
+            ORDER BY c.seq DESC LIMIT 1))
+        FROM event h INDEXED BY event_workspace_type
+        WHERE h.workspace_id = ? AND h.type = '{telemetry.SPAN_HOST_REQUEST}'
+          AND h.phase = 'completed' AND h.seq < ?
+          AND json_extract(h.attrs, '$.{telemetry.OPERATION}')
+                IN ('DATA_ASK', 'DATA_TAKE', 'ANALYZE_LOOK')
+          AND NOT EXISTS (
+            SELECT 1 FROM event r WHERE r.trace_id = h.trace_id AND r.span_id = h.span_id
+              AND +r.workspace_id = h.workspace_id AND r.type = '{telemetry.EVENT_REQUEST_REFUSED}'
+          )
+        ORDER BY h.seq DESC LIMIT ?""",
+        (workspace, before, DATA_QUESTION_PAGE),
+    ):
+        for _, record_id, occurred, inputs in batch:
+            try:
+                document = json.loads(inputs) if isinstance(inputs, str) else None
+            except ValueError:
+                document = None
+            values = document.get("values") if isinstance(document, Mapping) else None
+            sql = (values.get("sql") or values.get("experience_statement")) if values else None
+            day = datetime.fromtimestamp(occurred // 1_000_000, UTC).date()
+            yield DataQuestion(record_id, day, sql if isinstance(sql, str) else None)
+        if len(batch) < DATA_QUESTION_PAGE:
+            return
+        before = batch[-1][0]
 
 
 def read(

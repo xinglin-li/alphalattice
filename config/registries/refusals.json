@@ -239,11 +239,12 @@
 "task_control.strategy_table_too_large": {"owner": "alphalattice.control.task_control", "category": "RESOURCE_EXHAUSTED", "classification_note": "The past days a strategy's fit asks for are more than its process may hold; no process started; learn from fewer sessions."},
 "strategy_learning.rows_differ": {"owner": "alphalattice.control.task_control", "category": "INTERNAL", "classification_note": "A fit's past days gave another number of rows than they were counted to have; the table is not used."},
 "script.command_unknown": {"owner": "alphalattice.interface.local_application", "category": "INVALID_ARGUMENT", "classification_note": "A script named a function no command answers to."},
+"script.argument_unknown": {"owner": "alphalattice.interface.local_application", "category": "INVALID_ARGUMENT", "classification_note": "A script called a function with an argument it does not take, or without its name."},
 "script.command_is_typed": {"owner": "alphalattice.interface.local_application", "category": "FAILED_PRECONDITION", "classification_note": "The command starts, sets up, waits for or writes something, which one answer cannot hold."},
 "script.person_decides": {"owner": "alphalattice.interface.local_application", "category": "PERMISSION_DENIED", "classification_note": "What the person decides is never decided inside a script."},
 "script.no_run": {"owner": "alphalattice.interface.local_application", "category": "FAILED_PRECONDITION", "classification_note": "The functions stand only inside a run, which keeps the file and counts its calls."},
 "script.calls_spent": {"owner": "alphalattice.interface.local_application", "category": "RESOURCE_EXHAUSTED", "classification_note": "Each call is kept as a step, so one process makes at most a thousand."},
-"script.table_cut": {"owner": "alphalattice.interface.local_application", "category": "RESOURCE_EXHAUSTED", "classification_note": "A question answers at most 1,000 rows, and a table cut short would be computed on as if whole."},
+"script.table_cut": {"owner": "alphalattice.interface.local_application", "category": "RESOURCE_EXHAUSTED", "classification_note": "No file holds every row of the answer, and a table cut short would be computed on as if whole."},
 "script.file_unreadable": {"owner": "alphalattice.interface.local_application", "category": "NOT_FOUND", "classification_note": "The path names no file this command can read."},
 "script.failed": {"owner": "alphalattice.interface.local_application", "category": "FAILED_PRECONDITION", "classification_note": "The file ended with an error of its own; what it printed says which."},
 "script.refused": {"owner": "alphalattice.interface.local_application", "category": "INTERNAL", "classification_note": "An owner refused without a code."},
@@ -1402,6 +1403,8 @@
 "category": "INVALID_ARGUMENT",
 "classification_note": "The tool cannot be asked about this kind of thing."
 },
+"analysis.index_level_not_held": {"owner": "analysis", "category": "NOT_FOUND"},
+"analysis.index_fund_not_held": {"owner": "analysis", "category": "NOT_FOUND"},
 "analysis.name_unknown": {
 "owner": "analysis",
 "category": "NOT_FOUND",

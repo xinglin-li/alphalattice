@@ -72,6 +72,8 @@ class Library(DomainModel):
     head: Told
     not_free: Told
     """What no arrangement of the nodes changes."""
+    example: Told
+    """What an example opened by its name says of itself."""
     none_fits: str
     offer: str
     own_code: str

@@ -167,16 +167,27 @@ def test_an_agent_reads_first_where_to_ask(files, least) -> None:
 
 @pytest.mark.proves("pipeline.an_agent_is_offered_the_graphs_in_the_same_words")
 def test_each_place_where_an_agent_begins_offers_the_graphs_in_the_librarys_words() -> None:
-    """The introduction, the guide and the research Skill say the offer and that a file of one's
-    own can call the commands, word for word, before anything a cut of an app could take."""
-    files = ("AGENTS.md", *(f"{at}/skills/alphalattice-research/SKILL.md" for at in HOSTS))
-    said = {one: " ".join((ROOT / one).read_text(encoding="utf-8").split()) for one in files}
-    said["the introduction"] = " ".join(INTRODUCTION.split())
+    """The introduction and the guide say the offer and that a file of one's own can call the
+    commands, word for word, before anything a cut of an app could take. The research Skill, which
+    is opened beside one of them, does not say it again."""
+    guide = " ".join((ROOT / "AGENTS.md").read_text(encoding="utf-8").split())
+    said = {"the guide": guide, "the introduction": " ".join(INTRODUCTION.split())}
     for words in (library().offer, library().own_code):
         assert [one for one, text in said.items() if words not in text] == []
+        for at in HOSTS:
+            skill = (ROOT / f"{at}/skills/alphalattice-research/SKILL.md").read_text("utf-8")
+            assert words not in " ".join(skill.split())
     assert INTRODUCTION.splitlines()[1:3] == [library().offer, library().own_code]
     page = (ROOT / f"docs/agents/{library().none_fits}.md").read_text(encoding="utf-8")
     assert library().not_free.en in " ".join(page.split())
+    free = library().not_free
+    for at, said, opening, agents, readers in (  # the public pages tell the same four
+        ("docs/public-source", free.en, "Four things are not free. ", "the person's", "your"),
+        ("docs/site/prose/zh/guide/handbook", free.zh, "有四点不可变通：", "本人", "你"),  # noqa: RUF001
+    ):
+        limits = re.split(r"(?<=[.。]) ?", said.removeprefix(opening).replace(agents, readers))
+        told = (ROOT / at / "design-principles.md").read_text(encoding="utf-8")
+        assert len(limits) == 5 and all(f"\n- {one}\n" in told for one in limits[:4]), at
 
 
 def _guide_faults(guide: bytes) -> list[str]:

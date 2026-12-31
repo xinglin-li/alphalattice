@@ -16,18 +16,34 @@
     "zh": "{columns}：由文件中的数据计算，结果取决于源数据的准确性。"
   },
   "ranked_across_the_list": {
-    "en": "{signal}: each name is ranked beside the whole list of its day, not inside its industry, so a column that only picks an industry shows here too.",
-    "zh": "{signal}：每个交易日在全部股票之间排序，未在行业内部比较。如果这一列只是选中了某个行业，这里同样会显示出效果。"
+    "en": "{signal}: each name is ranked beside every other that has it that day, not inside its industry, so a column that only picks an industry shows here too.",
+    "zh": "{signal}：每个交易日在当日有该数值的全部股票之间排序，未在行业内部比较。如果这一列只是选中了某个行业，这里同样会显示出效果。"
   },
   "sessions_ahead": {
     "en": "{outcome}: the return over the {spans} sessions after each day's close. Sessions are counted, not calendar months; 21 are about one month.",
     "zh": "{outcome}：每个交易日收盘之后 {spans} 个交易日的收益。按交易日计数，不按自然月；21 个交易日约为一个月。",
     "never_one": "It is said of 21 sessions or more."
   },
-  "not_each_days_list": {
-    "en": "These are the table's {names} names, not each day's list; {last} have a row on its last day, {day}. Today's list holds the companies that stayed, and one gone before a list here first named it is missing. Both flatter the past, most for stocks that fell.",
-    "zh": "参与比较的是表中的 {names} 只股票，并非各历史日期当时的名单；其中 {last} 只在最后一日（{day}）仍有记录。当前名单只含留存至今的公司，在本机名单首次收录之前已倒闭或被并购的公司没有数据。两者都会美化历史结果，对下跌股票的影响最明显。",
+  "later_corrections": {
+    "en": "Prices are read as they stand now: one corrected after its day is here with the correction, which nobody had then.",
+    "zh": "价格按当前记录读取：事后更正过的价格以更正后的数值计入，当时无人能够得知。"
+  },
+  "settled_by_later_splits": {
+    "en": "{columns}: the order of a day changes with the splits companies made after it, which nobody could know then. These figures only look back and are no verdict.",
+    "zh": "{columns}：每个交易日的排序会随公司此后的拆股而改变，当时无人能够得知。以下数字仅供回看，不作结论。"
+  },
+  "later_splits_not_asked": {
+    "en": "{columns}: whether splits made later change the order of a day could not be asked of this question. These figures only look back and are no verdict.",
+    "zh": "{columns}：无法核实此后的拆股是否会改变每个交易日的排序。以下数字仅供回看，不作结论。"
+  },
+  "names_in_the_table": {
+    "en": "The table holds {names} names; {last} have a row on its last day, {day}.",
+    "zh": "表中共有 {names} 只股票，其中 {last} 只在最后一日（{day}）仍有记录。",
     "never_one": "A list holds 30 names or more."
+  },
+  "not_each_days_list": {
+    "en": "These names are not each day's own list. Today's list holds the companies that stayed, and one gone before a list here first named it is missing. Both flatter the past, most for stocks that fell.",
+    "zh": "这些股票并非各历史日期当时的名单。当前名单只含留存至今的公司，在本机名单首次收录之前已倒闭或被并购的公司没有数据。两者都会美化历史结果，对下跌股票的影响最明显。"
   },
   "overlapping_forward_returns": {
     "en": "Forward returns from nearby sessions can share days. The number of rows is not a count of independent returns.",

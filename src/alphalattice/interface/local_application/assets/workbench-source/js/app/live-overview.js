@@ -106,7 +106,7 @@ const LiveOverview = (() => {
     ...(rows.some((x) => x.refused_day) && {under: (x) => LiveWatch.refusedDay(x)}),
     open: (x) => x.date ? {page: 'portfolio', extra: {...NOWHERE, ...LiveToday.whose({book: x.book_task_id, file: x.file}), date: x.date, list: 'changes'}} : {page: 'strategies', extra: {strategy: x.book_task_id}},
     columns: [{key: 'name', word: t('workbench.page.watch_name'), width: 'rest', say: (x) => x.strategy}, {key: 'when', word: t('workbench.page.history_day'), width: 'date', say: (x) => x.date || ''},
-      {key: 'changes', word: t(dockWord('changes')), width: 'count', say: (x) => x.compared ? count(LiveToday.movedOf(x)) : ''}, {key: 'review', word: LiveToday.say('review'), say: dayState, width: 'state'}]})}<p class="page-note">${say('apart')}</p>`);
+      {key: 'changes', word: t(dockWord('changes')), width: 'count', say: (x) => x.compared ? count(LiveToday.movedOf(x)) : ''}, {key: 'review', word: LiveToday.say('review'), say: dayState, width: 'wide'}]})}<p class="page-note">${say('apart')}</p>`);
 
   /* ---- the day, a card each ---- */
   const changes = (v) => v.compared ? Board.card('changes', {name: t(dockWord('changes')), value: count(LiveToday.movedOf(v)), note: LiveToday.kindWords(v), tools: way('changes', 'portfolio', {...LiveToday.dayNamed(), list: 'changes'})}, LiveToday.biggest(v)) : '';

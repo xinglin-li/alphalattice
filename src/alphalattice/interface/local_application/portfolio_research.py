@@ -34,7 +34,10 @@ from pydantic import ConfigDict, create_model, model_validator
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.interface.local_application.cli_contract import join, reconcile_sql, shell
 from alphalattice.interface.local_application.portfolio_export import PortfolioExportManifest
-from alphalattice.interface.local_application.portfolio_research_fields import field_contract
+from alphalattice.interface.local_application.portfolio_research_fields import (
+    field_contract,
+    judge_file_name,
+)
 from alphalattice.interface.local_application.questions import (
     PersonConfirmation as PersonConfirmation,
 )
@@ -833,10 +836,13 @@ class PortfolioResearchOperationRequest(ToolInputs):
         return field_contract(operation, _RECOVERY_CONTEXT_OPERATIONS, PERSON_DECISIONS)
 
 
-def _read_sql_aliases(value: object) -> object:
-    """Normalize SQL before the request's field contract sees it."""
+def _read_aliases(value: object) -> object:
+    """Normalize unambiguous spellings before the request's field contract sees them."""
     if isinstance(value, dict):
-        return reconcile_sql(value.get("operation"), value)
+        operation = value.get("operation")
+        if operation == "STRATEGY_JUDGE":
+            return judge_file_name(value)
+        return reconcile_sql(operation, value)
     return value
 
 
@@ -848,7 +854,7 @@ class _RequestDocument(RequestFieldModel):
     operation: PortfolioResearchOperation
     """The operation asked for; `alphalattice schema show <name>` lists its fields."""
 
-    _sql_aliases = model_validator(mode="before")(_read_sql_aliases)
+    _aliases = model_validator(mode="before")(_read_aliases)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_operation_fields(self) -> Self:

@@ -857,7 +857,6 @@ class WorkspaceActivity:
             stopped = body.get("stopped")
             if not (
                 span.operation == "STRATEGY_DEACTIVATE"
-                and span.caller == "HUMAN"
                 and body.get("status") == "DEACTIVATED"
                 and isinstance(stopped, list)
             ):

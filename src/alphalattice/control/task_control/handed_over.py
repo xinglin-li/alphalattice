@@ -1,8 +1,8 @@
 """What somebody hands over as a strategy, and what each kind of it needs before it can be tested.
 
 A strategy seen elsewhere comes as words, as code, as positions by day or as a curve. `strategy
-check` names the kind and what to bring for it, with the commands that go on from there. A file is
-told by its name's end and, where it is a table, by its first line; nothing in it is ever run.
+check` names the kind and what it needs. A file is told by its name's end and, where it is a table,
+by its first line. Nothing in it is ever run.
 
 A curve needs nothing more: what an account was worth by day, or what each day returned, as the
 person's own code wrote it. It is answered at once, by the question put to it here. So is a file
@@ -13,7 +13,6 @@ shares for each name.
 from __future__ import annotations
 
 import csv
-import json
 import re
 from collections.abc import Mapping, Sequence
 from itertools import islice, pairwise
@@ -56,9 +55,6 @@ _SAME_WHOLE: Final = 0.02
 _ONE_BEGINNING: Final = 0.1
 """How far from the middle one an account may stand on the first day and have begun with it."""
 _EMPTY: Final = frozenset({"", "nan", "none", "null"})
-_FILE: Final = "seen"
-_TABLE: Final = "Seen"
-"""The names the commands give the strategy's file and the table under it, to change at will."""
 _CLAIM: Final[dict[str, Any]] = {
     "source": "...",
     "public": "YYYY-MM-DD",
@@ -74,14 +70,14 @@ _CLAIM: Final[dict[str, Any]] = {
 def what_to_bring(name: str | None, workspace: Path) -> dict[str, Any] | None:
     """The kind of what was handed over and what it needs; every kind's where nothing was named.
     None where `name` is a strategy's file of the workspace's own, which is checked itself. What to
-    `bring` and the `claim` stand by the key of their sentence, a command by its words. A curve is
+    `bring` and the `claim` stand by the key of their sentence. A curve is
     the `question` the Host answers it by.
 
     Raises:
         ValueError: `table.file_missing` for a table that is not there.
     """
     if name is None:
-        return _answer(KINDS, {})
+        return _answer(KINDS)
     path = Path(name).expanduser()
     if path.suffix.lower() in READS and not path.is_file():
         raise ValueError("table.file_missing")
@@ -89,15 +85,14 @@ def what_to_bring(name: str | None, workspace: Path) -> dict[str, Any] | None:
     if not path.is_absolute() or not path.is_file() or path.resolve().is_relative_to(own):
         return None
     if path.suffix.lower() not in READS:
-        return _answer((CODE,), {})
+        return _answer((CODE,))
     if path.suffix.lower() != ".csv":  # its columns are read with the rows, by the table's reader
-        return _answer((POSITIONS, CURVE), {"file": str(path)})
+        return _answer((POSITIONS, CURVE))
     kind, column, wide = _table(path)
     if kind == CURVE:
         steps = [{"do": "curve", "of": column}]
         return {"question": {"operation": "ANALYZE_TABLE", "rows_from": str(path), "steps": steps}}
-    laid = {} if wide else {"file": str(path)}  # one to be laid out anew is not the file to read
-    return _answer((kind,), laid | {"column": column, "wide": wide})
+    return _answer((kind,), wide=wide)
 
 
 def _table(path: Path) -> tuple[str, str | list[str], bool]:
@@ -194,39 +189,17 @@ def _middle(told: Sequence[float]) -> float:
     return median(abs(one) for one in told if one)
 
 
-def _answer(kinds: Sequence[str], of: Mapping[str, Any]) -> dict[str, Any]:
+def _answer(kinds: Sequence[str], *, wide: bool = False) -> dict[str, Any]:
     kind = kinds[0] if len(kinds) == 1 else None
     needs = [
         {
             "kind": one,
-            "bring": "positions_wide" if of.get("wide") else one.lower(),
-            "commands": _commands(one, of),
+            "bring": "positions_wide" if wide else one.lower(),
         }
         for one in kinds
     ]
     claimed = {} if kind == CURVE else {"claim": "claim", "claim_form": dict(_CLAIM)}
     return {"status": "WHAT_TO_BRING", "kind": kind, **claimed, "needs": needs}
-
-
-def _commands(kind: str, of: Mapping[str, Any]) -> dict[str, list[str]]:
-    """The commands from what was handed over to the examination, in their order, as the words of
-    each after the program's own."""
-    table = of.get("file", "<file.csv>")
-    column = of.get("column", _SHARES[0] if kind == POSITIONS else "<column>")
-    step = {POSITIONS: "positions", CURVE: "curve"}.get(kind)
-    laid = ["analyze", "table", table, "--steps", json.dumps([{"do": step, "of": column}])]
-    if kind == CURVE and "file" not in of:
-        return {"measure": ["strategy", "check", table]}
-    if kind == CURVE:  # one of several kinds: which it is, the person says
-        return {"measure": laid}
-    begins = {"lay_out": [*laid, "--save-as", _TABLE]} if kind == POSITIONS else {}
-    rules = ["--from-table", _TABLE, "--weight", "weight"] if kind == POSITIONS else []
-    said = ["--idea", "<...>", "--label", "<...>", "--chance", "<0 to 1>"]
-    return begins | {
-        "write": ["strategy", "new", _FILE, *rules],
-        "check": ["strategy", "check", _FILE],
-        "judge": ["strategy", "judge", _FILE, *said, "--claim", "@<claim.json>"],
-    }
 
 
 __all__ = ["KINDS", "what_to_bring"]

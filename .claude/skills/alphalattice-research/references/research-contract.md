@@ -1,5 +1,5 @@
 # The research contract
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
+Last checked: 2026-12-30 against 0.3.4
 
 Owner results set the claims:
 

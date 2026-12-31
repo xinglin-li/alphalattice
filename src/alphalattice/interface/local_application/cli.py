@@ -1249,7 +1249,9 @@ def command_parser(
         child = by_noun[noun].add_parser(
             verb,
             help=f"{purpose}{' (the person decides it)' if person else ''}  {line}".strip(),
-            description=f"{purpose}{_person_words(operations, table) if person else ''}",
+            description=f"{purpose.rstrip('.')}{_person_words(operations, table)}"
+            if person
+            else purpose,
             add_help=operations not in SCHEMA_OPERATIONS,  # its help reads its schema too
         )
         child.set_defaults(operations=operations)

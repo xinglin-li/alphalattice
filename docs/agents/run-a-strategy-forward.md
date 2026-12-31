@@ -7,14 +7,15 @@ A new session runs forward in the workspace first use recorded, never a new one 
 forward, every later question is researched in that workspace, and a date's sentence follows Daily
 there.
 
-A prepared workspace or an installed strategy goes to `strategy-book controls --package <package>`;
-open a Factor study, an Alpha handoff or a Lab book only when the person asks for exploration.
+What an installed strategy holds and offers is read with `strategy-book controls --package
+<package>`. A Factor study, an Alpha handoff or a Lab book is a research of its own, which no date's
+positions need.
 
 ## Before you activate a strategy
 
-On every fresh session read `strategy-book controls --package <package>` (`runs_forward`) for
-`activation`, its book and horizon before a forward plan, and show the person the offer's
-`review_holdings`: the book's last sealed holdings, not next positions.
+`strategy-book controls --package <package>` (`runs_forward`) gives `activation`, its book and its
+horizon. Show the person the offer's `review_holdings`: the book's last sealed holdings, not next
+positions.
 
 Before activating, read `strategy_dates.information_cutoff` and the conditional
 `strategy_dates.first_actionable_session`.

@@ -130,8 +130,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "AGENT_BUNDLE_PREPARE": Command(
         "bundle",
         "prepare",
-        "Writes or continues a specialist's complete bundle in its own directory; "
-        "names its answer file.",
+        "Prepares a specialist's bundle and names its answer file, using the Task and role to "
+        "choose a directory when none is given.",
     ),
     "CANCEL": Command(
         "task",

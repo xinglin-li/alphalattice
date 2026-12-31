@@ -6980,9 +6980,15 @@ def run(
                         body = {**body, "storage": storage_answer["storage"]}
             if (
                 document.get("operation") == "AGENT_BUNDLE_PREPARE"
-                and directory is not None
                 and body.get("status") == "AGENT_BUNDLE_READY"
             ):
+                if directory is None:
+                    held = body.get("bundle_directory")
+                    if not isinstance(held, str) or not Path(held).is_absolute():
+                        raise LocalResearchClientError("local_client.bundle_response_invalid")
+                    directory = Path(held).resolve()
+                    if not directory.is_relative_to(client.workspace.resolve()):
+                        raise LocalResearchClientError("local_client.bundle_response_invalid")
                 body = _write_bundle(directory, body, client.workspace, prefix=_entry_of(client))
         body = _capped(body)
         as_page = output if getattr(args, "format", "json") == "html" else None

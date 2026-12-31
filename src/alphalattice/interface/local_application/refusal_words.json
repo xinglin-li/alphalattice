@@ -251,11 +251,12 @@
  "portfolio_update.file_run_ended_earlier": {"detail": "The file's run ended before the last completed session, so the sessions between were never asked. Nothing was started.", "next_action": "RUN_THE_FILE_ON_TO_THE_LAST_SESSION"},
  "portfolio_update.file_learned_unnamed": {"detail": "The file learns, and what its judged run had learned was not given with it. Nothing was started.", "next_action": "RUN_THE_FILE_ON_TO_THE_LAST_SESSION"},
  "script.command_unknown": {"detail": "No command has this name.", "next_action": "LIST_THE_FUNCTIONS_WITH_DIR"},
+ "script.argument_unknown": {"detail": "The function takes no such argument.", "next_action": "READ_THE_FUNCTIONS_ARGUMENTS_WITH_HELP"},
  "script.command_is_typed": {"detail": "This command starts, waits for or writes something, so it is no function of a script.", "next_action": "TYPE_THE_COMMAND_IN_YOUR_SHELL"},
  "script.person_decides": {"detail": "The person decides this, so no script does it.", "next_action": "ASK_THE_PERSON_IN_THE_TALK"},
  "script.no_run": {"detail": "These functions work only in a file run by `alphalattice script run <file>`.", "next_action": "RUN_THE_FILE_WITH_SCRIPT_RUN"},
  "script.calls_spent": {"detail": "This script has made its 1,000 calls.", "next_action": "TAKE_THE_TABLE_ONCE_AND_WORK_ON_IT_HERE"},
- "script.table_cut": {"detail": "The answer has more than the 1,000 rows `data_ask` gives.", "next_action": "TAKE_IT_WITH_DATA_TAKE"},
+ "script.table_cut": {"detail": "The script was given none of these rows. Ask for fewer days, names or columns, or let the SELECT sum or count them.", "next_action": "ASK_FOR_FEWER_ROWS"},
  "script.file_unreadable": {"detail": "The script's file cannot be read.", "next_action": "NAME_A_PYTHON_FILE"},
  "script.failed": {"detail": "The script ended with an error; what it printed above says where.", "next_action": "MEND_THE_FILE_AND_RUN_IT_AGAIN"},
  "script.refused": {"detail": "The command refused.", "next_action": "READ_THE_ANSWER"},
@@ -473,7 +474,8 @@
   "next_action": "PREPARE_AND_ANALYSE_THE_EVIDENCE"
  },
  "REFUSED_NO_ADMITTED_EVIDENCE_AUTHORITY": {
-  "detail": "No issuer registry and listing authority are admitted for this workspace, so a book's holdings cannot be named as issuers and no evidence is prepared; send the offered `install` as it stands, once: the Host names its issuers by rule, the book's largest holdings by weight in this workspace's universe, at most eight issuers at three filings each (24 documents), within the default budget (3 per issuer, 600 documents and 3 GB overall), and the review then acquires the rest.",
+  "message_id": "evidence_review.no_admitted_evidence_authority.detail",
+  "detail": "No issuer registry and listing authority are admitted for this workspace, so a book's holdings cannot be named as issuers and no evidence is prepared; send the offered `install` once: it names the book's largest holdings by weight in this workspace's universe, at most eight issuers at three filings each (24 documents), within the default budget (3 per issuer, 600 documents and 3 GB overall), and the review acquires the rest. Others can be named instead; outside a first use, ask the person first.",
   "next_action": "ADMIT_ISSUER_REGISTRY_AND_LISTING_AUTHORITY"
  },
  "REFUSED_NO_ADMITTED_EVIDENCE_RUNTIME": {
@@ -841,7 +843,8 @@
  },
  "evidence_review.materialization_has_no_admitted_documents": {
   "stop_detail": "None of the package's issuers holds a document at its cutoff; a package needs at least one. An empty filing index in the window means none to hold. A stopped install offers the next eight holdings by weight as `install`. Otherwise follow `next_commands`: if an official fetch failed, retry and check the same acquisition at that cutoff; otherwise run the setup's check. Details:{subject}",
-  "detail": "None of the package's issuers holds a document at its cutoff, so there is nothing to install: {subject}. An issuer whose filing index at the cutoff shows nothing filed in the window has none to hold, and a package needs at least one document. A stopped install offers the next eight holdings by weight ready as `install`; `next_commands` holds the way on otherwise: after an official acquisition in which one failed, the same acquisition at that cutoff, which may obtain it, and its check; otherwise the setup's own check.",
+  "message_id": "evidence_review.materialization_has_no_admitted_documents.detail",
+  "detail": "None of the package's issuers holds a document at its cutoff, so there is nothing to install: {subject}. An issuer whose filing index at the cutoff shows nothing filed in the window has none to hold, and a package needs at least one document. A stopped install offers the next eight holdings by weight ready as `install`, and others can be named in their place; `next_commands` holds the way on otherwise: after an official acquisition in which one failed, the same acquisition at that cutoff, which may obtain it, and its check; otherwise the setup's own check.",
   "next_action": "ACQUIRE_AGAIN_AT_THE_CUTOFF_OR_NAME_ISSUERS_THAT_FILED"
  },
  "evidence_review.materialization_issuer_coverage_incomplete": {
@@ -1330,7 +1333,8 @@
   "next_action": "NAME_THE_UPDATES_OWN_TASK"
  },
  "product_host.evidence_task_adapter_absent": {
-  "detail": "This Host has no admitted evidence source package and retrieval runtime, so no evidence is prepared or read here; under the source consent already given, send the offered `install` as it stands, or read the offered `preview`, whose answer offers it, its issuers named by the Host's rule.",
+  "message_id": "product_host.evidence_task_adapter_absent.detail",
+  "detail": "This Host has no admitted evidence source package and retrieval runtime, so no evidence is prepared or read here; under the source consent already given, send the offered `install`, or read the offered `preview`, whose answer offers it. The Host's rule names its issuers, a book's eight largest holdings by weight, and not the question: others can be named in their place, which outside a first use the person is asked about.",
   "next_action": "ADMIT_SOURCE_PACKAGE_AND_PINNED_RETRIEVAL_RUNTIME"
  },
  "research_authoring.document_unparsable": {

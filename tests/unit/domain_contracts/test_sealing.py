@@ -261,4 +261,9 @@ def test_large_byte_wires_never_evict_a_canonical_value_from_its_stage(monkeypat
         for number in range(9):  # nine 2 MiB wires pass the stage's 16 MiB bound
             bounded_memo.stage_blake3_digest(number.to_bytes(4, "little") + wire)
         assert stage_canonical_digest(axis) == first
-    assert len(calls) == 1
+        ordered = tuple(axis)
+        assert bounded_memo.stage_axis_digest("training-listings", ordered) == first
+        assert len(calls) == 1
+        changed = bounded_memo.stage_axis_digest("training-listings", ordered[:-1])
+        assert changed != first and stage_canonical_digest(axis[:-1]) == changed
+    assert len(calls) == 2

@@ -48,6 +48,7 @@ It learns only from what was known at the time and is tested on the days after. 
 - Any list can test a factor by ranking every stock beside the whole list. A factor that only picks one industry shows up there too. Tests inside sectors, and the models that come with AlphaLattice, need a workspace with the S&P 500.
 - A model file of your own is tested on the list it names.
 - Trading costs are not counted. A factor that passes need not make money when traded.
+- A factor that rests on the level of a price, such as its monthly average, gets figures and no verdict: a later stock split changes that level, and nobody knew of it then. A ratio or a change is judged as usual.
 - On today's list, a t value above the threshold still reads **Undetermined**.
 
 ## How it is worked out {#methods}

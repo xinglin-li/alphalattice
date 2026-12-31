@@ -72,6 +72,8 @@ class Mean:
     asks: Callable[[int], float] | None = None
     """The bar a number of looks sets it; None where the days are too few to say."""
     bar: float | None = None
+    names: dict[str, int] | None = None
+    """The fewest and the most names it compared on one of its days; None of one share's."""
 
     @property
     def stands(self) -> bool | None:
@@ -85,7 +87,13 @@ class Mean:
         return self if self.asks is None else replace(self, bar=self.asks(looks))
 
 
-def judged(figure: NDArray[np.float64], spans: int, *, days: int | None = None) -> Mean:
+def judged(
+    figure: NDArray[np.float64],
+    spans: int,
+    *,
+    days: int | None = None,
+    names: NDArray[np.int64] | None = None,
+) -> Mean:
     """The mean of a daily figure on returns `spans` sessions ahead. Its error keeps sessions
     together and not the days that have a figure: 89 reports in two years, set side by side, would
     be one run of days, and an error a quarter of its size.
@@ -94,7 +102,9 @@ def judged(figure: NDArray[np.float64], spans: int, *, days: int | None = None) 
         figure: The figure of each session in their order, NaN where a session has none.
         spans: The sessions its outcome runs over.
         days: How many days it stands on, where that is not each that has a figure.
+        names: How many names each session's figure compared.
     """
+    beside = None if names is None else fewest_and_most(names[np.isfinite(figure)])
     together = kept_together(spans) if spans else 21
     at = np.flatnonzero(np.isfinite(figure))
     own = figure[at[0] : at[-1] + 1]
@@ -104,8 +114,13 @@ def judged(figure: NDArray[np.float64], spans: int, *, days: int | None = None) 
     error = error_of(parts, together=together)
     told = min(sessions, days * together)  # a few days in many years say no more than a few
     if error is None or told < max(JUDGED_FROM, spoken_from(together)):
-        return Mean(value, error, days)
-    return Mean(value, error, days, lambda n: bar(2 * n, told, together=together))
+        return Mean(value, error, days, names=beside)
+    return Mean(value, error, days, lambda n: bar(2 * n, told, together=together), names=beside)
+
+
+def fewest_and_most(names: NDArray[np.int64]) -> dict[str, int] | None:
+    """The fewest and the most names of a day, over the days given."""
+    return {"fewest": int(names.min()), "most": int(names.max())} if len(names) else None
 
 
 def _calendar_error(days: Panel, together: int) -> float | None:
@@ -387,6 +402,7 @@ def regress(found: Table, signal: str, controls: Sequence[str], outcome: str) ->
     for term in terms:
         complete &= np.isfinite(term.values) if term.labels is None else term.values >= 0
     unadjusted = np.full(len(returns), np.nan)
+    compared = np.zeros(len(returns), dtype=np.int64)
     explained = np.full((len(returns), len(terms)), np.nan)
     skipped = {"too_few_names": 0, "flat_outcome": 0, "rank_deficient": 0}
     for day, rows in enumerate(complete):
@@ -419,6 +435,7 @@ def regress(found: Table, signal: str, controls: Sequence[str], outcome: str) ->
         if rank < design.shape[1]:
             skipped["rank_deficient"] += 1
             continue
+        compared[day] = count
         daily_signal = design[:, 1]
         unadjusted[day] = (daily_signal @ target) / (daily_signal @ daily_signal)
         start = 1
@@ -436,7 +453,8 @@ def regress(found: Table, signal: str, controls: Sequence[str], outcome: str) ->
     daily_slope = terms[0].slopes
     assert daily_slope is not None
     baseline = _slope_summary(unadjusted, spans)
-    slope = judged(daily_slope, spans) if np.isfinite(daily_slope).any() else None
+    has = np.isfinite(daily_slope).any()
+    slope = judged(daily_slope, spans, names=compared) if has else None
     share_left = slope.value / baseline["value"] if slope and baseline["value"] else None
     return _told(
         {
@@ -562,10 +580,13 @@ def _sorted(found: Table, signals: Sequence[Panel], came: Panel, spans: int, gro
     if daily is None:
         told["spread"] = apart(high, low, spans)
     else:
-        told["spread"] = judged(daily, spans) if np.isfinite(daily).sum() >= 2 else None
+        ends = ((place == 0) | (place == number - 1)).sum(axis=1)
+        enough = np.isfinite(daily).sum() >= 2
+        told["spread"] = judged(daily, spans, names=ends) if enough else None
     if found.shape is Shape.LIST:
         told |= _across(signals[0], came, held, spans, groups)
-        told["names_a_day"] = _names_a_day(signals[0], came)
+        ranked = (held >= 0).sum(axis=1)
+        told["ranked_a_day"] = fewest_and_most(ranked[ranked > 0])
         if "sector" in found.columns:
             told["highest_group_industry"] = _industry(found, held == groups - 1)
     return Sorted(_told(told), daily, spans)
@@ -574,13 +595,6 @@ def _sorted(found: Table, signals: Sequence[Panel], came: Panel, spans: int, gro
 def _group(days: Panel, rows: int) -> dict[str, float | int | None]:
     seen = days[np.isfinite(days)]
     return {"mean": float(seen.mean()) if len(seen) else None, "days": len(seen), "rows": rows}
-
-
-def _names_a_day(signal: Panel, came: Panel) -> dict[str, int] | None:
-    """The fewest and the most names set beside each other on one day."""
-    beside = (np.isfinite(signal) & np.isfinite(came)).sum(axis=1)
-    beside = beside[beside > 1]
-    return {"fewest": int(beside.min()), "most": int(beside.max())} if len(beside) else None
 
 
 def _industry(found: Table, top: NDArray[np.bool_]) -> dict[str, Any] | None:
@@ -634,7 +648,8 @@ def _across(
     seen = np.array([np.nan if one is None else one for one in ranks], dtype=np.float64)
     told: dict[str, Any] = {"rank_correlation": None, "turnover": None, "turnover_cost": None}
     if np.isfinite(seen).any():
-        told["rank_correlation"] = judged(seen, spans)
+        beside = (np.isfinite(signal) & np.isfinite(came)).sum(axis=1)
+        told["rank_correlation"] = judged(seen, spans, names=beside)
     changed = []
     for day in range(0, len(held) - spans, spans):
         for end in (0, groups - 1):
@@ -662,7 +677,7 @@ def beyond(
         factors: The factors' ranks on the days read, the oldest first.
         spans: The sessions the outcome runs over.
     """
-    rests, dates, said, held = [], [], [], 0
+    rests, dates, said, compared, held = [], [], [], [], 0
     for one in factors:
         at = int(np.searchsorted(found.sessions, np.datetime64(one.day)))
         place = {name: row for row, name in enumerate(one.names)}
@@ -682,6 +697,7 @@ def beyond(
         if own.any() and after.any():
             rests.append(float(rest @ after) / float(np.sqrt((own @ own) * (after @ after))))
             dates.append(at)
+            compared.append(int(seen.sum()))
             said.append(1.0 - float(rest @ rest) / float(own @ own))
     told: dict[str, Any] = {"factors": held, "months": len(rests)}
     if rests:
@@ -698,6 +714,7 @@ def beyond(
             error,
             len(rests),
             (lambda n: bar(2 * n, len(rests), together=together)) if judged_on else None,
+            names=fewest_and_most(np.asarray(compared)),
         )
     return _told(told)
 
@@ -741,7 +758,8 @@ def test(found: Table, when: str, outcome: str) -> Told:
     if found.shape is Shape.ONE:
         gap, beside_what = apart(mine, theirs, spans), "ITS_OTHER_DAYS"
     else:
-        gap, beside_what = judged(mine - theirs, spans), "THE_OTHERS_THAT_DAY"
+        compared = (inside | beside).sum(axis=1)
+        gap, beside_what = judged(mine - theirs, spans, names=compared), "THE_OTHERS_THAT_DAY"
     counted = {"rows": int(inside.sum()), "without_an_outcome": without}
     told = _told(counted | {"beside": beside_what, "gap": gap, "came": float(np.nanmean(mine))})
 

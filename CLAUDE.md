@@ -12,8 +12,8 @@ The person's own layer, when present; no release writes it:
 Use the shared guide's workspace, data root and command prefix with the installed
 research skill. Relay only the person's words that answer that question. If the
 person has not answered that question, leave it open and ask it again.
-Bind your session when the workspace is served (`the-first-use`) and record the
-maintainer's verified lesson after the Goal seals (`earlier-research`).
+How a session is bound is on the page `the-first-use`; how a verified lesson is kept once
+a Goal has sealed, on `earlier-research`.
 Start the shipped Claude roles with their matching specialist cards.
 For plugin-installed specialists, use Claude Code's `alphalattice:` role prefix.
 Leave a bundle specialist's keyed submission to that specialist.

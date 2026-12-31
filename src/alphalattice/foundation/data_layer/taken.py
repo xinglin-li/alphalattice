@@ -17,11 +17,12 @@ from functools import partial
 from pathlib import Path
 from threading import Lock
 from typing import TYPE_CHECKING, Final
+from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer.asking import WAIT_SECONDS
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.files import DURABLE_REPLACE_DELAYS, replace_with_retry, retry_held
+from alphalattice.kernel.files import DURABLE_REPLACE_DELAYS, publish_new, retry_held
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -41,9 +42,15 @@ class Table:
     staged: Path
     file: Path
 
-    def name_it(self) -> None:
-        """Give the whole file its name."""
-        replace_with_retry(self.staged, self.file)
+    def name_it(self) -> Path:
+        """Publish the whole file under the first available name, without replacing a file."""
+        target = self.file
+        try:
+            publish_new(self.staged, target)
+        except FileExistsError:
+            target = self.file.with_name(f"{self.file.stem}-{uuid4().hex}{self.file.suffix}")
+            publish_new(self.staged, target)
+        return target
 
 
 @contextmanager

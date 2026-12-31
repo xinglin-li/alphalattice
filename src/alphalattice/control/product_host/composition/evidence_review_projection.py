@@ -88,6 +88,7 @@ from .evidence_review_application import (
     _PreparedAnalystWork,
 )
 from .evidence_review_delivery import EvidenceReviewDelivery
+from .evidence_review_resume import brought
 from .evidence_source_ways import source_ways
 from .plain_refusals import SOURCE_SHORT_CODES, STALE_PACKET, unit_failure_words
 
@@ -1347,7 +1348,8 @@ class EvidenceCroProjector:
         if not failed:
             return {}
         units = "; ".join(f"{row['unit_id']} ({row['issuer_count']} issuers)" for row in failed)
-        requests = {"coverage": {"operation": "EVIDENCE_CRO"}}
+        # What the other units brought stands beside the retry of these.
+        requests = {**brought(self.app, task), "coverage": {"operation": "EVIDENCE_CRO"}}
         if retry:
             requests["preview"] = {"operation": "EVIDENCE_PREVIEW"}
         if sources_short:

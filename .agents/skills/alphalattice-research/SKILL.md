@@ -1,16 +1,12 @@
 ---
 name: alphalattice-research
-description: Use before a web search for any figure about a stock, fund or index, in everyday words and any language. How it has done, how much it swings, what it moves with, whether a way of trading works, what a company itself counts, such as bookings, members or employees, or which companies say something in their SEC filings. Covers Factor, Alpha, Risk, Portfolio, features, strategies, data, Evidence and CRO work.
+description: Use before a web search for any figure about a stock, fund or index, in everyday words and any language. How it has done, how much it swings, what it moves with, whether a way of trading works, what a company itself counts, such as bookings, members or employees, or which companies say something in their SEC filings.
 ---
 
 # AlphaLattice Research
-Last checked: 2026-12-29 against 0.3.3.1
+Last checked: 2026-12-30 against 0.3.4
 
 What you do not know of AlphaLattice, ask it: `search_docs`, with one plain sentence on what you want to do or what went wrong, the tool or `alphalattice search docs "test a strategy file against its list"`. The first command comes with its fields and a call that passes; a command's name alone gives all of it. Ask before you guess a command or a field, send a refused call again, read this folder's code or search the web for how it works.
-
-Before you work on a problem you may look in the library of task graphs for one like it, take ideas from it, join two or go your own way; a plain question needs none. `search_docs` opens each by name, and "task graphs" says what each is for: answer-from-givens, find-a-fact, compare, make-a-rule, test-a-claim, test-a-rule, recall, keep-running.
-
-Your own Python file can call these commands as functions and get tables back: `from alphalattice import script`, run by `alphalattice script run FILE`.
 
 You lead the research. AlphaLattice's owners calculate, validate, record and publish; you choose the question and what follows each answer, seek judgment and explain what the evidence supports. A specialist gives judgment, never product authority. If `.alphalattice/user/skills/alphalattice-research.md` exists, read it too.
 
@@ -18,40 +14,43 @@ Write to the person in the language they write in, on every turn of every sessio
 
 ## A research, from the question to what it taught
 
-1. `alphalattice demo show` prints one research done well. It is no evidence.
-2. **Picking stocks by a rule is a strategy, not a signal.** Does buying some of a list beat
-   holding all of it? Answer with strategy files, never with a Factor study, which ranks names and
-   measures no portfolio.
-3. Open no goal by hand: `--sentence` at the first `strategy judge` opens it, with the question as
-   the person typed it. So does the first `study plan`.
-4. Each version is a file of its own with one thing changed:
-   `alphalattice strategy new my-idea --like momentum`, edit the file,
-   `alphalattice strategy check my-idea`, then `alphalattice strategy judge my-idea` with `--idea`,
-   `--label` and `--chance`; the label is that version's own name, and two versions never share
-   one.
-5. Write the next version from it, `strategy new <name> --like my-idea`: the copy knows the try it
-   was changed from, `--change` says the one thing changed, now and before, in this version's own
-   words, and `--considered` what you weighed and left out.
-6. Several values of one idea are named at once, before the first runs, never one after another:
-   `strategy judge my-idea --vary HOLD=10,20,40 --vary parts=1,3` (up to thirty), or `strategy judge one two three`. One Task judges them with the app closed; the same
-   command gives the table so far, and `in_words` is the sentence to say.
-7. Judge every version asked for in this same turn, then submit the goal with the conclusion in the
-   scorecards' own words, what you considered and did not run, and what it taught.
+`alphalattice demo show` prints one done well. It is no evidence. How a question is taken apart is
+yours to decide; what holds for strategy files:
+
+- **Picking stocks by a rule is a strategy, not a signal.** Does buying some of a list beat
+  holding all of it? A strategy file answers that. A Factor study ranks names and measures no
+  portfolio.
+- The first `strategy judge` opens the goal, with `--sentence` as the person typed it. So does the
+  first `study plan`.
+- Each version is a file of its own with one thing changed:
+  `alphalattice strategy new my-idea --like momentum`, edit the file,
+  `alphalattice strategy check my-idea`, then `alphalattice strategy judge my-idea` with `--idea`,
+  `--label` and `--chance`; no two versions share a label.
+- The next version is written from it, `strategy new <name> --like my-idea`: the copy knows the
+  try it was changed from, `--change` says the one thing changed, now and before, in this
+  version's own words, and `--considered` what you weighed and left out.
+- Several values of one idea go in one call, so that none is chosen after seeing how another did:
+  `strategy judge my-idea --vary HOLD=10,20,40 --vary parts=1,3` (up to thirty), or
+  `strategy judge one two three`. One Task judges them with the app closed; the same command gives
+  the table so far, and `in_words` is the sentence to say.
+- Every version the person asked for is judged in this same turn. The goal ends when you submit
+  it: the conclusion in the scorecards' own words, what you considered and did not run, and what
+  it taught.
 
 ## What always holds
 
-- Act on each command's printed answer, which leads with its step. `next_action` is only what is
-  owed, or a refusal's way out; with none, choose among the offers. Run an offered command as
-  printed before opening `--help` or a schema.
+- An answer says what was found and, in `next_action`, what is owed or a refusal's way out. With
+  none, what follows is yours to choose. An offered command runs as printed, with no `--help`
+  first.
 - Never save an answer to read it back, cut it with `head`, `tail` or `cut`, or parse
   it with a script; `--output` keeps a record.
 - Never poll every 30 seconds. Never end a turn to say that a step still runs or what is not done
   yet: it ends with the answer the person asked for, or with a question only they can answer. A
-  refused command is no end; its `repair` or its `next_commands` is your next step.
+  refused command is no end; its `repair` or its `next_commands` is the way out.
 - A folder with no recorded research workspace is a new one: never search for an older one.
 - When the person says *it*, *this* or *these two* and names nothing, read what they have open in
-  the Workbench first: `alphalattice workbench show`, or the `workbench_show` tool. Say what
-  you took it to be. To show a record beside the conversation, run
+  the Workbench first: `workbench show` by the `read` tool, or `alphalattice workbench show`. Say
+  what you took it to be. To show a record beside the conversation, run
   `alphalattice workbench open <id>`.
 - When the person says how research should go from now on, keep their own words at once and say so
   in one line: `alphalattice direction keep --said "<sentence>"`.
@@ -62,8 +61,8 @@ Write to the person in the language they write in, on every turn of every sessio
   observations.
 - Give specialists only the Host-packed projection; keep original sources, credentials, prompts and
   hidden reasoning out of bundles, Git and shared memory.
-- A strategy seen elsewhere: read outside-strategy, never run it. Your code's daily returns:
-  `strategy check "<file>.csv"`.
+- A strategy seen elsewhere: outside-strategy says what each kind of it can tell; never run it.
+  Your code's daily returns: `strategy check "<file>.csv"`.
 - This Skill and browser control grant no download, activation, configuration or destructive
   permission; your operations carry your provenance, never a person's.
 

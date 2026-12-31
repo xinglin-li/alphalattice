@@ -22,17 +22,11 @@ with `continue_here.open_session`. Resume its ID with the handoff; still absent,
 
 ## Long work and waits on Claude Code
 
-On Claude Code, run first use, continuations and waits in the foreground (`--max-wait 540`, Bash
-`timeout` 600000). Run each step of a review in the foreground with `--max-wait 540`, acting on its
-answer.
+On Claude Code, run every command in the foreground: a first use, its continuations, each step of a
+review and any wait. Give one that may run long `--max-wait 540` and the Bash call a `timeout` of
+600000. At its cap it offers the same wait again, to be run as printed.
 
-On Claude Code, run every command in the foreground: give one that may run long `--max-wait 540`
-and the Bash call a `timeout` of 600000, and when it answers at its cap, run the command it offers,
-the same wait.
-
-On Claude Code, run the exact first-use invocation in the foreground with `--max-wait 540` and the
-Bash call's `timeout` at 600000, and the same for its offered continuation and any offered
-`activity wait`. A new first use's first answer comes within about a minute, at
+A new first use's first answer comes within about a minute, at
 `ASK_THE_PERSON_THEN_RUN_THE_CONTINUATION`: ask `first_use.ask_now`'s one question with
 `AskUserQuestion`; when the reply comes, relay it, then run the `next_command`.
 

@@ -104,9 +104,9 @@ def _check_regression_panels(monkeypatch, *, trials, fit, hac=None):
         )
         return stack(parts, *args, **kwargs)
 
-    def recorded(values, spans):
+    def recorded(values, spans, **how):
         daily.append(values.copy())
-        return judged(values, spans)
+        return judged(values, spans, **how)
 
     def scale(values):
         return (values - values.mean(axis=0)) / values.std(axis=0)
@@ -402,6 +402,37 @@ def test_a_share_is_grouped_among_its_days_until_then():
     changed = rising.copy()
     changed[400:] = -1.0
     assert np.array_equal(blocks.among_its_past(changed[:, None], 5)[:400, 0], placed[:400])
+
+
+@pytest.mark.proves("tools.a_figure_says_how_many_names_it_compared")
+def test_each_figure_says_the_names_it_compared_and_no_day_it_left_out():
+    """Thirty names: two have no outcome on the first day, all signals are one on the second, and
+    six have no signal on the third."""
+    rng = np.random.default_rng(1230)
+    signal, came = rng.normal(size=(2, 40, 30))
+    came[0, :2] = np.nan
+    signal[0, :2] = (-9.0, 9.0)  # one at each end of the groups
+    signal[1] = 1.0
+    signal[2, :4] = np.nan
+    came[3:, :1] = np.nan
+    days = np.arange(np.datetime64("2024-01-01"), np.datetime64("2024-01-01") + 40)
+    found = table(
+        {
+            "day": Column(np.repeat(days, 30)),
+            "symbol": Column(np.tile([f"S{one:02d}" for one in range(30)], 40)),
+            "signal": Column(signal.ravel()),
+            "came": Column(came.ravel(), 1, 1),
+        },
+        days,
+    )
+    told = blocks.sort(found, ["signal"], "came", groups=5)(1)
+    # every name with a signal is ranked, outcome or not, on the days that make five groups
+    assert told["ranked_a_day"] == {"fewest": 26, "most": 30}
+    assert told["without_an_outcome"] == 2 + 37
+    # the day of one signal has no correlation, so its 30 pairs are none of this figure's
+    assert told["rank_correlation"].days == 39
+    assert told["rank_correlation"].names == {"fewest": 26, "most": 29}
+    assert told["spread"].names["most"] <= 12
 
 
 @pytest.mark.proves("tools.a_block_reads_no_later_day")

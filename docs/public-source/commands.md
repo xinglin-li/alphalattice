@@ -1880,7 +1880,7 @@ How has it done, and how does it move?
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
-- Use it — Inspect a share’s returns and recent price movement.
+- Use it — Inspect recent returns and prices for a share. An index name gives the named fund that tracks it where available. The fund’s return can differ because of dividends and fees. Prefix the name with index: to ask for the index’s own level.
 - Other cases — `analyze compare` to say which of several is better.
 
 **Example**
@@ -2247,7 +2247,6 @@ Run a strategy's file on a few made-up days in its own guarded process: it passe
 
 - Use it — Check that a strategy file can load and run on a small guarded sample, or give the full path of a CSV with a day and a daily return, or what the account was worth, from a backtest of your own: its lead over SPY and its gain above cash are each told with their error, and for how many tries they would still be more than luck. A CSV with a column for each version you tried is told by the one kept, or by the best of them, beside what luck alone brings the best of so many. On success of a file, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.
 - Other cases — `strategy judge` for a rule written as a strategy file: it is tested whole, with costs and what was known each day.
-- Next — A file that passes is judged with `strategy judge`; returns are answered at once.
 
 **Example**
 
@@ -2341,7 +2340,7 @@ Asks the person one question about putting a strategy to work: what starts, what
 **Example**
 
 ```sh
-alphalattice strategy deploy low-swings-30
+alphalattice strategy deploy quarterly-rising-days
 ```
 
 ### strategy install
@@ -2368,13 +2367,13 @@ Judges a checked file, or up to thirty versions as one set; a bare repeat reads 
   - `--changed-from` — The earlier try's id, or a strategy file's name for what it holds now.
   - `--sentence` — The person's own sentence that asked for it, as they typed it; never your wording.
   - `--search-overrun-reason` — Why this search goes beyond the number of versions it declared.
-  - `--chance` — The chance that a strategy beats holding its list after costs, or that a model's scores rank what follows. from 0 to 1
-  - `--change` — The one thing changed from that try, what it is now and was before, in the language the person asked in; no two versions share one.
+  - `--chance` — A probability from 0 to 1 of beating the list after costs or ranking later returns. from 0 to 1
+  - `--change` — What changed from the previous try, in up to 150 characters in the person's language.
   - `--claim` — What the publisher of a strategy said: `source`, `public` (the day), `yearly` as a share, `costs` in basis points a side, `first`, `last`, `tried` versions.
-  - `--considered` — Up to five ideas considered and not run, each with why; an empty list for none.
+  - `--considered` — Up to five ideas left untested, with up to 110 characters each for the idea and why.
   - `<name>` — The file to judge: its name, or its path under the workspace's strategies/ or models/.
-  - `--idea` — The idea a new file tries, in one sentence in the language the person asked in; kept before its first day.
-  - `--label` — A few words for what sets this version apart, in the language the person asked in; no two versions share one.
+  - `--idea` — The idea a new file tries, in up to 300 characters in the person's language.
+  - `--label` — A unique label of up to 60 characters in the person's language.
   - `--vary` — A line at the top of the one strategy named, with the values to try: `names=10,20,30`.
   - `--tried-in-scripts` — How many versions your scripts compared to choose this file, 0 for none. from 0 to 1000000
 
@@ -2671,12 +2670,12 @@ Shows how the lead reads a review's Analyst bundles, the person's standing answe
 
 ### bundle prepare
 
-Writes the folder of material that one specialist reads, an analyst or the risk officer for example, and says where the answer goes.
+Writes the folder of material that one specialist reads, an analyst or the risk officer for example, and says where the answer goes. Without a folder, it uses the Task and role to choose one inside this workspace.
 
-Writes or continues a specialist's complete bundle in its own directory; names its answer file.
+Prepares a specialist's bundle and names its answer file, using the Task and role to choose a directory when none is given.
 
-- Required `--role`, `--dir`.
-- Optional `--unit`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--task`, `--tryout-ranking`, `--update-publication`, `--update`.
+- Required `--role`.
+- Optional `--dir`, `--unit`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--task`, `--tryout-ranking`, `--update-publication`, `--update`.
 
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
@@ -2689,7 +2688,7 @@ Writes or continues a specialist's complete bundle in its own directory; names i
 **Example**
 
 ```sh
-alphalattice bundle prepare --role=CRO --dir=output/review/cro --update=01a2bfb2-020
+alphalattice bundle prepare --role=CRO --update=01a2bfb2-020
 ```
 
 ### bundle submit

@@ -5016,7 +5016,7 @@
       "defined_by": [
         "src/alphalattice/capabilities/knowledge/graphs.py::graphs"
       ],
-      "definition_line": 88,
+      "definition_line": 90,
       "key": "No argument: the package's own graphs",
       "dependency_coverage": "The JSON files of the graphs, read from the installed package",
       "invalidation_rule": "A new process reads the files again",
@@ -5035,7 +5035,7 @@
       "defined_by": [
         "src/alphalattice/capabilities/knowledge/graphs.py::library"
       ],
-      "definition_line": 82,
+      "definition_line": 84,
       "key": "No argument: what the package's graphs share",
       "dependency_coverage": "The library's own JSON file, read from the installed package",
       "invalidation_rule": "A new process reads the files again",

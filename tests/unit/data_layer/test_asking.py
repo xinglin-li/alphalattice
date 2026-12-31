@@ -53,6 +53,9 @@ class _Process:
         self.memory.breached = said == FULL
         lost = said in {SLOW, FULL, GONE}
         self.child.stdout = io.BytesIO(b"" if lost else reading.framed((True, said)))
+        if said == FULL and filters.get("count_all"):
+            preview = {"rows": [[1]], "shown_rows": 1, "truncated": True}
+            self.child.stdout = io.BytesIO(reading.framed((None, preview)))
         if said == WIDE:
             self.child.stdout = io.BytesIO(struct.pack("<Q", asking.ANSWER_BYTES + 1) + b"unread")
             _WIDE.append(self.child.stdout)
@@ -107,6 +110,16 @@ def test_a_statement_past_its_bounds_ends_its_process_and_the_next_starts_anothe
     assert _STARTED[0].ended.is_set() and reader.pid is None
     assert not _WIDE or _WIDE.pop().read() == b"unread", "the Host read none of it"
     assert (reader.read("sql", statement="c"), reader.pid) == ("c", 2)
+
+
+@pytest.mark.proves("data_layer.a_statement_past_its_bounds_ends_its_own_process_alone")
+def test_a_reader_that_loses_its_process_keeps_an_already_delivered_preview(reader):
+    """The reader returns the saved frame and does not run the statement in its next process."""
+    preview = reader.read("sql", statement=FULL, count_all=True)
+    assert preview["rows"] == [[1]] and preview["truncated"]
+    assert preview["file_issue"] == {"code": "experience.sql_too_large"}
+    assert _SENT == ["ready", FULL] and reader.pid is None
+    assert reader.read("sql", statement="next") == "next"
 
 
 @pytest.mark.proves("data_layer.a_statement_past_its_bounds_ends_its_own_process_alone")

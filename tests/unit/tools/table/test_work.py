@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import replace
 from datetime import date
 from typing import Any
@@ -123,10 +124,11 @@ class Host:
                 str(EVERY[end]),
                 worth=1 + np.broadcast_to(np.arange(len(sessions))[:, None], prices.shape) / 100,
             )
-        assert list(names) == self.names
+        own = np.searchsorted(self.names, names)
+        assert list(names) == [self.names[at] for at in own]
         assert (first, last) == (EVERY[FIRST].item(), EVERY[self.last - 1].item())
         used = slice(FIRST - before, self.last + ahead)
-        held = self.returns[used]
+        held = self.returns[used][:, own]
         return TableBars(held, 1e6 + 1e9 * np.abs(held), self.market[used], before)
 
     def factors(self, days):
@@ -246,7 +248,7 @@ def _traded(host: Host, foretells: float) -> None:
             0.004,
             True,
             "en",
-            ("not inside its industry", "the 21 sessions after", "table's 100 names", "100 have"),
+            ("not inside its industry", "the 21 sessions after", "holds 100 names", "100 have"),
             id="planted",
         ),
         pytest.param(
@@ -267,11 +269,188 @@ def test_a_factor_is_tried_on_any_list_in_one_step(foretells, stands, lang, says
     told = host.ask(PRICE, step, lang=lang)
     (sort,) = told["found"]
     assert (sort["rank_correlation"]["stands"], sort["spread"]["stands"]) == (stands, stands)
-    assert sort["names_a_day"] == {"fewest": 100, "most": 100}
+    hundred = {"fewest": 100, "most": 100}
+    assert sort["ranked_a_day"] == sort["rank_correlation"]["names_a_day"] == hundred
+    assert sort["spread"]["names_a_day"] == {"fewest": 40, "most": 40}
     assert sort["rank_correlation"]["days"] == LAST - FIRST - 251
     assert (told["looks"], sort["spans"]) == (1, 21)
     for part in says:
         assert sum(part in one for one in told["deceives"]) == 1, (part, told["deceives"])
+
+
+MOVED = re.compile(r"\* power\(2\.0, (-?1) \*")
+CHEAP = "SELECT * FROM price WHERE close > 20"
+
+
+def _word(code: str, **slots: object) -> str:
+    return catalog_words()[f"workbench.tools.table_{code}"]["en"].format(**slots)
+
+
+def _priced(host: Host, foretells: str | None = None) -> None:
+    """Closes that follow the made-up returns from a level of each share's own, in today's shares,
+    and returns ahead that follow one of them where it is named. A statement that asks for them
+    moved is given them so, as the market's reader would."""
+    count = len(host.names)
+    rng = np.random.default_rng(12)
+    level = np.exp(rng.normal(3.0, 1.0, count))
+    if foretells is not None:
+        standing = {"level": level.argsort().argsort() / count - 0.5}
+        host.returns = rng.normal(0.0, 0.01, host.returns.shape)
+        for day in range(1, len(EVERY)):
+            past = host.returns[day - 1].argsort().argsort() / count - 0.5
+            host.returns[day] += 0.004 * standing.get(foretells, past)
+    host.closes = level * np.cumprod(1 + host.returns, axis=0)
+    volume = np.exp(rng.normal(12.0, 0.5, host.returns.shape))
+    host.splits = np.ones(host.closes.shape)
+    rows = host.rows
+
+    def priced(source: str, **how: Any) -> TableRows:
+        found = rows(source, **how)
+        way = MOVED.search(source)
+        by = np.exp2(int(way[1]) * (np.arange(count) * 7 % 25 - 12.0)) if way else 1.0
+        days = slice(FIRST, host.last)
+        close = (host.closes / host.splits * by)[days].ravel()
+        ours = {
+            "close": TableColumn(close, hides=("shares_today",)),
+            "volume": TableColumn(
+                (volume * host.splits / by)[days].ravel(), hides=("shares_today",)
+            ),
+        }
+        kept = close > 20 if "close > 20" in source else np.ones(len(close), dtype=bool)
+        columns = {
+            name: replace(one, values=one.values[kept])
+            for name, one in {**found.columns, **ours}.items()
+        }
+        return replace(found, columns=columns)
+
+    host.rows = priced
+
+
+@pytest.mark.proves("tools.what_a_later_split_settles_gets_no_verdict")
+@pytest.mark.parametrize(
+    ("source", "step", "judged"),
+    [
+        pytest.param(PRICE, {"by": "ts_mean(close, 21)"}, False, id="a-level"),
+        pytest.param(PRICE, {"by": "close / lag(close, 21)"}, True, id="a-ratio"),
+        pytest.param(PRICE, {"by": SHARE}, True, id="a-price-times-its-volume"),
+        pytest.param(
+            PRICE,
+            {"by": "close / lag(close, 21) * where(close > 20, 1, -1)"},
+            False,
+            id="a-level-inside-a-ratio",
+        ),
+        pytest.param(CHEAP, {"by": "total_return"}, False, id="names-chosen-by-a-level"),
+        pytest.param(PRICE, {"when": "close > 20"}, False, id="a-condition-on-a-level"),
+        pytest.param(PRICE, {"when": "close > lag(close, 5)"}, True, id="a-condition-on-a-change"),
+        pytest.param(PRICE, {"on": "close", "beside": "total_return"}, False, id="a-slope"),
+        pytest.param(PRICE, {"on": "total_return", "beside": "volume"}, False, id="beside-a-level"),
+    ],
+)
+def test_what_a_later_split_settles_is_told_as_a_look_back(source, step, judged):
+    """The question itself is asked over prices each share's later splits have moved; what then
+    says another thing of a day is given with its figures, why, and no verdict."""
+    host = Host(names=60)
+    _priced(host)
+    do = {"by": "sort", "when": "test", "on": "regress"}[next(iter(step))]
+    told = host.ask(source, {"do": do, "outcome": "after_5", **step})
+    (found,) = told["found"]
+    figure = found[{"sort": "rank_correlation", "test": "gap", "regress": "slope"}[do]]
+    assert figure["value"] is not None and figure["days"] > 500
+    assert ("stands" in figure, "bar" in figure, "detail" in found) == (judged, judged, not judged)
+    if not judged:
+        asked = [step[one] for one in ("by", "when", "on", "beside") if one in step]
+        assert found["detail"] == _word("settled_by_later_splits", columns=", ".join(asked))
+    assert told["deceives"].count(_word("later_corrections")) == 1
+    assert told["looks"] == 1
+
+
+@pytest.mark.proves("tools.what_a_later_split_settles_gets_no_verdict")
+def test_a_planted_split_moves_a_level_and_leaves_a_ratio():
+    """One share splits four to one late: its earlier closes are a quarter of what they were."""
+    figures = {}
+    for split in (False, True):
+        host = Host(names=60)
+        _priced(host, "level")
+        top = int(host.closes[FIRST].argmax())
+        host.splits[: LAST - 50, top] = 256.0 if split else 1.0
+        level, ratio = (
+            host.ask(PRICE, {"do": "sort", "by": by, "outcome": "after_5"})["found"][0]
+            for by in ("ts_mean(close, 21)", "ts_sum(close * volume, 5)")
+        )
+        figures[split] = level["rank_correlation"]["value"], ratio["rank_correlation"]
+        assert "stands" not in level["rank_correlation"]
+        assert level["rank_correlation"]["value"] > 5 * level["rank_correlation"]["error"]
+    assert figures[True][0] != figures[False][0]
+    assert figures[True][1] == figures[False][1]
+
+
+@pytest.mark.proves("tools.what_a_later_split_settles_gets_no_verdict")
+@pytest.mark.parametrize("names", [1, 2, 4])
+def test_a_few_shares_are_asked_both_ways_and_one_share_beside_itself(names):
+    """Two shares keep their order when the dearer is moved up, so each is moved up in turn. One
+    share's level beside its own past is what it was, and a mark in dollars is not."""
+    host = Host(names=names)
+    _priced(host)
+    sort = {"do": "sort", "by": "close", "outcome": "after_5"}
+    level = float(np.median(host.closes[FIRST:LAST]))
+    marked = {"do": "test", "when": f"close > {level:.2f}", "outcome": "after_5"}
+    by_level, by_mark = host.ask(PRICE, sort, marked)["found"]
+    assert ("detail" in by_level, "detail" in by_mark) == (names > 1, True)
+
+
+@pytest.mark.proves("tools.what_a_later_split_settles_gets_no_verdict")
+def test_a_kept_table_and_a_regime_keep_what_was_found_of_them():
+    """The steps that made a kept column are asked again, and a regime of a sort is no better."""
+    host = Host(names=60)
+    _priced(host)
+    new = {
+        "do": "transform",
+        "new": {"dear": "ts_mean(close, 21)", "rose": "close / lag(close, 1)"},
+    }
+    host.ask(PRICE, new, save_as="kept")
+    sorts = [{"do": "sort", "by": by, "outcome": "after_1"} for by in ("dear", "rose")]
+    regime = {"do": "test", "regime": "where(ts_mean(market, 5) > 0, 1, 0)"}
+    dear, again, rose, held = host.ask("kept", sorts[0], regime, sorts[1], regime)["found"]
+    assert ["detail" in one for one in (dear, again, rose, held)] == [True, True, False, False]
+    assert again["detail"] == dear["detail"]
+
+
+@pytest.mark.proves("tools.what_a_later_split_settles_gets_no_verdict")
+def test_a_statement_no_split_can_be_put_to_gets_no_verdict():
+    """Where its prices cannot be found in it, nobody knows, and the answer says so."""
+    host = Host(names=60)
+    _priced(host)
+    step = {"do": "sort", "by": "close / lag(close, 21)", "outcome": "after_5"}
+    (found,) = host.ask("SELECT * FROM (TABLE price)", step)["found"]
+    assert found["detail"] == _word("later_splits_not_asked", columns=step["by"])
+    assert "stands" not in found["rank_correlation"]
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+@pytest.mark.parametrize("gone", [0, 5])
+def test_a_dated_list_of_a_file_is_not_told_to_be_todays(gone):
+    """A file whose names leave as they left says who was in on each day; one where every name has
+    a row on the last day may be the list of that day."""
+    host = Host()
+    rows = host.rows
+
+    def left(source: str, **how: Any) -> TableRows:
+        found = rows(source, **how)
+        stays = np.ones((LAST - FIRST, len(host.names)), dtype=bool)
+        stays[-100:, :gone] = False
+        kept = stays.ravel()
+        columns = {
+            name: replace(one, values=one.values[kept]) for name, one in found.columns.items()
+        }
+        return replace(found, columns=columns)
+
+    host.rows = left
+    known = {"do": "transform", "known": {"mine": 0}}
+    sort = {"do": "sort", "by": "mine", "outcome": "after_5"}
+    told = host.ask("D:/roster.csv", known, sort)["deceives"]
+    last = {"names": 40, "last": 40 - gone, "day": EVERY[LAST - 1]}
+    assert told.count(_word("names_in_the_table", **last)) == 1
+    assert told.count(_word("not_each_days_list")) == (not gone)
 
 
 @pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
@@ -770,7 +949,7 @@ def test_regress_counts_one_look_leaves_rows_and_names_collinearity(monkeypatch)
     assert "bar" not in result["controls"]["steady"]
     assert told["table"]["columns"] == before["table"]["columns"]
     qualifications = told["deceives"]
-    assert len(qualifications) == 3
+    assert len(qualifications) == 5
     assert any("行业" in warning and "sector" in warning for warning in qualifications)
     assert any("文件" in warning and "total_return" in warning for warning in qualifications)
     assert any("当前名单" in warning for warning in qualifications)

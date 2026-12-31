@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import errno
 import itertools
 import json
 import math
@@ -15,6 +16,7 @@ from contextlib import closing
 from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -34,6 +36,7 @@ from alphalattice.foundation.data_layer import (
     reading,
     return_series,
     sql_read,
+    taken,
 )
 from alphalattice.foundation.data_layer import history_forward_record as forward_record
 from alphalattice.foundation.data_layer import lessons as lessons_owner
@@ -53,6 +56,7 @@ from alphalattice.foundation.feature_engine.storage.lake_values import (
 )
 from alphalattice.foundation.feature_engine.storage.value_reads import ValueRows
 from alphalattice.interface.local_application.answers import ResearchHistoryAnswer
+from alphalattice.tools.table.later import split
 from tests._support.history_fixtures import open_store_fixture
 from tests.integration.data_layer import test_project as project_fixture
 from tests.integration.data_layer.analytics_view_values import EXPECTED
@@ -1187,6 +1191,28 @@ def test_a_statement_is_written_whole_with_when_each_column_was_known(agent_read
         filed = f"SELECT symbol, {day} AS day, 1.0 AS filed FROM filing WHERE symbol IS NOT NULL"
         told = reader.read("table", statement=filed, **asked)
         assert [one["known"] for one in told["columns"]] == [known] * 3
+    # A question about a factor puts later splits to the very statement it was asked by.
+    columns = "symbol, day, close, volume, total_return"
+    for statement in (
+        f"SELECT {columns} FROM price",
+        f"with own as (select p.* from price AS p where p.close > 0) SELECT {columns} FROM own",
+        "SELECT price.symbol, price.day, close, volume, total_return FROM price ORDER BY day",
+    ):
+        reader.read("table", statement=statement, **asked)
+        before = pq.read_table(to).sort_by([("symbol", "ascending"), ("day", "ascending")])
+        for names in (["SPLT", "SPY"], [f"S{one}" for one in range(40)]):
+            moved = split(statement, names, 1)
+            reader.read("table", statement=moved, **asked)
+            after = pq.read_table(to).sort_by([("symbol", "ascending"), ("day", "ascending")])
+            for one in ("symbol", "day", "total_return"):
+                assert after[one].equals(before[one])
+            was, now = (
+                {one: of[one].to_numpy() for one in ("close", "volume")} for of in (before, after)
+            )
+            assert (was["close"] != now["close"]).any()
+            assert (was["close"] * was["volume"] == now["close"] * now["volume"]).all()
+    figures = "SELECT symbol, value, unit FROM figure"
+    assert reader.read("sql", statement=split(figures, ["SPLT", "SPY"], -1))["columns"]
     for statement, more, code in (
         ("SELECT * FROM experience", {}, "data_take.history_view"),
         ("SELECT * FROM price", {"file": folder / "beside.parquet"}, REFUSED),
@@ -1723,8 +1749,8 @@ def test_a_whole_table_is_written_where_no_statement_reads(
 
 
 @pytest.mark.proves("data_layer.a_statement_is_taken_to_the_one_folder")
-def test_the_session_writes_to_no_other_folder(agent_reader, tmp_path) -> None:
-    """The engine itself refuses a file beside the folder, past every check of a statement."""
+def test_the_session_writes_to_no_other_folder(agent_reader, tmp_path, monkeypatch) -> None:
+    """Restrict exports to their folder and place a complete file under a free name."""
     folder, _ = agent_reader
     root = folder / "data"
     with (
@@ -1732,6 +1758,43 @@ def test_the_session_writes_to_no_other_folder(agent_reader, tmp_path) -> None:
         pytest.raises(duckdb.PermissionException, match="disabled by configuration"),
     ):
         session.execute(f"COPY (SELECT 1) TO '{(tmp_path / 'x.csv').as_posix()}'")
+    reader = agent_reader[1]
+    reader.taken.mkdir(parents=True, exist_ok=True)
+    statement = "SELECT i, uuid() AS nonce, i::HUGEINT AS big FROM range(1001) AS numbers(i)"
+    file = reader.taken / "capped.parquet"
+    said = reader.read("sql", statement=statement, count_all=True, file=file)
+    assert said["truncated"] and (said["shown_rows"], said["total_rows"]) == (1000, 1001)
+    assert said["rows"][0][2] == 0 and type(said["rows"][0][2]) is int
+    assert said["whole_table"]["rows"] == 1001
+    assert pq.read_table(file).column("nonce").to_pylist()[:1000] == [
+        row[1] for row in said["rows"]
+    ]
+
+    outside = tmp_path / "outside.parquet"
+    refused = reader.read("sql", statement=statement, count_all=True, file=outside)
+    assert not outside.exists()
+    assert len(refused["rows"]) == 1000
+    assert refused["file_issue"] == {"code": "data_take.not_written"}
+
+    def unsupported(_target, _source):
+        raise OSError(errno.EOPNOTSUPP, "hard links are unsupported")
+
+    with monkeypatch.context() as volume:
+        volume.setattr(Path, "hardlink_to", unsupported)
+        for collision in (False, True):
+            folder = reader.taken / str(collision)
+            with taken.staged(folder, parquet=True) as table:
+                if collision:
+                    table.file.write_bytes(b"the existing file")
+                table.staged.write_bytes(b"the complete table")
+                published = table.name_it()
+                assert published.read_bytes() == b"the complete table"
+                if collision:
+                    assert published != table.file
+                    assert table.file.read_bytes() == b"the existing file"
+                else:
+                    assert published == table.file
+            assert not table.staged.exists()
 
 
 HOUR_US = 3_600_000_000
@@ -1903,3 +1966,43 @@ def test_a_forward_record_links_only_days_known_before_their_outcome(
             " WHERE json_extract(target, '$.publication') = 'd2'"
         ).fetchall()
     assert retried == (1, 1)
+
+
+@pytest.mark.proves("data_layer.a_statement_is_taken_to_the_one_folder")
+def test_a_failed_tail_leaves_the_read_preview(tmp_path):
+    """The bounded first result survives an error later in the same DuckDB stream."""
+    requested_batches = []
+    with duckdb.connect(config={"threads": 1}) as session:
+
+        class ObservedSession:
+            def __getattr__(self, name):
+                return getattr(session, name)
+
+            def sql(self, statement):
+                relation = session.sql(statement)
+
+                def batch_reader(rows):
+                    requested_batches.append(rows)
+                    return relation.to_arrow_reader(rows)
+
+                return SimpleNamespace(
+                    columns=relation.columns, types=relation.types, to_arrow_reader=batch_reader
+                )
+
+        session.execute("CREATE VIEW price AS FROM range(2500001) AS source(i)")
+        sql = (
+            "SELECT CASE WHEN i < 2500000 THEN i ELSE error('tail unreadable') END AS i FROM price"
+        )
+        told = sql_read.answer(
+            ObservedSession(),
+            statement=sql,
+            root=tmp_path,
+            rows=1000,
+            count_all=True,
+            file=tmp_path / "staged.parquet",
+        )
+    assert requested_batches == [1001]
+    assert told["rows"] == [[one] for one in range(1000)]
+    assert told["truncated"] is True
+    assert told["file_issue"]["code"] == "experience.sql_refused"
+    assert "whole_table" not in told

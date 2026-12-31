@@ -7,7 +7,8 @@ Windows with Codex, call `serve_workspace`, naming none. In other Windows Codex 
 refusal's `mcp_tool` arguments with `serve_workspace` and retry.
 
 On Windows Codex, if `serve_workspace` is absent, end your turn with one line: open a new session in
-this folder and send the request; without the plugin, trust the folder first.
+this folder and send the request; without the plugin, trust the folder first. If both were done, the
+server could not start: check the network, then open another.
 
 Codex can start and bind in an untrusted project. On Codex the first authenticated research request
 can bind in the workspace without a project declaration. The answer that bound it says so once, as

@@ -21,8 +21,8 @@ Its completion offer binds inline references and returns the `report`, sealed id
 `workbench.launch_url` together: fill it and submit once; use its returned artifacts without
 repeating Goal reads or exports.
 
-Repair a returned `report_error` with its offered export, without resubmission. Keep the
-experience-recording action.
+Repair a returned `report_error` with its offered export, without resubmission. Where the answer
+offers `experience`, whether the work taught something worth keeping is yours to judge.
 
 Where `workbench.words` say the report opens there, open that link, end with it, name no file; any
 other goal links the **Timeline**, **Conversation**, **Results** and each result's `local_web_url`.

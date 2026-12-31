@@ -38,7 +38,7 @@ from alphalattice.interface.local_application.strategy_lines import change_said,
 from alphalattice.investment.portfolio_strategy_lab.reporting import strategy_scorecard
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_direction import (
     TRIES,
-    nearest,
+    highest_lead,
 )
 
 if TYPE_CHECKING:
@@ -114,9 +114,9 @@ def beside_its_question(
 ) -> dict[str, Any]:
     """What an answer about a judged strategy says beside what its open question asks (`asked`).
 
-    The same for every word: how many tries the question had and has left, which of them stands
-    nearest to passing, and the commands that put this file in an account and that copy it for one
-    change. None of them is weighed here. A closed question adds nothing.
+    The same for every word: how many tries the question had and has left, which of them has the
+    highest lead against its error, and the commands that put this file in an account and that copy
+    it for one change. None of them is weighed here. A closed question adds nothing.
     """
     if goal is None or not asked or "direction" not in read:
         return asked
@@ -128,10 +128,10 @@ def beside_its_question(
         limit, had = TRIES, len(versions_shown(log, str(goal.goal_id)))
     tries: dict[str, Any] = {"limit": limit, "left": max(limit - had, 0)}
     words = [str(worded("strategy_judge.tries_had", slots={"had": had, "limit": limit}))]
-    if best := nearest(research(log, held, str(goal.goal_id)).tries):
+    if best := highest_lead(research(log, held, str(goal.goal_id)).tries):
         slots = {"lead": f"{best.lead:.1%}", "error": f"{best.error:.1%}", "best": best.one.label}
-        words.append(str(worded("strategy_judge.nearest_try", slots=slots)))
-        tries["nearest"] = {"trial": best.one.trial_id, "lead": best.lead, "error": best.error}
+        words.append(str(worded("strategy_judge.highest_lead", slots=slots)))
+        tries["highest_lead"] = {"trial": best.one.trial_id, "lead": best.lead, "error": best.error}
     commands = _of_this_file(workspace, files_of(log, held, trial)[0])
     return asked | {
         "question_tries": tries | {"in_words": words},

@@ -636,7 +636,7 @@ def refusal_words(
         ).replace("{subject}", subject),
         "next_action": found["next_action"],
     }
-    if found.get("message_id"):
+    if found.get("message_id") and not (for_stop and "stop_detail" in found):
         words["detail"] = str(worded(found["message_id"])).replace("{subject}", subject)
         if "{version}" in str(words["detail"]):  # the installed release, from its one owner
             ((_, version),) = package_versions(("alphalattice",))

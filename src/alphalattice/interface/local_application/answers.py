@@ -1487,8 +1487,9 @@ class StrategyJudgeAnswer(_Answer):
     earned, how much of the book that kept `invested`, its `lead` over that with the error, and how
     many `changes` of what it held it made."""
     kept_shut: dict[str, str] | None = None
-    """The last year, which it was not judged on: what of it anyone may read, whether its writer may
-    have known it, and the day it was opened, once the person has put the file to work."""
+    """The dates held back from judgement. The answer names when the judge opened them and their
+    current workspace reading, with the day and record ID of a question or export that could
+    have reached them."""
     opened_outside: str | None = None
     """Said when a day of the span was exported for research."""
     span: dict[str, Any] | None = None

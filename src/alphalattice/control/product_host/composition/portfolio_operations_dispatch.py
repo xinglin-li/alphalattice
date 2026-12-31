@@ -1068,6 +1068,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         day: PublishedDay | None = None,
     ) -> dict[str, Any]:
         parts = self._delivery_parts(request, now, day=day)
+        sealed = parts["readback"]["publication"]["checkpoint_hash"]
         data_issues = self.data_issues
 
         def read_data_decisions(**recorded: Any) -> dict[str, Any] | None:
@@ -1090,6 +1091,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         return {
             "workspace": self.workspace_session.workspace,
             **parts,
+            "strategy": getattr(self._research_history().checkpoint(sealed), "name", None),
             "read_data_decisions": read_data_decisions,
             "read_left_out": data_issues.left_out,
             "read_index": None if (data := self.data_update) is None else data.index_notes,

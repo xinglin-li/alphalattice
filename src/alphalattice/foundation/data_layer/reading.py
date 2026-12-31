@@ -438,7 +438,20 @@ def serve(
             try:
                 with late:
                     held = _serving(root, held, statements=statements, taken=taken, file=file)
+                    rejected_file = False
+                    if statements and name == "sql" and filters.get("count_all"):
+                        filters["preview"] = lambda shown: _send(answers, (None, shown))
+                        if (target := filters.get("file")) is not None and (
+                            taken is None
+                            or target.parent != taken
+                            or not target.is_absolute()
+                            or target.resolve().parent != taken
+                        ):
+                            filters["file"] = None
+                            rejected_file = True
                     said = read(held[0], root, name, filters)
+                    if rejected_file and said["truncated"]:
+                        said.setdefault("file_issue", {"code": "data_take.not_written"})
                 _send(answers, (True, said))
             except DataError as error:  # a read's own refusal, by its code
                 _send(answers, (False, (error.failure.code, str(error))))

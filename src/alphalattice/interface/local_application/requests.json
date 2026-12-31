@@ -311,8 +311,8 @@
    },
    "reference": {
     "when": {
-     "en": "Inspect a share’s returns and recent price movement.",
-     "zh": "查看个股收益和近期价格波动。"
+     "en": "Inspect recent returns and prices for a share. An index name gives the named fund that tracks it where available. The fund’s return can differ because of dividends and fees. Prefix the name with index: to ask for the index’s own level.",
+     "zh": "查看个股的近期收益和价格。若有相应的跟踪基金，输入指数名称会返回该基金的收益，并指明是哪只基金。分红和费用会使基金收益与指数不同。若询问指数本身的点位，可在名称前加 index:。"
     },
     "instead": {
      "en": "Use analyze compare to compare several shares on common dates.",
@@ -625,8 +625,8 @@
   },
   "bundle prepare": {
    "line": {
-    "en": "Writes the folder of material that one specialist reads, an analyst or the risk officer for example, and says where the answer goes.",
-    "zh": "为一位专家（例如分析师或首席风险官）写好要读的材料文件夹，并说明答案写在哪里。"
+    "en": "Writes the folder of material that one specialist reads, an analyst or the risk officer for example, and says where the answer goes. Without a folder, it uses the Task and role to choose one inside this workspace.",
+    "zh": "为一位专家（例如分析师或首席风险官）写好要读的材料文件夹，并说明答案写在哪里。未指定文件夹时，按任务和角色在当前工作区内选择。"
    },
    "en": [
     "Prepare the bundle for the specialist, and tell me where to put the answer.",
@@ -644,7 +644,6 @@
    "example": {
     "fields": {
      "agent_role": "CRO",
-     "bundle_directory": "output/review/cro",
      "update_task_id": "01a2bfb2-020"
     }
    },
@@ -978,9 +977,91 @@
     "revenue, net income, earnings and other reported figures of a company by quarter or year",
     "which companies were members of an index on a day"
    ],
+   "figures": {
+    "revenue": {
+     "en": "revenue, sales, turnover, the top line, what a company took in or brought in",
+     "zh": "营收, 营业收入, 收入, 销售额, 公司卖了多少钱"
+    },
+    "cost_of_sales": {
+     "en": "cost of sales, cost of goods sold, gross profit, gross margin",
+     "zh": "营业成本, 销售成本, 毛利, 毛利率"
+    },
+    "operating_income": {
+     "en": "operating income, operating profit, operating margin, EBIT",
+     "zh": "营业利润, 经营利润, 营业利润率"
+    },
+    "research": {
+     "en": "research and development, R&D spending",
+     "zh": "研发费用, 研发投入, 研发花费"
+    },
+    "interest": {
+     "en": "interest expense, interest a company pays on its debt",
+     "zh": "利息支出, 利息费用"
+    },
+    "tax": {
+     "en": "income tax, taxes a company paid, tax rate",
+     "zh": "所得税, 交了多少税, 税率"
+    },
+    "net_income": {
+     "en": "net income, net profit, profit, earnings, loss, the bottom line, what a company earned or made, net margin",
+     "zh": "净利润, 利润, 盈利, 亏损, 赚了多少钱, 净利率"
+    },
+    "earnings_per_share": {
+     "en": "earnings per share, EPS",
+     "zh": "每股收益, 每股盈利"
+    },
+    "diluted_shares": {
+     "en": "diluted shares, diluted share count",
+     "zh": "稀释后股数, 摊薄股数"
+    },
+    "cash": {
+     "en": "cash, cash balance, cash on hand of a company",
+     "zh": "现金, 账上现金, 现金储备"
+    },
+    "receivables": {
+     "en": "receivables, accounts receivable, what customers owe a company",
+     "zh": "应收账款, 应收款"
+    },
+    "inventory": {
+     "en": "inventory, inventories, unsold goods",
+     "zh": "存货, 库存"
+    },
+    "assets": {
+     "en": "total assets, balance sheet",
+     "zh": "总资产, 资产总额, 资产负债表"
+    },
+    "long_term_debt": {
+     "en": "long-term debt, borrowings, debt on the balance sheet, leverage of a company",
+     "zh": "长期负债, 长期债务, 负债, 借款, 欠债"
+    },
+    "equity": {
+     "en": "shareholders' equity, book value, return on equity",
+     "zh": "股东权益, 净资产, 净资产收益率"
+    },
+    "operating_cash_flow": {
+     "en": "operating cash flow, cash from operations, free cash flow",
+     "zh": "经营现金流, 经营活动现金流, 自由现金流"
+    },
+    "capital_spending": {
+     "en": "capital spending, capital expenditure, capex",
+     "zh": "资本支出, 资本开支"
+    },
+    "dividends": {
+     "en": "dividends a company paid out, payout ratio",
+     "zh": "派息, 分红总额, 支付的股利, 派息率"
+    },
+    "buybacks": {
+     "en": "buybacks, share repurchases, stock a company bought back",
+     "zh": "回购, 股票回购, 回购金额"
+    },
+    "shares_outstanding": {
+     "en": "shares outstanding, share count, number of shares a company has",
+     "zh": "总股本, 流通在外股数, 发行在外的股票"
+    }
+   },
    "example": {
     "fields": {
-     "sql": "SELECT symbol, close FROM price WHERE day = DATE '2026-12-24' ORDER BY close DESC LIMIT 10"
+     "sql": "SELECT period_start, period_end, value, unit FROM figure WHERE symbol = 'AAPL' AND figure = 'revenue' AND until IS NULL ORDER BY period_end DESC, period_start LIMIT 8"
     }
    },
    "instead": {
@@ -4065,10 +4146,6 @@
     "en": "`strategy judge` for a rule written as a strategy file: it is tested whole, with costs and what was known each day.",
     "zh": "规则已写成策略文件时用 `strategy judge`：连同成本和当时已知的信息完整检验。"
    },
-   "next": {
-    "en": "A file that passes is judged with `strategy judge`; returns are answered at once.",
-    "zh": "文件通过后用 `strategy judge` 检验；每日收益会直接得到回答。"
-   },
    "reference": {
     "when": {
      "en": "Check that a strategy file can load and run on a small guarded sample, or give the full path of a CSV with a day and a daily return, or what the account was worth, from a backtest of your own: its lead over SPY and its gain above cash are each told with their error, and for how many tries they would still be more than luck. A CSV with a column for each version you tried is told by the one kept, or by the best of them, beside what luck alone brings the best of so many. On success of a file, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.",
@@ -4077,10 +4154,6 @@
     "instead": {
      "en": "Use strategy judge to submit a checked file for evaluation.",
      "zh": "检查通过后，如需正式评估，请用 strategy judge。"
-    },
-    "next": {
-     "en": "Run strategy judge on the checked file.",
-     "zh": "用 strategy judge 评估检查通过的文件。"
     },
     "example": {
      "line": "alphalattice strategy check example",
@@ -6973,7 +7046,7 @@
     "终端命令就绪后重试什么"
    ]
   },
-  "agents/read-an-answer#which-step-an-answer-gives": {
+  "agents/read-an-answer#what-an-answer-owes-and-what-it-offers": {
    "en": [
     "The command answered with a lot of fields, which one tells me what to do next?",
     "should I open --help before running an offered command",
@@ -7270,9 +7343,9 @@
   {
    "text": [
     "# Requests and capability routes",
-    "Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`",
+    "Last checked: 2026-12-30 against 0.3.4",
     "",
-    "When the person's request is not already an answer's offered next step, ask `alphalattice search docs \"<sentence>\"`: it names the nearest commands, a refusal's way out or what is known. This index lists every route it searches. Start from the relevant controls or read, then choose among its `next_commands` and `next_templates`, each told in `next_gives`; do not manufacture a field or edit product source to obtain a missing capability. The [operating contract](operating.md) holds command syntax, saved answers and waits; the [research contract](research-contract.md) holds evidence and claims.",
+    "Where no answer already offers what the person asks, ask `alphalattice search docs \"<sentence>\"`: it names the nearest commands, a refusal's way out or what is known. This index lists every route it searches. Start from the relevant controls or read, then choose among its `next_commands` and `next_templates`, each told in `next_gives`; do not manufacture a field or edit product source to obtain a missing capability. The [operating contract](operating.md) holds command syntax, saved answers and waits; the [research contract](research-contract.md) holds evidence and claims.",
     "",
     "The routes below identify every command family. Their `--help` forms inspect the accepted request; use help only for a form or field the answer leaves unclear, not as a script to run before each step. Reads and plans do not authorize a run, confirmation or activation. Reads, local exports and requested Task cancellation are the agent's actions; a separate prerequisite decision keeps its own authority. Ask only for a currently required person-owned decision; discover ids and take and disclose defaults yourself.",
     "",
@@ -7368,11 +7441,6 @@
      "asks": "Which field can I fill in this request?",
      "note": "Local schema and declaration template; no Host or calculation required.",
      "family": "schema"
-    },
-    {
-     "asks": "Take the next step this answer offers.",
-     "note": "Sends the offered request with its bound references; the owner rechecks admission and authority.",
-     "family": "request"
     }
    ]
   },
@@ -7436,8 +7504,8 @@
      "note": "Task status shows the data root's allocated bytes by category, the workspace's reclaimable bytes, the size of the workspace's whole `output/` folder (every session's together) and the Host's startup scratch cleanup. Cleanup is the person's decision. Retained research inputs stay with their bindings."
     },
     {
-     "asks": "Back up this workspace, or restore it elsewhere.",
-     "note": "Keeps or restores a generation; restore writes a new destination rather than replacing the source workspace.",
+     "asks": "Back up this workspace, restore it elsewhere, or go back to the release before an upgrade.",
+     "note": "Keeps or restores a generation; a workspace's restore writes a new destination and never replaces the source. `backup restore --data-root-backup` puts the whole data root back to its backup from before an upgrade: it first names that backup and gives the one question, and only the person's yes moves anything.",
      "family": "backup"
     },
     {
@@ -7575,7 +7643,7 @@
     {
      "asks": "Build, install, activate or stop a research strategy.",
      "route": "`alphalattice strategy activate --help`; `alphalattice strategy build --help`; `alphalattice strategy controls --help`; `alphalattice strategy deactivate --help`; `alphalattice strategy deploy --help`; `alphalattice strategy install --help`; `alphalattice strategy plan --help`; `alphalattice strategy run --help`; `alphalattice strategy show --help`",
-     "note": "Build runs the required studies; `controls` also offers each promoted study's own model as a strategy of its own. Installation is not activation. Activation is delegated during the first use, otherwise the person's decision. While one strategy runs, another starts only by `deploy`, which asks them to put it in that one's place; `activate` is refused then and prints the command. Deactivation always needs their decision."
+     "note": "Build runs the required studies; `controls` also offers each promoted study's own model as a strategy of its own. Installation is not activation. Activation is delegated during the first use, otherwise the person's decision. While one strategy runs, another starts only by `deploy`, which asks them: an installed strategy takes that one's place, and a judged file takes it or runs beside it. `activate` is refused then and prints the command. Deactivation always needs their decision."
     },
     {
      "asks": "Is my running strategy still doing what its history promised?",
@@ -8043,7 +8111,7 @@
     },
     {
      "asks": "Stop this strategy.",
-     "route": "Name what runs from the current intent, then on yes send `alphalattice strategy deactivate --person-said \"YES_AS_SAID\" --asked \"QUESTION_AS_ASKED\"`; it stops the only one that runs, or the package you name.",
+     "route": "Name what runs from the current intent, then on yes send `alphalattice strategy deactivate --person-said \"YES_AS_SAID\" --asked \"QUESTION_AS_ASKED\"`; it stops the only one that runs, or the package you name. Where they gave a reason, keep it in their words with `--reason`.",
      "note": "Always the person's decision: one question naming the strategy, then its actual yes and the exact question. With nothing running there is no daily update; history remains readable."
     },
     {

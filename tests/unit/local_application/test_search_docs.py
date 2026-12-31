@@ -121,7 +121,7 @@ def _told(
 ) -> dict[str, Any]:
     """The answer where the search finds these, the nearest first."""
     held = _held(*nearest, pages=pages, near=near)
-    return search_docs.told(sentence, held, learned, sent=sent)
+    return search_docs.told(sentence, held, search_docs._shares(sentence, held), learned, sent=sent)
 
 
 @pytest.mark.proves("local_application.a_named_source_reads_its_declared_coverage")
@@ -600,7 +600,8 @@ def test_what_is_known_leads_where_the_sentence_is_about_the_thing_itself() -> N
     ):
         held = _held(*near)
         held = held._replace(index=_Ranked(len(near), holds=(entry, command)))
-        assert leads in search_docs.told("what is the best of many", held)["found"][0]
+        asked = "what is the best of many"
+        assert leads in search_docs.told(asked, held, held.index.shares(asked))["found"][0]
 
 
 @pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
@@ -961,18 +962,24 @@ def test_an_agents_page_is_told_whole_where_it_has_room() -> None:
     assert _told("start the service", short, pages=paged)["found"][1]["says"] == HOW
 
 
-@pytest.mark.proves("local_application.a_tasks_name_gives_all_its_steps")
-def test_a_tasks_name_gives_all_its_steps_in_the_room_of_one_answer() -> None:
-    """Each task, asked by its name, with or without its hyphens, is told whole within one answer:
-    each step with its commands and where it leads."""
+@pytest.mark.proves("local_application.an_example_opens_by_its_name_alone_and_orders_nothing")
+def test_an_example_opens_by_its_name_as_written_and_gives_no_order() -> None:
+    """Each is told whole within one answer, as parts others have done: no part says what comes
+    after it."""
     for name, shape in TASKS.items():
-        for asked in (name, name.replace("-", " ").capitalize()):
-            answer = search_docs.answer(asked, dict)
-            (told,) = answer["found"]
-            assert told["task"] == name and told["steps"].keys() == shape.steps.keys()
-            assert search_docs._bytes(answer) <= search_docs.ANSWER_BYTES, name
-        for key, step in shape.steps.items():
-            assert told["steps"][key].get("commands", []) == list(step.commands), (name, key)
+        answer = search_docs.answer(name, dict)
+        (told,) = answer["found"]
+        assert told["example"] == name and "no order" in told["said"]
+        assert [part.get("commands", []) for part in told["parts"]] == [
+            list(step.commands) for step in shape.steps.values()
+        ]
+        assert {key for part in told["parts"] for key in part} <= {
+            "part",
+            "commands",
+            "example",
+            "not_here_yet",
+        }
+        assert search_docs._bytes(answer) <= search_docs.ANSWER_BYTES, name
 
 
 @pytest.mark.proves("local_application.the_library_of_graphs_is_the_readers_to_choose_from")
@@ -983,10 +990,9 @@ def test_the_library_is_one_answer_and_each_graph_opens_whole_by_its_name() -> N
         assert [*listed["graphs"]] == [*GRAPHS] and all(listed["graphs"].values())
         assert search_docs._bytes(listed) <= search_docs.ANSWER_BYTES
     for name, graph in GRAPHS.items():
-        for asked in (name, name.replace("-", " ").capitalize()):
-            answer = search_docs.answer(asked, dict)
-            (told,) = answer["found"]
-            assert told["graph"] == name and told["nodes"].keys() == graph.nodes.keys()
+        answer = search_docs.answer(name, dict)
+        (told,) = answer["found"]
+        assert told["graph"] == name and told["nodes"].keys() == graph.nodes.keys()
         assert {step for node in told["nodes"].values() for step in node} <= NODE
         chinese = {"found": [search_docs._graph_told(name, "zh")]}
         assert max(map(search_docs._bytes, (answer, chinese))) <= search_docs.GRAPH_BYTES, name
@@ -1007,13 +1013,38 @@ def test_an_answer_names_graphs_beside_each_other_and_chooses_none() -> None:
         assert rows[0]["example"].items() <= card.items(), "a call is the command's own example"
 
 
-@pytest.mark.proves("local_application.a_tasks_name_gives_all_its_steps")
+@pytest.mark.proves("local_application.a_page_of_the_agents_opens_whole_by_its_name")
 def test_a_page_of_the_agents_opens_by_its_name() -> None:
-    """The guide names each page alone: its name gives its sections in their order, whole where one
-    answer holds them, and names the ones left."""
+    """The guide names each page alone: its name gives what it opens with and then its sections in
+    their order, whole where one answer holds them, and names the ones left."""
     held = list(search_docs.pages.page_sections("agents"))
     for page in dict.fromkeys(one.partition("#")[0].removeprefix("agents/") for one in held):
         answer = search_docs.answer(page, dict)
-        own = [one for one in held if one.startswith(f"agents/{page}#")]
+        own = [one for one in held if one.partition("#")[0] == f"agents/{page}"]
+        assert answer["found"][0]["address"] == own[0]
         assert answer["found"] and answer.get("more", []) == own[len(answer["found"]) :], page
         assert search_docs._bytes(answer) <= search_docs.ANSWER_BYTES, page
+
+
+@pytest.mark.proves("local_application.what_nearness_alone_brought_is_told_so")
+def test_what_holds_no_word_of_the_sentence_is_told_as_the_nearest_only() -> None:
+    """Of each thing, and of an answer that has nothing else; a word or a name of the sentence in
+    it, or a refusal's code, and it is found as before."""
+    near, held = ("command", "data ask"), ("command", "storage show")
+
+    def told(sentence: str, *words: int) -> tuple[str, list[bool]]:
+        found = [
+            {"commands": [{"command": f"alphalattice {name} --names NVDA"}]}
+            for _, name in (near, held)
+        ]
+        answer = search_docs._brought(
+            {"status": "FOUND", "found": found},
+            sentence,
+            _held(near, held),
+            dict.fromkeys(words, 1.0),
+        )
+        return answer["status"], ["nearest_only" in one for one in answer["found"]]
+
+    assert told("fold a paper swan") == ("NEAREST_ONLY", [True, True])
+    assert told("how much room is left", 1) == ("FOUND", [True, False])
+    assert told("what does data ask take") == ("FOUND", [False, True])

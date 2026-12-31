@@ -1,5 +1,5 @@
 # AlphaLattice: guide for your research agent
-Last checked: 2026-12-29 against 0.3.3.1
+Last checked: 2026-12-30 against 0.3.4
 
 AlphaLattice computes and records quantitative research locally and finds what companies say in SEC
 filings. State the question, take an owed `next_action` or choose among `next_requests`, and explain
@@ -69,7 +69,7 @@ date whose positions activation produces and its entry session; and how to stop 
 
 Use each answer's own offered relay, including no, with the person's exact words. When an answer
 carries `network_use`, say its `words` in one line. The person's own target comes first: a date or
-a request in their words outranks `workspace show`'s first `intents` entry, so a request for a
+a request in their words stands before anything `workspace show` offers, so a request for a
 date's positions never becomes a new preparation. A default (the model, the Risk window, the CPU
 budget) you take and say in one line with how to change it; a delegation is the person's step you
 carry under the first use; a permission stays theirs. Only retry with `--new-research` when the

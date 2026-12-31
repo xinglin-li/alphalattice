@@ -1139,7 +1139,7 @@ def test_observer_failure_degrades_visibly_without_failing_or_repeating_work(
     assert activity is not None
     healthy_trace = workspace_activity.trace_record
 
-    def broken_trace(*_args: object) -> None:
+    def broken_trace(*_args: object, **_kwargs: object) -> None:
         raise ObservationStorageError("observation.storage_busy", "fixture: store locked")
 
     monkeypatch.setattr(workspace_activity, "trace_record", broken_trace)

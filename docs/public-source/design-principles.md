@@ -5,6 +5,20 @@ AlphaLattice is a local quantitative research workstation operated by a person's
 
 These are the maintainer's choices and the reasons for them. Together they describe one idea: the agent brings judgment, the system makes that judgment safe and reliable, and a measured loop makes both better over time. Each principle points to a mechanism a reader can inspect in this repository. A passing check proves the requirement it states, not that an investment conclusion is right.
 
+## The first principle: the agent decides its next step
+
+AlphaLattice does not think for the agent. It provides what sound judgment needs: knowledge of how research tasks are taken apart and of what each method assumes, tools, a record of what was tried and why it failed, and a check whose verdict the agent cannot set. Which approach fits a question, what comes first and whether to go on are the agent's decisions.
+
+An answer therefore states what was found and what is still owed, such as your consent, a task that is running, work already begun or a repair. Beyond that, it does not name the next step. Research tasks are described as graphs that show what each step settles, where the way forks and when to turn back. The agent may take ideas from them, combine them or go its own way.
+
+The purpose is to serve questions nobody foresaw. A product that prescribes every step handles only the cases its makers thought of. An agent with knowledge, tools and a reliable check can take on new ones, and it improves whenever its model does.
+
+Four limits are enforced by the program and do not depend on the agent's judgment:
+- No strategy is put to work without your consent; asking for a first use gives it for the one it starts.
+- The year a judgement keeps back is opened once, and is marked as seen from then on; a question recorded in its workspace that could have reached it counts as a possible read, and reading beyond the records is unknown.
+- Every attempt made in AlphaLattice is counted in the test.
+- In a study or a strategy, no figure is used before the day it was published.
+
 ## 1. One sentence, and the agent completes it safely
 
 A person states an intention, with the date they care about, and the agent carries the work through. Every operation it needs is within reach through the command interface. A step of the agent's own work that only a Workbench click can take is a defect, because the agent could not finish without the person. What the person alone decides is the other way round: a yes given on a page is theirs, and no command gives it for them. The [operation registry](../../src/devtools/architecture/operation_registry.py) checks that every Workbench action has a command, client or confirmation route.
@@ -65,6 +79,8 @@ A system that makes research easy also makes it easy to fool oneself. The numeri
 - **Held-out evidence stays held out.** Studies validate out of sample, and a development span is kept apart from a sealed holdout. A sealed holdout that is not releasable, or has already been accessed, is refused.
 - **Comparisons are paired.** Return-model forecasts are compared on the same sessions with a paired Diebold-Mariano test, adjusted with Holm across tests.
 - **Data enters on one declared basis.** Prices enter on the provider's split-adjusted basis, and a session mark that has been tampered with is refused.
+
+A judgement records when it opens its held-back year. Its scorecard also names the date and record of a completed `data ask`, `data take`, or `analyze look` in the same workspace that could have reached those days. It can name a recorded export of those days too. Ordinary questions still return answers, with a notice when they could reach a known held window. Reads beyond the workspace's records are unknown.
 
 Dates are part of the method. An information cutoff, a first actionable session and a horizon mean different things, and a later date never silently makes earlier information available. The [first-use goal test](../../tests/integration/product_host/test_first_use_goal.py) fixes the clock and targets a later session. It checks that the first-use deadline names the Host's local moment. The records let an agent explain what happened and what remains held without inventing either; the [agent guide](agents.md) states their limits.
 
@@ -132,7 +148,7 @@ The aim is not imitation but a lighter load: the less an agent must learn that i
 
 ## 10. Instructions are code, and the system learns by editing them
 
-The agent guide, the role cards, the Skills and every answer's words decide what the agent does next, so they change in the same change as the behaviour they describe. A renamed command is renamed in its guidance, and every offered request must be accepted by its owner. A stale line does not crash; it quietly sends an agent the wrong way. One source produces both hosts' guidance, and the [materializer](../../scripts/materialize_claude_host.py) reports any drift between them when run with `--check`.
+The agent guide, the role cards, the Skills and every answer's words shape what the agent does next, so they change in the same change as the behaviour they describe. A renamed command is renamed in its guidance, and every offered request must be accepted by its owner. A stale line does not crash; it quietly sends an agent the wrong way. One source produces both hosts' guidance, and the [materializer](../../scripts/materialize_claude_host.py) reports any drift between them when run with `--check`.
 
 Recovery is part of the contract. A stopped Task's answer always names its way on and never asks the agent to wait on work that will not move. A cancelled verification sweep, for example, offers a bound re-plan that starts a new Task while the cancelled one stays in history. The [recovery test](../../tests/integration/product_host/test_task_recovery_view.py) sends that offer from the saved answer and checks the new work.
 
@@ -198,7 +214,7 @@ In the committee, each member sends its message with its own key. The Host recor
 
 ## 16. The result comes from the loop
 
-Formulas and declared rules belong to the program, judgment under ambiguity to the agent, and authority to the person. The program computes and records, then offers a next request or explains a refusal; the agent reads it, judges and acts again. This loop connects interpretation to checkable facts.
+Formulas and declared rules belong to the program, judgment under ambiguity to the agent, and authority to the person. The program computes and records, then states what it found and what can follow, or explains a refusal; the agent reads it, judges and acts again. This loop connects interpretation to checkable facts.
 
 The person can be in the loop at a decision, on it by watching and intervening, or out of it for explicitly delegated acts. Each act retains its scope and authority limits. The first use shows this: its named preparation decisions proceed under a delegation that expires with the goal or its allotted hours.
 

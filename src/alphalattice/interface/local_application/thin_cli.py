@@ -145,6 +145,9 @@ HOST_HELD_VARIABLE: Final = "ALPHALATTICE_HOST_HELD"
 """Set by a start that holds its Host: the alphalattice MCP server's. A Windows Host it starts
 stays in that server's Job (`spawn.detached`). It chooses only how the Host is spawned: whether a
 start may run at all is the launcher's reading of its own process token."""
+HOST_LEFT_VARIABLE: Final = "ALPHALATTICE_HOST_LEFT"
+"""Set by the start of a read (`leaves_hosts`): the launch leaves the Host it finds, and starts the
+very workspace it names, never a project's first use."""
 HOST_HELD: Final = "1"
 HOST_HELD_IF_DENIED: Final = "if-denied"
 """Its two values: the Host is held; or it leaves its caller's Job, and is held only where the
@@ -846,8 +849,25 @@ HOST_STARTER: ContextVar[Callable[[Path], HostStartOutcome] | None] = ContextVar
     "host_starter", default=None
 )
 """How this call starts a Host, where the process that answers it may hold one: the MCP server's."""
+_LEAVES_HOSTS: ContextVar[bool] = ContextVar("leaves_hosts", default=False)
 OPENING: ContextVar[Opening | None] = ContextVar("workspace_opening", default=None)
 """Set by `cli.main` for a question whose workspace is a new folder (`host_lookup.may_open`)."""
+
+
+@contextmanager
+def leaves_hosts(leaves: bool = True) -> Iterator[None]:
+    """A scope whose starts and attachments leave a Host of another build as it is, where they
+    would else have it hand over (`connect_current_host`): a read's that names no workspace."""
+    scope = _LEAVES_HOSTS.set(leaves or _LEAVES_HOSTS.get())
+    try:
+        yield
+    finally:
+        _LEAVES_HOSTS.reset(scope)
+
+
+def leaving_hosts() -> bool:
+    """Whether this start or attachment is in such a scope."""
+    return _LEAVES_HOSTS.get()
 
 
 @contextmanager
@@ -947,6 +967,8 @@ def start_host(workspace: Path) -> HostStartOutcome:
     )
     environment = config.child_environment()
     environment[HOST_START_REPLY_VARIABLE] = "1"
+    if leaving_hosts():
+        environment[HOST_LEFT_VARIABLE] = "1"
     try:
         started = subprocess.run(
             command,
@@ -1005,6 +1027,8 @@ def serve_held(
     if not may_leave:
         environment.pop(DATA_ROOT_ENV, None)
     environment[HOST_HELD_VARIABLE] = HOST_HELD_IF_DENIED if may_leave else HOST_HELD
+    if leaving_hosts():
+        environment[HOST_LEFT_VARIABLE] = "1"
     if data_root_named is not None:
         environment[DATA_ROOT_ENV] = str(data_root_named)
     try:
@@ -1376,7 +1400,8 @@ def connect_current_host(
 ) -> HostContact:
     """Read, attach to, or hand over one workspace on its resolved data root.
 
-    Only a start-capable caller may retire a predecessor. Once a predecessor has
+    Only a start-capable caller may retire a predecessor, and one that `leaves_hosts` finds the
+    workspace occupied by it instead. Once a predecessor has
     answered, reread the current endpoint before asking the root lease to admit
     a start. After a launch attempt, read the winner once regardless of exit code.
     """
@@ -1406,13 +1431,16 @@ def connect_current_host(
             if host_ended(workspace, instance=record["instance"]) is not None:
                 return HostContact("ABSENT", record)
             return HostContact("SERVING", record)
-        may_retire = mode in {"retire", "start"} and configured_residency() is not None
+        may_start = mode in {"retire", "start"} and configured_residency() is not None
+        may_retire = may_start and not leaving_hosts()
         pending = named.record
-        if found is None and may_retire:
+        if found is None and may_start:
             legacy = legacy_endpoint_path(root, workspace)
             prior = _observe_named(legacy, workspace, timeout)
             pending = pending or prior.record
             found = prior.serving
+            if found is not None and not may_retire:
+                return _other_build_contact(*found, workspace_key=legacy.stem)
             if found is not None:
                 return _after_retirement(root, path, workspace, timeout, mode, legacy, found)
 
@@ -1426,7 +1454,7 @@ def connect_current_host(
                 raise
             if may_retire:
                 return _after_retirement(root, path, workspace, timeout, mode, path, found)
-            if mode in {"retire", "start"}:
+            if mode in {"retire", "start"} and not may_start:
                 exchange.close()
                 return HostContact("REFUSED", failure_code=HOST_RESIDENT_INVALID)
             return _other_build_contact(record, exchange)
@@ -1437,12 +1465,12 @@ def connect_current_host(
             if previous is not None:
                 return _other_build_contact(*previous, workspace_key=legacy.stem)
 
-        if may_retire and host_lease_held(root):
+        if may_start and host_lease_held(root):
             deadline = monotonic() + min(timeout, HOST_STOP_SECONDS)
             departing = pending["instance"] if pending is not None else None
             return _after_handover(root, path, workspace, timeout, mode, departing, deadline)
         if mode == "start":
-            if not may_retire:
+            if not may_start:
                 return HostContact("REFUSED", failure_code=HOST_RESIDENT_INVALID)
             return _after_start(root, path, workspace, timeout)
         return named

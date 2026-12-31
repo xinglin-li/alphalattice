@@ -74,8 +74,10 @@ from .data_question import (
     NO_LIST,
     Brought,
     bring,
+    holdout_query_notice,
     is_company,
     lacking,
+    market_names,
     market_quote,
     needed,
     price_windows,
@@ -150,7 +152,15 @@ def route(call: WorkspaceOperationCall[Any]) -> dict[str, object]:
     asked = {name: getattr(call.request, name) for name in REQUIREMENTS[operation][1]}
     given = {name: value for name, value in asked.items() if value is not None}
     if operation not in KEPT:
-        return _worked_out(operations, tool, named, given, call.caller)[0]
+        answer, _whole = _worked_out(operations, tool, named, given, call.caller)
+        # Its year-to-date and benchmark figures can reach past the requested dates.
+        if (
+            operation == "ANALYZE_LOOK"
+            and answer.get("status") == operation
+            and (warning := holdout_query_notice(None, operations, call.caller))
+        ):
+            answer["sentence"] = f"{warning} {answer['sentence']}"
+        return answer
     answer = _of_the_day(operations, tool, named, given["task_id"])
     if "beside" not in given or answer["status"] == "REFUSED":
         return answer
@@ -281,6 +291,22 @@ def _worked_out(
         if "table_bars" in readers:
             readers["table_bars"] = partial(_barred, readers["table_bars"], ask, operations)
         if operation in FIGURES:
+            spellings = (
+                market_names(names, operations.workspace_session.workspace)
+                if tool in {"look", "compare", "relate", "foretell", "gap"}
+                else {}
+            )
+            for asked, spelling in spellings.items():
+                if spelling.symbol is None:
+                    raise spelling.refusal(asked)
+            words = [
+                note for asked, spelling in spellings.items() if (note := spelling.words(asked))
+            ]
+            if words:
+                given = {
+                    **given,
+                    "names": tuple(dict.fromkeys(one.symbol for one in spellings.values())),
+                }
             brought = dict[str, Brought]()
             if "market_comparison" in readers:
                 readers["market_comparison"] = partial(
@@ -318,6 +344,8 @@ def _worked_out(
                     allow_missing_book=tool == "look",
                 )
             told = work.answer(**given, **readers, say=partial(_said, tool))
+            if words and isinstance(told, Told):
+                told = replace(told, sentence=" ".join([*words, told.sentence]))
             answered = tool_answer(operation, _beside_the_lists(told, brought))
             return answered | said_once(uses), not lacked
         if operation == "ANALYZE_TABLE":

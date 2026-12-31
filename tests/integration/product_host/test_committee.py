@@ -3233,6 +3233,7 @@ def _assert_update_road_answer(
     app._export_parts = partial(host._export_parts, app)
     app._positions = lambda body, **_: body
     app.data_issues = SimpleNamespace(rule_decisions=lambda **_: {}, left_out=lambda *_, **__: [])
+    app._research_history = lambda: SimpleNamespace(checkpoint=lambda _: None)
     app.data_update = None
     exported = {"status": "EXPORTED"}
     monkeypatch.setattr(research_delivery, "export_update_delivery", lambda **_: exported)
@@ -4042,7 +4043,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
         patch.object(
             EvidenceReviewBundles,
             "prepare_agent_bundle",
-            lambda _, **given: {"view": given["view"]},
+            lambda _, **given: {"view": given["view"], "directory": given["directory"]},
         ),
     ):
         for index, (told, task_id, role, generation, status, read_count) in enumerate(
@@ -4056,13 +4057,17 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
             1,
         ):
             app.goals.store = store if task_id == first else later_store
+            explicit = str(directory) if told == "advanced book" else None
             request = Request(
                 operation="AGENT_BUNDLE_PREPARE",
                 task_id=task_id,
                 agent_role=role,
-                bundle_directory=str(directory),
+                bundle_directory=explicit,
             )
             actual = specialist.run(review_operations.execute, app, request, **caller)
+            chosen = app.workspace_session.workspace / "output" / "review" / str(task_id)
+            expected = explicit or str((chosen / role.lower()).resolve())
+            assert actual["directory"] == expected, told
             assert len(verified) == read_count, told
             assert len(standing_reads) == len(generation_reads) == index, told
             assert standing_reads[-1] == (task_id, status) and generation_reads[-1] == generation
@@ -4418,6 +4423,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
         dispatcher=SimpleNamespace(clock=lambda: now[0]),
         goals=SimpleNamespace(store=store),
         data_issues=SimpleNamespace(rule_decisions=read, left_out=lambda *_, **__: []),
+        _research_history=lambda: SimpleNamespace(checkpoint=lambda _: None),
         data_update=None,
         _date_risk=lambda *_: facts["date_risk"],
         _file_floor=lambda *_: None,

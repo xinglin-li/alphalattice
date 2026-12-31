@@ -28,6 +28,8 @@ from alphalattice.interface.local_application.cli_contract import command_table,
 from alphalattice.interface.local_application.failure_codes import LocalResearchClientError
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/search_docs.py"
+WHOLE = search_docs.ANSWER_BYTES + search_docs.STANDS_BYTES
+"""The room of a whole answer: what is found, and what stands here beside it."""
 EXAM = """\
 goal | how long did each stage of the goal take
 activity | what were the newest requests and what did each read
@@ -828,7 +830,7 @@ def test_the_right_family_is_among_the_first_three(
     for families, asked in exam:
         told = search_docs.answer(asked, cli.needs)
         ways.add(told["searched_by"])
-        assert len(json.dumps(told, ensure_ascii=False).encode()) <= search_docs.ANSWER_BYTES
+        assert len(json.dumps(told, ensure_ascii=False).encode()) <= WHOLE
         assert "page" not in (told["found"] or [{}])[0], asked
         if not {*families.split()} & {entry.get("family") for entry in told["found"]}:
             missed.append(asked)
@@ -1066,7 +1068,7 @@ def test_a_question_about_the_product_is_told_its_page(
     for page, asked in exam:
         told = search_docs.answer(asked, cli.needs)
         ways.add(told["searched_by"])
-        assert len(json.dumps(told, ensure_ascii=False).encode()) <= search_docs.ANSWER_BYTES
+        assert len(json.dumps(told, ensure_ascii=False).encode()) <= WHOLE
         at = [f"/{page}/" in one.get("address", "") for one in told["found"]]
         first += at[:1] == [True]
         if not any(at):
@@ -1146,7 +1148,7 @@ def test_a_line_adds_its_workspaces_lessons_and_starts_no_host(
     assert _line("what did we learn about costs", *named) == 0
     printed = capsys.readouterr().out
     answer = json.loads(printed)
-    assert len(printed.encode()) <= search_docs.ANSWER_BYTES
+    assert len(printed.encode()) <= WHOLE
     assert answer["outcome"] == "OK" and answer["data"]["found"]
     told = [{"lesson": f"成本 {n}", "state": "verified", "experience": "e1"} for n in (0, 1)]
     kept = told if where == "served" else None
@@ -1173,8 +1175,9 @@ def test_a_printed_line_fills_its_room_and_never_passes_it(
     while left - told > 1:
         middle = (told + left) // 2
         told, left = (middle, left) if line(middle)[0] else (told, middle)
-    assert line(told) == (True, search_docs.ANSWER_BYTES)
-    assert line(left)[1] <= search_docs.ANSWER_BYTES
+    whole = search_docs.ANSWER_BYTES + len(json.dumps(search_docs.stands_here("en")))
+    assert line(told) == (True, whole)
+    assert line(left)[1] <= whole <= WHOLE
 
 
 @pytest.mark.proves("local_application.a_sentence_finds_its_command")
@@ -1258,3 +1261,51 @@ def test_no_command_asks_for_more_than_its_answer_names(
                 )
     # Two read what their input names, a model this folder has none of; no other stops at its input.
     assert asked.keys() == {"model check", "model scaffold"}, asked
+
+
+@pytest.mark.proves("local_application.a_sentence_never_opens_an_example")
+def test_the_name_of_an_example_or_a_graph_in_plain_words_is_searched(no_model: None) -> None:
+    """Over every one: the reader is given what is near it, and never one of them opened for it."""
+    names = (*search_docs.shapes(), *search_docs.graphs())
+    assert len(names) == 26
+    for name in names:
+        asked = f"{name.replace('-', ' ').capitalize()}."
+        told = search_docs.answer(asked, cli.needs)
+        assert not [one for one in told["found"] if {"example", "graph"} & one.keys()], asked
+        assert "searched_by" in told or told["found"][0].keys() & {"page", "commands"}, asked
+
+
+FIGURES = """\
+How much did Starbucks take in last fiscal year?
+What was Netflix's net income in 2023?
+How many shares does Costco have outstanding?
+Has Pfizer's operating profit grown over the last three years?
+How much debt does Boeing carry on its balance sheet?
+What did Adobe spend on research and development last year?
+Give me Caterpillar's gross profit by quarter for 2025.
+What were Walmart's earnings per share in the latest quarter?
+How much cash did Salesforce generate from operations in 2024?
+Which paid more in dividends last year, Merck or AbbVie?
+星巴克上个财年收入多少？
+奈飞 2023 年净利润是多少？
+波音账上有多少负债？
+辉瑞近三年的营业利润有没有增长？
+Adobe 去年研发花了多少钱？
+卡特彼勒 2025 年每个季度的毛利分别是多少？
+沃尔玛最近一季的每股收益是多少？
+赛富时 2024 年经营现金流有多少？
+好市多的总资产和股东权益各是多少？
+默沙东去年回购了多少股票？"""  # noqa: RUF001 - as people ask it
+
+
+@pytest.mark.proves("local_application.a_reported_figure_leads_to_the_command_that_reads_it")
+def test_a_question_for_a_figure_a_company_reports_leads_to_its_command(no_model: None) -> None:
+    """Whichever company and figure it names, in either language; the call shown reads a figure."""
+    asked = FIGURES.splitlines()
+    first = [
+        next((one["commands"][0] for one in told["found"] if "commands" in one), {})
+        for told in (search_docs.answer(one, cli.needs) for one in asked)
+    ]
+    led = [one for one in first if one.get("command") == "alphalattice data ask"]
+    assert (len(asked), len(led)) >= (20, 18)
+    assert all("FROM figure" in json.dumps(one["example"]) for one in led)

@@ -16,6 +16,7 @@ from alphalattice.control.product_host.composition.data_question import (
     QuestionHost,
     bring,
     factors_here,
+    holdout_query_notice,
     needed,
     refused_in_words,
     said_once,
@@ -118,6 +119,8 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
         return refused("experience.history_unavailable")
     if asked.statement is not None:
         resolved_input("sql", asked.statement, chosen.statement)
+    if warning := holdout_query_notice(chosen.statement, operations, call.caller):
+        found["notes"] = [warning, *found["notes"]]
     path = repr(found["file"])
     opens = (
         f"import duckdb; table = duckdb.from_parquet({path})"

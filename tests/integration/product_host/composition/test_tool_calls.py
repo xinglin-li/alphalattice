@@ -59,6 +59,7 @@ from alphalattice.interface.local_application.cli_contract import (
     worded_refusal,
 )
 from alphalattice.interface.local_application.client import COMPACT_ANSWER_BYTES
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
@@ -1192,7 +1193,7 @@ def test_bounded_answers_name_where_a_conclusion_can_go_wrong(
             "survivors",
             _table("roster"),
             ("data", "deceives"),
-            lambda x: any("not each day's list" in y for y in x),
+            lambda x: catalog_words()["workbench.tools.table_not_each_days_list"]["en"] in x,
         ),
         WarningCase("overlap", sorted_table, ("data", "warnings"), overlap),
         WarningCase(

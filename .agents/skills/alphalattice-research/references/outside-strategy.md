@@ -16,23 +16,23 @@ who wrote it, and put no author's name in a title, a label or a page.
 | a curve alone, or daily returns of your own backtest | `strategy check "<full path>.csv"` | whether it is more than luck |
 | daily returns of every version tried, a column each | the same, with `--kept COLUMN` where one was chosen, and `--tries` where more were tried than it holds | whether the best is more than luck brings the best of so many |
 
-## The order
+## What settles it
 
-1. **Say it back in one sentence** with every assumption you had to make: the list, how often it
-   trades, how much it holds of each name, what the rest of the money does.
-2. **Write our file** and run `strategy check`. It is free and counts no try. Mend what your own
-   writing got wrong; tell the person what is the strategy's own.
-3. **Judge it once** with what its publisher said: `--claim` takes the source, the day it was made
-   public, the yearly return, the costs, the dates and how many versions were tried. Leave out what
-   is not known. It is one try, whatever was claimed.
-4. **Say what is left, and what holds it back.** `direction` has one or two causes with their
-   points and what is known of each change that answers them: the tries it takes, and `behind`
-   where the file would still trail its list with all of its costs won back. `question_tries` has
-   the tries had and left and the nearest to passing.
-5. **What comes next is yours to think through, with the person.** The answer weighs none of it.
-   Whatever the word, `next_commands.account` puts the file in an account, which asks them first,
-   and `next_commands.change` copies it for one change. A question can also end there, with what
-   need not be tried again and why.
+- **The strategy in one sentence,** with every assumption you had to make: the list, how often it
+  trades, how much it holds of each name, what the rest of the money does.
+- **Our file of it.** `strategy check` runs it on made-up days, free, and counts no try. What your
+  own writing got wrong is yours to mend; tell the person what is the strategy's own.
+- **One judgement,** with what its publisher said: `--claim` takes the source, the day it was made
+  public, the yearly return, the costs, the dates and how many versions were tried. Leave out what
+  is not known. It is one try, whatever was claimed.
+- **What is left, and what holds it back.** `direction` has one or two causes with their
+  points and what is known of each change that answers them: the tries it takes, and `behind`
+  where the file would still trail its list with all of its costs won back. `question_tries` has
+  the tries had and left, and which try has the highest lead against its error.
+- **What comes next is yours to think through, with the person.** The answer weighs none of it.
+  Whatever the word, `next_commands.account` puts the file in an account, which asks them first,
+  and `next_commands.change` copies it for one change. A question can also end there, with what
+  need not be tried again and why.
 
 `claim.priced_again` is the same positions priced the way the publisher priced them. Say it after
 the verdict, and as arithmetic: it is no second verdict, and its last part is unexplained by
@@ -132,8 +132,8 @@ def positions(day):
     return {"ORCL": 1.0} if line.iloc[-1] > line.tail(15).mean() else {}
 ```
 
-One company chosen today cannot be told from having been chosen well. The next step is the same rule
-on every name of a list known by day, each with an equal share.
+One company chosen today cannot be told from having been chosen well. The same rule on every name of
+a list known by day, each with an equal share, can be.
 
 ## Pine
 

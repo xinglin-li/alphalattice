@@ -1,0 +1,14 @@
+{
+ "held_here": {
+  "en": "Each day's open, high, low, close, volume and dividends: shares and funds ({held}). Returns and the last close: shares ({compared}). The last close alone: {quoted}. {figures} figures that a company reports to the SEC in a {forms}, as known on each day. The text of any company's {texts} since {since}, for whatever else it states, its own guidance too. The person's own files, data sources, strategies and past work. A strategy is a Python file with a rule of any kind, tested on daily prices; it never sells short.",
+  "zh": "每日开盘价、最高价、最低价、收盘价、成交量与分红：股票与基金（{held}）。收益与最近收盘价：股票（{compared}）。仅最近收盘价：{quoted}。公司在向 SEC 提交的 {forms} 中披露的 {figures} 项财务数据，按当日已公开的口径。{since} 年以来任何公司的 {texts} 原文，可查其披露的其他内容（含业绩指引）。用户自己的文件、数据源、策略与过往研究。策略是一个 Python 文件，规则不限，按每日价格检验，不做空。"
+ },
+ "not_held_here": {
+  "en": "Figures of an economy or an industry; spot prices of commodities; the figures of a company that files no {forms}, as a foreign one may; the text of any filing but a {texts}; index levels, though a fund that follows an index is here; bars of minutes or hours, and live quotes; news and analysts' estimates. The web or another source has these, and a data source of the person's own can bring some.",
+  "zh": "宏观经济与行业数据；大宗商品现货价格；不提交 {forms} 的公司的财务数据（外国公司常属此类）；{texts} 以外的公告原文；指数点位（跟踪指数的基金可查）；分钟或小时级行情与实时报价；新闻与分析师预测。这些可从网络或其他来源获得，部分也可通过用户自己的数据源接入。"
+ },
+ "nearest_only": {
+  "en": "It holds none of your words: it is only the nearest in meaning.",
+  "zh": "其中没有你所用的词，只是意思上最接近的结果。"
+ }
+}

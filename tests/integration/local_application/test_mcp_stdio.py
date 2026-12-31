@@ -56,6 +56,7 @@ from alphalattice.interface.local_application import (
     mcp_stdio,
     native_bridge,
     plain_agents,
+    stands_here,
     thin_cli,
     tool_lines,
 )
@@ -262,6 +263,9 @@ async def _read_workspace(wire, live):
     assert [hints["run"][one] for one in ("readOnlyHint", "destructiveHint")] == [False, False]
     told = await wire.tool("search_docs", sentence="How much could I lose with these positions?")
     assert "portfolio" in [one.get("family") for one in told["found"]]
+    again = await wire.tool("search_docs", sentence="How much could I lose with these positions?")
+    assert {*told} - {*again} == {*stands_here.STANDS}
+    assert again["found"] == told["found"]  # a session is told once what stands here
     longest = {"sentence": "first-use prepare"}  # the card with the most to say, by its bare name
     named = (await wire.call("tools/call", name="search_docs", arguments=longest))["result"]
     assert len(named["content"][0]["text"].encode()) <= NAMED_BYTES
@@ -801,6 +805,65 @@ def _bound(live, tmp_path):
     return project, env, bind
 
 
+@pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")
+def test_research_update_answer_names_its_issuing_connection(live, tmp_path, monkeypatch):
+    project, env, _bind = _bound(live, tmp_path)
+    binding = project / ".codex" / BINDING_NAME
+    record = json.loads(binding.read_text(encoding="utf-8"))
+    binding.write_text(json.dumps({**record, "host": "claude-code"}), encoding="utf-8")
+    env["CLAUDE_CODE_SESSION_ID"] = env.pop("CODEX_THREAD_ID")
+    package = "recorded-example-strategy"
+    performance = {"return": 0.031}
+    owner = {
+        "status": "OUTCOME_SETTLED",
+        "task_id": str(uuid4()),
+        "realized_performance": performance,
+        "positions": [{"symbol": "EXAMPLE", "identity": "held " * 4000}],
+    }
+    application = live.web.application
+    dispatch = application.dispatch
+
+    def update(route, body):
+        if body and (request := json.loads(body)).get("operation") == "RESEARCH_UPDATE_READBACK":
+            assert request["strategy_package_id"] == package
+            return LocalWebResponse(HTTPStatus.OK, saved_answer_json(owner), "text/json")
+        return dispatch(route, body)
+
+    monkeypatch.setattr(application, "dispatch", update)
+
+    async def replay():
+        async with _installed(project, env, tmp_path / "reader.log") as reader:
+            await reader.initialize("claude-code", "2025-11-25", {})
+            async with _installed(project, env, tmp_path / "issuer.log") as issuer:
+                await issuer.initialize("claude-code", "2025-11-25", {})
+                told = await issuer.tool("research_update_show", strategy_package_id=package)
+                assert told["status"] == owner["status"], told
+                assert "resource_uri" in told, list(told.get("summary", told))
+                uri = told["resource_uri"]
+                part = {
+                    "command": "answer show",
+                    "workspace": str(live.workspace),
+                    "fields": {"file": uri, "section": "realized_performance"},
+                }
+                assert (await issuer.tool("read", **part))["data"]["value"] == performance
+                replied = await reader.call("tools/call", name="read", arguments=part)
+                refusal = replied["result"]["structuredContent"]
+                assert replied["result"]["isError"] and refusal["failure_code"] == (
+                    "local_client.document_missing"
+                )
+                assert refusal["detail"] == worded("local_client.mcp_answer_elsewhere")
+                assert not any(name in refusal for name in ("next_requests", "next_commands"))
+        async with _installed(project, env, tmp_path / "restarted.log") as restarted:
+            await restarted.initialize("claude-code", "2025-11-25", {})
+            resource = await restarted.call("resources/read", uri=uri)
+            assert resource["error"]["message"] == "local_client.document_missing"
+            assert resource["error"]["data"]["detail"] == worded(
+                "local_client.mcp_answer_elsewhere"
+            )
+
+    asyncio.run(replay())
+
+
 def _installed(project, env, log):
     """The server the plugin starts, installed or through the release boot: the installed
     tool's MCP entry point by name on its own path, on a wire in the agent project. The boot
@@ -951,10 +1014,11 @@ def test_a_read_starts_the_one_workspace_that_stands_and_remembers_no_choice(
         monkeypatch.delenv(name, raising=False)
     (project := tmp_path.resolve() / "project").mkdir()
     monkeypatch.chdir(project)
-    started, went, ran = [], [], []
+    started, went, ran, left = [], [], [], []
 
     def line(typed: list[str]) -> int:
         named = typed[1] if typed[0] == thin_cli.WORKSPACE_OPTION else None
+        left.append(thin_cli.leaving_hosts())
         ran.append(named)
         unbound = {"status": "REFUSED", "failure_code": "local_client.workspace_unbound"}
         cli_invocation.cli_print(json.dumps({"status": "OK"} if named else unbound))
@@ -962,10 +1026,12 @@ def test_a_read_starts_the_one_workspace_that_stands_and_remembers_no_choice(
 
     def launch(workspace: Path, *_: object, **__: object) -> tuple[int, str]:
         started.append(workspace)
+        left.append(thin_cli.leaving_hosts())
         return 0, "the launch line"
 
     def reached(workspace: Path, **_: object) -> Mock:
         went.append(workspace)
+        left.append(thin_cli.leaving_hosts())
         return Mock(exchange=lambda _: ({"status": "OK"}, b"{}"))
 
     def stand(folder: Path) -> None:
@@ -1019,12 +1085,8 @@ def test_a_read_starts_the_one_workspace_that_stands_and_remembers_no_choice(
     assert started == ([mine, mine] if found == "ABSENT" else [])
     assert went == [mine, mine, project]
     assert all("mode" not in asked.kwargs for asked in contact.call_args_list)  # never to retire
-    if found in ("ABSENT", "SERVING"):  # a line starts a Host itself, and would retire another
-        assert (one_by_line["status"], ran) == ("OK", [str(mine), None])
-    else:
-        assert ran == [None, None]
-        serve = one_by_line["next_requests"]["serve"]["mcp_tool"]
-        assert serve["arguments"] == {"workspace": str(mine)}
+    assert left and all(left)  # nor does the launch, the line or the client
+    assert (one_by_line["status"], ran) == ("OK", [str(mine), None])
     assert several["status"] == several_by_line["status"] == "SEVERAL_WORKSPACES"
     assert several["workspaces"] == [str(mine), str(other)]
     assert {*several["next_requests"]} == {"mine", "workspaces/other"}
@@ -1304,6 +1366,40 @@ def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, 
     asyncio.run(replay())
 
 
+async def _left_by_reads(wire, live, monkeypatch):
+    """The running Host is another build's: a read that names no workspace leaves it, through the
+    session's own binding and where it came after the look, which the launch itself then finds."""
+    published = thin_cli.endpoint_path(data_root(), live.workspace)
+    as_served = published.read_bytes()
+    earlier = json.loads(as_served) | {"build_code": "0" * 64, "build_stamp": None}
+    published.write_text(json.dumps(earlier), encoding="utf-8")
+    told, stops = [], []
+
+    def stop() -> dict[str, str]:  # what a Host answers one that takes its place over
+        stops.append("asked")
+        return {"status": "HOST_STOPPING"}
+
+    monkeypatch.setattr(live.operations, "stop_host", stop)
+    for name, arguments in (("workspace_show", {}), ("read", {"command": "workspace show"})):
+        answer = await wire.call("tools/call", name=name, arguments=arguments)
+        told.append(answer["result"]["structuredContent"]["failure_code"])
+    with monkeypatch.context() as unbound:
+        for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"):
+            unbound.delenv(name, raising=False)
+        unbound.chdir(live.workspace.parent)
+        nobody = thin_cli.HostContact("ABSENT")
+        unbound.setattr(mcp_stdio, "connect_current_host", lambda *_, **__: nobody)
+        unbound.setattr(mcp_stdio, "host_lease_held", lambda _: False)
+        late = await asyncio.to_thread(mcp_stdio.opened_by_a_read, None, None, "claude-code")
+    assert (told, stops) == (["data_layer.host_running"] * 2, [])
+    assert late is not None and late["status"] == "REFUSED", late
+    assert json.loads(published.read_bytes()) == earlier
+    published.write_bytes(as_served)
+    shown = (await wire.call("tools/call", name="workspace_show"))["result"]
+    assert shown["isError"] is False  # the same Host, still serving
+    assert json.loads(published.read_bytes())["instance"] == live.host_instance
+
+
 @pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")
 def test_mcp_stdio_reattaches_a_replaced_host_and_follows_its_tasks(live, tmp_path, monkeypatch):
     with monkeypatch.context() as checkout:
@@ -1319,6 +1415,7 @@ def test_mcp_stdio_reattaches_a_replaced_host_and_follows_its_tasks(live, tmp_pa
             assert (await wire.call("tools/call", name="workspace_show"))["result"][
                 "isError"
             ] is False
+            await _left_by_reads(wire, live, monkeypatch)
             previous = live.host_instance
             live.stop()
             successor = type(live)(

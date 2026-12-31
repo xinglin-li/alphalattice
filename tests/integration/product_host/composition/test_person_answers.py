@@ -1099,6 +1099,9 @@ class _Strategies:
     def running(self) -> tuple[str, ...]:
         return self.runs
 
+    def name_of(self, _package: str) -> None:
+        return None
+
     def manifest(self) -> Any:
         return SimpleNamespace(decision_updates=())
 

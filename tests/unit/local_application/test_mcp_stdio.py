@@ -34,6 +34,17 @@ _ISSUE = {
 _PREPARATION_TASK = str(UUID(int=1, version=4))
 
 
+@pytest.mark.proves("local_application.mcp_unheld_answer_explains_its_connection")
+def test_an_unheld_answer_link_names_its_connection_without_guessing_the_question(tmp_path):
+    address = f"alphalattice://answers/{UUID(int=1, version=4)}"
+    with pytest.raises(MCPError) as missing:
+        mcp_stdio._Resources(tmp_path).read(address, tmp_path)
+    error = missing.value.error
+    assert error.message == "local_client.document_missing"
+    assert "The workspace is unchanged" in error.data["detail"]
+    assert set(error.data) == {"detail"}
+
+
 @pytest.mark.proves("local_application.a_reflection_tool_takes_one_read_selector")
 def test_the_reflection_tool_takes_one_read_selector() -> None:
     """Each question selector is sufficient, and no request can name two."""
@@ -403,9 +414,10 @@ def test_a_search_a_model_writes_finds_the_tool_that_answers(tool: str, search: 
 
 @pytest.mark.proves("local_application.a_search_of_the_tools_finds_the_one_that_answers")
 def test_the_first_words_of_the_introduction_say_what_it_is_for() -> None:
-    """Codex shows its first line alone, and has cut it at 190 characters."""
+    """Codex shows its first line alone, and has cut it at 190 characters; Claude Code cuts the
+    whole at 4,096."""
     whole, line = mcp_stdio.INTRODUCTION, mcp_stdio.INTRODUCTION.splitlines()[0]
-    assert len(whole) <= 1_700 and len(line) <= 250
+    assert len(whole) <= 2_050 and len(line) <= 250
     first = line[:190].partition(". ")[0]
     for said in ("before a web search", "prices", "stock, fund or index", "filings", "strategy"):
         assert said in first

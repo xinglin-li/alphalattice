@@ -86,6 +86,7 @@ from alphalattice.interface.local_application.thin_cli import (
     HOST_HELD_IF_DENIED,
     HOST_HELD_VARIABLE,
     HOST_IN_AGENT_SANDBOX,
+    HOST_LEFT_VARIABLE,
     HOST_RESIDENT_INVALID,
     HOST_START_REPLY_PREFIX,
     HOST_START_REPLY_VARIABLE,
@@ -96,6 +97,7 @@ from alphalattice.interface.local_application.thin_cli import (
     connect_current_host,
     connection_path,
     ended_path,
+    leaves_hosts,
 )
 from alphalattice.interface.local_application.thin_cli import HOST_READY_SECONDS as READY_SECONDS
 from alphalattice.interface.local_application.web import (
@@ -962,6 +964,7 @@ def serve_profile(
     marker = process_config().secret(HOST_HELD_VARIABLE)
     opened = Path.cwd().resolve() if marker is not None else None
     held = marker is not None and marker.reveal() == HOST_HELD
+    named = process_config().secret(HOST_LEFT_VARIABLE) is not None  # by a read, that very one
 
     again = partial(
         serve_profile,
@@ -988,7 +991,7 @@ def serve_profile(
             print(json.dumps({FIRST_USE_NOTICE: notice}), flush=True)
         return None
 
-    if opened is not None and selected.workspace.resolve() == opened:
+    if opened is not None and not named and selected.workspace.resolve() == opened:
         # It named no workspace and the project has no record: the project's own first use.
         prepare_native_threads(opened)
         install_storage_driver()
@@ -1232,9 +1235,13 @@ def main(
         ):
             return refusal
         prepare_native_threads(arguments.workspace)
+    left = consume_secret(HOST_LEFT_VARIABLE) is not None
     if arguments.detach:
         may_hold = hold == HOST_HELD_IF_DENIED
-        outcome = _detach(arguments, host_interpreter, new_research, held=held, may_hold=may_hold)
+        with leaves_hosts(left):
+            outcome = _detach(
+                arguments, host_interpreter, new_research, held=held, may_hold=may_hold
+            )
         return outcome if reply_to_parent else _public_start_exit(outcome)
     if (
         process_config().secret(LAUNCH_KEY_VARIABLE) is None

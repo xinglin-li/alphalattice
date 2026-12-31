@@ -1,7 +1,7 @@
 agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it	After a long session, do I reopen every file or only the ones I changed?
 agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it	I'm starting a new role at a checkpoint; which instructions should I reread now?
 agents/on-codex#long-work-and-waits-on-codex	My Codex product command's output got cut short; what max_output_tokens setting shows it whole?
-agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it,agents/read-an-answer#which-step-an-answer-gives	A nested hint file sits in a subfolder; does it apply to the parent folder too?
+agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it,agents/read-an-answer#what-an-answer-owes-and-what-it-offers	A nested hint file sits in a subfolder; does it apply to the parent folder too?
 agents/open-the-workspace#the-session-its-goal-and-what-to-do-first	Resuming work in this folder; is there an agent-notes index I should read first?
 agents/review-the-positions-of-a-date#go-on-with-a-review,agents/review-the-positions-of-a-date#a-refusal-a-correction-and-the-end	An Evidence install lost its evidence_setup after an upgrade; how do I restore it exactly?
 agents/work-with-specialists#call-a-specialist-or-do-its-part	I have a professional risk or portfolio question; which shipped card and bundles should I load?
@@ -66,7 +66,7 @@ agents/the-first-use#begin-it-or-go-on-with-one	I tried serve in another folder 
 agents/run-a-strategy-forward#go-on-in-the-workspace-that-is-there	A later session in a project whose first use is complete; which workspace do I run in?
 agents/the-first-use#begin-it-or-go-on-with-one	A command answer lists next_commands; in what order do I run them?
 agents/on-claude-code#long-work-and-waits-on-claude-code	On Claude Code a long first-use command runs; what wait cap and Bash timeout do I use?
-agents/on-claude-code#long-work-and-waits-on-claude-code,agents/the-first-use#begin-it-or-go-on-with-one,agents/the-first-use#setup-that-is-missing,agents/the-first-use#its-goal-and-the-date-it-is-for,agents/the-first-use#its-road-step-by-step,agents/the-first-use#the-one-question-and-the-daily-update,agents/the-first-use#what-it-starts-with-and-what-it-leaves-for-later,agents/the-first-use#bind-the-session,agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it,agents/read-an-answer#which-step-an-answer-gives,agents/read-an-answer#a-tool-in-place-of-a-typed-line	A wait hit its cap; which command do I run next and with what output file?
+agents/on-claude-code#long-work-and-waits-on-claude-code,agents/the-first-use#begin-it-or-go-on-with-one,agents/the-first-use#setup-that-is-missing,agents/the-first-use#its-goal-and-the-date-it-is-for,agents/the-first-use#its-road-step-by-step,agents/the-first-use#the-one-question-and-the-daily-update,agents/the-first-use#what-it-starts-with-and-what-it-leaves-for-later,agents/the-first-use#bind-the-session,agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it,agents/read-an-answer#what-an-answer-owes-and-what-it-offers,agents/read-an-answer#a-tool-in-place-of-a-typed-line	A wait hit its cap; which command do I run next and with what output file?
 agents/on-codex#long-work-and-waits-on-codex	Codex has no active goal; should I add the codex-queue notify flag to my command?
 agents/the-first-use#begin-it-or-go-on-with-one,first-use prepare	The person gave their sentence and a date; what exact first-use command do I run?
 agents/the-first-use#begin-it-or-go-on-with-one,agents/the-first-use#what-it-starts-with-and-what-it-leaves-for-later,first-use prepare	First use starts on which list, and where is the strategy file the person can change?
@@ -144,8 +144,8 @@ agents/on-claude-code#in-a-new-folder-on-claude-code,agents/on-codex#in-a-new-fo
 agents/earlier-research#ask-what-earlier-research-found	Recall says vector models are not installed; when may I install them?
 agents/earlier-research#ask-what-earlier-research-found	A recalled lesson comes back marked STALE; can I reuse it as current?
 agents/read-an-answer#a-tool-in-place-of-a-typed-line	My app lists the alphalattice server's tools; how do I call a study show without a command line?
-agents/read-an-answer#which-step-an-answer-gives	I got an unknown term refusal; where do I search the docs without a Host running?
-agents/read-an-answer#which-step-an-answer-gives	A command appears under next_templates; when may I run it?
+agents/read-an-answer#what-an-answer-owes-and-what-it-offers	I got an unknown term refusal; where do I search the docs without a Host running?
+agents/read-an-answer#what-an-answer-owes-and-what-it-offers	A command appears under next_templates; when may I run it?
 agents/judge-a-strategy-file#write-each-version-check-it-and-judge-it	The person named another supported list; what must I set in each file?
 agents/judge-a-strategy-file#make-a-strategy-of-a-table-that-scores-each-name,strategy new	A table I kept scores each name daily; how do I make a strategy from it without writing code?
 agents/judge-a-strategy-file#make-a-strategy-of-a-table-that-scores-each-name	Before daily use, does my saved table need a recipe the host can rerun?
@@ -196,4 +196,4 @@ study run	I have a plan ready; which verb runs it?
 study show	Before I trust a study result, what must be verified first?
 task show	How do I check a task's actual state and its next permitted step?
 activity wait	I need to wait for a task to finish without polling; which command?
-agents/read-an-answer#which-step-an-answer-gives	A refusal includes error_info; what does it grant me, and what do I follow?
+agents/read-an-answer#what-an-answer-owes-and-what-it-offers	A refusal includes error_info; what does it grant me, and what do I follow?

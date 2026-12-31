@@ -775,6 +775,16 @@ def test_a_holding_with_no_price_says_since_when_beside_its_name(language, words
     assert catalog_words()["report.left"][words] in text.split("\n")
 
 
+@pytest.mark.proves("local_application.a_dated_report_answers_on_its_first_screen")
+def test_a_report_names_the_strategy_it_is_of():
+    """Two strategies at work have a report each of the same date: its head and its title tell."""
+    page = person_page(_snapshot(), RECORD, replace(READING, strategy="Calm <8>"))
+    head = page.partition("<header>")[2].partition("</header>")[0]
+    assert "Calm &lt;8&gt;" in head and "2026-12-18" in head
+    assert "2026-12-18 · Calm &lt;8&gt;</title>" in page
+    assert "·" not in person_page(_snapshot(), RECORD, READING).partition("</title>")[0]
+
+
 @pytest.mark.proves("local_application.a_holding_with_no_price_says_since_when")
 @pytest.mark.parametrize(("language", "words"), [("en", "en"), ("zh", "zh-CN")])
 def test_a_company_the_entry_before_could_not_buy_has_its_own_table(language, words):

@@ -36,8 +36,6 @@ leave the named process starting: follow the offered log or stop recovery before
 A start-capable command reuses a matching serving Host (ALREADY_SERVING) before launching another;
 never start a second writer.
 
-Once the Host serves, check the network.
-
 When the work is done, `host stop` ends the service; `search_docs` with that name tells what it keeps.
 
 ## Open the Workbench for the person
@@ -63,17 +61,13 @@ A committee member's bundle, message or review answer counts toward the floor's 
 goal; a committee message never opens one. After that goal closes, a member request opens its
 Session's own goal as usual.
 
-Read `agent-notes/INDEX.md` if present when resuming. With no target of the person's own, take
-`workspace show`'s first intent.
+Read `agent-notes/INDEX.md` if present when resuming. `workspace show` lists under `intents` what
+can be gone on with, by name, which ranks nothing. The person's own target comes first.
 
 How an answer is read and saved: `search_docs` with
 `agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it`.
 
 ## The command off PATH, and an answer that asks for a terminal
-
-At first use and any refusal naming a missing dependency, run the doctor for the active
-installation. Fill each missing item by its `who_decides`, disclose locked repairs, and relay one
-question before an outside-lock install.
 
 Off PATH, use the binding block in the shared guides and pass the matching absolute prefix to every
 specialist; no shell update or restart is needed. Portable examples use alphalattice as a

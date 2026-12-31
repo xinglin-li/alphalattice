@@ -2518,10 +2518,11 @@ function prerequisitesPanel(pr, input = null) {
 /* A result's standing: what it can claim, one statement a mark in the owner's order (the comparison first),
  * each in the owner's words; a mark an owner's code holds says the code in words where the statement names it. */
 const STANDING_MARKS = [['comparison', 'Baseline comparison'], ['execution', 'Run'], ['contract', 'Contract'], ['evidence', 'Evidence'], ['activation', 'Activation']];
-function standingPanel(st) {
+function standingPanel(st, holdout) {
   if (!st || !Array.isArray(st.statements) || st.statements.length !== STANDING_MARKS.length) return '';
   const said = (field, i) => {
     const s = String(st.statements[i]), code = st.reasons?.[field];
+    if (field === 'evidence' && holdout?.words) return html`${t(s)}<br>${holdout.words[I18N.locale]}`;
     if (!code || !s.includes(code)) return t(s);
     const [a, b = ''] = t(s.replace(code, '{reason}')).split('{reason}'); // the owner's template, its code in words
     return html`${a}${codedSubject(code)}${b}`;

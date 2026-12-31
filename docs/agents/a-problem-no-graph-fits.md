@@ -21,9 +21,11 @@ Most problems are not one of the graphs whole. This is how one is taken apart by
 
 ## What no joining changes
 
-Four things are not free. A strategy goes to work only on the person's yes. Days once looked at are
-never unseen again. Every version tried is counted. No figure is used before the day it became
-public.
+Four things are not free. No strategy is put to work without the person's consent; asking for a
+first use gives it for the one it starts. The year a judgement keeps back is opened once, and is
+marked as seen from then on; a question recorded in its workspace that could have reached it counts
+as a possible read, and reading beyond the records is unknown. Every attempt made in AlphaLattice is
+counted in the test. In a study or a strategy, no figure is used before the day it was published.
 
 If a node can be settled neither here nor by you, say which, and what would settle it. That is an
 answer.

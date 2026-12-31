@@ -26,9 +26,11 @@ import shlex
 import shutil
 import sys
 import tempfile
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import ExitStack
 from datetime import date, datetime, time, timedelta
 from difflib import get_close_matches
+from itertools import chain
 from pathlib import Path
 from typing import Any, Final
 
@@ -54,6 +56,9 @@ ROWS: Final = 1000
 """The most rows a statement answers with; a longer answer is cut there and says so."""
 CHARACTERS: Final = 8192
 """The longest statement read."""
+_INTERVAL_MONTH_DAYS: Final = 30
+_NANOSECONDS_PER_MICROSECOND: Final = 1000
+
 TAKEN_ROWS: Final = 5_000_000
 """The most rows one taken table holds; a longer one is refused whole."""
 _LOCKED: Final = ("SET enable_external_access = false", "SET lock_configuration = true")
@@ -76,6 +81,70 @@ _MISSING: Final = re.compile(
 )
 """Where DuckDB's refusal names what it did not know: a column, a table's alias or a function. Only
 the name is taken, and only when the statement itself holds it."""
+
+
+# Only a plain SELECT with one relation can rule a read out without parsing or running it.
+# Anything more expressive is inconclusive. Quoted literals are matched as one token.
+_COLUMN: Final = r"(?:[a-z_][a-z_0-9]*\.)?[a-z_][a-z_0-9]*"
+_VALUE: Final = r"(?:DATE\s+)?'(?:[^']|'')*'|[+-]?\d+(?:\.\d+)?"
+_TERM: Final = rf"({_COLUMN})\s*(<=|>=|<>|!=|=|<|>)\s*({_VALUE})"
+_SELECT: Final = re.compile(
+    rf"\s*SELECT\s+(?:DISTINCT\s+)?(?:\*|{_COLUMN}(?:\s*,\s*{_COLUMN})*)"
+    rf"\s+FROM\s+([a-z_][a-z_0-9]*)"
+    rf"(?:\s+WHERE\s+({_TERM}(?:\s+AND\s+{_TERM})*))?"
+    rf"(?:\s+ORDER\s+BY\s+{_COLUMN}(?:\s+ASC|\s+DESC)?)?"
+    rf"(?:\s+LIMIT\s+[0-9]+)?\s*;?\s*",
+    re.IGNORECASE,
+)
+_PREDICATE: Final = re.compile(rf"(?:^|\s+AND\s+){_TERM}", re.IGNORECASE)
+_DATE_VALUE: Final = re.compile(r"(?:DATE\s+)?'(\d{4}-\d{2}-\d{2})'", re.IGNORECASE)
+_SEALED_VALUE_DAYS: Final = dict.fromkeys(
+    ("price", "source_price", "source_value", "source_row", FACTOR), "day"
+)
+_WITHOUT_SEALED_VALUES: Final = frozenset(
+    {"company", "member", "agent_daily", "node_io", "search_size", "search_size_by_selection"}
+)
+
+
+def _literal_day(value: str) -> date | None:
+    """Return a date only where SQL named it exactly as a valid ISO day."""
+    literal = _DATE_VALUE.fullmatch(value)
+    if literal is not None:
+        try:
+            return date.fromisoformat(literal[1])
+        except ValueError:
+            return None
+    return None
+
+
+def could_read_days(statement: str | None, first: date, last: date) -> bool:
+    """Whether kept SQL could have returned these days' values.
+
+    A date it could reach is not a claim that the answer actually returned it. Only a
+    known unrelated relation or an unambiguous predicate of the dated relation rules it out.
+    """
+    matched = _SELECT.fullmatch(statement or "")
+    if matched is None:
+        return True
+    view = matched[1].lower()
+    if view in _WITHOUT_SEALED_VALUES:
+        return False
+    where = matched[2]
+    day_column = _SEALED_VALUE_DAYS.get(view)
+    if where is None or day_column is None:
+        return True
+    for predicate in _PREDICATE.finditer(where):
+        column, op, value = predicate.groups()
+        if column.lower() not in {day_column, f"{view}.{day_column}"}:
+            continue
+        day = _literal_day(value)
+        if day is None:
+            continue
+        if (op in {"<", "<=", "="} and (day < first or (op == "<" and day == first))) or (
+            op in {">", ">=", "="} and (day > last or (op == ">" and day == last))
+        ):
+            return False
+    return True
 
 
 def lock(session: Any, root: Path, taken: Path | None = None) -> Any:
@@ -112,6 +181,7 @@ def answer(
     waits: str | None = None,
     count_all: bool = False,
     file: Path | None = None,
+    preview: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """The columns, their `types` as DuckDB names them and the first `rows` rows of one SELECT on
     the locked session `con`, and whether more were cut. Refused by name as `_admitted` refuses
@@ -121,19 +191,37 @@ def answer(
 
     named, tree = _admitted(con, statement)
     try:
-        entire: dict[str, Any] = {}
         if count_all:
-            query = con.sql(statement)
-            columns, types = query.columns, list(map(str, query.types))
-            found, entire = _capped(con, statement, named, rows, file, waits)
-        else:
-            result = con.execute(statement)
-            columns = [column[0] for column in result.description]
-            types = [str(column[1]) for column in result.description]
-            found = _preview(result, rows)
+            return _capped(con, statement, root, named, tree, rows, file, waits, preview)
+        result = con.execute(statement)
+        columns = [column[0] for column in result.description]
+        types = [str(column[1]) for column in result.description]
+        found = _preview(result, rows)
     except duckdb.Error as error:
         raise _refused(error, "experience.sql_refused", statement, named) from None
-    table = [[_plain(value) for value in row] for row in found[:rows]]
+    notes = _statement_notes(con, columns, named, tree, waits)
+    return _preview_answer(root, columns, types, found[:rows], len(found) > rows, notes)
+
+
+def _statement_notes(
+    con: Any, columns: list[str], named: tuple[str, ...], tree: dict[str, Any], waits: str | None
+) -> list[str]:
+    return [
+        *([ONE_DAYS] if _gives_a_days_return(columns, tree, named) else ()),
+        *_notes(con, tree, named, waits),
+        *_not_here(con, tree, named),
+    ]
+
+
+def _preview_answer(
+    root: Path,
+    columns: list[str],
+    types: list[str],
+    found: Iterable[Iterable[Any]],
+    truncated: bool,
+    notes: list[str],
+) -> dict[str, Any]:
+    table = [[_plain(value) for value in row] for row in found]
     if _names_a_path([columns, table], _needles(root)):
         raise DataError(
             "the answer holds a path of this machine, which is never given",
@@ -143,13 +231,8 @@ def answer(
         "columns": columns,
         "types": types,
         "rows": table,
-        "truncated": len(found) > rows,
-        "notes": [
-            *([ONE_DAYS] if _gives_a_days_return(columns, tree, named) else ()),
-            *_notes(con, tree, named, waits),
-            *_not_here(con, tree, named),
-        ],
-        **entire,
+        "truncated": truncated,
+        "notes": notes,
     }
 
 
@@ -173,40 +256,127 @@ def _preview(result: Any, shown: int) -> list[tuple[Any, ...]]:
 def _capped(
     con: Any,
     statement: str,
+    root: Path,
     named: tuple[str, ...],
+    tree: dict[str, Any],
     shown: int,
     file: Path | None,
     waits: str | None,
-) -> tuple[list[tuple[Any, ...]], dict[str, Any]]:
-    """Preview and export the same materialized result, including for a volatile SELECT."""
-    con.execute(f"CREATE TEMP TABLE data_ask_whole AS {statement}").complete()
+    preview: Callable[[dict[str, Any]], None] | None,
+) -> dict[str, Any]:
+    """Read a single ordered stream, preserving its preview before counting or writing the tail."""
+    import pyarrow as pa  # lazy: the reading process holds the data extra
+
+    query = con.sql(statement)
+    columns, kinds = query.columns, query.types
+    types = list(map(str, kinds))
+    notes = _statement_notes(con, columns, named, tree, waits)
+    found: dict[str, Any] | None = None
     try:
-        (total,) = storage.first(con.execute("SELECT count(*) FROM data_ask_whole"))
-        if total <= shown:
-            return _preview(con.execute("FROM data_ask_whole"), shown), {}
-        details: dict[str, Any] = {"total_rows": total, "shown_rows": shown}
-        if total > TAKEN_ROWS:
-            details["file_issue"] = {"code": "data_take.too_many_rows", "row_limit": TAKEN_ROWS}
-        elif SURFACE["history"].keys() & set(named):
-            details["file_issue"] = {"code": "data_take.history_view"}
-        elif file is not None:
+        with query.to_arrow_reader(shown + 1) as batches:
+            first = next(batches, None)
+            values = () if first is None else _batch_cells(first.slice(0, shown), kinds)
+            truncated = first is not None and first.num_rows > shown
+            found = _preview_answer(root, columns, types, values, truncated, notes)
+            if first is None or not truncated:
+                return found
+            found["shown_rows"] = shown
+            if preview is not None:
+                preview(found)
+            history = bool(SURFACE["history"].keys() & set(named))
+            return found | _count_and_write(chain((first,), batches), file, history, types)
+    except (OSError, pa.ArrowException) as error:
+        if found is None:
+            raise _refused(error, "experience.sql_refused", statement, named) from None
+        return found | {"file_issue": {"code": "experience.sql_refused"}}
+
+
+def _batch_cells(batch: Any, kinds: Sequence[Any]) -> Iterator[Iterable[Any]]:
+    """Yield only the cells that the bounded JSON answer reads."""
+    columns = batch.rename_columns(_export_columns(batch.schema.names)).to_pydict()
+    for row in zip(*columns.values(), strict=True):
+        yield (_native_value(cell, kind) for cell, kind in zip(row, kinds, strict=True))
+
+
+def _native_value(value: Any, kind: Any) -> Any:
+    if value is None:
+        return value
+    match kind.id:
+        case "hugeint" | "uhugeint":
+            return int(value)
+        case "interval":
+            return timedelta(
+                days=_INTERVAL_MONTH_DAYS * value.months + value.days,
+                microseconds=value.nanoseconds / _NANOSECONDS_PER_MICROSECOND,
+            )
+        case "array" | "list":
+            return [_native_value(item, kind.children[0][1]) for item in value]
+        case "struct":
+            return {name: _native_value(value[name], field) for name, field in kind.children}
+        case "map":
+            (_, key), (_, item) = kind.children
+            return {_native_value(left, key): _native_value(right, item) for left, right in value}
+    return value
+
+
+def _count_and_write(
+    batches: Iterable[Any], file: Path | None, history: bool, types: list[str]
+) -> dict[str, Any]:
+    """Count every readable row and stage only batches that fit the file's row ceiling."""
+    import pyarrow as pa  # lazy: the reading process holds the data extra
+    import pyarrow.parquet as pq  # lazy: this reader alone stages the whole answer
+
+    total = 0
+    handles, writer = ExitStack(), None
+    issue: dict[str, Any] = {"code": "data_take.history_view"} if history else {}
+    columns: list[str] = []
+    try:
+        for batch in batches:
+            total += batch.num_rows
+            if total > TAKEN_ROWS:
+                issue = {"code": "data_take.too_many_rows", "row_limit": TAKEN_ROWS}
+            if file is None or issue:
+                continue
             try:
-                taken, _ = take_with_tree(
-                    con,
-                    statement=statement,
-                    file=file,
-                    parquet=True,
-                    waits=waits,
-                    exact=True,
-                    held=True,
-                )
-            except DataError as error:
-                details["file_issue"] = {"code": error.failure.code}
-            else:
-                details["whole_table"] = {"rows": taken["rows"], "columns": list(taken["columns"])}
-        return _preview(con.execute("FROM data_ask_whole"), shown), details
+                if writer is None:
+                    columns = _export_columns(batch.schema.names)
+                    schema = batch.rename_columns(columns).schema.with_metadata(
+                        {b"types": json.dumps(types).encode()}
+                    )
+                    sink = handles.enter_context(file.open("xb"))
+                    writer = handles.enter_context(
+                        pq.ParquetWriter(sink, schema, compression="zstd")
+                    )
+                writer.write_batch(batch.rename_columns(columns))
+            except (OSError, pa.ArrowException):
+                issue = {"code": "data_take.not_written"}
     finally:
-        con.execute("DROP TABLE data_ask_whole").complete()
+        try:
+            handles.close()
+        except (OSError, pa.ArrowException):
+            if not issue:
+                issue = {"code": "data_take.not_written"}
+    details: dict[str, Any] = {"total_rows": total}
+    if issue:
+        details["file_issue"] = issue
+    elif writer is not None:
+        details["whole_table"] = {"rows": total, "columns": columns}
+    return details
+
+
+def _export_columns(requested: Sequence[str]) -> list[str]:
+    """Give every Parquet field a distinct name, as a taken SQL table has."""
+    used: set[str] = set()
+    columns = []
+    for name in requested:
+        suffix = 1
+        chosen = name
+        while chosen.casefold() in used:
+            chosen = f"{name}_{suffix}"
+            suffix += 1
+        columns.append(chosen)
+        used.add(chosen.casefold())
+    return columns
 
 
 def take(
@@ -251,7 +421,6 @@ def take_with_tree(
     waits: str | None,
     requested: str | None = None,
     exact: bool = False,
-    held: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """What `take` says of the file it wrote, and the statement's parse tree. An `exact` Parquet
     file holds a sum of whole numbers as the decimal it is, and each column's type by its name."""
@@ -268,8 +437,7 @@ def take_with_tree(
     path = sql_path(file)
     try:
         with storage.transaction(con):
-            source = "FROM data_ask_whole" if held else statement
-            con.execute(f"CREATE OR REPLACE TEMP VIEW taken AS {source}").complete()
+            con.execute(f"CREATE OR REPLACE TEMP VIEW taken AS {statement}").complete()
             table = con.sql("FROM taken")
             kinds = [*zip(table.columns, map(str, table.types), strict=True)]
             chosen = _whole(kinds) if exact else "FROM taken"

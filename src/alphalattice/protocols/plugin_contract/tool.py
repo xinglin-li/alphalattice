@@ -176,7 +176,7 @@ def ending_first(say: Say, said: str, last: date, until: str | None) -> str:
         first = say("through_previous_close", last=last.isoformat(), asked=until)
     else:
         first = say("through_close", last=last.isoformat())
-    return f"{first} {said}"
+    return f"{first} {said} {say('known_today')}" if until is not None else f"{first} {said}"
 
 
 __all__ = [

@@ -91,4 +91,6 @@ alphalattice search docs "asked_names.source_busy"
 
 `--output` 把 `data` 的完整内容保存为文件。`--view full` 直接显示完整回答，`--section` 只读取指定部分。
 
+智能体应用给出的回答链接在发出它的工具连接中有效。连接结束后，仍可重新打开已保存的回答文件。
+
 终端操作方式见[命令中止后如何处理](https://alphalattice.dev/docs/zh/guide/handbook/cli/#answers-and-refusals)。

@@ -677,7 +677,7 @@
       "consumers": [
         "cli:bundle prepare"
       ],
-      "description": "Writes or continues a specialist's complete bundle in its own directory; names its answer file.",
+      "description": "Prepares a specialist's bundle and names its answer file, using the Task and role to choose a directory when none is given.",
       "implementations": [
         "alphalattice.control.product_host.composition.review_operations:route"
       ],
@@ -703,8 +703,7 @@
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": [
-            "agent_role",
-            "bundle_directory"
+            "agent_role"
           ]
         }
       },

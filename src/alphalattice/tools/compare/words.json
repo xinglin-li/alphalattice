@@ -1,4 +1,5 @@
 {
+  "known_today": {"en": "The figures use the prices and corrections available today.", "zh": "这些数据采用截至今日可用的行情及更正。"},
   "through_close": {
     "en": "The last date counted was {last}.",
     "zh": "计算截至 {last}。"

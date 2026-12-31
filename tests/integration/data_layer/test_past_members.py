@@ -19,6 +19,7 @@ from alphalattice.foundation.data_layer import asking, create_data_root
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.reading import LogReader
+from alphalattice.foundation.data_layer.sql_read import ONE_DAYS
 from alphalattice.foundation.data_layer.store import as_columns, stage
 from tests._support.history_fixtures import open_store_fixture
 
@@ -285,6 +286,6 @@ def test_a_company_has_every_day_held_here_once_under_one_symbol(asked: Asked, s
     bore = (
         f"HAND was another company's symbol from {DAYS[0]} to {DAYS[3]}: its rows are {EARLIER}'s."
     )
-    assert said["notes"] == ([bore] if symbol == "HAND" else [])
+    assert said["notes"] == [ONE_DAYS, *([bore] if symbol == "HAND" else [])]
     numbers = [one.split("/", 3)[3] for one in asked.older.get(symbol, ())]
     assert numbers == [NUMBER[name] for name in older]

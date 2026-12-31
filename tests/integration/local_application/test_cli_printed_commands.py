@@ -267,11 +267,15 @@ def test_a_door_refusal_filled_with_its_subject_reads_in_chinese(
     set_network_access(tmp_path, enabled=False, now=now)
     keys = [key for key in cli_contract._zh() if key.count("{subject}") >= 2]
     assert keys, "no door sentence takes two subjects"
+    # The door's own words are English: one with a message id reads in the answer's language.
+    worded = {}
+    for code in templated:
+        refusal = fill_subject(code + ":{subject}", "2026-09-10")
+        worded[code] = refusal, cli_contract.refusal_words(refusal, workspace=tmp_path, now=now)
     token = cli_contract.ANSWER_LANGUAGE.set("zh")
     try:
-        for code in templated:
-            refusal = fill_subject(code + ":{subject}", "2026-09-10")
-            detail = cli_contract.refusal_words(refusal, workspace=tmp_path, now=now)["detail"]
+        for code, (refusal, words) in worded.items():
+            detail = words["detail"]
             chinese = cli_contract.envelope(
                 operation="PORTFOLIO_UPDATE",
                 outcome="REFUSED",

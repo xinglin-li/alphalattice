@@ -203,19 +203,19 @@ def _in_falling_months(days: Sequence[str], ahead: np.ndarray, listed: np.ndarra
     return float(ahead[within].mean()) if within.any() else 0.0
 
 
-class Nearest(NamedTuple):
-    """The strategy of a question that stands nearest to passing, with its lead and its error."""
+class HighestLead(NamedTuple):
+    """The strategy of a question whose lead is the highest against its error, with both."""
 
     one: ResearchTry
     lead: float
     error: float
 
 
-def nearest(tries: Sequence[ResearchTry]) -> Nearest | None:
+def highest_lead(tries: Sequence[ResearchTry]) -> HighestLead | None:
     """The strategy whose lead stands the most of its own errors above none; None where none has a
     lead with an error. A model's scores are no lead."""
     led = [
-        Nearest(one, held.lead, held.error)
+        HighestLead(one, held.lead, held.error)
         for one in tries
         if (held := one.result) is not None and not held.is_model
         if held.lead is not None and held.error
@@ -264,4 +264,4 @@ def _shown(name: str, value: float | int | str, points: Callable[[float], str]) 
     return str(value)
 
 
-__all__ = ["TRIES", "Cause", "Nearest", "direction", "direction_words", "nearest"]
+__all__ = ["TRIES", "Cause", "HighestLead", "direction", "direction_words", "highest_lead"]

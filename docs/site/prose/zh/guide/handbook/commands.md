@@ -1293,7 +1293,7 @@ alphalattice analyze gap KO PEP
 - 必填：`<names>`。
 - 可选：`--amount`、`--since`、`--until`。
 
-- 适用情形 — 查看个股收益和近期价格波动。
+- 适用情形 — 查看个股的近期收益和价格。若有相应的跟踪基金，输入指数名称会返回该基金的收益，并指明是哪只基金。分红和费用会使基金收益与指数不同。若询问指数本身的点位，可在名称前加 index:。
 - 其他情形 — 要判断几个中哪个更好，用 `analyze compare`。
 
 **示例**
@@ -1544,7 +1544,6 @@ alphalattice portfolio show 01a2bfb2-020
 
 - 适用情形 — 检查策略文件能否加载，并在受限环境的小样本上运行；也可给出自己回测所得 CSV 的完整路径，其中须有日期，以及每日收益率或账户净值，返回结果分别给出其相对 SPY 的超额收益和高出现金的收益，附误差，并说明尝试过多少个版本时仍能排除随机波动。CSV 每列为一个版本时，检验选定的或其中最好的一个，并给出同样多的版本仅凭随机波动能达到的水平。策略文件检查通过后，tried_before 列出工作区内同一名单的历史试验，包括目标下的试验和独立试验。失败和表现更差的试验排在前面，各组按登记时间从新到旧排列。每条包含标签、改动、结果和原先给出的概率。omitted 统计因五条或 1,200 字符上限而省略的试验。
 - 其他情形 — 规则已写成策略文件时用 `strategy judge`：连同成本和当时已知的信息完整检验。
-- 后续步骤 — 文件通过后用 `strategy judge` 检验；每日收益会直接得到回答。
 
 **示例**
 
@@ -1612,7 +1611,7 @@ alphalattice strategy deactivate '--person-said=<their words>' \
 **示例**
 
 ```sh
-alphalattice strategy deploy low-swings-30
+alphalattice strategy deploy quarterly-rising-days
 ```
 
 ### strategy install
@@ -1823,19 +1822,19 @@ alphalattice analyst-reads set '--mode=<SUBAGENTS or IN_SESSION, as they said>' 
 
 ### bundle prepare
 
-为一位专家（例如分析师或首席风险官）写好要读的材料文件夹，并说明答案写在哪里。
+为一位专家（例如分析师或首席风险官）写好要读的材料文件夹，并说明答案写在哪里。未指定文件夹时，按任务和角色在当前工作区内选择。
 
 在某位专家自己的目录中编写或续写其完整的文件包，并指定其答案文件。
 
-- 必填：`--role`、`--dir`。
-- 可选：`--unit`、`--receipt`、`--study`、`--handoff`、`--session`、`--basis`、`--result`、`--task`、`--tryout-ranking`、`--update-publication`、`--update`。
+- 必填：`--role`。
+- 可选：`--dir`、`--unit`、`--receipt`、`--study`、`--handoff`、`--session`、`--basis`、`--result`、`--task`、`--tryout-ranking`、`--update-publication`、`--update`。
 
 - 后续步骤 — 把文件夹交给该专家，完成后用 `bundle submit` 提交。
 
 **示例**
 
 ```sh
-alphalattice bundle prepare --role=CRO --dir=output/review/cro --update=01a2bfb2-020
+alphalattice bundle prepare --role=CRO --update=01a2bfb2-020
 ```
 
 ### bundle submit

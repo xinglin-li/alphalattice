@@ -178,7 +178,8 @@ def _run(monkeypatch: pytest.MonkeyPatch, line: list[str], *, thin: bool = False
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """One workspace its data root's log last saw open in `original`, and no Host on it. The
-    checkout's own retrieval environment is not read: with one built, serve starts a Host in it."""
+    checkout's own retrieval environment is not read: with one built, serve starts a Host in it.
+    Nor does serve start this process again, as it does on a Mac with no OpenMP of its own."""
     manifest = ResearchWorkspaceManifest.research_only("w").model_copy(
         update={"data_root": str((tmp_path / "data").resolve())}
     )
@@ -188,6 +189,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "s")
     monkeypatch.setattr(retrieval_environment, "ENVIRONMENT", tmp_path / "no-environment")
+    monkeypatch.setattr(serving, "openmp_search_is_late", lambda: False)
     return tmp_path
 
 

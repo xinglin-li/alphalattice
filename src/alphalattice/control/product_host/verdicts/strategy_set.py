@@ -33,6 +33,7 @@ from alphalattice.control.product_host.composition.strategy_judge_task import (
     judge_of,
     lists_stand,
     lists_unsettled,
+    missing_judgment_entry,
     predecessor_of,
     search_for,
     sent_to_its_task,
@@ -564,7 +565,7 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
                 return command.send(sent.input.payload)  # it is not entered yet, or it goes on
             entered = (request.strategy_idea, request.strategy_label, request.strategy_chance)
             if None in entered:
-                return refused("strategy_judge.entry_needed")
+                return missing_judgment_entry(entered)
             if tried is None and scripts.unsaid(log.read, held, *works):
                 return refused("strategy_judge.script_tries_needed")
             parent, unknown = request.changed_from, None

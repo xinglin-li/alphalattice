@@ -41,6 +41,7 @@ from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.project_instructions import Work, look_behind
+from alphalattice.kernel.identity import blake3_filename, canonical_hash
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
     PortfolioEvidenceReviewError,
@@ -85,14 +86,15 @@ _BOOK_REVIEW_OPERATIONS = frozenset(
 
 
 def _led_by(
-    operations: host.PortfolioResearchOperations, outcome: ReviewOutcome
+    operations: host.PortfolioResearchOperations, outcome: ReviewOutcome, book: BookSelector | None
 ) -> dict[str, dict[str, Any]]:
-    """What the Task of an outcome leads to: its own read, and once it has ended what it brought."""
+    """What the Task of an outcome leads to: its own read, and once it has ended what it brought
+    for the book the request named."""
     review = operations.review
     assert review is not None and outcome.task_id is not None
     task = review.session.task_control_registry.task(outcome.task_id)
     read = {"operation": "STATUS", "task_id": str(outcome.task_id)}
-    return {**(outcome.next_requests or {}), "task": read, **brought(review, task)}
+    return {**(outcome.next_requests or {}), "task": read, **brought(review, task, book=book)}
 
 
 def execute(
@@ -129,7 +131,9 @@ def execute(
             return refused("tryout.no_book")
     match request.operation:
         case "AGENT_BUNDLE_PREPARE":
-            assert request.agent_role is not None and request.bundle_directory is not None
+            assert request.agent_role is not None
+            workspace = operations.workspace_session.workspace
+            bundle_directory = request.bundle_directory
             if isinstance(selector, TryoutSelector) and request.agent_role != "ANALYST":
                 return refused("tryout.no_book")
             if (
@@ -141,13 +145,29 @@ def execute(
             if isinstance(selector, TryoutSelector):
                 if request.task_id is None:
                     return refused("agent_bundle.analyst_task_required")
-                directory = selector.analyst_directory(
-                    operations.workspace_session.workspace, request.task_id
-                )
-                if bundle_directory_key(request.bundle_directory) != bundle_directory_key(
-                    str(directory)
-                ):
+                directory = str(selector.analyst_directory(workspace, request.task_id))
+                if bundle_directory is None:
+                    bundle_directory = directory
+                elif bundle_directory_key(bundle_directory) != bundle_directory_key(directory):
                     return refused("tryout.analyst_directory_not_offered")
+            elif bundle_directory is None:
+                task = request.task_id or getattr(selector, "update_task_id", None)
+                if task is None:
+                    code = (
+                        "agent_bundle.analyst_task_required"
+                        if request.agent_role == "ANALYST"
+                        else "agent_bundle.specialist_task_required"
+                    )
+                    return agent_bundle_refusal(code, role=request.agent_role)
+                target = workspace / "output" / "review" / str(task) / request.agent_role.lower()
+                if request.evidence_unit_id is not None:
+                    target /= blake3_filename(canonical_hash(request.evidence_unit_id))
+                bundle_directory = str(target)
+            if request.bundle_directory is None:
+                resolved = Path(bundle_directory).resolve()
+                if not resolved.is_relative_to(workspace.resolve()):
+                    return refused("agent_bundle.directory_not_normalized")
+                bundle_directory = str(resolved)
             # A role's view of the date's positions, its floor or review route.
             dated = None
             if request.task_id is not None:
@@ -165,29 +185,26 @@ def execute(
                 operations.goals.store,
                 operations._file_floor,
             )
-            workspace = operations.workspace_session.workspace
             bundles = EvidenceReviewBundles(operations.review)
             try:
                 held = None
                 if request.agent_role in {"ANALYST", "CRO"} and ROAD_STEP.get() is None:
-                    held = operations.roads.prepared_bundle(request.bundle_directory)
+                    held = operations.roads.prepared_bundle(bundle_directory)
                 if held is None:
-                    held = bundles.agent_bundle(request.bundle_directory)
+                    held = bundles.agent_bundle(bundle_directory)
                 else:
                     bundles = EvidenceReviewBundles(
                         operations.review,
-                        binding=(bundle_directory_key(request.bundle_directory), held),
+                        binding=(bundle_directory_key(bundle_directory), held),
                     )
-                route_directory, route_workspace = request.bundle_directory, workspace
+                route_directory, route_workspace = bundle_directory, workspace
                 if held is not None and held.bundle_directory != bundle_directory_key(
                     route_directory
                 ):
                     route_directory = held.bundle_directory
                     route_workspace = (
-                        bundle_workspace_location(Path(request.bundle_directory))
-                        or bundle_origin(
-                            Path(request.bundle_directory), workspace, held.bundle_directory
-                        )
+                        bundle_workspace_location(Path(bundle_directory))
+                        or bundle_origin(Path(bundle_directory), workspace, held.bundle_directory)
                         or workspace
                     )
                 view, route = committee.bundle_parts(
@@ -202,7 +219,7 @@ def execute(
                 prepared = bundles.prepare_agent_bundle(
                     role=request.agent_role,
                     selector=selector,
-                    directory=request.bundle_directory,
+                    directory=bundle_directory,
                     task_id=request.task_id,
                     unit_id=request.evidence_unit_id,
                     dispatcher=operations.dispatcher,
@@ -357,7 +374,7 @@ def execute(
             )
             body = _review_outcome_body(outcome)
             if outcome.task_id is not None:
-                body["next_requests"] = _led_by(operations, outcome)
+                body["next_requests"] = _led_by(operations, outcome, selector)
             return _of_its_day(operations, book, body)
         case "EVIDENCE_PREVIEW":
             try:
@@ -432,7 +449,7 @@ def execute(
             )
             body = _review_outcome_body(outcome)
             if outcome.task_id is not None:
-                body["next_requests"] = _led_by(operations, outcome)
+                body["next_requests"] = _led_by(operations, outcome, selector)
             return body
         case "EVIDENCE_ANALYSIS_SUBMIT":
             return submit_evidence_analysis(

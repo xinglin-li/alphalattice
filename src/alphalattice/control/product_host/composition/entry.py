@@ -171,7 +171,7 @@ def _own_file(
 
         _bound_module(handed_over.__name__)
         if (told := handed_over.what_to_bring(name, workspace)) is not None:
-            return told if "question" in told else _what_to_bring(told, workspace)
+            return told if "question" in told else _what_to_bring(told)
     from alphalattice.capabilities.alpha_modeling.catalog import (  # lazy: its call
         build_installed_alpha_model_catalog,
     )
@@ -241,26 +241,16 @@ def _own_file(
     return answer
 
 
-def _what_to_bring(told: dict[str, Any], workspace: Path) -> dict[str, object]:
-    """What a strategy seen elsewhere needs, in the language spoken and as commands to type."""
+def _what_to_bring(told: dict[str, Any]) -> dict[str, object]:
+    """What a strategy seen elsewhere needs, in the language spoken."""
     from alphalattice.interface.local_application.cli_contract import (  # lazy: its call
-        entry,
         worded,
     )
-    from alphalattice.interface.local_application.request_offers import (  # lazy: as above
-        join,
-        shell,
-    )
 
-    begins, quoting = entry(workspace), shell()
     needs = [
         {
             "kind": one["kind"],
             "bring": str(worded(f"strategy_check.bring_{one['bring']}")),
-            "commands": {
-                name: join([*begins, *line], quoting, native=True)
-                for name, line in one["commands"].items()
-            },
         }
         for one in told["needs"]
     ]
