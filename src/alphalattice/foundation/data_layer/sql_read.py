@@ -226,7 +226,7 @@ def _what_stands(con: Any, asked: MemberAsked) -> tuple[list[str], Any]:
     schema = pa.schema([one for one in _member_schema() if one.name in _STANDING])
     rows = pa.Table.from_pylist([] if own else stays, schema=schema)
     if here:
-        watched = con.execute(
+        watched = con.sql(
             "SELECT m.list, m.symbol, m.since, m.until, c.name FROM member m"
             " LEFT JOIN company c ON c.symbol = m.symbol"
         ).to_arrow_table()
@@ -277,11 +277,11 @@ def _roster_of(con: Any, asked: MemberAsked) -> tuple[list[str], Any]:
     held = {one: f"m.{one}" for one in ("list", "symbol", "since", "until")}
     held |= {"name": "c.name", "day": "asked.day", "basis": "'observed'"}
     chosen = ", ".join(f"{held.get(one, 'NULL')} AS {one}" for one in schema.names)
-    laid = con.execute(
+    laid = con.sql(
         f"SELECT {chosen} FROM member m LEFT JOIN company c ON c.symbol = m.symbol,"
         " (SELECT unnest(?::DATE[]) AS day) asked"
         " WHERE m.list = ? AND m.since <= asked.day AND (m.until IS NULL OR m.until > asked.day)",
-        [[*asked.days], index],
+        params=[[*asked.days], index],
     ).to_arrow_table()
     return notes, laid.cast(schema)
 

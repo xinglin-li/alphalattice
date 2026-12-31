@@ -234,6 +234,9 @@ AFTER: dict[str, tuple[str, ...]] = {
         "kernel.execution.timers.Timers._condition",
         "kernel.telemetry.meter._KINDS_LOCK",
     ),
+    "one connection tried at a time, whose holder waits for the net and for the two below": (
+        "kernel.egress.yahoo.yahoo_session.probing",  # its pace, and the session's own fields
+    ),
     "a few fields in memory, set or read together": (
         "control.product_host.composition.evidence_review_application"
         ".EvidenceReviewApplication._answer_turns_lock",
@@ -261,6 +264,7 @@ AFTER: dict[str, tuple[str, ...]] = {
         "kernel.config.port._startup_lock",
         "kernel.door.port._Family.lock",
         "kernel.egress.pace.Pace._lock",
+        "kernel.egress.yahoo.yahoo_session.state",
     ),
 }
 """The locks outside the order a thread takes last, by the reason: none is held by a thread that
