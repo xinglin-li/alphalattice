@@ -196,13 +196,34 @@ def pytest_handlecrashitem(crashitem: str, report: Any, sched: Any) -> None:
     report.longrepr = f"{report.longrepr}\nworker {record['worker']} exit {exit_text}\n{stack}"
 
 
+ONE_JOURNEY = ("tests/integration/product_host/data_preparation/test_application.py",)
+"""The files whose tests all read one module fixture of several minutes. The first test asked for
+it is recorded with its seconds and the others with none, so the longest-first order parts them
+and the fixture was built anew for eight of its eleven tests in one nightly, 53 minutes of work."""
+
+
 def ordered_requeue() -> type:
-    """xdist's load scheduler, except that a crashed worker's prefetched cases return to their
-    place in the collection's longest-first order. xdist appends them last; on one nightly that
-    started two cases of over 900 s after the other workers had nearly run out of work."""
+    """xdist's load scheduler, except in two things. A crashed worker's prefetched cases return to
+    their place in the collection's longest-first order. xdist appends them last; on one nightly
+    that started two cases of over 900 s after the other workers had nearly run out of work. And
+    the tests of a file in `ONE_JOURNEY` run on one worker, one behind the other."""
     from xdist.scheduler import LoadScheduling  # type: ignore[import-untyped]  # lazy: only -n
 
     class OrderedRequeue(LoadScheduling):  # type: ignore[misc]
+        def _send_tests(self, node: Any, num: int) -> None:
+            # pytest-xdist 3.8's _send_tests hands out the first `num` of `pending`.
+            assert self.collection is not None
+            files = {
+                index: self.collection[index].partition("::")[0] for index in self.pending[:num]
+            }
+            for file in {*files.values()} & {*ONE_JOURNEY}:
+                its = [i for i in self.pending if self.collection[i].startswith(f"{file}::")]
+                others = [i for i in self.pending if i not in its]
+                place = self.pending.index(its[0])
+                self.pending[:] = others[:place] + its + others[place:]
+                num = max(num, place + len(its))
+            super()._send_tests(node, num)
+
         def remove_node(self, node: Any) -> str | None:
             # pytest-xdist 3.8's remove_node, pinned in pyproject; only the requeue is sorted.
             pending = self.node2pending.pop(node)

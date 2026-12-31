@@ -254,6 +254,36 @@ def validate_post_merge_scopes(policy: dict[str, Any], read: Callable[[str], str
             raise ValueError(f"test_size.rule: {path}: declare TEST_SCOPE = 'whole-tree'")
 
 
+def floor_files(policy: dict[str, Any]) -> list[str]:
+    """The product files the Large rows name a floor in."""
+    return sorted({row["floor"]["file"] for row in policy["large"] if "floor" in row})
+
+
+def validate_floors(policy: dict[str, Any], read: Callable[[str], str]) -> None:
+    """Each Large row's `floor` stands: the product's own line that keeps its test at that scale,
+    once in the file it names. A floor that moved or fell sends its test back to be made small."""
+    for row in policy["large"]:
+        if "floor" not in row:
+            continue
+        floor, pattern = row["floor"], row["pattern"]
+        if not (
+            isinstance(floor, dict)
+            and set(floor) == {"file", "line"}
+            and str(floor["file"]).startswith("src/")
+            and str(floor["line"]).strip()
+        ):
+            raise ValueError(f"test_size.floor: {pattern}: name a product file and its line")
+        try:
+            lines = [line.strip() for line in read(floor["file"]).splitlines()]
+        except (OSError, UnicodeError, KeyError) as error:
+            raise ValueError(f"test_size.floor: {pattern}: read its floor: {error}") from error
+        if lines.count(floor["line"].strip()) != 1:
+            raise ValueError(
+                f"test_size.floor: {pattern}: {floor['file']} does not hold {floor['line']!r} "
+                "once; make the test small, or name the floor that keeps it large"
+            )
+
+
 def _reach(policy: dict[str, Any]) -> None:
     """Require a test's registered owner, a reason and its source-reading scope."""
     for row in policy.get("reach", []):

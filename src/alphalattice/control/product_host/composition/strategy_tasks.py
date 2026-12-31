@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from uuid import UUID
 
+from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.task_control.contracts import TaskRecord
 
 
@@ -104,9 +105,11 @@ def strategy_task(
 
     Raises:
         ValueError: The Task named is another strategy's; the code names it.
+        TaskNotFoundError: The workspace holds no Task of the id named.
     """
     if task_id is not None:
-        if package_id is not None and planned(lookup(task_id), read.path) != package_id:
+        task = lookup(task_id)
+        if package_id is not None and planned(task, read.path) != package_id:
             raise ValueError(f"{read.owner}.task_of_another_strategy:{task_id}")
         return task_id
     latest = latest_by_strategy((task for task in tasks if read.kind(task)), read.path)
@@ -125,4 +128,18 @@ def strategy_task(
     return {"status": read.none, "task_id": None} if found is None else found.task_id
 
 
-__all__ = ["StrategyRead", "latest_by_strategy", "planned", "strategy_task"]
+def task_absent(task_id: UUID) -> dict[str, object]:
+    """The answer to a request naming a Task this workspace does not hold."""
+    code = "task_control.task_not_found"
+    return {
+        "status": "REFUSED",
+        "failure_code": code,
+        "rule": code,
+        "refused": code,
+        "task_id": str(task_id),
+        "next_action": "DISCOVER_TASK_IN_CURRENT_WORKSPACE",
+        **explain(code),
+    }
+
+
+__all__ = ["StrategyRead", "latest_by_strategy", "planned", "strategy_task", "task_absent"]

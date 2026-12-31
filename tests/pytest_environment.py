@@ -629,29 +629,41 @@ def _with_its_market_selections(copy: Path, source: Path, target: Path) -> None:
             history.close_history()
 
 
+def on_its_own_root(copy: Path, root: Path | None = None) -> None:
+    """Name in a copied workspace's own manifest the data root it is served on, its own unless
+    `root` is given."""
+    from alphalattice.capabilities.domain_contracts.project_layout import (
+        recorded_data_root,  # lazy: only a copied workspace reads its manifest
+    )
+    from alphalattice.control.product_host.composition.research_workspace import (
+        publish_research_workspace_manifest,  # lazy: a golden copy's only
+        read_research_workspace_manifest,
+    )
+
+    target = str((served_root(copy) if root is None else root).resolve())
+    if recorded_data_root(copy) not in (None, target):
+        manifest = read_research_workspace_manifest(copy).model_copy(update={"data_root": target})
+        publish_research_workspace_manifest(copy, manifest)
+
+
 def with_its_outcomes(
     copy: Path, source: Path, root: Path | None = None, *, origin: Path | None = None
 ) -> Path:
     """`copy`, a copy of a workspace served on the data root `source`, its execution outcomes
     and catalog-held Risk and Portfolio results carried into `root`, the copy's own served root
-    unless named, and the world rows its market selections name
-    (`_with_its_market_selections`). A Host on a fresh root needs those catalog rows to read or back
+    unless named, the world rows its market selections name (`_with_its_market_selections`) and
+    what was decided of its list. A Host on a fresh root needs those catalog rows to read or back
     up the copied workspace. The recorded review shares that root, so its nested Evidence
     locators need their exact original bodies there too. Rebind the copy's own manifest to the
     root that carries these outcomes. An in-process Host names its data root explicitly. The
     catalog results the workspace `origin` (the copy itself unless named) keeps on `source`, its
     Data Operations surface chunks among them, cross through their owner (`carry_results`), and the
     copy's history opens with the checks its Host admits them by, so none waits in the copy."""
-    from alphalattice.capabilities.domain_contracts.project_layout import (
-        recorded_data_root,  # lazy: only a copied workspace reads its manifest
-    )
     from alphalattice.control.product_host.composition.application_session import (
         carried_result_checks,  # lazy: the checks a copy's Host admits its carried results by
     )
     from alphalattice.control.product_host.composition.research_workspace import (
         named_workspace_id,  # lazy: a golden copy's only
-        publish_research_workspace_manifest,
-        read_research_workspace_manifest,
     )
     from alphalattice.foundation.causal_outcomes.execution.readers import (
         committed_outcome_chunks,
@@ -662,17 +674,14 @@ def with_its_outcomes(
         covariance_chunks,
     )
     from alphalattice.investment.risk_research.surfaces.artifacts import RiskArtifactError
+    from tests.workspace_maintenance.registries import carry_list_updates
 
     target = served_root(copy) if root is None else root
-    recorded = recorded_data_root(copy)
-    if recorded is not None and recorded != str(target.resolve()):
-        manifest = read_research_workspace_manifest(copy)
-        publish_research_workspace_manifest(
-            copy, manifest.model_copy(update={"data_root": str(target.resolve())})
-        )
+    on_its_own_root(copy, target)
     if Path(os.path.realpath(target)) != Path(os.path.realpath(source)):
         with owning(source, target):
             _with_its_market_selections(copy, source, target)
+            carry_list_updates(copy if origin is None else origin, copy, root=source)
     held = sorted(
         {c.content_hash for _store, c, file in committed_outcome_chunks(copy) if not file.exists()}
     )

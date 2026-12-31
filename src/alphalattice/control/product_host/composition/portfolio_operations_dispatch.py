@@ -33,7 +33,6 @@ from alphalattice.control.product_host.composition.answer_turns import (
 from alphalattice.control.product_host.composition.company_name_display import company_names
 from alphalattice.control.product_host.composition.goal_check import goal_refusal
 from alphalattice.control.product_host.composition.plain_refusals import (
-    explain,
     named_books,
     refused,
     task_record_refusal,
@@ -59,6 +58,7 @@ from alphalattice.control.product_host.composition.research_review_outcome impor
 from alphalattice.control.product_host.composition.resource_estimates import (
     gate_for,
 )
+from alphalattice.control.product_host.composition.strategy_tasks import task_absent
 from alphalattice.control.product_host.composition.task_recovery import (
     stop_detail,
 )
@@ -932,15 +932,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                     and request.recovery_task_id is not None
                 )
             ):
-                body = {
-                    "status": "REFUSED",
-                    "failure_code": "task_control.task_not_found",
-                    "rule": "task_control.task_not_found",
-                    "refused": "task_control.task_not_found",
-                    "task_id": str(error.task_id),
-                    "next_action": "DISCOVER_TASK_IN_CURRENT_WORKSPACE",
-                    **explain("task_control.task_not_found"),
-                }
+                body = task_absent(error.task_id)
             else:
                 code = owner_failure_code(error)
                 if observer is not None and span is not None:

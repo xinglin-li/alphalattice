@@ -11,7 +11,7 @@ import json
 import re
 from collections import Counter
 from collections.abc import Callable
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -50,13 +50,11 @@ from alphalattice.interface.local_application.portfolio_research import validate
 from alphalattice.interface.local_application.tool_lines import Door, turned
 from tests._support import nasdaq_100
 from tests._support.development_universe import OBSERVED_AT
+from tests._support.nasdaq_100_reports import Reports
 from tests.alternative_evidence_desk.planted_corpus import review_store
 from tests.alternative_evidence_desk.review_dossiers import _submission, answer_body
 from tests.alternative_evidence_desk.review_http_support import _Service
-from tests.alternative_evidence_desk.sec_fixture_transport import (
-    SecFixtureTransport,
-    fixture_sec_read,
-)
+from tests.alternative_evidence_desk.sec_fixture_transport import fixture_sec_read
 from tests.integration.product_host.composition.test_evidence_road import (
     _answer_the_briefs,
     _member_submits,
@@ -86,36 +84,6 @@ class _Machine:
         return int(self().timestamp() * 1e6) * 1000
 
 
-class _Filings(SecFixtureTransport):
-    """The recorded filings, for every company of the list, on the three days before it began."""
-
-    def get(self, url: str, *, maximum_bytes: int) -> Any:
-        response = super().get(url, maximum_bytes=maximum_bytes)
-        if url.endswith("company_tickers.json"):
-            issuers = {
-                str(at): {"cik_str": 9_300_000 + at, "ticker": one.symbol, "title": one.symbol}
-                for at, one in enumerate(nasdaq_100.TRADED)
-            }
-            return response.model_copy(update={"content": json.dumps(issuers).encode()})
-        if "/submissions/" not in url:
-            return response
-        cik, days = Path(url).stem.removeprefix("CIK"), range(1, 4)
-        recent = {
-            "accessionNumber": [f"{cik}-26-{day:06d}" for day in days],
-            "filingDate": [(OBSERVED_AT - timedelta(days=d)).date().isoformat() for d in days],
-            "acceptanceDateTime": [(OBSERVED_AT - timedelta(days=d)).isoformat() for d in days],
-            "form": ["8-K"] * 3,
-            "items": ["2.02"] * 3,
-            "reportDate": [(OBSERVED_AT - timedelta(days=d)).date().isoformat() for d in days],
-            "primaryDocument": [f"filing{day}.htm" for day in days],
-        }
-        document = json.dumps({"filings": {"recent": recent}})
-        return response.model_copy(update={"content": document.encode()})
-
-    def close(self) -> None:
-        """The reports' reader ends its connection; nothing is open here."""
-
-
 class _Agent:
     """The person's agent and its helpers, over the Host the command starts."""
 
@@ -139,7 +107,7 @@ class _Agent:
         reports = tuple(nasdaq_100.filings())
         patch.setattr(years_behind_task, "shipped_fund_filings", lambda _: reports)
         files = "workspace_files_transport"  # the companies' own reports, read behind the work
-        patch.setattr(reported_figures_task, files, lambda *_, **__: _Filings())
+        patch.setattr(reported_figures_task, files, lambda *_, **__: Reports())
         self.holds, self.made_way = False, list[str]()
         patch.setattr(reported_figures_task, "keep_up", self._reads(reported_figures_task.keep_up))
         patch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
@@ -180,7 +148,7 @@ class _Agent:
         """The Host the first command starts, its sources recorded."""
         source = admit_official_source(
             network_consent=True,
-            transport=_Filings(),
+            transport=Reports(),
             workspace_root=chosen,
             now=OBSERVED_AT,
             read_observations=fixture_sec_read,

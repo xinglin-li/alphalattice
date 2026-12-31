@@ -299,7 +299,7 @@ def _bootstrap(
         as_of_timestamp=OBSERVED_AT,
         construction_rule=standard.construction_rule,
         data_validity_class=standard.data_validity_class,
-        sources=(),
+        sources=development_universe.sources(candidates, OBSERVED_AT),
         candidates=candidates,
         content_hash="",
         minimum_history_calendar_years=standard.minimum_history_calendar_years,
@@ -334,8 +334,11 @@ def _listed_as(
 
 
 def _require_current_manifest(store: MarketDataRepository) -> UniverseManifest:
-    """The manifest the workspace currently answers for, never a cached one."""
+    """The manifest the workspace currently answers for, never a cached one. A kept workspace's
+    list may be read before any Host took in what was decided of it."""
+    from tests.workspace_maintenance.registries import read_kept_workspaces
 
+    read_kept_workspaces()
     manifest = store.current_quality_filtered_research_manifest(market_profile_id=MARKET_PROFILE_ID)
     if manifest is None:
         raise AssertionError("workspace published no quality-filtered research manifest")
@@ -1152,9 +1155,6 @@ def _restore(
             )
     if _workspace_files(workspace) != sidecar.get("files"):
         raise GoldenWorkspaceError(f"golden workspace {key}: cached file content changed")
-    from tests.workspace_maintenance.registries import read_kept_workspaces
-
-    read_kept_workspaces()
     artifact_root = workspace / "artifacts"
     store = MarketDataRepository(workspace)
     manifest = _require_current_manifest(store)

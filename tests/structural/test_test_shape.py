@@ -17,6 +17,7 @@ from check_playpen import shrink_only_growth
 from check_test_shape import problems
 from devtools.testing import os_marks
 from devtools.testing.requirements import file_holders
+from devtools.testing.sizes import validate_floors
 
 PATH = "tests/owner/test_example.py"
 _REAL_RUN = spawn.run
@@ -611,6 +612,30 @@ def test_the_semgrep_scan_gets_a_short_temp_on_windows(
     assert (Path(found) if found else None) == (Path(given) if given else None)
 
 
+@pytest.mark.proves("testing.a_large_test_names_the_product_floor_that_keeps_it_large")
+@pytest.mark.parametrize("fault", [None, "moved", "gone", "no file", "a test's own"])
+def test_a_large_tests_floor_stands_where_it_says(fault: str | None) -> None:
+    """A floor that fell or moved sends its test back to be made small."""
+    held = {"src/rule.py": "a = 1\n    max_share = 0.02\n"}
+    floor = {"file": "src/rule.py", "line": "max_share = 0.02"}
+    if fault == "moved":
+        held["src/rule.py"] = "a = 1\n"
+    elif fault == "gone":
+        held.clear()
+    elif fault == "no file":
+        floor.pop("file")
+    elif fault == "a test's own":
+        floor["file"] = "tests/rule.py"
+    policy = {
+        "large": [{"pattern": "tests/test_x.py::*"}, {"pattern": "tests/t.py", "floor": floor}]
+    }
+    if fault is None:
+        validate_floors(policy, held.__getitem__)
+        return
+    with pytest.raises(ValueError, match=r"^test_size\.floor: tests/t\.py: "):
+        validate_floors(policy, held.__getitem__)
+
+
 def test_a_declared_finding_set_only_loses_keys_and_keeps_its_owners() -> None:
     """New finding keys or swapped owners refuse, while retained and fixed findings pass."""
     row = dict(state="floor", mutation="shape", refusal_code="shape", owner="committee.py")
@@ -636,7 +661,9 @@ def test_a_declared_finding_set_only_loses_keys_and_keeps_its_owners() -> None:
     for value in (None, "", "accepted", "2026-02-30: accepted", "2026-10-22:"):
         assert shrink_only_growth(path, sizes, dict(sizes, large=[dict(added, admitted=value)]))
     admitted = dict(added, admitted="2026-10-22: accepted")
-    after = dict(sizes, large=[admitted])
+    (refused,) = shrink_only_growth(path, sizes, dict(sizes, large=[admitted]))
+    assert "names its `floor`" in refused, "a decision alone keeps no test large"
+    after = dict(sizes, large=[dict(admitted, floor=dict(file="src/a.py", line="FLOOR = 120"))])
     assert not shrink_only_growth(path, sizes, after)
     assert not shrink_only_growth(path, after, sizes)
     assert shrink_only_growth("config/sizes.json", sizes, after)

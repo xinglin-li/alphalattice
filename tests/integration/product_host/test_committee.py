@@ -862,6 +862,34 @@ def _operate_as(
     )
 
 
+@pytest.mark.proves("product_host.a_floor_asks_about_each_exception_of_its_book")
+@pytest.mark.parametrize(
+    ("ranks", "top_k", "turnover", "found"),
+    [
+        ({"a": 1, "b": 3}, 2, 0.1, {"KEPT_BY_RULE": ["H2"]}),  # past the top, and still held
+        ({"a": 1, "b": 2}, 2, 0.1, {"LARGEST_POSITION": ["H1", "H2", "H3", "H4", "H5"]}),
+        ({"a": 1, "f": 9}, 2, 0.1, {"LARGEST_POSITION": ["H1", "H2", "H3", "H4", "H5"]}),
+        ({"a": 1}, 2, 0.1, {"KEPT_BY_RULE": ["H2"]}),  # it has no score at all
+        ({"a": 1, "b": 3}, 0, 0.1, {"LARGEST_POSITION": ["H1", "H2", "H3", "H4", "H5"]}),
+        ({"a": 1, "b": 3}, 2, 0.3, {"TURNOVER_ABOVE_MEDIAN": ["H1"], "KEPT_BY_RULE": ["H2"]}),
+    ],
+    ids=["kept", "in-the-top", "sixth-largest", "no-score", "a-files-book", "turnover-too"],
+)
+def test_a_floor_asks_about_each_exception_of_its_book(ranks, top_k, turnover, found) -> None:
+    """Its large changes and each of the five largest names held past the top of the ranking;
+    a book with neither, or a strategy file's own, is asked about its largest."""
+    held = [{"alias": f"H{n}", "listing_id": name} for n, name in enumerate("abcdef", 1)]
+    mine = {"a", *ranks, *(["b"] if "f" not in ranks else [])}
+    book = {
+        "settled": [0.1, 0.2, 0.3],
+        "turnover": turnover,
+        "recipe": SimpleNamespace(top_k=top_k),
+        "components": [{"rank": ranks, "mine": mine}],
+    }
+    points = committee_materials._outliers(held, ["H1"], book)
+    assert {kind: names for kind, _, _, names in points} == found
+
+
 def test_a_populated_floor_bounds_stances_and_discloses_every_other_point(tmp_path, readback):
     """A ranked agenda bounds judgments without hiding any exception or preventing PM discussion."""
     store, now = _floor(tmp_path, readback)

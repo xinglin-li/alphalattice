@@ -8,13 +8,15 @@ is a `Listing.cases` name or a dated change below, so a test asserting one reads
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from typing import Literal
 
 import numpy as np
 
+from alphalattice.capabilities.data.enums import UniverseIndex
+from alphalattice.capabilities.data.universe import FROZEN_UNIVERSE_SOURCES
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     ProviderAdjustedClosePoint,
@@ -26,6 +28,7 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
 from alphalattice.foundation.market_data_ops.sources.universe import (
     ORIGINAL_RESEARCH_WHITELIST_STANDARD,
     CandidateMembershipEvidence,
+    CandidateSource,
     CurrentUniverseBootstrap,
     CurrentUniverseCandidate,
     CurrentUniverseCandidateManifest,
@@ -172,6 +175,24 @@ def _digest(payload: bytes) -> str:
     return tagged_blake3(identity_blake3(payload))
 
 
+def sources(
+    candidates: Iterable[CurrentUniverseCandidate], observed_at: datetime
+) -> tuple[CandidateSource, ...]:
+    """The answer each index of `candidates` was read from, as a list always names them."""
+    indexes = sorted({one.index for item in candidates for one in item.source_memberships})
+    return tuple(
+        CandidateSource(
+            index=index,
+            source_uri=(config := FROZEN_UNIVERSE_SOURCES[UniverseIndex(index)]).uri,
+            selector=config.selector,
+            retrieved_at=observed_at,
+            response_hash=_digest(index.encode()),
+            license_class=config.license_class.value,
+        )
+        for index in indexes
+    )
+
+
 def bootstrap(
     observed_at: datetime = OBSERVED_AT,
     *,
@@ -203,7 +224,7 @@ def bootstrap(
         as_of_timestamp=observed_at,
         construction_rule=(standard or STANDARD).construction_rule,
         data_validity_class=STANDARD.data_validity_class,
-        sources=(),
+        sources=sources(candidates, observed_at),
         candidates=tuple(sorted(candidates, key=lambda item: item.symbol)),
         content_hash="",
         **(_FLOOR if standard is None else _floor(standard)),

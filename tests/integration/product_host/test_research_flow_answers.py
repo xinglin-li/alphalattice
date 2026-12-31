@@ -2118,3 +2118,8 @@ def test_a_strategys_latest_work_is_read_by_its_package_and_never_anothers(
         assert sorted(refused["data"]["next_requests"]) == [f"readback:{ALPHA}", f"readback:{BETA}"]
         code, crossed = cli(command, "show", "--task", other, "--package", ALPHA)
         assert code == 2 and crossed["failure_code"] == f"{owner}.task_of_another_strategy:{other}"
+    # A Task this workspace does not hold is said so by each read, never as an update to plan again.
+    for command in ("research-update", "portfolio-update", "score", "calibration"):
+        code, absent = cli(command, "show", "--task", str(uuid4()))
+        assert (code, absent["failure_code"]) == (2, "task_control.task_not_found"), absent
+        assert set(absent["data"]["next_requests"]) == {"tasks", "history"}, absent

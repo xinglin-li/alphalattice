@@ -23,13 +23,10 @@ FAULTS = (
     "late_answer",
     "rate_limited",
     "write_refused",
-    "book_too_short",
-    "no_other_package",
     "read_when_finished",
-    "met_again",
     "host_silent",
 )
-IN_AN_ANSWER = ("book_too_short", "no_other_package", "read_when_finished", "met_again")
+IN_AN_ANSWER = ("read_when_finished",)
 """The cases an answer on the lane's own road shows: none sets a fault or walks a Daily more."""
 DAILY = "daily_update"
 DATA_UPDATE = "data_update"
@@ -52,15 +49,13 @@ select json_group_array(json(record) order by place) from (
 
 @dataclass(frozen=True)
 class Stage:
-    """One stage of the road: the Task kind that does it (its `nth` on this workspace, when the
-    road starts several), the operation whose request starts it, whether it `fits` models on the
-    recorded set and, for a stage no offline road passes, the refusal it always `stops_at`."""
+    """One stage of the road: the Task kind that does it, the operation whose request starts it,
+    None where the Host starts it by itself behind the first use, and, for a stage no offline road
+    passes, each refusal it `stops_at`."""
 
     task: str
-    operation: str
-    nth: int | None = None
-    fits: bool = False
-    stops_at: str | None = None
+    operation: str | None = None
+    stops_at: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -153,7 +148,7 @@ def grade(table: FaultTable, lane: str, facts: dict[str, Any]) -> dict[str, Any]
     no longer meets it fails until its row goes, unless the row says timing decides it. A case left
     to timing whose fault never acted is `unproved`: it is no held case, and it fails no lane."""
     owed = {code for code, lanes in table.still_owed.items() if lane in lanes}
-    ends = {stage.stops_at: stage.task for stage in table.stages.values() if stage.stops_at}
+    ends = {code: stage.task for stage in table.stages.values() for code in stage.stops_at}
     passed = owed | ends.keys()
     strays = [*facts["refused"], *left_behind(facts["tasks"], ends)]
     named = [(row, {row["code"], row["code"].partition(":")[0]}) for row in strays]
@@ -200,21 +195,6 @@ def left_behind(tasks: Iterable[dict[str, Any]], ends: Mapping[str, str]) -> lis
         and task["resolution"] not in RECOVERED
         and ends.get(str(task["failure_code"]).partition(":")[0]) != task["task_kind"]
     ]
-
-
-def its_own_study_followed(progress: Iterable[Mapping[str, Any]]) -> bool:
-    """Whether one first use's progress shows a study of its own holding back a preparation, that
-    same study followed to its end, and then the preparation sent again: a read of the study
-    alone, or its end with nothing sent after it, is none."""
-    lines = iter(progress)
-    for line in lines:
-        if (line.get("step"), line.get("operation")) == ("study", "STATUS"):
-            ended = ("study_task", line.get("task_id"), "OK")
-            return any(
-                (later.get("step"), later.get("task_id"), later.get("outcome")) == ended
-                for later in lines
-            ) and any(later.get("operation") == "MODEL_TRAINING_INPUT_PREPARE" for later in lines)
-    return False
 
 
 class Repeats:

@@ -10,6 +10,7 @@ from devtools.testing import collection
 from tests import pytest_environment as environment
 
 TEST_SOURCE = "src/devtools/testing/collection.py"
+REQUEUE = collection.ordered_requeue()  # xdist's own file is read here, outside any unit test
 
 
 @pytest.mark.proves("testing.a_collected_object_costs_no_test_a_collection")
@@ -233,3 +234,39 @@ def test_a_failed_shared_build_reaches_only_the_tests_that_read_it(
     else:
         next(setup)
         setup.close()
+
+
+class _Worker:
+    """The parts of an xdist worker controller the load scheduler drives, and a key to it."""
+
+    shutting_down = False
+
+    def __init__(self, name: str) -> None:
+        self.gateway, self.sent = SimpleNamespace(id=name), []
+        self.send_runtest_some = self.sent.extend
+
+
+@pytest.mark.proves("testing.one_journeys_tests_run_on_one_worker")
+def test_the_tests_of_one_journey_run_behind_each_other_on_one_worker(monkeypatch) -> None:
+    """The longest-first order parts them, and a crash gives them to the next worker together."""
+    monkeypatch.setattr(collection, "ONE_JOURNEY", ("journey.py",))
+    names = [f"other.py::t{index:02d}" for index in range(12)]
+    for index in (1, 8, 10):
+        names[index] = f"journey.py::t{index:02d}"
+    schedule = REQUEUE(
+        SimpleNamespace(getvalue=lambda name: ["2*popen"], getoption=lambda *_, **__: 2)
+    )
+    first, second = _Worker("gw0"), _Worker("gw1")
+    for worker in (first, second):
+        schedule.add_node(worker)
+    for worker in (first, second):
+        schedule.add_node_collection(worker, names)
+    schedule.schedule()
+    assert (first.sent, second.sent) == ([0, 1, 8, 10], [2, 3])
+    schedule.mark_test_complete(first, 0, duration=1.0)
+    assert schedule.remove_node(first) == names[1]
+    for index in (2, 3, 4, 5, 6, 7):
+        if index in second.sent:
+            schedule.mark_test_complete(second, index, duration=1.0)
+    at = second.sent.index(8)
+    assert second.sent[at : at + 2] == [8, 10]

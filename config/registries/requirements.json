@@ -4387,7 +4387,8 @@
       "description": "If a lookup of its own study earned the case, a first use that never waited for it nor asked again would read as held.",
       "owner": "devtools.evaluation",
       "layer": "unit",
-      "seconds": 1
+      "seconds": 1,
+      "retired": "2026-12-28: the lanes walk today's first use, which starts no study, so the fault table has no such stage; evaluation.each_fault_on_a_first_use_and_a_daily_ends_in_positions proves its road"
     },
     "evaluation.a_walk_stops_only_the_host_it_observed": {
       "description": "If a walk stopped its Host by number alone, a number reused by then would end a process that is not the walk's.",
@@ -9308,6 +9309,13 @@
       "seconds": 30,
       "lower_layer": "The answer, the goal's end, the running strategy and the schedule have four owners in a served Host; no unit of one owner sees what the end of a first use leaves with the others."
     },
+    "product_host.a_floor_asks_about_each_exception_of_its_book": {
+      "description": "If the floor missed a large name its book keeps past the top of its ranking, or a day of unusual changes, the members would debate a routine position while the exception went unasked.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The unit layer may not import product_host.composition (testing.layer_contract), which holds the committee's materials."
+    },
     "product_host.a_floor_says_what_each_member_holds_of_a_holding": {
       "description": "A closed committee gives each member's strictest position on each holding with the short line of the message that took it, and the holdings objected to are those its report disputes.",
       "owner": "alphalattice.control.product_host",
@@ -9545,6 +9553,13 @@
       "layer": "integration",
       "lower_layer": "The day is opened by the Host's composition over its ledger and its evidence store, which the unit layer may not import.",
       "seconds": 30
+    },
+    "product_host.a_page_walk_never_waits_for_a_page_that_is_gone": {
+      "description": "A page walk forgets the reads of a page that is gone, so one cut off by the next opening never stops the walk of a healthy Host after its whole wait.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The kit is a Node script: its own count runs in Node over a page's events, with no browser."
     },
     "product_host.a_pending_backup_is_taken_at_the_next_writers_end": {
       "description": "A published update's backup left PENDING is taken at the end of the writer it waited for, or behind the stopped work a starting Host takes up first, and never stays PENDING with no mover.",
@@ -11751,6 +11766,12 @@
       "seconds": 10,
       "lower_layer": "It drives tests/conftest.py's collection hook and the Risk workspace builder's refusal, and folds into the existing holder of that builder, which sits in the integration folder."
     },
+    "testing.a_home_on_many_names_is_known_to_the_size_check": {
+      "description": "Every prepared home built on more than twenty names is one the size check refuses a test to open without a nightly entry.",
+      "owner": "devtools.testing",
+      "layer": "unit",
+      "seconds": 1
+    },
     "testing.a_hot_loop_costs_at_most_two_percent_more_with_kernel_owners": {
       "description": "If the kernel's owners plugged into a hot data loop cost more than 2%, the 0.2.9 kernel slows the data path it was meant to keep.",
       "owner": "devtools.testing",
@@ -11764,6 +11785,12 @@
       "owner": "devtools.testing",
       "layer": "integration",
       "seconds": 30
+    },
+    "testing.a_large_test_names_the_product_floor_that_keeps_it_large": {
+      "description": "A new test kept large names the product's own line that forces its scale, and the registry refuses it once that line moved or fell; a decision alone keeps no test large.",
+      "owner": "devtools.testing",
+      "layer": "unit",
+      "seconds": 1
     },
     "testing.a_merge_is_budgeted_against_the_tip_it_lands_on": {
       "description": "The commit hook measures a merge's test budget against the tip its committer names in ALPHALATTICE_TEST_BUDGET_BASE, so a merge onto a tip ahead of develop is not charged with the changes beneath it; unset, the base is develop.",
@@ -11989,6 +12016,12 @@
       "owner": "devtools.testing",
       "layer": "integration",
       "seconds": 5
+    },
+    "testing.one_journeys_tests_run_on_one_worker": {
+      "description": "Under load distribution, the tests of a file that all read one long module fixture run behind each other on one worker; parted, each worker builds that fixture anew.",
+      "owner": "devtools.testing",
+      "layer": "unit",
+      "seconds": 1
     },
     "testing.only_a_requirement_marker_may_join_an_oversized_test_file": {
       "description": "If a requirement marker counted as file growth or a test change, tracing a critical test would be refused or push a Large test off its merge path.",

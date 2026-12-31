@@ -22,6 +22,7 @@ from alphalattice.control.product_host.composition.research_review_outcome impor
 from alphalattice.control.product_host.composition.strategy_tasks import (
     latest_by_strategy,
     strategy_task,
+    task_absent,
 )
 from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
 from alphalattice.control.product_host.composition.task_recovery import asked_work
@@ -31,6 +32,7 @@ from alphalattice.control.task_control.contracts import (
 )
 from alphalattice.control.task_control.file_list import OWN_LIST
 from alphalattice.control.task_control.registry import (
+    TaskNotFoundError,
     TaskVersionStale,
 )
 from alphalattice.foundation.market_data_ops.storage.listing_markets import own_market
@@ -656,17 +658,21 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         """The Task a readback of work planned per strategy reads, or its answer without one.
 
         Its Task, or its strategy's latest, never another strategy's; unselected, refused where two
-        strategies hold Tasks. The owner then reads the Task it is handed.
+        strategies hold Tasks, or where the workspace holds no Task of its id. The owner then
+        reads the Task it is handed.
         """
         registry = self.workspace_session.task_control_registry
-        return strategy_task(
-            _STRATEGY_READS[request.operation],
-            request.operation,
-            registry.tasks(),
-            registry.task,
-            request.task_id,
-            request.strategy_package_id,
-        )
+        try:
+            return strategy_task(
+                _STRATEGY_READS[request.operation],
+                request.operation,
+                registry.tasks(),
+                registry.task,
+                request.task_id,
+                request.strategy_package_id,
+            )
+        except TaskNotFoundError as error:
+            return task_absent(error.task_id)
 
     def _automation_answer(self, body: dict[str, object]) -> dict[str, object]:
         """The daily update with the strategies it runs forward, and a person's two requests

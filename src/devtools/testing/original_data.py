@@ -26,6 +26,7 @@ import re
 from collections.abc import Callable, Iterable
 from fnmatch import fnmatchcase
 from functools import partial
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -244,7 +245,10 @@ def _states(tree: ast.Module, marks: frozenset[str]) -> dict[str, Any]:
             if names
         ],
         "larger": any(
-            getattr(node, "id", getattr(node, "attr", None)) in LARGER for node in ast.walk(tree)
+            getattr(node, "id", getattr(node, "attr", None)) in LARGER
+            or _many(node)
+            or (isinstance(node, ast.Constant) and node.value in LARGER_HOMES)
+            for node in ast.walk(tree)
         ),
         "functions": functions,
     }
@@ -396,8 +400,15 @@ def unentered(root: Path, nodes: Iterable[str], deciding: frozenset[str]) -> lis
     return refused
 
 
-LARGER = frozenset({"sufficient_universe", "SUFFICIENT_SYMBOLS", "SUFFICIENT_SCALE"})
+FEW = 20
+"""The most names a test opens without a Large entry of its own (testing.md)."""
+_MANY, _HOME = "more than FEW names", "a home on more than FEW names"
+LARGER = frozenset({"sufficient_universe", "SUFFICIENT_SYMBOLS", "SUFFICIENT_SCALE", _MANY, _HOME})
 """The names of a test data set larger than the optimal development set (testing.md)."""
+LARGER_HOMES = frozenset(
+    {"strategy120", "strategy_sufficient", "first_use_book", "first_use_sealed"}
+)
+"""The prepared homes (explorer_host.RECIPES) built on more than FEW names."""
 _ALONE = frozenset({"calendar_sessions", "ROW_CAP"})
 """A larger set's members that select no build on their own: its calendar and its row cap."""
 
@@ -419,8 +430,28 @@ def _selecting(expr: ast.AST, chosen: frozenset[int] = frozenset()) -> set[str]:
             found.add(node.id)
         elif isinstance(node, ast.Attribute):
             found.add(node.attr)
+        elif _many(node):
+            found.add(_MANY)
+        elif isinstance(node, ast.Constant) and node.value in LARGER_HOMES:
+            found.add(_HOME)
         todo.extend(ast.iter_child_nodes(node))
     return found
+
+
+def _callee(call: ast.Call) -> str:
+    """The last word of what a call calls. Only a home's builder opens one; another reader of its
+    name (a recipe's own words, a scenario) opens nothing."""
+    return ast.unparse(call.func).rpartition(".")[2]
+
+
+def _many(node: ast.AST) -> bool:
+    """Whether a literal gives a provider more than FEW names, by its own words
+    (`["recording", "--names", "120"]`)."""
+    if not isinstance(node, ast.List | ast.Tuple):
+        return False
+    said = [one.value if isinstance(one, ast.Constant) else None for one in node.elts]
+    counts = [n for flag, n in pairwise(said) if flag == "--names" and isinstance(n, str)]
+    return any(n.isdecimal() and int(n) > FEW for n in counts)
 
 
 def _bound(files: Read) -> dict[str, set[str]]:
@@ -468,14 +499,18 @@ def _build_site(function: Function, have: frozenset[str] | set[str]) -> tuple[in
             selected |= {id(child) for part in (node.test, *body) for child in ast.walk(part)}
     chosen = frozenset(selected)
     kept = [node for node in ast.walk(function) if id(node) not in chosen]
-    local = set(have)
+    local, homes = set(have) - {_HOME}, {_HOME}  # a home's name opens nothing but its builder
     for node in kept:
-        if isinstance(node, ast.Assign) and _selecting(node.value, chosen) & local:
-            local |= {target.id for target in node.targets if isinstance(target, ast.Name)}
+        if isinstance(node, ast.Assign):
+            selecting = _selecting(node.value, chosen)
+            names = {target.id for target in node.targets if isinstance(target, ast.Name)}
+            local |= names if selecting & local else set()
+            homes |= names if selecting & homes else set()
     for node in kept:
         if isinstance(node, ast.Call) and any(
-            _selecting(argument, chosen) & local
-            for argument in (*node.args, *(keyword.value for keyword in node.keywords))
+            _selecting(argument, chosen)
+            & (local | homes if _callee(node) == "golden_variant" else local)
+            for argument in (*node.args, *node.keywords)
         ):
             return node.lineno, flags
     return None, flags
@@ -633,7 +668,9 @@ def uncontracted(root: Path, nodes: Iterable[str]) -> list[str]:
 
 __all__ = [
     "CONTRACTS",
+    "FEW",
     "LARGER",
+    "LARGER_HOMES",
     "READERS",
     "REASONS",
     "large",

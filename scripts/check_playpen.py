@@ -991,10 +991,15 @@ def _check_identity_reach(*, staged: bool) -> bool:
     return result.returncode == 0
 
 
+NEW_LARGE = " (a new Large row names its `floor`, the product line that keeps it large, and a dated"
+NEW_LARGE += " `admitted`; a test no floor keeps large proves its claim on the development set)"
+
+
 def shrink_only_growth(
     path: str, before: dict[str, Any], after: dict[str, Any], carry: Any = None
 ) -> list[str]:
-    """Finding sets shrink; new Large declarations require a dated admission for review.
+    """Finding sets shrink; new Large declarations require a dated admission for review and the
+    product's floor that keeps them large (`sizes.validate_floors`).
 
     ``carry`` restates an old row's values at a byte-identical move's new path."""
     keys = before.get("shrink_only_set")
@@ -1016,7 +1021,7 @@ def shrink_only_growth(
     ):
         for row in after[collection]:
             decision = row.get("admitted")
-            if not isinstance(decision, str):
+            if not isinstance(decision, str) or "floor" not in row:
                 continue
             when, separator, words = decision.partition(":")
             if not separator or len(when) != 10 or not words.strip():
@@ -1027,7 +1032,8 @@ def shrink_only_growth(
                 continue
             admitted.add((row["pattern"], row["owner"]))
     return [
-        f"{path}:1: shrink-only findings grew; fix the owner or ask a maintainer: {row}"
+        f"{path}:1: shrink-only findings grew; fix the owner or ask a maintainer"
+        f"{NEW_LARGE if collection == 'large' else ''}: {row}"
         for row in sorted(new - old - admitted)
     ]
 
@@ -1064,7 +1070,12 @@ def _check_registries(
             problems,
         )
         from devtools.pipeline import cache_census
-        from devtools.testing.sizes import policy_change, validate_post_merge_scopes
+        from devtools.testing.sizes import (
+            floor_files,
+            policy_change,
+            validate_floors,
+            validate_post_merge_scopes,
+        )
     finally:
         sys.path.pop(0)
     inputs = census_inputs(ROOT, baseline) if staged else None
@@ -1118,13 +1129,15 @@ def _check_registries(
                 for p in policy.get("post_merge_only", [])
                 if isinstance(p, str) and p.startswith("tests/structural/")
             ]
-            blobs = inputs.view(stage_prefix + p for p in names)
+            blobs = inputs.view(stage_prefix + p for p in (*names, *floor_files(policy)))
             validate_post_merge_scopes(policy, lambda name: blobs[stage_prefix + name])
+            validate_floors(policy, lambda name: blobs[stage_prefix + name])
         else:
             policy = json.loads((ROOT / size_path).read_text(encoding="utf-8"))
             validate_post_merge_scopes(
                 policy, lambda name: (ROOT / name).read_text(encoding="utf-8")
             )
+            validate_floors(policy, lambda name: (ROOT / name).read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValueError, KeyError, TypeError) as error:
         found.append(f"test_size.rule: verify deferred structural declarations: {error}")
     if staged:
