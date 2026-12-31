@@ -169,15 +169,15 @@ class FeatureValueStore:
         lake_values.publish(port, workspace, parts, receipts, began_us=began_us)
         return tuple(receipts.column("receipt_hash").to_numpy(zero_copy_only=False))
 
-    def end_outside(self) -> int:
+    def end_outside(self, listings: Sequence[str]) -> int:
         """End what the workspace reads of parts the installed catalog does not hold, such as a
         factor a person took back: the rows of theirs it reads no more, none of them where it
         read none."""
         port, workspace = history.store(), world_reads.workspace(self.database)
         with self.reading() as rows:
-            if port is None or workspace is None or rows is None or not rows.outside():
+            if port is None or workspace is None or rows is None or not rows.outside(listings):
                 return 0
-        return lake_values.end_parts(port, workspace, self._layer.part_hashes)
+        return lake_values.end_parts(port, workspace, self._layer.part_hashes, listings=listings)
 
     def settle(self, parts: Sequence[str], *, loading: bool = False) -> None:
         """Merge the files of parts loaded whole, a commit a group of listings; `loading`: those

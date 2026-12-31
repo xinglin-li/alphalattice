@@ -6373,7 +6373,8 @@
         "request": {
           "allowed": [
             "recovery_task_hash",
-            "recovery_task_id"
+            "recovery_task_id",
+            "table_names"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": []

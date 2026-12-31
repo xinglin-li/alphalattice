@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import date
 from itertools import pairwise
+from typing import NamedTuple
 
 import numpy as np
 
@@ -14,6 +15,7 @@ from .contracts import (
     PortfolioBacktestWorkspace,
     PortfolioDecisionProvider,
     PortfolioPassiveHoldResult,
+    PortfolioTargetDecision,
     PortfolioWalkForwardError,
     PortfolioWalkForwardSegmentResult,
     PortfolioWalkForwardSequenceResult,
@@ -29,6 +31,18 @@ from .state import (
 )
 
 
+class MarketEntry(NamedTuple):
+    """A market-specific fill and the book it carries to the next open."""
+
+    executed: FloatArray
+    cash: float
+    turnover: float
+    missed: int
+    next_weights: FloatArray
+    next_cash: float
+    gross_return: float
+
+
 def run_portfolio_walk_forward_segment(
     *,
     workspace: PortfolioBacktestWorkspace,
@@ -40,6 +54,7 @@ def run_portfolio_walk_forward_segment(
     rebalance_clock: RebalanceClock | None = None,
     reference_mark: ReferenceMarkLane | None = None,
     entry_observer: Callable[[int, FloatArray, float], None] | None = None,
+    market_entry: Callable[[int, PortfolioTargetDecision], MarketEntry] | None = None,
 ) -> PortfolioWalkForwardSegmentResult:
     """Execute a causal start-inclusive, stop-exclusive formation segment.
 
@@ -60,6 +75,7 @@ def run_portfolio_walk_forward_segment(
         reference_mark: Installed reference valuation lane; omitted uses the open proxy.
         entry_observer: Optional callback receiving index, exact executed weights and cash before
             drift.
+        market_entry: Optional native fill and carry for a market that holds actual lots.
 
     Returns:
         Exact fill/outcome metrics and the separately carried final book/reference state.
@@ -133,20 +149,27 @@ def run_portfolio_walk_forward_segment(
             pretrade_weights=pretrade_weights,
             decision_mode="REBALANCE" if rebalances else "HOLD",
         )
-        executed, cash, turnover, missed = execute_portfolio_entry(
-            decision=decision,
-            pretrade_weights=pretrade_weights,
-            pretrade_cash=pretrade_cash,
-            execution_available=workspace.execution_available[index],
-        )
+        if market_entry is None:
+            executed, cash, turnover, missed = execute_portfolio_entry(
+                decision=decision,
+                pretrade_weights=pretrade_weights,
+                pretrade_cash=pretrade_cash,
+                execution_available=workspace.execution_available[index],
+            )
+        else:
+            entry = market_entry(index, decision)
+            executed, cash, turnover, missed = entry[:4]
         executed_path.append(tuple(float(value) for value in executed))
         if entry_observer is not None:
             entry_observer(index, executed, cash)
-        pretrade_weights, pretrade_cash, gross[local_index] = drift_holdings(
-            weights=executed,
-            cash=cash,
-            returns=workspace.realized_simple_returns[index],
-        )
+        if market_entry is None:
+            pretrade_weights, pretrade_cash, gross[local_index] = drift_holdings(
+                weights=executed,
+                cash=cash,
+                returns=workspace.realized_simple_returns[index],
+            )
+        else:
+            pretrade_weights, pretrade_cash, gross[local_index] = entry[4:]
         # What the *next* formation will price turnover against: the executed
         # book, at the entry open it was filled at, which
         # ``require_carry_segment`` has already established is the next decision

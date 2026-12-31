@@ -615,7 +615,8 @@ class FeatureFoundationService:
         self.mutation_gate.run(
             self.panel_state.supersede_unbound_feature_panel_snapshots, observed_at=now
         )
-        reference = self.feature_state.market_reference("SPY")
+        spy = MarketReference.of(self.manifest)
+        reference = self.feature_state.market_reference(spy.reference_id)
         if reference is None or str(reference["revision_hash"]) != request.spy_revision:
             return FeatureBuildOutcome(
                 FeatureBuildStatus.BLOCKED,
@@ -624,7 +625,6 @@ class FeatureFoundationService:
                 {},
                 failure_code="feature.spy_reference_not_ready",
             )
-        spy = MarketReference.spy(self.manifest)
         profile_id = self.manifest.profile.market_profile_id
         point = (
             MarketSourceWritePoint.capture(self.market_data.database, profile_id)
@@ -1251,7 +1251,7 @@ class FeatureFoundationService:
                         values.settle(sorted(first_loads))
                     # Every part now holds the axis; one a rotation replaced, or a factor a person
                     # took back, answers for nothing.
-                    values.end_outside()
+                    values.end_outside(tuple(item.listing_id for item in axis_listings))
                 self._publish_progress(
                     operation_id=request.request_hash,
                     stage_id="base_feature_materialization",
@@ -1359,6 +1359,10 @@ class FeatureFoundationService:
                 calendars,
             )
 
+        if not compose_panel and not refresh_sector and spy.manifest is self.manifest:
+            return self._base_build_outcome(
+                request, len(receipts), in_host=in_host, workers=workers
+            )
         if sector is None or should_refresh_sector:
             if sector_future is None:
                 return FeatureBuildOutcome(
@@ -1399,16 +1403,8 @@ class FeatureFoundationService:
         if sector is None:
             raise AssertionError("completed sector refresh did not activate a revision")
         if not compose_panel:
-            return FeatureBuildOutcome(
-                FeatureBuildStatus.COMPLETED,
-                request.request_hash,
-                None,
-                {
-                    "materialized_listings": len(receipts),
-                    "panel": "not_composed",
-                    "base_feature_workers": 0 if in_host else workers,
-                },
-                build_stage=self._durable_build_stage(),
+            return self._base_build_outcome(
+                request, len(receipts), in_host=in_host, workers=workers
             )
         sector_revision = sector.sector_revision
         if (
@@ -1976,6 +1972,21 @@ class FeatureFoundationService:
             build_stage=self._durable_build_stage(),
         )
 
+    def _base_build_outcome(
+        self, request: FeatureBuildRequest, listings: int, *, in_host: bool, workers: int
+    ) -> FeatureBuildOutcome:
+        return FeatureBuildOutcome(
+            FeatureBuildStatus.COMPLETED,
+            request.request_hash,
+            None,
+            {
+                "materialized_listings": listings,
+                "panel": "not_composed",
+                "base_feature_workers": 0 if in_host else workers,
+            },
+            build_stage=self._durable_build_stage(),
+        )
+
     def _base_session_calendar(
         self,
         *,
@@ -2245,7 +2256,7 @@ class FeatureFoundationService:
         unproven: list[str] = []
         for listing_id, reasons in qualification.exclusions:
             if market_frame is None:
-                spy = MarketReference.spy(self.manifest)
+                spy = MarketReference.of(self.manifest)
                 payload, _market_raw, _market_actions = self.feature_state.projected_feature_frame(
                     spy.manifest, listing_id=spy.listing_id, through=as_of_session
                 )
@@ -2521,11 +2532,15 @@ class FeatureFoundationService:
             parent_manifest=self.manifest,
             provider=self.provider,
         ).refresh(as_of_session=as_of_session, observed_at=observed_at)
+        try:
+            name = MarketReference.of(self.manifest).reference_id
+        except ValueError:
+            name = self.manifest.profile.market_profile_id
         return FeatureBuildOutcome(
             FeatureBuildStatus(result.status),
-            canonical_hash(["SPY", as_of_session.isoformat()]),
+            canonical_hash([name, as_of_session.isoformat()]),
             result.revision_hash,
-            {"reference": "SPY"},
+            {"reference": name},
             retry_after_at=result.retry_after_at,
             failure_code=result.failure_code,
         )

@@ -143,7 +143,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 )
 from alphalattice.foundation.market_data_ops.storage.world import market_of
 from alphalattice.kernel.clock import utc_now
-from alphalattice.markets import market
+from alphalattice.markets import MARKETS, market
 
 DataEngineerDiagnoser = Callable[
     [
@@ -816,7 +816,10 @@ class WorkspaceMaintenanceCoordinator:
             requested_as_of=request.target_market_session,
             now=now,
         )
-        self.feature_foundation.sector_activation.bind_to_manifest(self.manifest)
+        venue = MARKETS.get(self.manifest.profile.market_profile_id)
+        prepare_panel = venue is None or venue.id == market(None).id
+        if prepare_panel:
+            self.feature_foundation.sector_activation.bind_to_manifest(self.manifest)
 
         active_panel = self.panel_state.active_feature_panel(request.market_profile_id)
         needs_feature_initialization = active_panel is None
@@ -866,16 +869,20 @@ class WorkspaceMaintenanceCoordinator:
         # Factor and Risk cannot read a Panel without a Gateway admission, so its absence is a
         # reason to govern: a fresh workspace skips governance on its first cycle and later
         # cycles find data current, which would leave the admission unreachable.
-        needs_quality_admission = self.feature_input is not None and (
-            self.panel_state.feature_input_quality_disclosure(
-                result_manifest_revision=self.manifest.revision_sha256
-            ).get("gateway_qualified")
-            is not True
-            or resuming_quality_deferred
-            or self.panel_state.has_unresolved_feature_input(self.manifest.revision_sha256)
+        needs_quality_admission = (
+            prepare_panel
+            and self.feature_input is not None
+            and (
+                self.panel_state.feature_input_quality_disclosure(
+                    result_manifest_revision=self.manifest.revision_sha256
+                ).get("gateway_qualified")
+                is not True
+                or resuming_quality_deferred
+                or self.panel_state.has_unresolved_feature_input(self.manifest.revision_sha256)
+            )
         )
         governed = False
-        if not needs_feature_initialization and market_data_needs_refresh:
+        if market_data_needs_refresh and (not needs_feature_initialization or not prepare_panel):
             prior_listing_ids = {item.listing_id for item in self.manifest.listings}
             raw_range = self.market_data.manifest_raw_range(self.manifest)
             maintenance = self._maintenance_for(
@@ -932,7 +939,9 @@ class WorkspaceMaintenanceCoordinator:
                     observed_at=now,
                 ),
             )
-            if leave_out_waiting_candidates(self, request, maintenance.maintenance_id, now):
+            if prepare_panel and leave_out_waiting_candidates(
+                self, request, maintenance.maintenance_id, now
+            ):
                 return self._finish(
                     cycle.cycle_id,
                     phase=MaintenancePhase.MARKET_DATA,
@@ -942,20 +951,24 @@ class WorkspaceMaintenanceCoordinator:
                     change_set=maintenance_change_set,
                 )
             governance = (
-                self._govern_quality(
-                    maintenance.maintenance_id,
-                    request=request,
-                    observed_at=now,
-                    macro_retry_exhausted=resuming_quality_deferred,
-                    observed_workers=cycle.transport_workers,
-                )
-                if sector_available
-                else self._govern_failed_members_before_feature_build(
-                    maintenance.maintenance_id,
-                    request=request,
-                    observed_at=now,
-                    macro_retry_exhausted=resuming_quality_deferred,
-                    observed_workers=cycle.transport_workers,
+                None
+                if not prepare_panel
+                else (
+                    self._govern_quality(
+                        maintenance.maintenance_id,
+                        request=request,
+                        observed_at=now,
+                        macro_retry_exhausted=resuming_quality_deferred,
+                        observed_workers=cycle.transport_workers,
+                    )
+                    if sector_available
+                    else self._govern_failed_members_before_feature_build(
+                        maintenance.maintenance_id,
+                        request=request,
+                        observed_at=now,
+                        macro_retry_exhausted=resuming_quality_deferred,
+                        observed_workers=cycle.transport_workers,
+                    )
                 )
             )
             governed = sector_available and governance is not None
@@ -1057,7 +1070,7 @@ class WorkspaceMaintenanceCoordinator:
                     change_set=maintenance_change_set,
                 )
 
-        if not sector_available:
+        if prepare_panel and not sector_available:
             # A candidate recheck whose candidates still have no Sector keeps them quarantined
             # without refreshing every member's Sector or building the Features twice.
             applied, refused = self._candidate_only_sector_recheck(request, observed_at=now)
@@ -1074,7 +1087,8 @@ class WorkspaceMaintenanceCoordinator:
         # The Feature phase reaches the Provider (SPY) and its own worker
         # threads; the hold must not span it.
         hold.release()
-        old_spy = self.feature_state.market_reference()
+        reference = (venue or market(None)).reference
+        old_spy = self.feature_state.market_reference(reference)
         spy_outcome = self.feature_foundation.refresh_spy(
             as_of_session=request.target_market_session,
             observed_at=now,
@@ -1098,7 +1112,7 @@ class WorkspaceMaintenanceCoordinator:
                 failure_code=spy_outcome.failure_code,
                 change_set=maintenance_change_set,
             )
-        current_spy = self.feature_state.market_reference()
+        current_spy = self.feature_state.market_reference(reference)
         if current_spy is None:
             raise AssertionError("completed SPY refresh did not publish a reference")
         spy_changed = (
@@ -1292,7 +1306,7 @@ class WorkspaceMaintenanceCoordinator:
                 change_set=change_set,
                 effect_receipts=(handed_off,) if handed_off else None,
             )
-        if needs_feature_initialization and sector_available:
+        if prepare_panel and needs_feature_initialization and sector_available:
             # U0's baseline qualification answers from computed base values. When an earlier build
             # of this first use (refused at its Panel, or over a membership governance replaced)
             # materialized every candidate's as-of row, it is judged here, before a Panel is
@@ -1324,16 +1338,31 @@ class WorkspaceMaintenanceCoordinator:
         # per-listing receipts make a build that stopped cheap to run again, and a deferred one is
         # built again by the next cycle once its retry time has passed. A first use whose
         # membership waits for its baseline qualification composes no Panel for it.
-        compose_panel = not (
+        compose_panel = prepare_panel and not (
             needs_feature_initialization and self._baseline_awaits_qualification(request)
         )
         outcome = self.feature_foundation.build(
             feature_request,
             observed_at=self._utc(self.clock() if self.clock is not None else utc_now()),
-            refresh_sector=True,
+            refresh_sector=prepare_panel,
             compose_panel=compose_panel,
         )
         if outcome.status is FeatureBuildStatus.COMPLETED:
+            if not prepare_panel:
+                source_state = self.feature_state.panel_source_state_hash(
+                    listing_ids=tuple(item.listing_id for item in self.manifest.listings),
+                    catalog_hash=self.feature_foundation.catalog.binding.catalog_hash,
+                    as_of_session=request.target_market_session,
+                    allow_missing_market_observations=True,
+                )
+                return self._finish(
+                    cycle.cycle_id,
+                    phase=MaintenancePhase.COMPLETED,
+                    status=MaintenanceStatus.COMPLETED,
+                    observed_at=now,
+                    change_set=change_set,
+                    effect_receipts=(source_state,),
+                )
             qualification = self._qualify_features_for_membership(request=request, observed_at=now)
             if qualification is not None:
                 return self._finish(
@@ -2182,8 +2211,12 @@ class WorkspaceMaintenanceCoordinator:
             and cached[1].sessions[-1] == end
         ):
             return cached[1]
+        venue = MARKETS.get(self.manifest.profile.market_profile_id)
         authority = resolve_trading_session_authority(
-            start=start, end=end, as_of_timestamp=as_of_timestamp
+            start=start,
+            end=end,
+            as_of_timestamp=as_of_timestamp,
+            **({"calendar_ids": (venue.calendar,)} if venue is not None else {}),
         )
         self._session_authority_cache[(start, end)] = (as_of_timestamp, authority)
         return authority

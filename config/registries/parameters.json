@@ -45,6 +45,46 @@
 "count": 2,
 "description": "Limit the optional Federal Reserve check to six seconds for each connection and read."
 },
+"src/alphalattice/foundation/market_data_ops/sources/hkex.py::fetch_listing_workbook::16000000": {
+"class": "LIMIT",
+"count": 1,
+"description": "Bound the workbook transport body before the XML is read."
+},
+"src/alphalattice/foundation/market_data_ops/sources/universe.py::minimum_factor_listings::30": {
+"class": "LIMIT",
+"count": 1,
+"description": "Require the existing named list's minimum number of companies."
+},
+"src/alphalattice/foundation/market_data_ops/sources/universe.py::minimum_history_calendar_years::5": {
+"class": "METHOD",
+"count": 1,
+"description": "Take five years when admitting a named list, including the warmup and the year held out."
+},
+"src/alphalattice/foundation/market_data_ops/storage/listing_terms.py::days::30": {
+"class": "LIMIT",
+"count": 1,
+"description": "Allow the last recorded workbook to stand for at most thirty days."
+},
+"src/alphalattice/foundation/market_data_ops/sources/hkex.py::read_listing_terms::5": {
+"class": "METHOD",
+"count": 1,
+"description": "Use the five-digit stock-code column in the exchange workbook."
+},
+"src/alphalattice/foundation/market_data_ops/sources/hkex.py::symbol::5": {
+"class": "METHOD",
+"count": 1,
+"description": "Match an exchange workbook code on its five-digit stock-code width."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/lot_execution.py::paper_turnover::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Use half of traded capital for one-way turnover, as in the strategy book."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/lot_execution.py::middle::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Bisect the affordable number of board lots."
+},
 "src/alphalattice/capabilities/knowledge/library_guides.py::_COMPACT_EXCERPT_LENGTH::260": {
 "class": "LIMIT",
 "count": 1,

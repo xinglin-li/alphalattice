@@ -1503,16 +1503,25 @@ class StorePort:
             stands = self.lake.sql(f"FROM lake.derived.{table} o {kept}").to_arrow_table()
         return came, stands.select(came.column_names)
 
-    def end_choices(self, workspace: str, kept: Sequence[str], by: str) -> int:
+    def end_choices(
+        self,
+        workspace: str,
+        kept: Sequence[str],
+        by: str,
+        *,
+        listings: Sequence[str] | None = None,
+    ) -> int:
         """End what `workspace` reads of every recipe but the `kept`, by the event `by` that the
         open block owes: the choices ended, whose values go as replaced ones do."""
         named = ", ".join(f"'{recipe}'" for recipe in kept)
+        scope = " AND listing_id::VARCHAR IN (SELECT unnest(?))" if listings is not None else ""
+        bind = (by, workspace) if listings is None else (by, workspace, list(listings))
         with self._writer:
             (ended,) = storage.first(
                 self.lake.execute(
                     f"UPDATE lake.derived.{CHOICES} SET replaced_by = ? WHERE workspace_id = ?"
-                    f" AND replaced_by IS NULL AND recipe_key NOT IN ({named})",
-                    (by, workspace),
+                    f" AND replaced_by IS NULL AND recipe_key NOT IN ({named}){scope}",
+                    bind,
                 )
             )
         return int(ended)

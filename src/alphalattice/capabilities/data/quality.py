@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import date, datetime
-from typing import Literal, cast
 from uuid import uuid4
 
 import numpy as np
@@ -14,6 +13,7 @@ import pyarrow.compute as pc
 from alphalattice.capabilities.data.calendar import canonicalize_calendar_schedule
 from alphalattice.capabilities.data.contracts import DataQualityReport, SymbolQualityReport
 from alphalattice.capabilities.data.errors import DataQualityError
+from alphalattice.markets import holding_market, market
 
 MISSING_RATIO_LIMIT = 0.02
 MAXIMUM_CONSECUTIVE_GAP = 20
@@ -95,12 +95,15 @@ def _symbol_report(
         if count:
             reasons.append(f"{label}:{count}")
 
-    if calendar_id not in {"XNYS", "XNAS"}:
-        raise DataQualityError("unknown calendar mapping", code="data.provider_schema_drift")
-    calendar_literal = cast(Literal["XNYS", "XNAS"], calendar_id)
+    try:
+        holding_market(market(calendar_id))
+    except ValueError as error:
+        raise DataQualityError(
+            "unknown calendar mapping", code="data.provider_schema_drift"
+        ) from error
     return SymbolQualityReport(
         symbol=symbol,
-        calendar_id=calendar_literal,
+        calendar_id=calendar_id,
         expected_sessions=expected_count,
         observed_sessions=expected_count - missing,
         missing_sessions=missing,

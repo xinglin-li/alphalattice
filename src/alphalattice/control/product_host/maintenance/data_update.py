@@ -34,6 +34,7 @@ from alphalattice.control.data_platform.maintenance.contracts import (
     WorkspaceDataUpdateReceipt,
     WorkspaceInputStatus,
     WorkspaceMaintenanceRequest,
+    WorkspaceValuationGrant,
     workspace_maintenance_data_policy_hash,
 )
 from alphalattice.control.data_platform.maintenance.data_changes import (
@@ -50,6 +51,7 @@ from alphalattice.control.data_platform.readiness import (
     WorkspaceReadinessGate,
     WorkspaceReadinessStatus,
     build_workspace_readiness,
+    latest_settled_session,
     latest_settled_us_session,
     source_check_due,
     source_verification_failed,
@@ -157,6 +159,10 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
 )
 from alphalattice.foundation.market_data_ops.storage.listing_markets import own_market
+from alphalattice.foundation.market_data_ops.storage.listing_terms import (
+    listing_terms_history,
+    refresh_listing_terms,
+)
 from alphalattice.foundation.market_data_ops.storage.world import market_of
 from alphalattice.foundation.research_foundation.contracts import (
     PreResearchDeskSafeProjection,
@@ -165,6 +171,8 @@ from alphalattice.foundation.research_foundation.contracts import (
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.kernel import storage
+from alphalattice.kernel.identity import integrity_blake3_canonical
+from alphalattice.markets import MARKETS, Market, market_file
 from alphalattice.markets import market as market_named
 
 PROFILE = (
@@ -219,13 +227,23 @@ _RECOVERABLE_BLOCKS = {
 """The stops a rerun of the same plan resumes, once a person has cleared their cause."""
 
 
-def installed_data_update_binding(workspace: Path | None = None) -> WorkspaceDataUpdateBinding:
+def installed_data_update_binding(
+    workspace: Path | None = None, *, of: Market | None = None
+) -> WorkspaceDataUpdateBinding:
     """Bind the profile, data policy and workspace's catalog, or the shipped catalog (EX)."""
     from ..research_authoring.feature_activations import (  # lazy: not at start
         workspace_feature_catalog,
     )
 
-    return _data_update_binding(workspace_feature_catalog(workspace).binding.catalog_hash)
+    catalog = workspace_feature_catalog(workspace, of=of)
+    if of is None:
+        return _data_update_binding(catalog.binding.catalog_hash)
+    return WorkspaceDataUpdateBinding.seal(
+        market_profile_id=of.id,
+        profile_file_hash=verified_file_digest(market_file(of)),
+        data_policy_hash=workspace_maintenance_data_policy_hash(),
+        feature_catalog_hash=catalog.binding.catalog_hash,
+    )
 
 
 def _data_update_binding(catalog_hash: str) -> WorkspaceDataUpdateBinding:
@@ -293,11 +311,12 @@ def score_source_identity(status: WorkspaceInputStatus) -> str:
         raise ValueError("strategy_score.workspace_inputs_not_ready")
     return str(
         canonical_hash(
-            {
-                "manifest": status.manifest_revision,
-                "data": status.data_revision_hash,
-                "panel": status.panel_hash,
-            }
+            {"manifest": status.manifest_revision, "data": status.data_revision_hash}
+            | (
+                {"panel": status.panel_hash}
+                if status.strategy_feature_hash is None
+                else {"strategy_features": status.strategy_feature_hash}
+            )
         )
     )
 
@@ -346,6 +365,8 @@ class InputStatus:
         if FULL_PROOF.get() is None and world_reads.binding(market.path) is not None:
             return self
         profile = self.binding.market_profile_id
+        if profile in MARKETS:
+            return _read_input_status_whole(self.root, self.binding, allow_transition=False)
         with market.database.retain(read_only=True, proves_bytes=False):
             panels = PanelStateRepository(market.database, market_data=market)
             panel = panels.feature_panel_snapshot_for_active(profile)
@@ -423,7 +444,7 @@ def read_input_status(
     it; otherwise it is read whole. A full proof rechecks only what it read itself, and a read
     bounded `through` a date is whole."""
     root = _confined_workspace(root)
-    if binding != installed_data_update_binding(root):
+    if binding != installed_data_update_binding(root, of=MARKETS.get(binding.market_profile_id)):
         raise ValueError("workspace_data_update.installed_binding_mismatch")
     held: InputStatus | None = (
         _kept_inputs().get(_inputs_key(root, binding)) if through is None else None
@@ -465,14 +486,20 @@ def _read_input_status_whole(
     with market.database.retain(read_only=True, proves_bytes=False):
         profile = binding.market_profile_id
         revision = market_snapshots.writer_revision(market.database, profile)
-        state = _read_workspace_inputs(root, binding, market, allow_transition=allow_transition)
+        venue = MARKETS.get(profile)
+        state = (
+            _read_workspace_inputs(root, binding, market, allow_transition=allow_transition)
+            if venue is None
+            else _read_strategy_market_inputs(root, binding, market, venue)
+        )
         if revision is not None and revision == market_snapshots.writer_revision(
             market.database, profile
         ):
             state = replace(state, writer_revision=revision)
         if through is not None:
             # The list's own names and its market reference: another company's day is not theirs.
-            names = (*state.listing_ids, MarketReference.spy(state.manifest).listing_id)
+            reference = MarketReference.of(state.manifest).listing_id
+            names = tuple(dict.fromkeys((*state.listing_ids, reference)))
             with market.market_reads(listings=names) as (connection, tables):
                 physical = storage.first(
                     connection.execute(
@@ -482,12 +509,95 @@ def _read_input_status_whole(
                 )
             if not physical or physical[0] is None:
                 raise ValueError("workspace_preparation.qualified_local_inputs_required")
-            latest = max(physical[0], state.status.panel_through)
+            latest = max(physical[0], state.status.feature_through or physical[0])
             if latest > through:
                 raise PreparationInputAfterDate(latest, state.status)
         if through is None:
             _kept_inputs()[_inputs_key(root, binding)] = state
         return state
+
+
+def _read_strategy_market_inputs(
+    root: Path, binding: WorkspaceDataUpdateBinding, market: MarketDataRepository, venue: Market
+) -> InputStatus:
+    """Read the prepared prices, lot terms and verified base rows of one held market."""
+    from ..research_authoring.feature_activations import (  # lazy: not at start
+        workspace_feature_catalog,
+    )
+
+    readiness = market.readiness.load(venue.id)
+    manifest = market.current_quality_filtered_research_manifest(market_profile_id=venue.id)
+    workspace = world_reads.workspace(market.database.path)
+    if readiness is None or manifest is None or workspace is None:
+        raise ValueError("workspace_data_update.existing_data_required")
+    scope = tuple(item.listing_id for item in manifest.listings)
+    cycle = DuckDbWorkspaceMaintenanceRegistry(workspace).latest_cycle(venue.id, completed=True)
+    feature_hash = feature_through = None
+    if cycle is not None and cycle.request.membership_revision == manifest.revision_sha256:
+        feature = FeatureStateRepository(
+            market.database,
+            market_data=market,
+            installed_catalog=workspace_feature_catalog(root, of=venue),
+        )
+        try:
+            value = feature.panel_source_state_hash(
+                listing_ids=scope,
+                catalog_hash=binding.feature_catalog_hash,
+                as_of_session=cycle.request.target_market_session,
+                allow_missing_market_observations=True,
+            )
+        except ValueError:
+            value = None
+        if value is not None and value in cycle.effect_receipts:
+            feature_hash, feature_through = value, cycle.request.target_market_session
+    terms = listing_terms_history(
+        {item.provider_symbol: item.listing_id for item in manifest.listings}, world_reads.LATEST
+    )
+    data_through = market.manifest_raw_through(manifest)
+    last_workbook = min((rows[-1].refreshed_session for rows in terms.values()), default=None)
+    workbook_reused_on = (
+        min(rows[-1].read_on for rows in terms.values())
+        if last_workbook is not None and data_through is not None and last_workbook < data_through
+        else None
+    )
+    status = WorkspaceInputStatus.seal(
+        manifest_revision=manifest.revision_sha256,
+        data_revision_hash=integrity_blake3_canonical(
+            {
+                "market_data": market.maintenance_revision_fingerprint(manifest, listing_ids=scope),
+                "listing_terms": {
+                    name: [row._asdict() for row in rows] for name, rows in sorted(terms.items())
+                },
+            }
+        ),
+        data_through=data_through,
+        adjusted_through=market.manifest_provider_adjusted_through(manifest),
+        listing_workbook_reused_on=workbook_reused_on,
+        strategy_feature_hash=feature_hash,
+        strategy_feature_through=feature_through,
+        readiness_status=(
+            ("RESEARCH_READY" if feature_hash is not None else "FEATURE_BUILDING")
+            if readiness.status in {"FEATURE_BUILDING", "RESEARCH_READY"}
+            else readiness.status
+        ),
+        sources_checked_at=readiness.last_checked_at,
+        foundation_hash=None,
+        foundation_panel_hash=None,
+        foundation_disposition="MISSING",
+    )
+    return InputStatus(
+        root,
+        binding,
+        status,
+        False,
+        readiness,
+        manifest,
+        scope,
+        (),
+        (None, None, True),
+        (),
+        _score_source(status),
+    )
 
 
 def _research_foundation(root: Path) -> tuple[str | None, str | None, bool]:
@@ -951,7 +1061,11 @@ class WorkspaceDataUpdateApplication:
     @classmethod
     def _held_lanes(cls, plan: WorkspaceDataUpdatePlan) -> tuple[bool, ...]:
         """Each through bound includes the stated session's data."""
-        bounds = (plan.before.data_through, plan.before.adjusted_through, plan.before.panel_through)
+        bounds = (
+            plan.before.data_through,
+            plan.before.adjusted_through,
+            plan.before.feature_through,
+        )
         return tuple(cls._bound_covers(day, plan.request.target_market_session) for day in bounds)
 
     def members(self, plan: WorkspaceDataUpdatePlan) -> frozenset[str]:
@@ -976,7 +1090,7 @@ class WorkspaceDataUpdateApplication:
         )
 
     def _reference_covers(self, plan: WorkspaceDataUpdatePlan) -> bool:
-        """Read the Feature owner's verified SPY coverage before local Panel work."""
+        """Read the Feature owner's verified market-reference coverage."""
 
         market = MarketDataRepository(self.session.workspace)
         manifest = market.current_quality_filtered_research_manifest(
@@ -984,10 +1098,11 @@ class WorkspaceDataUpdateApplication:
         )
         if manifest is None:
             return False
+        reference = MarketReference.of(manifest)
         return (
             FeatureStateRepository(market.database, market_data=market).verified_market_reference(
-                MarketReference.spy(manifest).manifest,
-                reference_id=SPY_REFERENCE_ID,
+                reference.manifest,
+                reference_id=reference.reference_id,
                 requested_as_of=plan.request.target_market_session,
             )
             is not None
@@ -1009,12 +1124,21 @@ class WorkspaceDataUpdateApplication:
         """Name the planned provider work, apart from local Feature/Panel completion."""
 
         target = plan.request.target_market_session
-        data, adjusted, panel = self._held_lanes(plan)
+        data, adjusted, features = self._held_lanes(plan)
+        venue = MARKETS.get(plan.binding.market_profile_id)
         work = {}
         if not (data and adjusted):
             work["DATA"] = NETWORK_WORK_WORDS["DATA"].format(session=target.isoformat())
-        elif not panel and not self._reference_covers(plan):
-            work["REFERENCE"] = NETWORK_WORK_WORDS["REFERENCE"].format(session=target.isoformat())
+        elif not features and not self._reference_covers(plan):
+            work["REFERENCE"] = (
+                NETWORK_WORK_WORDS["REFERENCE"].format(session=target.isoformat())
+                if venue is None
+                else f"the {venue.reference} market reference through session {target}"
+            )
+        if venue is not None:
+            if venue.listing_terms is not None and not (data and adjusted):
+                work["LISTING_TERMS"] = f"the exchange's listing workbook through session {target}"
+            return work
         if source_check_due(
             plan.before.sources_checked_at,
             plan.request.request_clock,
@@ -1107,7 +1231,9 @@ class WorkspaceDataUpdateApplication:
     def _obligations(self) -> BookObligations:
         return {} if self.portfolio_obligations is None else self.portfolio_obligations()
 
-    def _readiness(self, market: MarketDataRepository) -> WorkspaceReadinessGate:
+    def _readiness(
+        self, market: MarketDataRepository, *, of: Market | None = None
+    ) -> WorkspaceReadinessGate:
 
         return build_workspace_readiness(
             market,
@@ -1115,6 +1241,7 @@ class WorkspaceDataUpdateApplication:
             provider=self.provider,
             source_loader=self.source_loader,
             index_rule=self.index_rule,
+            of=of,
         )
 
     def _approved_plans(self) -> tuple[WorkspaceDataUpdatePlan, ...]:
@@ -1193,20 +1320,29 @@ class WorkspaceDataUpdateApplication:
         due = WorkspaceReadinessStatus.SOURCE_CHECK_REQUIRED
         return "READING" if gate.assess(observed_at=self.clock()).status is due else ""
 
-    def _binding(self) -> WorkspaceDataUpdateBinding:
-        binding = self.manifest.data_update
+    def _binding(self, *, of: Market | None = None) -> WorkspaceDataUpdateBinding:
+        binding = (
+            self.manifest.data_update
+            if of is None
+            else installed_data_update_binding(self.session.workspace, of=of)
+        )
         if binding is None:
             raise ValueError("workspace_data_update.not_configured")
         if manifest_fields_hash(
             read_research_workspace_manifest(self.session.workspace), PLAN_FIELDS
         ) != manifest_fields_hash(self.manifest, PLAN_FIELDS):
             raise ValueError("workspace_data_update.workspace_manifest_changed")
-        if binding != installed_data_update_binding(self.session.workspace):
+        if of is None and binding != installed_data_update_binding(self.session.workspace):
             raise ValueError("workspace_data_update.installed_binding_mismatch")
         return binding
 
     def plan(
-        self, *, fresh: bool = False, recovery_task_id: UUID | None = None
+        self,
+        *,
+        fresh: bool = False,
+        recovery_task_id: UUID | None = None,
+        of: Market | None = None,
+        through: date | None = None,
     ) -> dict[str, object]:
         """Preview exact maintenance, due candidate checks and any explicit membership change.
 
@@ -1220,15 +1356,17 @@ class WorkspaceDataUpdateApplication:
             fresh: Plan anew even while a data update has not ended: a research update's own
                 data stage, sealed into its own Task.
             recovery_task_id: The exact stopped Task whose offered continuation is being read.
+            of: Market of a held named strategy list.
+            through: Session of the held strategy's own update.
 
         Returns:
             Transition refusal, ordinary maintenance plan, human confirmation proposal with source
             access and valuation obligations, or the plan of the update that has not ended.
         """
-        if self.manifest.data_update is None:  # no list is prepared: nothing is opened for it
+        if of is None and self.manifest.data_update is None:
             raise ValueError("workspace_data_update.not_configured")
         restored = {} if fresh else self.restored(self.cycle_owner)
-        return {**self._planned(fresh, recovery_task_id), **restored}
+        return {**self._planned(fresh, recovery_task_id, of=of, through=through), **restored}
 
     def restored(self, derived: Callable[[str], str | None] | None = None) -> dict[str, object]:
         """A cancelled Task's orphaned membership, back to its Panel's own.
@@ -1249,10 +1387,11 @@ class WorkspaceDataUpdateApplication:
         with self.session.mutation_gate.hold():
             return restore_orphaned_membership(registry, market, tasks, self.clock(), derived)
 
-    def _planned(self, fresh: bool, recovery_task_id: UUID | None) -> dict[str, object]:
-
+    def _planned(
+        self, fresh: bool, recovery_task_id: UUID | None, *, of: Market | None, through: date | None
+    ) -> dict[str, object]:
         waiting = None if fresh or recovery_task_id is not None else self._waiting()
-        binding = self._binding()
+        binding = self._binding(of=of)
         state = read_workspace_inputs(self.session.workspace, binding, allow_transition=True)
         if waiting is not None and not self._overtaken(waiting, state):
             planned = self._plan_of(waiting)
@@ -1283,26 +1422,26 @@ class WorkspaceDataUpdateApplication:
             if holder is None:
                 raise ValueError("workspace_data_update.transition_not_verified")
             return self._owner_action(state, holder)
-        target = latest_settled_us_session(now)
+        target = through if through is not None else latest_settled_session(now, of=of)
         if state.readiness_status == "ONBOARDING_IN_PROGRESS":
             return self._owner_action(state, self.transition_owner())
-        obligations = self._obligations()
-        grants = self.changes.active_grants(self._approved_plans(), obligations)
-        change = self.changes.proposal(
-            state=state,
-            readiness=self._readiness(MarketDataRepository(self.session.workspace)),
-            observed_at=now,
-            obligations=obligations,
-        )
-        if state.readiness_status == "MANIFEST_UPDATE_PENDING" and change is None:
-            return self._owner_action(state, None)
-        readiness = self._readiness(MarketDataRepository(self.session.workspace))
+        change = None
+        grants: tuple[WorkspaceValuationGrant, ...] = ()
+        readiness = self._readiness(MarketDataRepository(self.session.workspace), of=of)
+        if of is None:
+            obligations = self._obligations()
+            grants = self.changes.active_grants(self._approved_plans(), obligations)
+            change = self.changes.proposal(
+                state=state, readiness=readiness, observed_at=now, obligations=obligations
+            )
+            if state.readiness_status == "MANIFEST_UPDATE_PENDING" and change is None:
+                return self._owner_action(state, None)
         # Two kinds of due work, planned apart: the raw retry of failed candidates and the
         # Feature/Sector recheck of quarantined parent members. A day may carry both; a retry
         # admitting nothing settles neither; Feature scope resolves on the parent after it.
         raw_recheck = (
             readiness.candidate_data.plan(observed_at=now, target_session=target)
-            if change is None
+            if change is None and of is None
             else None
         )
         request = WorkspaceMaintenanceRequest.create(
@@ -1319,7 +1458,7 @@ class WorkspaceDataUpdateApplication:
             full_history_listing_ids=() if change is None else change.full_history_listing_ids,
             candidate_recheck=(
                 readiness.plan_feature_candidate_recheck(observed_at=now)
-                if change is None
+                if change is None and of is None
                 else None
             ),
             candidate_data_recheck=raw_recheck,
@@ -1525,6 +1664,7 @@ class WorkspaceDataUpdateApplication:
         grants = planned.valuation_grants
         formation = self.changes.formation_scope(state) if change is not None else None
         network_work = self.network_work(planned)
+        native = planned.binding.market_profile_id in MARKETS
         return {
             "status": "CONFIRMATION_REQUIRED" if confirm else "PLANNED",
             "plan_hash": planned.content_hash,
@@ -1535,9 +1675,14 @@ class WorkspaceDataUpdateApplication:
                 if network_work
                 else "No provider work: consume held market data. "
             )
-            + "Maintain Feature, verify Panel; no Factor research.",
+            + (
+                "Maintain the held list's Features."
+                if native
+                else "Maintain Feature, verify Panel; no Factor research."
+            ),
             "source_access": self.source_access(planned),
-            "source_check_due": source_check_due(
+            "source_check_due": not native
+            and source_check_due(
                 state.sources_checked_at,
                 now,
                 reference_session=target,
@@ -1841,8 +1986,11 @@ class WorkspaceDataUpdateApplication:
         no longer present, or one that records no account, is unavailable by name: the
         selected update's own metadata is missing, and no later Panel stands in for it."""
         try:
+            panel_hash = receipt.after.panel_hash
+            if panel_hash is None:
+                return {"availability": "UNAVAILABLE"}
             counts = _partition_reuse(
-                self._panel_summary(resolver, receipt.after.panel_hash).get("partition_reuse")
+                self._panel_summary(resolver, panel_hash).get("partition_reuse")
             )
         except FileNotFoundError:
             return {
@@ -2405,7 +2553,7 @@ class WorkspaceDataUpdateApplication:
         if (
             plan.workspace_id != self.manifest.workspace_id
             or plan.workspace_manifest_hash != manifest_fields_hash(self.manifest, PLAN_FIELDS)
-            or plan.binding != self._binding()
+            or plan.binding != self._binding(of=MARKETS.get(plan.binding.market_profile_id))
         ):
             raise ValueError("workspace_data_update.task_binding_mismatch")
         approved = (
@@ -2639,6 +2787,23 @@ class WorkspaceDataUpdateApplication:
             cycle=self._cycle(plan), panel_snapshot=snapshot
         )
 
+    def _verified_completion(self, plan: WorkspaceDataUpdatePlan) -> str:
+        if plan.binding.market_profile_id not in MARKETS:
+            return str(self._completion(plan).completion_hash)
+        cycle = self._cycle(plan)
+        current = read_workspace_inputs(self.session.workspace, plan.binding)
+        if current.manifest_revision != plan.before.manifest_revision:
+            raise ValueError(_MEMBERSHIP_REVIEW)
+        if (
+            cycle.status is not MaintenanceStatus.COMPLETED
+            or current.strategy_feature_hash not in cycle.effect_receipts
+            or not self._bound_covers(
+                current.strategy_feature_through, plan.request.target_market_session
+            )
+        ):
+            raise ValueError("workspace_data_update.evidence_invalid")
+        return str(integrity_blake3_canonical([cycle.cycle_id, cycle.effect_receipts]))
+
     def execute_stage(
         self, *, task: TaskRecord, execution: TaskExecution, work_item: WorkItemDefinition
     ) -> StageExecutionResult:
@@ -2728,7 +2893,7 @@ class WorkspaceDataUpdateApplication:
                 )
             content = plan.content_hash
         elif stage == _STAGES[1]:
-            if self.network_work(plan) and not self._source_access_admitted():
+            if (network_work := self.network_work(plan)) and not self._source_access_admitted():
                 return StageExecutionResult(
                     StageDisposition.BLOCKED,
                     failure_code="workspace_data_update.source_access_not_admitted",
@@ -2833,12 +2998,24 @@ class WorkspaceDataUpdateApplication:
                 else None
             )
             request = plan.request if execution is None else execution.request
-            resolver = ArtifactResolver(self.session.workspace / "artifacts")
-            index = resolver.find_feature_panel_semantic_index(
-                panel_snapshot_hash=plan.before.panel_hash
-            )
-            if index is None:
-                raise ValueError("workspace_data_update.panel_semantic_index_missing")
+            venue = MARKETS.get(plan.binding.market_profile_id)
+            if venue is not None and "LISTING_TERMS" in network_work:
+                refresh_listing_terms(
+                    self.manifest.workspace_id,
+                    venue,
+                    {one.provider_symbol: one.listing_id for one in manifest.listings},
+                    session=request.target_market_session,
+                    observed_at=self.clock(),
+                )
+            if venue is None:
+                resolver = ArtifactResolver(self.session.workspace / "artifacts")
+                panel_hash = plan.before.panel_hash
+                if (
+                    panel_hash is None
+                    or resolver.find_feature_panel_semantic_index(panel_snapshot_hash=panel_hash)
+                    is None
+                ):
+                    raise ValueError("workspace_data_update.panel_semantic_index_missing")
             require_storage_capacity(self.session.workspace, additional_bytes=0)
             formation_failure = self.changes.maintain_formation(
                 plan=plan, provider=provider, observed_at=self.clock(), cancelled=cancelled
@@ -2860,7 +3037,7 @@ class WorkspaceDataUpdateApplication:
                 provider=provider,
                 artifact_root=self.session.workspace / "artifacts",
                 max_live_symbols=1000,
-                feature_catalog=workspace_feature_catalog(self.session.workspace),
+                feature_catalog=workspace_feature_catalog(self.session.workspace, of=venue),
                 application_controls=self.session,
             )
             try:
@@ -2868,7 +3045,7 @@ class WorkspaceDataUpdateApplication:
                     runtime.feature_foundation.progress_sink = self.telemetry.bound_progress_sink(
                         *bound_to, stage, runtime.progress_publisher
                     )
-                gate = self._readiness(runtime.market_data)
+                gate = self._readiness(runtime.market_data, of=venue)
                 runtime.maintenance_registry = runtime.maintenance_registry.owned_by(owner)
                 coordinator = runtime.maintenance_coordinator(
                     readiness_gate=gate,
@@ -2901,7 +3078,7 @@ class WorkspaceDataUpdateApplication:
                         failure_cause=StageFailureCause.from_facts(outcome.failure_cause),
                     )
                 try:
-                    content = self._completion(plan).completion_hash
+                    content = self._verified_completion(plan)
                 except ValueError as error:
                     if str(error) != _MEMBERSHIP_REVIEW:
                         raise
@@ -2933,7 +3110,7 @@ class WorkspaceDataUpdateApplication:
             receipt = self._receipt(plan.content_hash)
             if receipt is None:
                 try:
-                    self._completion(plan)
+                    self._verified_completion(plan)
                 except ValueError as error:
                     if str(error) != _MEMBERSHIP_REVIEW:
                         raise
@@ -3037,7 +3214,7 @@ class WorkspaceDataUpdateApplication:
         if stage == _STAGES[0]:
             content = plan.content_hash
         elif stage == _STAGES[1]:
-            content = self._completion(plan).completion_hash
+            content = self._verified_completion(plan)
             self.changes.verified_valuation(plan, self.provider)
         elif stage == _STAGES[2]:
             receipt = self._receipt(plan.content_hash)

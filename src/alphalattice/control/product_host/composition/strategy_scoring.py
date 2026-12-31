@@ -540,8 +540,11 @@ class StrategyScoringApplication:
             axes = self.store.read_verified_observation_axes(binding.observation_snapshot_hash)
             return axes.snapshot_hash, axes.formation_sessions[-1]
         inputs = workspace_input_status(self.session.workspace)
+        through = inputs.status.panel_through
+        if through is None:
+            raise ValueError("strategy_score.workspace_inputs_not_ready")
         return inputs.source_identity, min(
-            inputs.status.panel_through,
+            through,
             latest_settled_us_session(self.clock()),
         )
 

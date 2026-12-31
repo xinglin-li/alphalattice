@@ -176,6 +176,7 @@ from alphalattice.kernel.identity import (
     identity_blake3,
     tagged_blake3,
 )
+from alphalattice.markets import holding_market, market, market_of_names
 
 
 def _evidence_number(value: float | None) -> object:
@@ -2880,8 +2881,9 @@ class MarketDataRepository(WorkspaceRepository):
         selected_ids = set(requested_listing_ids) if requested_listing_ids else known_listing_ids
         if selected_ids - known_listing_ids or set(calendar_by_listing_id) != selected_ids:
             raise ValueError("onboarding calendar scope does not match acquisition manifest")
-        if any(calendar not in {"XNYS", "XNAS"} for calendar in calendar_by_listing_id.values()):
-            raise ValueError("onboarding has an unsupported listing calendar")
+        venue = holding_market(market_of_names({v.provider_symbol for v in manifest.listings}))
+        if any(market(calendar).id != venue.id for calendar in calendar_by_listing_id.values()):
+            raise ValueError("onboarding listing calendar differs from the declared market")
         self.bootstrap(manifest)
         self._work.begin(
             onboarding_id,

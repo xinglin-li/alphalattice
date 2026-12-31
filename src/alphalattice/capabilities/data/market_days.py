@@ -7,13 +7,13 @@ Every reader names the market (`alphalattice.markets`), whose file names the cal
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, time, timedelta
-from importlib import import_module
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import numpy as np
+import pyarrow as pa
 from numpy.typing import NDArray
 
-from alphalattice.capabilities.data.calendar import exchange_calendar
+from alphalattice.capabilities.data.calendar import calendar_schedule_schema, exchange_calendar
 from alphalattice.markets import Market
 
 
@@ -23,7 +23,9 @@ def _calendar(of: Market) -> Any:
     try:
         return exchange_calendar(of.calendar)
     except ValueError:  # its record begins later; a code the library has not is refused here again
-        return import_module("exchange_calendars").get_calendar(of.calendar)  # lazy: as there
+        from exchange_calendars import get_calendar  # lazy: as there
+
+        return get_calendar(of.calendar)
 
 
 def sessions(of: Market, first: date, last: date) -> NDArray[np.datetime64]:
@@ -32,6 +34,46 @@ def sessions(of: Market, first: date, last: date) -> NDArray[np.datetime64]:
         return np.empty(0, dtype="datetime64[D]")
     found = _calendar(of).sessions_in_range(first, last)
     return np.asarray(found, dtype="datetime64[D]")
+
+
+class SessionClock(NamedTuple):
+    """The exchange's session label and its open and close."""
+
+    day: date
+    opens: datetime
+    closes: datetime
+
+
+def session_clocks(of: Market, first: date, last: date) -> tuple[SessionClock, ...]:
+    """Read the market's labels and clocks together in exchange order."""
+    if last < first:
+        return ()
+    calendar = _calendar(of)
+    days = calendar.sessions_in_range(first, last)
+    clocks = calendar.schedule.loc[days, ["open", "close"]]
+    return tuple(
+        map(
+            SessionClock,
+            days.date,
+            clocks["open"].array.to_pydatetime(),
+            clocks["close"].array.to_pydatetime(),
+        )
+    )
+
+
+def market_schedule(of: Market, *, start: date, end: date, observed_at: datetime) -> pa.Table:
+    """The standard session columns for a market's closed historical observations."""
+    rows = (
+        {
+            "calendar_id": of.calendar,
+            "session_date": v.day,
+            "session_open_timestamp": v.opens,
+            "session_close_timestamp": v.closes,
+        }
+        for v in session_clocks(of, start, end)
+        if v.closes <= observed_at
+    )
+    return pa.Table.from_pylist(list(rows), schema=calendar_schedule_schema())
 
 
 def session_after(of: Market, day: date, count: int = 1) -> date:
@@ -65,8 +107,9 @@ def next_day_starts(of: Market, moment: datetime) -> datetime:
 def first_session(of: Market) -> date:
     """The first session a plan's history may start on: the library's own first, twenty years
     before today."""
-    library = import_module("exchange_calendars.exchange_calendar")  # lazy: as above
-    return session_after(of, library.GLOBAL_DEFAULT_START.date() - timedelta(days=1))
+    from exchange_calendars.exchange_calendar import GLOBAL_DEFAULT_START  # lazy: as above
+
+    return session_after(of, GLOBAL_DEFAULT_START.date() - timedelta(days=1))
 
 
 def bell(of: Market, session: date, which: Literal["open", "close"]) -> datetime:
@@ -106,9 +149,11 @@ __all__ = [
     "close_times",
     "day_starts",
     "first_session",
+    "market_schedule",
     "next_day_starts",
     "prior_session_days",
     "session_after",
+    "session_clocks",
     "session_end",
     "session_of",
     "sessions",

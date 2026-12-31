@@ -1,0 +1,78 @@
+# HKEX listing terms, versioned by when the exchange's workbook was read.
+apiVersion: v3.2.0
+kind: DataContract
+id: listing_terms
+version: "1"
+status: active
+schema:
+  - name: listing_terms
+    physicalType: table
+    dataGranularityDescription: One listing's execution terms at the last reading of the exchange's list.
+    description: The board lot and stamp-duty eligibility for a listing's Hong Kong dollar counter.
+    properties:
+      - name: listing_id
+        logicalType: string
+        physicalType: UUID
+        primaryKey: true
+        primaryKeyPosition: 1
+        required: true
+        description: The listing that the exchange's terms apply to.
+        customProperties:
+          - {property: identity, value: link}
+      - name: workbook_on
+        logicalType: date
+        physicalType: DATE
+        primaryKey: true
+        primaryKeyPosition: 2
+        required: true
+        description: The publication day printed on the exchange's workbook.
+        customProperties:
+          - {property: identity, value: "value: Publication day printed on the exchange workbook."}
+      - name: workbook_digest
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: BLAKE3 of the exact workbook the reader checked.
+      - name: refreshed_session
+        logicalType: date
+        physicalType: DATE
+        required: true
+        description: The list refresh's target session.
+      - name: board_lot
+        logicalType: integer
+        physicalType: INTEGER
+        required: true
+        description: Shares in one regular board lot.
+        customProperties:
+          - {property: unit, value: shares}
+      - name: stamp_duty
+        logicalType: boolean
+        physicalType: BOOLEAN
+        required: true
+        description: Whether the listing is subject to the stock stamp duty.
+      - name: read_on
+        logicalType: date
+        physicalType: DATE
+        required: true
+        description: The Hong Kong date on which this store read the exchange's list.
+      - name: observed_at
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        required: true
+        description: The instant this store read the workbook.
+        customProperties:
+          - {property: compared, value: false}
+    quality:
+      - id: invalid_board_lot
+        type: custom
+        engine: alphalattice
+        description: A regular board lot has at least one share.
+        implementation: board_lot > 0
+    customProperties:
+      - {property: knownFrom, value: observed_at}
+      - {property: knownLagSeconds, value: 0}
+      - {property: marketClose, value: false}
+      - {property: judgedBy, value: observed_at}
+      - {property: source, value: HKEX}
+slaProperties:
+  - {property: retention, value: forever}

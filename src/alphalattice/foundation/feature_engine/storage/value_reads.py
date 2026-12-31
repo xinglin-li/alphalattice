@@ -62,13 +62,14 @@ class ValueRows:
         )
         return storage.first(found) is not None
 
-    def outside(self) -> bool:
+    def outside(self, listings: Sequence[str]) -> bool:
         """Whether the workspace reads a row of a part the installed catalog does not hold."""
         held = ", ".join(f"'{part}'" for part in self._layer.part_hashes)
         found = self.cursor.execute(
             f"SELECT 1 FROM lake.derived.{CHOICES} WHERE workspace_id = ?"
-            f" AND replaced_by IS NULL AND recipe_key NOT IN ({held}) LIMIT 1",
-            [self.workspace],
+            f" AND replaced_by IS NULL AND recipe_key NOT IN ({held})"
+            " AND listing_id::VARCHAR IN (SELECT unnest(?)) LIMIT 1",
+            [self.workspace, list(listings)],
         )
         return storage.first(found) is not None
 

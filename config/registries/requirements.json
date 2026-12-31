@@ -7683,6 +7683,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "market_data_ops.listing_workbook_fallback_is_dated": {
+      "description": "A workbook covers the session it was read for, with a dated fallback after a failed read only while every listing has fresh recorded terms.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
     "market_data_ops.maintenance_reuse_stops_at_a_writer_change": {
       "description": "Maintenance checks a committed revision again only when the writer advances it.",
       "owner": "alphalattice.foundation.market_data_ops",

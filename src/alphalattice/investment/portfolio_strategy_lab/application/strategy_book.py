@@ -51,6 +51,7 @@ from alphalattice.capabilities.portfolio_backtesting.contracts import (
 from alphalattice.capabilities.portfolio_backtesting.execution import TOLERANCE
 from alphalattice.capabilities.portfolio_backtesting.name_limit import within_limit
 from alphalattice.investment.portfolio_strategy_lab.application.list_book import Filled, ListMarket
+from alphalattice.investment.portfolio_strategy_lab.application.lot_execution import PaperBook
 from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import due_sleeves
 
 NOTHING = 1e-12
@@ -94,6 +95,7 @@ class LastBook:
     """Each part's cash, as a share of the whole book."""
     symbols: Mapping[str, str]
     """What the file calls each name held."""
+    paper: PaperBook | None = None
 
     def document(self) -> dict[str, Any]:
         """The book as a sealed document keeps it."""
@@ -103,6 +105,7 @@ class LastBook:
             "days": self.days,
             "parts": [{"names": dict(names), "cash": cash} for names, cash in parts],
             "symbols": dict(self.symbols),
+            **({"paper": self.paper.document()} if self.paper is not None else {}),
         }
 
     @classmethod
@@ -114,6 +117,7 @@ class LastBook:
             tuple(part["names"] for part in document["parts"]),
             tuple(part["cash"] for part in document["parts"]),
             document["symbols"],
+            paper=None if document.get("paper") is None else PaperBook.read(document["paper"]),
         )
 
 
@@ -237,6 +241,12 @@ class StrategyBook:
             self._cash[:] = cash / len(due)
         else:
             self._held[due] = self._cash[due] = 0.0
+            if self._market.paper is not None:
+                elsewhere = self._held.sum(axis=0)
+                scale = np.divide(
+                    executed, elsewhere, out=np.ones_like(executed), where=elsewhere > 0
+                )
+                self._held *= np.minimum(scale, 1.0)
             self._held[due] = np.maximum(executed - self._held.sum(axis=0), 0.0)
             others = float(self._cash.sum())
             if others > cash:  # the due part could not sell, and bought with the others' cash
@@ -337,8 +347,14 @@ class StrategyBook:
     def _drift(self, index: int) -> None:
         """Take each part through a holding, as the engine took the whole book. The engine refuses
         a held name without a return, so one here is only what rounding left."""
-        self._held *= 1.0 + np.nan_to_num(self._market.realized_simple_returns[index])
-        self._cash -= self._lost
+        if self._market.paper is None:
+            self._held *= 1.0 + np.nan_to_num(self._market.realized_simple_returns[index])
+        else:
+            move, dividends = self._market.paper.holding(index, self._held.sum(axis=0))
+            self._cash += self._held @ dividends
+            self._held *= move
+        if self._market.paper is None:
+            self._cash -= self._lost
         whole = float(self._held.sum() + self._cash.sum())
         self._held /= whole
         self._cash /= whole

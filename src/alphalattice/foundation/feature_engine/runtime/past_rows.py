@@ -378,7 +378,7 @@ class _Past:
         self.provider_series = catalog.reads_provider_series
         policy = SectorNeutralPanelMaterializer(catalog).policy_hash
         self.closed_sessions = closed_sessions if allows_missing_source_rows(policy) else None
-        self.reference_listing = MarketReference.spy(manifest).listing_id
+        self.reference_listing = MarketReference.of(manifest).listing_id
         self.references: dict[date, tuple[pd.DataFrame, str]] = {}
         self.bars: dict[tuple[str, date | None, date], pa.Table] = {}
         self.actions: dict[str, tuple[str, tuple[CorporateActionEvent, ...]]] = {}

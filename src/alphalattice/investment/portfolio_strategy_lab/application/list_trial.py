@@ -73,7 +73,7 @@ def entered_list(
             `strategy_judge.list_without_industries`, with the first such day; or as
             `dated_inputs`.
     """
-    sessions = closed_sessions(first, last, known_us=now_us)
+    sessions = closed_sessions(first, last, known_us=now_us, of=of.venue)
     named = _read(workspace, catalog, of, sessions, now_us, lived, model=model)
     require_whole(named, lacking(workspace, catalog, named, now_us, lived))
     many = len(named.members[sessions[0]]) >= BY_INDUSTRY_FROM and of.form is not Form.INDUSTRY
@@ -112,7 +112,7 @@ def still_the_same(
     if (of := read_list(entered.universe)) is None:
         return True
     span = date.fromisoformat(entered.first), date.fromisoformat(entered.last)
-    sessions = closed_sessions(*span, known_us=now_us)
+    sessions = closed_sessions(*span, known_us=now_us, of=of.venue)
     try:
         named = _read(workspace, catalog, of, sessions, now_us, lived, model=model)
     except DataError:
@@ -131,7 +131,7 @@ def _read(
     model: bool,
 ) -> NamedList:
     """The list a file names; on a dated workspace with how much of it had a price."""
-    dated = is_dated(workspace)
+    dated = of.venue is None and is_dated(workspace)
     if dated and of.form is Form.INDEX:
         raise refuse_another_index()  # a model's too, which reads the list of today
     if not dated or model:

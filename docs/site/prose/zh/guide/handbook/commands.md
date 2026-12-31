@@ -1700,7 +1700,7 @@ alphalattice strategy watch
 
 规划首次使用时的工作区准备，或恢复已中止的准备。不获取任何内容。
 
-- 可选：`--recovery-task-hash`、`--recovery-task-id`。
+- 可选：`--recovery-task-hash`、`--recovery-task-id`、`--names`。
 
 ### preparation preview
 

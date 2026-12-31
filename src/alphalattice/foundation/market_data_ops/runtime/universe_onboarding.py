@@ -27,6 +27,7 @@ import pyarrow.compute as pc
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
 from alphalattice.capabilities.data.contracts import SymbolQualityReport
 from alphalattice.capabilities.data.errors import DataQualityError
+from alphalattice.capabilities.data.market_days import market_schedule
 from alphalattice.capabilities.data.quality import diagnose_daily_table
 from alphalattice.capabilities.domain_contracts.host_stop import stop_predicate
 from alphalattice.capabilities.domain_contracts.ranked_history import RANKED_SESSIONS
@@ -41,6 +42,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     FailureEvidence,
     ProviderAdjustedClosePoint,
 )
+from alphalattice.foundation.market_data_ops.sources.hkex import fetch_listing_workbook
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     UniverseManifest,
     build_current_index_acquisition_manifest,
@@ -59,6 +61,7 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import (
     sanitize_columns,
 )
 from alphalattice.foundation.market_data_ops.sources.universe import (
+    NAMED_MARKET_STANDARD,
     NASDAQ_100_PRICES,
     NASDAQ_100_STANDARD,
     ORIGINAL_RESEARCH_WHITELIST_STANDARD,
@@ -78,10 +81,15 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     HydrationDeferred,
     MarketDataRepository,
 )
+from alphalattice.foundation.market_data_ops.storage.listing_terms import (
+    listing_terms_history,
+    refresh_listing_terms,
+)
 from alphalattice.kernel.clock import observation_time
 from alphalattice.kernel.execution import execution_port, stop_reason
 from alphalattice.kernel.identity import canonical_hash, identity_blake3, is_blake3, tagged_blake3
 from alphalattice.kernel.resources import worker_width
+from alphalattice.markets import market_of_names
 
 DEFAULT_HYDRATION_WORKERS: Final = 6
 
@@ -146,6 +154,7 @@ class CurrentUniverseOnboardingOutcome:
     retry_after_at: datetime | None = None
     next_workers: int | None = None
     exclusion_counts: dict[str, int] = field(default_factory=dict)
+    listing_workbook_reused_on: date | None = None
 
 
 def listing_outcome_category(
@@ -247,7 +256,10 @@ def _onboarding_id(
 
 
 def _listing_calendar(bootstrap: CurrentUniverseBootstrap) -> dict[str, str]:
-    """Use the original source convention until exchange identity is separately grounded."""
+    """Use the venue for a named list and the original source convention otherwise."""
+    if bootstrap.standard.construction_rule == NAMED_MARKET_STANDARD.construction_rule:
+        venue = market_of_names(bootstrap.candidate_symbols)
+        return dict.fromkeys(bootstrap.candidate_symbols, venue.calendar)
     return {
         candidate.symbol: (
             "XNAS"
@@ -568,6 +580,7 @@ class CurrentUniverseOnboarding:
     listing_observer: ListingObserver | None = None
     requested_listing_ids: tuple[str, ...] = ()
     retry_of: str | None = None
+    listing_workbook: Callable[[str], bytes] = fetch_listing_workbook
 
     def __post_init__(self) -> None:
         """Validate bounded work settings and derive the durable onboarding ID."""
@@ -589,7 +602,9 @@ class CurrentUniverseOnboarding:
             raise ValueError("onboarding provider is not bound to acquisition profile")
         self._hold = _RunnerHold(self.store)
         rule = self.bootstrap.standard.construction_rule
-        self._takes_the_young = rule == NASDAQ_100_STANDARD.construction_rule
+        named = rule == NAMED_MARKET_STANDARD.construction_rule
+        self.venue = market_of_names(self.bootstrap.candidate_symbols) if named else None
+        self._takes_the_young = named or rule == NASDAQ_100_STANDARD.construction_rule
         self._calendar_by_symbol = _listing_calendar(self.bootstrap)
         known_listing_ids = {listing.listing_id for listing in self.acquisition_manifest.listings}
         if self.requested_listing_ids != tuple(sorted(set(self.requested_listing_ids))) or (
@@ -819,9 +834,24 @@ class CurrentUniverseOnboarding:
                 or (manifest is None and not self.requested_listing_ids)
             ):
                 raise ValueError("data.completed_onboarding_binding_invalid")
+            reused = None
+            if manifest is not None and self.venue is not None and self.venue.listing_terms:
+                terms = listing_terms_history(
+                    {one.provider_symbol: one.listing_id for one in manifest.listings},
+                    world_reads.cutoff(completed.updated_at.replace(tzinfo=UTC)),
+                )
+                reused = min(
+                    (
+                        values[-1].read_on
+                        for values in terms.values()
+                        if values[-1].refreshed_session != self.as_of_session
+                    ),
+                    default=None,
+                )
             return self._outcome(
                 CurrentUniverseOnboardingStatus.COMPLETED,
                 research_manifest=manifest,
+                listing_workbook_reused_on=reused,
             )
         durable_worker_limit = self.store.hydration_worker_limit(self.onboarding_id)
         effective_workers = min(
@@ -933,6 +963,20 @@ class CurrentUniverseOnboarding:
             # Another standard's floor carries over by name; the original's has none to carry.
             qualification_obligations=self.acquisition_manifest.qualification_obligations or None,
         )
+        reused = None
+        if self.venue is not None and self.venue.listing_terms:
+            workspace = world_reads.workspace(self.store.path)
+            if workspace is None:
+                raise ValueError("market_data_ops.universe_workspace_unmeasured")
+            with self._hold.released():
+                reused = refresh_listing_terms(
+                    workspace,
+                    self.venue,
+                    {one.provider_symbol: one.listing_id for one in research_manifest.listings},
+                    session=self.as_of_session,
+                    observed_at=now,
+                    read=self.listing_workbook,
+                )
         self.store.bind_action_audit_receipts_to_manifest(
             self.acquisition_manifest,
             research_manifest,
@@ -949,6 +993,7 @@ class CurrentUniverseOnboarding:
         return self._outcome(
             CurrentUniverseOnboardingStatus.COMPLETED,
             research_manifest=research_manifest,
+            listing_workbook_reused_on=reused,
         )
 
     def _advance_listings(
@@ -1662,11 +1707,20 @@ class CurrentUniverseOnboarding:
         """The calendar's sessions from the history start, materialized once per runner."""
         schedule = self._calendar_cache.get(calendar_id)
         if schedule is None:
-            schedule = materialize_calendar_schedule(
-                (calendar_id,),
-                start=self.history_start,
-                end=self.as_of_session,
-                as_of_timestamp=observed_at,
+            schedule = (
+                materialize_calendar_schedule(
+                    (calendar_id,),
+                    start=self.history_start,
+                    end=self.as_of_session,
+                    as_of_timestamp=observed_at,
+                )
+                if self.venue is None
+                else market_schedule(
+                    self.venue,
+                    start=self.history_start,
+                    end=self.as_of_session,
+                    observed_at=observed_at,
+                )
             )
             self._calendar_cache[calendar_id] = schedule
         return schedule
@@ -2262,6 +2316,7 @@ class CurrentUniverseOnboarding:
         research_manifest: UniverseManifest | None = None,
         failure_code: str | None = None,
         deferred: HydrationDeferred | None = None,
+        listing_workbook_reused_on: date | None = None,
     ) -> CurrentUniverseOnboardingOutcome:
         listings = self.store.current_universe_onboarding_listings(self.onboarding_id)
         quality_reasons = (
@@ -2302,4 +2357,5 @@ class CurrentUniverseOnboarding:
             retry_after_at=deferred.retry_after_at if deferred else None,
             next_workers=deferred.next_workers if deferred else None,
             exclusion_counts=exclusion_counts,
+            listing_workbook_reused_on=listing_workbook_reused_on,
         )

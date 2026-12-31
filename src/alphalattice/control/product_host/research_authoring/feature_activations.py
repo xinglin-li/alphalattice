@@ -31,6 +31,7 @@ from alphalattice.kernel.identity import (
     read_sealed,
     record_sealed,
 )
+from alphalattice.markets import Market
 
 REGISTRY = Path("runtime") / "extensions" / "features.json"
 CATALOG_REVISIONS = Path("runtime") / "extensions" / "feature-catalogs"
@@ -106,7 +107,9 @@ def activated_feature_specs(workspace: Path) -> tuple[FactorSpec, ...]:
     return tuple(value.specification for value in FeatureExtensionRegistry.read(workspace).active)
 
 
-def workspace_feature_catalog(workspace: Path | None) -> FeatureCatalog:
+def workspace_feature_catalog(
+    workspace: Path | None, *, of: Market | None = None
+) -> FeatureCatalog:
     """The daily Feature catalog this workspace computes: the shipped one it was made with, and its
     activations.
 
@@ -119,14 +122,56 @@ def workspace_feature_catalog(workspace: Path | None) -> FeatureCatalog:
     shipped = _made_with(workspace)
     specs = () if workspace is None else activated_feature_specs(workspace)
     if not specs:
-        return shipped
+        return shipped if of is None else _market_catalog(shipped, of)
     payload = shipped.to_payload()
     # The catalog's axis is its factors sorted by id; an activation takes its place in it.
     payload["factors"] = sorted(
         [*payload["factors"], *(json.loads(spec.model_dump_json()) for spec in specs)],
         key=lambda value: str(value["factor_id"]),
     )
+    catalog = FeatureCatalog.from_payload(payload)
+    return catalog if of is None else _market_catalog(catalog, of)
+
+
+def _market_catalog(catalog: FeatureCatalog, venue: Market) -> FeatureCatalog:
+    """Select the price and volume formulas whose declared inputs the named market holds."""
+    payload = catalog.to_payload()
+    allowed = frozenset(
+        {
+            "provider_adjusted_close",
+            "open_split_adjusted",
+            "high_split_adjusted",
+            "low_split_adjusted",
+            "close_split_adjusted",
+            "volume_raw",
+        }
+    )
+    ids = {
+        factor.factor_id
+        for factor in catalog.non_market_dependent
+        if set(factor.required_fields) <= allowed
+    }
+    payload["stable_id"] = f"{payload['stable_id']}-{venue.id.lower()}"
+    payload["factors"] = [spec for spec in payload["factors"] if spec["factor_id"] in ids]
+    policy = payload["maintenance_policy"]
+    for key in (
+        "market_dependent_factor_ids",
+        "finite_calendar_factor_ids",
+        "window_local_cumulative_factor_ids",
+    ):
+        policy[key] = [factor for factor in policy[key] if factor in ids]
+    policy["market_reference"] = venue.reference
+    policy["maximum_invalidation_overrides"] = {
+        factor: bound
+        for factor, bound in policy["maximum_invalidation_overrides"].items()
+        if factor in ids
+    }
     return FeatureCatalog.from_payload(payload)
+
+
+def keep_feature_catalog(workspace: Path, catalog: FeatureCatalog) -> None:
+    """Keep the prepared catalog where the saved Panel's readers find its exact revision."""
+    _keep(workspace, catalog)
 
 
 def _made_with(workspace: Path | None) -> FeatureCatalog:

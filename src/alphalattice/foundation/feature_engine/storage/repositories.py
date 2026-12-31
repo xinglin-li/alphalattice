@@ -1077,6 +1077,7 @@ class FeatureStateRepository(WorkspaceRepository):
         *,
         reference_id: str,
         requested_as_of: date,
+        listing_id: str | None = None,
     ) -> dict[str, object] | None:
         """Read back an already-published market reference without a TTL fetch.
 
@@ -1089,9 +1090,12 @@ class FeatureStateRepository(WorkspaceRepository):
         """
         import numpy as np  # lazy: only audit verification compares market columns
 
-        if len(manifest.listings) != 1:
-            raise ValueError("market-reference verification requires one listing")
-        listing_id = manifest.listings[0].listing_id
+        if listing_id is None:
+            if len(manifest.listings) != 1:
+                raise ValueError("market-reference verification requires one listing")
+            listing_id = manifest.listings[0].listing_id
+        elif not any(item.listing_id == listing_id for item in manifest.listings):
+            raise ValueError("market-reference listing is outside its manifest")
         connection = self._market_data._connect(read_only=True)
         try:
             with own_records.placed(

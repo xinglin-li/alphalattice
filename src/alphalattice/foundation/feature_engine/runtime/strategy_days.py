@@ -24,6 +24,7 @@ import numpy as np
 
 from alphalattice.capabilities.data.calendar import load_calendar_schedule
 from alphalattice.capabilities.data.errors import DataError, DataQualityError
+from alphalattice.capabilities.data.market_days import session_clocks
 from alphalattice.capabilities.validation.screening_statistics import sector_ranks
 from alphalattice.control.task_control.file_list import OWN_LIST, FileList
 from alphalattice.control.task_control.strategy_day import DayTable, FloatArray, measured_sectors
@@ -46,6 +47,7 @@ from alphalattice.foundation.market_data_ops.storage import company_sectors, wor
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.market_moments import MarketAt, markets_at
 from alphalattice.kernel.identity import identity_blake3, tagged_blake3
+from alphalattice.markets import Market
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -173,6 +175,7 @@ def read_day(
     *,
     now_us: int,
     besides: Collection[str] = (),
+    of: Market | None = None,
 ) -> DayRead:
     """One closed session as known at the moment `strategy_days` reads it at, read once for every
     list: the names of the workspace's own on that day, and those `besides`, by their listings.
@@ -181,10 +184,16 @@ def read_day(
         DataError: As `strategy_days`.
     """
     market = MarketDataRepository(workspace)
-    known = known_at(workspace, (day,), now_us=now_us, lived={})
-    own = _members(market, workspace_manifest(market), (day,), known[day])
-    everyone = tuple(sorted({*own.members(day), *besides}))
-    on = NamedList({day: everyone}, {})
+    known = read_at(workspace, (day,), now_us=now_us, lived={}, of=of).known
+    manifest = workspace_manifest(market, of=of)
+    own = (
+        _members(market, manifest, (day,), known[day])
+        if of is None
+        else NamedList({day: tuple(item.listing_id for item in manifest.listings)}, {}, venue=of)
+    )
+    members = own.members[day] if isinstance(own, NamedList) else own.members(day)
+    everyone = tuple(sorted({*members, *besides}))
+    on = NamedList({day: everyone}, {}, venue=of)
     (read,) = _days_read(workspace, catalog, (day,), now_us=now_us, lived={}, on=on)
     return replace(read, own=own)
 
@@ -199,10 +208,11 @@ def _days_read(
     on: NamedList | None,
 ) -> Iterator[DayRead]:
     market = MarketDataRepository(workspace)
-    manifest = workspace_manifest(market)
+    venue = None if on is None else on.venue
+    manifest = workspace_manifest(market, of=venue)
     begins, _through = _held(market, manifest)
     feature = FeatureStateRepository(market.database, installed_catalog=catalog)
-    known = _moments(market, days, now_us=now_us, lived=lived)
+    known = _moments(market, days, now_us=now_us, lived=lived, of=venue)
     asked = groupby(days, key=lambda day: known[day][0])
     for batch in batched(((at, tuple(own)) for at, own in asked), world_reads.MOMENTS):
         runs, refused = _until_refused(
@@ -235,7 +245,10 @@ class _Run:
         on: NamedList | None,
     ) -> _Run:
         scheduled = closed_sessions(
-            days[0] - timedelta(days=RETURNS * 3 // 2 + 30), days[-1], known_us=known_us
+            days[0] - timedelta(days=RETURNS * 3 // 2 + 30),
+            days[-1],
+            known_us=known_us,
+            of=None if on is None else on.venue,
         )
         if open_day := next((day for day in days if day not in scheduled), None):
             raise DataError(
@@ -398,7 +411,7 @@ class DayRead:
     feature: FeatureStateRepository
     listings: tuple[str, ...]
     lived: bool
-    own: MembershipSchedule | None = None
+    own: MembershipSchedule | NamedList | None = None
     """The workspace's own list on that day, where it was read for every list (`read_day`)."""
 
     def on(self, members: MembershipSchedule | NamedList) -> StrategyDay:
@@ -431,10 +444,15 @@ def _stretches(days: _Stretch, batch: int) -> Iterator[_Stretch]:
         yield stretch
 
 
-def closed_sessions(start: date, end: date, *, known_us: int) -> tuple[date, ...]:
-    """The sessions both exchanges had closed by the moment, an early close at its own hour; none
-    when the span holds none."""
+def closed_sessions(
+    start: date, end: date, *, known_us: int, of: Market | None = None
+) -> tuple[date, ...]:
+    """Sessions all specified exchanges had closed, including early closes at their own hours."""
     moment = _EPOCH + timedelta(microseconds=known_us)
+    if of is not None:
+        return tuple(
+            clock.day for clock in session_clocks(of, start, end) if clock.closes <= moment
+        )
     try:
         schedule = load_calendar_schedule(("XNAS", "XNYS"), start=start, end=end)
         closed = schedule.closed(start=start, end=end, as_of_timestamp=moment)
@@ -454,31 +472,53 @@ def known_at(
 
 
 def read_at(
-    workspace: Path, days: Sequence[date], *, now_us: int, lived: Mapping[date, int]
+    workspace: Path,
+    days: Sequence[date],
+    *,
+    now_us: int,
+    lived: Mapping[date, int],
+    of: Market | None = None,
 ) -> ReadAt:
     """The same moments, with the builds that say so."""
-    made, known = _moments_read(MarketDataRepository(workspace), days, now_us=now_us, lived=lived)
+    made, known = _moments_read(
+        MarketDataRepository(workspace), days, now_us=now_us, lived=lived, of=of
+    )
     return ReadAt({day: at for day, (at, _lived) in known.items()}, made)
 
 
 def as_they_stood(
-    workspace: Path, days: Sequence[date], *, now_us: int, lived: Mapping[date, int]
+    workspace: Path,
+    days: Sequence[date],
+    *,
+    now_us: int,
+    lived: Mapping[date, int],
+    of: Market | None = None,
 ) -> dict[str, int]:
     """How many of `days` are read as they stood then, and how many from the history as it was
     fetched later: which kind of evidence a run over them is."""
-    known = _moments(MarketDataRepository(workspace), days, now_us=now_us, lived=lived)
+    known = _moments(MarketDataRepository(workspace), days, now_us=now_us, lived=lived, of=of)
     stood = sum(through for _, through in known.values())
     return {"as_they_stood": stood, "from_history": len(known) - stood}
 
 
 def _moments(
-    market: MarketDataRepository, days: Sequence[date], *, now_us: int, lived: Mapping[date, int]
+    market: MarketDataRepository,
+    days: Sequence[date],
+    *,
+    now_us: int,
+    lived: Mapping[date, int],
+    of: Market | None = None,
 ) -> dict[date, tuple[int, bool]]:
-    return _moments_read(market, days, now_us=now_us, lived=lived)[1]
+    return _moments_read(market, days, now_us=now_us, lived=lived, of=of)[1]
 
 
 def _moments_read(
-    market: MarketDataRepository, days: Sequence[date], *, now_us: int, lived: Mapping[date, int]
+    market: MarketDataRepository,
+    days: Sequence[date],
+    *,
+    now_us: int,
+    lived: Mapping[date, int],
+    of: Market | None = None,
 ) -> tuple[Builds, dict[date, tuple[int, bool]]]:
     made = builds(
         market.database.path,
@@ -486,11 +526,16 @@ def _moments_read(
         published=published_hours(market.database.workspace),
         panels=world_reads.panels(market.path).begun_hours(),
     )
-    return made, moments(made, days, now_us=now_us, lived=lived)
+    return made, moments(made, days, now_us=now_us, lived=lived, of=of)
 
 
 def moments(
-    made: Builds, days: Sequence[date], *, now_us: int, lived: Mapping[date, int]
+    made: Builds,
+    days: Sequence[date],
+    *,
+    now_us: int,
+    lived: Mapping[date, int],
+    of: Market | None = None,
 ) -> dict[date, tuple[int, bool]]:
     """The moment each day is known at, in microseconds, and whether the workspace lived through
     it. A day with a book of its own (`lived`) is known at the book's moment, and another at the
@@ -500,7 +545,13 @@ def moments(
     first = int(made.published.min(initial=now_us))
     since = (_EPOCH + timedelta(microseconds=first)).date() - _NEXT_OPEN
     if unbooked := sorted(day for day in known if day >= since and day not in lived):
-        sessions, opens = _opens(unbooked[0], unbooked[-1] + _NEXT_OPEN)
+        start, end = unbooked[0], unbooked[-1] + _NEXT_OPEN
+        if of is None:
+            sessions, opens = _opens(start, end)
+        else:
+            clocks = session_clocks(of, start, end)
+            sessions = np.asarray([clock.day for clock in clocks], dtype="datetime64[D]")
+            opens = np.asarray([world_reads.cutoff(clock.opens) for clock in clocks])
         for day in unbooked:
             at = np.datetime64(day)
             opened = int(opens[sessions > at].min())
@@ -517,10 +568,10 @@ def _opens(start: date, end: date) -> tuple[NDArray[np.datetime64], NDArray[np.i
     return table.column("session_date").to_numpy(), opens.astype("datetime64[us]").astype(np.int64)
 
 
-def sessions_held(workspace: Path) -> tuple[date, date]:
+def sessions_held(workspace: Path, *, of: Market | None = None) -> tuple[date, date]:
     """The first and the last session the workspace holds prices of its list for."""
     market = MarketDataRepository(workspace)
-    return _held(market, workspace_manifest(market))
+    return _held(market, workspace_manifest(market, of=of))
 
 
 def own_list_since(workspace: Path) -> date:
@@ -584,11 +635,16 @@ def named_list(
         DataError: `strategy_judge.list_not_held`: the store holds no such index or industry.
     """
     market = MarketDataRepository(workspace)
-    manifest = workspace_manifest(market)
-    at = read_at(workspace, sessions, now_us=now_us, lived=lived)
-    own = _listed(market, manifest, sessions, at.known)
-    found = members_of(of, own, at.known, market, manifest, closed_sessions)
-    return replace(found, across=across, at=at)
+    venue = of.venue
+    manifest = workspace_manifest(market, of=venue)
+    at = read_at(workspace, sessions, now_us=now_us, lived=lived, of=venue)
+    own = (
+        _listed(market, manifest, sessions, at.known)
+        if venue is None
+        else dict.fromkeys(sessions, tuple(item.listing_id for item in manifest.listings))
+    )
+    found = members_of(of, own, at.known, market, manifest, partial(closed_sessions, of=venue))
+    return replace(found, across=across, at=at, venue=venue)
 
 
 def factors_held(
@@ -659,14 +715,22 @@ def _members(
     )
 
 
-def workspace_manifest(market: MarketDataRepository) -> UniverseManifest:
+def workspace_manifest(
+    market: MarketDataRepository, *, of: Market | None = None
+) -> UniverseManifest:
     """The list the workspace holds now, with its companies and their market.
 
     Raises:
         DataError: The workspace was not prepared.
     """
-    readiness = market.readiness.load(LIST)
+    profile = LIST if of is None else of.id
+    readiness = market.readiness.load(profile)
     if readiness is None or readiness.active_manifest_id is None:
+        if of is not None:
+            raise DataError(
+                f"The workspace has no prepared {of.id} list.",
+                code="strategy_judge.list_not_prepared",
+            )
         raise _not_prepared()
     return market.load_universe_manifest(readiness.active_manifest_id)
 
@@ -831,7 +895,7 @@ def _give_back(
     lanes = {
         factor: lane for lane, factor in enumerate(feature._resolve_installed_catalog().factor_ids)
     }
-    reference = MarketReference.spy(manifest).listing_id
+    reference = MarketReference.of(manifest).listing_id
     with world_reads.reading(feature._market_data.path) as world:
         if world is None:
             raise _not_kept()

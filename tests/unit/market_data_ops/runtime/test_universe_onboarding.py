@@ -9,11 +9,14 @@ import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.data.calendar import calendar_schedule_schema
-from alphalattice.capabilities.data.errors import DataQualityError
+from alphalattice.capabilities.data.errors import DataError, DataQualityError
 from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (
     publish_in_halves,
     quality_verdicts,
 )
+from alphalattice.foundation.market_data_ops.storage import listing_terms
+from alphalattice.markets import market
+from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/foundation/market_data_ops/runtime/universe_onboarding.py"
 OBSERVED_AT = datetime(2026, 8, 2, tzinfo=UTC)
@@ -209,3 +212,67 @@ def test_a_refused_group_publishes_its_halves_apart(
         assert alone == [6, 7, 8]
     assert len(alone) <= 3 * len(refused)
     assert publish_in_halves([], publish, single) == []
+
+
+@pytest.mark.proves("market_data_ops.listing_workbook_fallback_is_dated")
+def test_listing_terms_reuse_is_scoped_to_the_session_and_allowed_age(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One held workbook covers its own session, and an unavailable one has a dated fallback."""
+    recorded = date(2024, 9, 5)
+    observed = datetime(2024, 9, 9, 10, tzinfo=UTC)
+    row = listing_terms.HeldListingTerms(
+        100, True, recorded, recorded, fixture_digest("read workbook"), recorded
+    )
+    known = {"0700.HK": (row,)}
+    reads: list[str] = []
+
+    def unavailable(address: str) -> bytes:
+        reads.append(address)
+        raise OSError("workbook unavailable")
+
+    def held_terms(_listings, _cutoff):
+        return known
+
+    monkeypatch.setattr(listing_terms.history, "store", object)
+    monkeypatch.setattr(listing_terms, "listing_terms_history", held_terms)
+    venue = market("XHKG")
+    listed = {"0700.HK": "owned-listing"}
+
+    assert (
+        listing_terms.refresh_listing_terms(
+            "fixture", venue, listed, session=recorded, observed_at=observed, read=unavailable
+        )
+        is None
+    )
+    assert reads == []
+    assert (
+        listing_terms.refresh_listing_terms(
+            "fixture",
+            venue,
+            listed,
+            session=observed.date(),
+            observed_at=observed,
+            read=unavailable,
+        )
+        == recorded
+    )
+    assert reads == [venue.listing_terms]
+
+    expired = observed + timedelta(days=31)
+    with pytest.raises(DataError) as stale:
+        listing_terms.refresh_listing_terms(
+            "fixture", venue, listed, session=expired.date(), observed_at=expired, read=unavailable
+        )
+    assert stale.value.failure.code == "strategy_judge.listing_terms_stale"
+    known.clear()
+    with pytest.raises(DataError) as missing:
+        listing_terms.refresh_listing_terms(
+            "fixture",
+            venue,
+            listed,
+            session=observed.date(),
+            observed_at=observed,
+            read=unavailable,
+        )
+    assert missing.value.failure.code == "strategy_judge.listing_terms_missing"

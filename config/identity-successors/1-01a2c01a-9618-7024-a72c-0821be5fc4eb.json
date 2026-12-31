@@ -1,0 +1,216 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:642478b7c0b1c46158ad52f8c666593f7dfe85939a6c7e29ec342d11eb0b48cf",
+   "successor": "blake3:12fa422079d2867b89f0a05dbaa3b36a3c1a34a6822c064c4c80c4c82d45d2db",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:0c23bde999d7488d380dddf9cbb28fc379590b32bd344f5fd32f568117614aad",
+   "successor": "blake3:e4f8abecd686b51955be65e0ebaadc8b6952bcc7b570b0269ecda435429bb611",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:0c23bde999d7488d380dddf9cbb28fc379590b32bd344f5fd32f568117614aad",
+   "successor": "blake3:e4f8abecd686b51955be65e0ebaadc8b6952bcc7b570b0269ecda435429bb611",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:0007a44aed4e391955eb108aa6f13d4fc748b5a1da774d4cf89c51cf94c1ed2d",
+   "successor": "blake3:f16a799913730a287a00ec57d52f1c9341abfc46b5131c877353760051d22b18",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:ea1bc699adfeb7df13187aa9f5aaf623791ea13baad967b60fe93388e60268a8",
+   "successor": "blake3:df33fe69121ad70b0a5b92958a41838c964e9df7957c1413c672351909a67989",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:58498ae7807a292d6e95e32d5f6ac4be216147b12376ce76f4b8d3edf6d6a5df",
+   "successor": "blake3:ecd1edca0bff1b2fa8079c17fb6cda57e2c2753c600ef6a68084d8e65a36291a",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:da65b88ec241222101ccb94412022ec82ddbe5089f81c8d970fd403312f14621",
+   "successor": "blake3:2e73945161ce9216a86486acf5cf60b38a4783d67d729f624a8b2988f37fe7a1",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:e3731bca537dc186eaba486c8be7f6e9e57761c5a887907e70df4413acf56bbd",
+   "successor": "blake3:17d5cf284cc2225eb332c6af6b5105336c12d3c411a5fc604467d2e32bc01816",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:bd6db4358b04b8146a9f30d1d4685567acfe9d99dce480377a7c4dde4c7c70f0",
+   "successor": "blake3:ab6c1a04e621b55080e44d47a4fe0c8d0c2e778477c4e9cd817769b00051f645",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:c53a3b4919a383a47221d3e10d7fd310b3a8a839de38571f0219c2a7aac959ee",
+   "successor": "blake3:69a0b27a778a0a2f4eb19201434c54582909852b48ead234dc9658fc38748a40",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:652f7b291b281fffd7b334c5c2e33f3fd182dfc9da64f2a3ad259ac2fd229e0d",
+   "successor": "blake3:6001e8b1e478f67202f727f2856f9ba1c814426accd1f3160f7cb8870efc4ecd",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:8ea17a9e870a38defe504be8f3799d00d143d4372661e95436e8a4254446cb1e",
+   "successor": "blake3:5045d9da46998039cbdd7774e227889280badffa4875f4c46535561e85152aff",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:831597c061e330c639f80a4a295b6d0f0fad25645cf37d929fe816d9504b3d06",
+   "successor": "blake3:4cc47a53607f407e4055f29a0d1a7582d5401524f28f4f5e476448ccf45f4d46",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:3a4add2f4ab67744c7c631a7d4d3abdd8ff2aebb366d5123b6ef693446bc205a",
+   "successor": "blake3:31db79ed254bf298d1d61408b87964d97a4ae7126f2dc91a329dbc9edf85a8e3",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:73f5685c810b9358a0a24934ade427d48a65cefb4e7b1dc3b71fd7b2c24c8e22",
+   "successor": "blake3:e219a938cc1e62f3acd5d2935c5939a1980d74c89d5a6dd405f9ba0bb589a7f7",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:9907fcaebb7a61c6e194ae16a10dc89946808b3eb4eb2e8be261aa2a4717aa62",
+   "successor": "blake3:c37b8949988fef4724dfab6db1ee76a6c022a73e5a95ee9a45fdd238b8dbf409",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:e1420266f0475bba31d5954fdd24fe5796109dc36bfbf2d61ad4585fcd548f10",
+   "successor": "blake3:bd2446bd33ab54fadf05efc67c6975d7bc484411b3aeb1fdcf31994f00f0e700",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:fdb4824688c4c263cd77019c43b21552a41a499a679d63d73a7873513dafd4c8",
+   "successor": "blake3:075be19bf51a24ef928a94c17789f148fdd7782d26e6fff2c9c51428cdb549c0",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:81542e38bc0d367563579625460033b2ae52e1cd362a9a398038a50c1b79ccbd",
+   "successor": "blake3:d3d47db405855d66b518101b2dd30d36c144aa609dd05b341651bab8823e9965",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "feature_engine.preprocessing_catalog",
+   "predecessor": "blake3:072139de456e663814d7e7e50e12e23a16cc575e0787a1c558f59a0a13eaf587",
+   "successor": "blake3:941b2f025f132f28fefbe4dd535ebd11428e4437f9a3d60fe395172a7b08f0b9",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_SECTOR_NEUTRAL_Z",
+   "predecessor": "blake3:c8ae4e883a43e98e6b73a26dd3ff92887df8468483eea5e023a488e5cdaf6e5e",
+   "successor": "blake3:d20d74894b5d2e7424433204b5341a163932423a98cd940ba4d1bc7d7bf973bc",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_UNIVERSE_Z",
+   "predecessor": "blake3:58c3ac676be1f2d2246c1c2bf77b879a0f47ce5e33f5203397f72ffa389c7b1d",
+   "successor": "blake3:2c762121e8db1b50ea1a8e3fac4f6d6706f9666c06ee5bc032bd79179bfa35bf",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.TIME_SERIES_ABSOLUTE_STATE_ROBUST",
+   "predecessor": "blake3:b474d52f03a1d297f584f3fa5cf78b77fda0f886c1c3aad72a212f922ecc29b8",
+   "successor": "blake3:8f12b7fe84983a9740bfeb92d057da525cca39aade70596d260dc071fa8c7397",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:6783255199470926613cd8bee2fbfa07528efac67e4dddb9b0201ad0dc93753c",
+   "successor": "blake3:a43465be8ca417503ecb88c2ce3cf0131e81bdd8d2540b59c439418bf2d55ae3",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_RELATIVE_FACTOR_STD_Z",
+   "predecessor": "blake3:2c426634c8aa1b4de7a95da653236d08e9399d0c482bfdb7cf44c9815362bf82",
+   "successor": "blake3:b9d700476a14d5b658059f3e97f17ed98266a1fe663c8b9e5854bd1ec9dbf11b",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:fb24ae8c5b395bbef0d9e4fd1119ebc4692f63f012bfeb8c8b19a825e2374db3",
+   "successor": "blake3:24d3e270ced43e6ec7090ef57be44ad994b31e70852a5810cb5338042e1b705c",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:41ec2a505feb2386bed7a0971fcb73e66c2ad8dae6b4a330c5a2524e09338cd4",
+   "successor": "blake3:41dcf1479e2663e746adc70425051b40374127accc92f1120af7b2d37a545f74",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:931e1ff85ad88b72e8add9fcf75ed0ff51ab4d8e46b3ccce479c56f0b5d2d2a6",
+   "successor": "blake3:8dabbee4ac55fc2002c9bbfead951a5136365bd0ce0711069c55358f6eed64b0",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:a93dd801409f223dcaff6a78f460c3258b8a6c658502a469fb034fc2a0f03fe5",
+   "successor": "blake3:ef45553b755b1f4bed41f991208d9035e116c094346397ce31144271823489ba",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:725f29aa250bb757da94bb4a8b7d1eec8b1a8b4d0cab23facf43674f64124a25",
+   "successor": "blake3:0f026cae5f68fd19aa8e63b16eb7bd9d4c340628825416810ac256d90e8d2148",
+   "change": "Keep the Hong Kong listing universe intact",
+   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
+  }
+ ]
+}

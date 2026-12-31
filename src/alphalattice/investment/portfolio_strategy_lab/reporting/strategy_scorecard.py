@@ -355,6 +355,9 @@ def read_books(scorecard: Mapping[str, Any]) -> dict[str, Any]:
             books[book]["sharpe"] = _measured(daily[book])["sharpe"]
     came = {book: _came_to(daily[book]) for book in ("strategy", "list")}
     ours, listed = (round(path[-1], _PRINTED) for path in came.values())
+    if "index" in daily:
+        came["index"] = _came_to(daily["index"])
+
     return {
         **books,
         "years": scorecard["years"],
@@ -362,7 +365,15 @@ def read_books(scorecard: Mapping[str, Any]) -> dict[str, Any]:
         "days": daily["sessions"],
         "came_to": came,
         "ahead": round(ours - listed, _PRINTED),
-        "basis_points_a_side": scorecard["costs"]["basis_points_a_side"],
+        **(
+            {"basis_points_a_side": scorecard["costs"]["basis_points_a_side"]}
+            if "basis_points_a_side" in scorecard["costs"]
+            else {
+                "costs": scorecard["costs"],
+                "venue": scorecard["venue"],
+                "index": scorecard["index"],
+            }
+        ),
         "last_book": _held_last(scorecard["last_book"]),
     }
 
@@ -516,6 +527,20 @@ def _in_words(
         *table_words(scorecard, say),
         say("prices_through", through=span["prices_through"]),
     ]
+    if "venue" in scorecard:
+        costs = scorecard["costs"]
+        sentences += [
+            say(
+                "native_costs",
+                venue=scorecard["venue"],
+                capital=f"{costs['paper_capital']:,.0f}",
+                currency=costs["currency"],
+                charged=f"{costs['charges']:,.2f}",
+                left=f"{costs['cash_left_by_lots']:,.2f}",
+                index=scorecard["index"],
+            ),
+            say("native_scope"),
+        ]
     if now is not then:
         sentences.insert(
             2 + len(above),

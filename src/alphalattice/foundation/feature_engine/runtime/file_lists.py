@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
     from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
+    from alphalattice.markets import Market
 
 type Members = Mapping[date, tuple[str, ...]]
 
@@ -85,6 +86,8 @@ class NamedList:
     listing of is not known to be missing."""
     at: ReadAt | None = None
     """The moments its days were read at, for whoever reads more of them."""
+    venue: Market | None = None
+    """The venue where this list uses a calendar of its own."""
     unpriced: Lacks | None = None
     """Which of its names have no price on some of their days, where they were priced as they were
     read."""

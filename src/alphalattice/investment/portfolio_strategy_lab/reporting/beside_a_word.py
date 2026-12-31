@@ -44,7 +44,9 @@ def at_costs(scorecard: Mapping[str, Any]) -> list[dict[str, Any]]:
     daily = scorecard["daily"]
     if "traded_more" not in daily or len(daily["sessions"]) < SPOKEN_FROM:
         return []
-    charged = scorecard["costs"]["basis_points_a_side"]
+    charged = scorecard.get("costs", {}).get("basis_points_a_side")
+    if charged is None:
+        return []
     rate = PortfolioPerSideCostAssumption.from_bps_per_side(charged).platform_cost_bps
     (whole,) = PortfolioCostPolicy().cost_fraction(one_way_turnover=np.ones(1), cost_bps=rate)
     ours, listed, more = (np.asarray(daily[of]) for of in ("strategy", "list", "traded_more"))

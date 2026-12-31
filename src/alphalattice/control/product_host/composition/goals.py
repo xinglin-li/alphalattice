@@ -811,7 +811,11 @@ class GoalApplication:
             answer = plan(
                 network_delegation=self.network_delegation(REQUEST_PROVENANCE.get(), caller),
                 recovery_task_id=request.recovery_task_id,
-                **self.preparation_scope(goal),
+                **(
+                    {"list_names": request.table_names}
+                    if request.table_names
+                    else self.preparation_scope(goal)
+                ),
             )
         except ValueError as error:
             if str(error) not in _SOURCE_DATE_REFUSALS:

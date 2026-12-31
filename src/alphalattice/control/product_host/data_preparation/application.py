@@ -50,6 +50,7 @@ from alphalattice.control.data_platform.readiness import (
     WorkspaceReadinessConsent,
     WorkspaceReadinessGate,
     build_workspace_readiness,
+    latest_settled_session,
     latest_settled_us_session,
     list_named,
 )
@@ -109,6 +110,7 @@ from alphalattice.control.task_control.contracts import (
     TaskReplan,
     WorkItemDefinition,
 )
+from alphalattice.control.task_control.file_list import FileList, read_list
 from alphalattice.control.task_control.runner import (
     StageDisposition,
     StageExecutionResult,
@@ -118,7 +120,10 @@ from alphalattice.control.workspace_runtime.database import WorkspaceDatabase, t
 from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.foundation.feature_engine.inputs.gateway import FeatureInputPolicy
 from alphalattice.foundation.feature_engine.runtime.service import PREPARATION_HOST_LISTINGS
-from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
+from alphalattice.foundation.feature_engine.storage.repositories import (
+    FeatureStateRepository,
+    PanelStateRepository,
+)
 from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (
     CurrentUniverseOnboardingOutcome,
     CurrentUniverseOnboardingStatus,
@@ -134,11 +139,13 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     fetches_locally,
 )
 from alphalattice.foundation.market_data_ops.sources.universe import (
+    NAMED_MARKET_STANDARD,
     NASDAQ_100_STANDARD,
     ORIGINAL_RESEARCH_WHITELIST_STANDARD,
     ResearchWhitelistStandard,
     bootstrap_from_candidate_manifest_document,
     candidate_manifest_document,
+    named_market_candidates,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
@@ -151,6 +158,7 @@ from alphalattice.kernel import storage
 from alphalattice.kernel.execution import EVENTS, ExecutionStopped
 from alphalattice.kernel.files import read_replaced
 from alphalattice.kernel.identity import BLAKE3_PATTERN
+from alphalattice.markets import Market, holding_market
 
 TASK_KIND = "workspace_preparation"
 STAGES = ("freeze_sources", "prepare_data", "prepare_features", "publish_inputs", "verify_inputs")
@@ -474,16 +482,26 @@ class WorkspacePreparationPlan(BaseModel):  # type: ignore[misc]
     information_cutoff_at: AwareDatetime | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
-    first_use_list: Literal["nasdaq-100"] | None = Field(
-        default=None, exclude_if=lambda v: v is None
-    )
+    first_use_list: str | None = Field(default=None, exclude_if=lambda v: v is None)
     """The Nasdaq-100 where the first use it serves starts on it; no name is the large list."""
 
     @property
     def standard(self) -> ResearchWhitelistStandard:
         """What its list is made of and asked for."""
+        if self.named is not None:
+            return NAMED_MARKET_STANDARD
         named = self.first_use_list == NASDAQ_100
         return NASDAQ_100_STANDARD if named else ORIGINAL_RESEARCH_WHITELIST_STANDARD
+
+    @property
+    def named(self) -> FileList | None:
+        """The person's explicit list, when preparation is for a second market."""
+        return None if self.first_use_list is None else read_list(self.first_use_list)
+
+    @property
+    def venue(self) -> Market | None:
+        """The declared market of the scored list, or the existing US default."""
+        return None if (names := self.named) is None else names.venue
 
     @classmethod
     def create(cls, **values: Any) -> Self:
@@ -558,6 +576,13 @@ def _preparation_source_view(
     }
 
 
+def _prepared_panel_day(inputs: WorkspaceInputStatus) -> date:
+    """A local preparation predecessor must hold its admitted research Panel."""
+    if inputs.panel_through is None:
+        raise ValueError("workspace_preparation.qualified_local_inputs_required")
+    return inputs.panel_through
+
+
 class WorkspacePreparationApplication:
     """Own explicitly confirmed workspace preparation and its task-bound retained checkpoints."""
 
@@ -616,12 +641,15 @@ class WorkspacePreparationApplication:
         )
 
     def _gate(self) -> WorkspaceReadinessGate:
+        return self._market_gate()
 
+    def _market_gate(self, of: Market | None = None) -> WorkspaceReadinessGate:
         return build_workspace_readiness(
             MarketDataRepository(self.session.workspace),
             profile_path=PROFILE,
             provider=self.provider,
             source_loader=self.source_loader,
+            of=of,
         )
 
     def _sources_allowed(self) -> None:
@@ -749,6 +777,12 @@ class WorkspacePreparationApplication:
             )
         )
         left_out, truth_review_pending = self._data_issue_view(latest, successor, inputs)
+        data = (
+            self._load(latest.task_id, STAGES[1], optional=True)
+            if latest is not None and self._stored_plan(latest).venue is not None
+            else None
+        )
+        workbook_on = None if data is None else data.get("listing_workbook_reused_on")
         source_view = _preparation_source_view(local_data, self._first_use_list())
         return {
             "status": latest.lifecycle.value
@@ -823,7 +857,12 @@ class WorkspacePreparationApplication:
             "inputs": inputs,
             "left_out": left_out,
             "published_binding_hash": published["binding_hash"] if published else None,
-            "profile": "us-current-index-research",
+            **({"listing_workbook_reused_on": workbook_on} if workbook_on is not None else {}),
+            "profile": (
+                self._stored_plan(latest).binding.market_profile_id
+                if latest is not None
+                else "us-current-index-research"
+            ),
             "sources": source_view["sources"],
             "limits": source_view["limits"],
             **self.activity_readback(latest),
@@ -938,6 +977,14 @@ class WorkspacePreparationApplication:
             if task
             else None,
         }
+
+    def replan_request(self, task: TaskRecord) -> dict[str, object]:
+        """Offer the retained preparation's own list when the Task is replanned."""
+        named = self._stored_plan(task).named
+        request: dict[str, object] = {"operation": "WORKSPACE_PREPARE_PLAN"}
+        if named is not None:
+            request["table_names"] = named.value
+        return request
 
     def replan_refusal(self, task: TaskRecord) -> str | None:
         """Why no plan can resume this stopped preparation, as the Host's recovery view reads it.
@@ -1054,6 +1101,8 @@ class WorkspacePreparationApplication:
         requested_formation_session: date | None,
         requested_information_cutoff_at: datetime | None,
         now: datetime,
+        *,
+        named: FileList | None = None,
     ) -> WorkspacePreparationPlan | dict[str, Any]:
         """Admit exact local/predecessor coverage or bind new acquisition to the date's cutoff."""
 
@@ -1064,6 +1113,8 @@ class WorkspacePreparationApplication:
                 raise ValueError(refused)
             predecessor = self._stored_plan(task)
             existing_inputs, named_list = predecessor.existing_inputs, predecessor.first_use_list
+        elif named is not None:
+            named_list = named.line
         elif (held := self._restored_through(manifest)) is not None:
             named_list = self._held_list(manifest)
         elif holds_market(self.session.workspace) and not self._restored_empty(manifest):
@@ -1089,16 +1140,18 @@ class WorkspacePreparationApplication:
             named_list = self._held_list(manifest)
         else:
             named_list = NASDAQ_100 if self._first_use_list() == NASDAQ_100 else None
+        named = None if named_list is None else read_list(named_list)
+        venue = None if named is None else named.venue
         target = (
             predecessor.target_session
             if predecessor is not None
-            else existing_inputs.panel_through
+            else _prepared_panel_day(existing_inputs)
             if existing_inputs is not None
-            else held or latest_settled_us_session(now)
+            else held or latest_settled_session(now, of=venue)
         )
         return WorkspacePreparationPlan.create(
             workspace_manifest=manifest,
-            binding=installed_data_update_binding(self.session.workspace),
+            binding=installed_data_update_binding(self.session.workspace, of=venue),
             target_session=min(target, requested_formation_session)
             if requested_formation_session is not None
             else target,
@@ -1122,6 +1175,7 @@ class WorkspacePreparationApplication:
         recovery_task_id: UUID | None = None,
         requested_formation_session: date | None = None,
         requested_information_cutoff_at: datetime | None = None,
+        list_names: str | None = None,
     ) -> dict[str, Any]:
         """Preview preparation or exact recovery within its retained date and authority."""
         from .remediation import superseded_preparations  # lazy: not at start
@@ -1135,15 +1189,27 @@ class WorkspacePreparationApplication:
             self._stored_plan(recovery)
             if (refused := self.replan_refusal(recovery)) is not None:
                 raise ValueError(refused)
+        named = (
+            self._stored_plan(recovery).named
+            if recovery is not None
+            else None
+            if list_names is None
+            else read_list(f"names: {list_names}")
+        )
+        venue = None if named is None else named.venue
+        if named is not None:
+            if venue is None:
+                raise ValueError("workspace_preparation.named_market_missing")
+            holding_market(venue)
         manifest = read_research_workspace_manifest(self.session.workspace)
-        if manifest.experiment_inputs and self._unready_anchor(manifest) is None:
+        if venue is None and manifest.experiment_inputs and self._unready_anchor(manifest) is None:
             return {
                 **self.readback(),
                 "status": "ALREADY_PREPARED",
                 "next_action": research_next(manifest)[0],
             }
         producer = self.session.task_control_registry.pending_task_for_kind(DATA_UPDATE_TASK_KIND)
-        if producer is not None:
+        if producer is not None and venue is None:
             task_id = str(producer.task_id)
             local_data = holds_market(self.session.workspace)
             return {
@@ -1157,6 +1223,11 @@ class WorkspacePreparationApplication:
                 "next_requests": {"producer": {"operation": "STATUS", "task_id": task_id}},
             }
         tasks = self.tasks()
+        tasks = (
+            tuple(task for task in tasks if self._stored_plan(task).first_use_list == named.line)
+            if named is not None
+            else tuple(task for task in tasks if self._stored_plan(task).venue is None)
+        )
         superseded = superseded_preparations(self.session.task_control_registry, tasks)
         if recovery is not None:
             tasks = (recovery,)
@@ -1195,6 +1266,8 @@ class WorkspacePreparationApplication:
                         "predecessor_task_id": str(previous.task_id),
                     }
                     if recovery is not None
+                    else self.readback(previous.task_id)
+                    if named is not None
                     else self.readback()
                 )
             resume = previous.task_id
@@ -1205,6 +1278,7 @@ class WorkspacePreparationApplication:
             requested_formation_session,
             requested_information_cutoff_at,
             now,
+            named=named,
         )
         if isinstance(candidate_plan, dict):
             return candidate_plan
@@ -1222,6 +1296,7 @@ class WorkspacePreparationApplication:
                     "existing_inputs",
                     "predecessor_task_id",
                     "information_cutoff_at",
+                    "first_use_list",
                 )
             )
             else candidate_plan
@@ -1313,15 +1388,21 @@ class WorkspacePreparationApplication:
             "candidate_count_basis": "VERIFIED_SOURCE_CHECKPOINT"
             if captured_source is not None
             else "KNOWN_AFTER_SOURCE_CAPTURE",
-            "universe": "current S&P 500 union NASDAQ-100 union DJIA"
-            if plan.first_use_list is None
-            else "current NASDAQ-100",
+            "universe": plan.first_use_list
+            if plan.venue is not None
+            else (
+                "current S&P 500 union NASDAQ-100 union DJIA"
+                if plan.first_use_list is None
+                else "current NASDAQ-100"
+            ),
             "quality": {"maximum_missing_ratio": 0.02, "maximum_consecutive_missing_sessions": 20},
             "sources": [
                 "yfinance",
                 *(source["source_uri"] for source in captured_source["candidate"]["sources"]),
             ]
             if captured_source is not None
+            else ["yfinance", plan.venue.listing_terms]
+            if plan.venue and plan.venue.listing_terms
             else readback["sources"],
             "next_action": "WORKSPACE_PREPARE_CONFIRM"
             if access_failure is None
@@ -1598,8 +1679,12 @@ class WorkspacePreparationApplication:
                 resume is None
                 and plan.existing_inputs is None
                 and plan.target_changed(
-                    self._restored_through(plan.workspace_manifest)
-                    or latest_settled_us_session(approved_at)
+                    latest_settled_session(approved_at, of=plan.venue)
+                    if plan.venue is not None
+                    else (
+                        self._restored_through(plan.workspace_manifest)
+                        or latest_settled_us_session(approved_at)
+                    )
                 )
             ):
                 raise ValueError("workspace_preparation.preview_stale")
@@ -1681,7 +1766,7 @@ class WorkspacePreparationApplication:
         )
         if (
             restored != plan.workspace_manifest
-            or plan.binding != installed_data_update_binding(self.session.workspace)
+            or plan.binding != installed_data_update_binding(self.session.workspace, of=plan.venue)
             or not is_current(IMPLEMENTATION_ROLE, plan.implementation_hash, _implementation())
         ):
             raise ValueError("workspace_preparation.binding_changed")
@@ -2127,7 +2212,8 @@ class WorkspacePreparationApplication:
                 "manifest_ref": ref,
                 "input_estimate": estimate,
             }
-        gate = self._gate()
+        venue = plan.venue
+        gate = self._gate() if venue is None else self._market_gate(venue)
         if stage == STAGES[0]:
             source_task_id = task.input.payload.get("source_task_id")
             if source_task_id is not None:
@@ -2155,7 +2241,11 @@ class WorkspacePreparationApplication:
             self._sources_allowed()
             captured = self.clock()
             try:
-                bootstrap = gate.source_loader(observed_at=captured, **list_named(plan.standard))
+                bootstrap = (
+                    gate.source_loader(observed_at=captured, **list_named(plan.standard))
+                    if plan.named is None
+                    else named_market_candidates(plan.named.names, observed_at=captured)
+                )
             except DataProviderError as error:
                 if not error.failure.retryable or error.failure.code not in DEFERRED_PROVIDER_CODES:
                     raise
@@ -2196,13 +2286,16 @@ class WorkspacePreparationApplication:
             sources = self._load(task.task_id, STAGES[0])
             assert sources is not None
             state = gate.market_data.readiness.load(plan.binding.market_profile_id)
-            if state is None:
+            status = None if state is None else state.status
+            if state is None or (plan.venue is not None and status == "RESEARCH_READY"):
                 approved = datetime.fromisoformat(task.input.payload["approved_at"])
                 onboarding = gate.start_approved_onboarding(
                     WorkspaceReadinessConsent(
                         consent_id=uuid5(NAMESPACE_URL, plan.plan_hash),
                         market_profile_id=plan.binding.market_profile_id,
-                        action=WorkspaceConsentAction.INITIALIZE,
+                        action=WorkspaceConsentAction.INITIALIZE
+                        if state is None
+                        else WorkspaceConsentAction.REFRESH_MANIFEST,
                         approved_at=approved,
                     ),
                     source_loader=lambda **_: bootstrap_from_candidate_manifest_document(
@@ -2290,13 +2383,26 @@ class WorkspacePreparationApplication:
                 )
             ready = gate.complete_onboarding(onboarding, outcome, observed_at=self.clock())
             assert ready.manifest is not None
-            return {"manifest_revision": ready.manifest.revision_sha256}
+            return {
+                "manifest_revision": ready.manifest.revision_sha256,
+                **(
+                    {"listing_workbook_reused_on": outcome.listing_workbook_reused_on.isoformat()}
+                    if outcome.listing_workbook_reused_on is not None
+                    else {}
+                ),
+            }
         if stage == STAGES[2]:
             return self._qualify_features(task, plan, execution, gate, cancelled)
         if stage == STAGES[3]:
             self._capacity(task)
             feature = self._load(task.task_id, STAGES[2])
             assert feature is not None
+            if plan.venue is not None:
+                return {
+                    "binding_hash": None,
+                    "manifest_hash": plan.workspace_manifest.manifest_hash,
+                    "source_state_hash": feature["source_state_hash"],
+                }
             # Feature assembly has finished. The Host publishes its prepared facts
             # without keeping the listing workers' inputs resident.
             stop_task_workers()
@@ -2314,6 +2420,12 @@ class WorkspacePreparationApplication:
         if stage == STAGES[4]:
             inputs = self._load(task.task_id, STAGES[3])
             assert inputs is not None
+            if plan.venue is not None:
+                return {
+                    "binding_hash": None,
+                    "source_state_hash": inputs["source_state_hash"],
+                    "status": "STRATEGY_INPUTS_READY",
+                }
             return {"binding_hash": inputs["binding_hash"], "status": "RESEARCH_INPUTS_READY"}
         raise ValueError("workspace_preparation.stage_unknown")
 
@@ -2326,6 +2438,7 @@ class WorkspacePreparationApplication:
     ) -> tuple[WorkspaceRuntime, UniverseManifest]:
         """Bind Feature work to its active membership, catalog and retained progress sink."""
         from ..research_authoring.feature_activations import (  # lazy: not at start
+            keep_feature_catalog,
             workspace_feature_catalog,
         )
 
@@ -2345,13 +2458,16 @@ class WorkspacePreparationApplication:
             else data["manifest_revision"]
         )
         manifest = gate.market_data.load_universe_manifest_revision(active_revision)
+        catalog = workspace_feature_catalog(root, of=plan.venue)
+        if plan.venue is not None:
+            keep_feature_catalog(root, catalog)
         runtime = WorkspaceRuntime.create(
             workspace=root,
             manifest=manifest,
             provider=gate.provider,
             artifact_root=root / "artifacts",
             max_live_symbols=1000,
-            feature_catalog=workspace_feature_catalog(root),
+            feature_catalog=catalog,
             application_controls=self.session,
         )
         # The Feature owners report their finer work (listings materialized,
@@ -2457,6 +2573,8 @@ class WorkspacePreparationApplication:
                     failure_code=outcome.failure_code or "workspace_preparation.feature_incomplete",
                     failure_cause=StageFailureCause.from_facts(outcome.failure_cause),
                 )
+            if plan.venue is not None:
+                return self._named_feature_state(plan, coordinator.manifest, runtime.feature_state)
             snapshot = runtime.panel_state.feature_panel_snapshot_for_active(
                 plan.binding.market_profile_id
             )
@@ -2476,6 +2594,19 @@ class WorkspacePreparationApplication:
         return {
             "snapshot_hash": str(snapshot["snapshot_hash"]),
             "manifest_ref": str(snapshot["manifest_uri"]),
+        }
+
+    @staticmethod
+    def _named_feature_state(
+        plan: WorkspacePreparationPlan, manifest: UniverseManifest, feature: FeatureStateRepository
+    ) -> dict[str, str]:
+        return {
+            "source_state_hash": feature.panel_source_state_hash(
+                listing_ids=tuple(item.listing_id for item in manifest.listings),
+                catalog_hash=plan.binding.feature_catalog_hash,
+                as_of_session=plan.target_session,
+                allow_missing_market_observations=True,
+            )
         }
 
     def _capacity(self, task: TaskRecord) -> None:
@@ -2511,7 +2642,7 @@ class WorkspacePreparationApplication:
             ValueError: Retained checkpoint input/content differs from the task or evidence.
         """
 
-        self._of(task)
+        plan = self._of(task)
         record = self._load(task.task_id, work_item.stage_id)
         if (
             record is None
@@ -2520,7 +2651,34 @@ class WorkspacePreparationApplication:
             or evidence[0].content_hash != record["content_hash"]
         ):
             raise ValueError("workspace_preparation.evidence_mismatch")
-        if work_item.stage_id == STAGES[-1] and record["binding_hash"] is not None:
+        if work_item.stage_id == STAGES[-1] and plan.venue is not None:
+            from ..research_authoring.feature_activations import (  # lazy: not at start
+                workspace_feature_catalog,
+            )
+
+            database = WorkspaceDatabase(self.session.workspace)
+            with database.hold():
+                store = MarketDataRepository(database)
+                manifest = store.current_quality_filtered_research_manifest(
+                    market_profile_id=plan.binding.market_profile_id
+                )
+                if (
+                    manifest is None
+                    or self._named_feature_state(
+                        plan,
+                        manifest,
+                        FeatureStateRepository(
+                            database,
+                            market_data=store,
+                            installed_catalog=workspace_feature_catalog(
+                                self.session.workspace, of=plan.venue
+                            ),
+                        ),
+                    )["source_state_hash"]
+                    != record["source_state_hash"]
+                ):
+                    raise ValueError("workspace_preparation.evidence_mismatch")
+        elif work_item.stage_id == STAGES[-1] and record["binding_hash"] is not None:
             root = self.session.workspace
             try:
                 with WorkspaceDatabase(root).hold():

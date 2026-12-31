@@ -9,6 +9,7 @@ way. The file itself is not asked here: its answer was sealed before the book is
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
+from dataclasses import replace
 from datetime import date
 from typing import Literal
 
@@ -37,6 +38,10 @@ from alphalattice.investment.portfolio_strategy_lab.application.file_day import 
     Shares,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.list_book import NO_BAR, ListMarket
+from alphalattice.investment.portfolio_strategy_lab.application.lot_execution import (
+    HeldPaper,
+    PaperMarket,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import (
     NOTHING,
     LastBook,
@@ -48,7 +53,11 @@ _ROWS = ("the last fill", "this session")
 
 
 def opening_book(
-    last: LastBook, axis: tuple[str, ...], schedule: CausalExecutionSchedulePoint
+    last: LastBook,
+    axis: tuple[str, ...],
+    schedule: CausalExecutionSchedulePoint,
+    *,
+    paper: HeldPaper | None = None,
 ) -> PortfolioEntryBook:
     """The book a judged run ended with, as the daily update carries one.
 
@@ -71,6 +80,7 @@ def opening_book(
         cash=float(sum(last.cash)),
         sleeves=sleeves,
         part_cash=tuple(last.cash),
+        paper=paper,
     )
 
 
@@ -116,6 +126,11 @@ class FileParts:
         )
         self._book: StrategyBook | None = None
         self._most: Mapping[str, float] | None = None
+        self._paper: PaperMarket | None = None
+
+    def with_market(self, paper: PaperMarket) -> None:
+        """Use the native holding returns and dividend cash for this settlement."""
+        self._paper = paper
 
     def __call__(
         self,
@@ -195,8 +210,9 @@ class FileParts:
         member[1] = [name not in self._day.departed for name in names]
         tradable[1] = [name not in self._day.stuck for name in names]
         never = np.full(shape, NO_BAR)
+        points = (self._before.schedule, self._before.schedule)
         return ListMarket(
-            points=(self._before.schedule, self._before.schedule),
+            points=points,
             ordered_listing_ids=names,
             member=member,
             tradable=tradable,
@@ -207,6 +223,7 @@ class FileParts:
             last_bar=never,
             unread=never,
             content_hash=self._day.content_hash,
+            paper=None if self._paper is None else replace(self._paper, points=points),
         )
 
 

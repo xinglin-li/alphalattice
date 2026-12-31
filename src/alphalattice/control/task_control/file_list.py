@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
 
+from alphalattice.markets import Market, market_of_names
+
 OWN_LIST: Final = "us-current-index-research"
 """The workspace's own list."""
 LEAST_NAMES: Final = 30
@@ -30,6 +32,7 @@ FORMS: Final = (
 _SHOWN: Final = 5
 """How many names written by hand a sentence says."""
 _TICKER: Final = re.compile(r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)?")
+_HONG_KONG_TICKER: Final = re.compile(r"[0-9]{4,5}\.HK")
 
 
 class Form(StrEnum):
@@ -67,6 +70,13 @@ class FileList:
         return tuple(self.value.split(", ")) if self.form is Form.NAMES else ()
 
     @property
+    def venue(self) -> Market | None:
+        """The declared market for exchange-suffixed names, or the workspace's own."""
+        if not any(_HONG_KONG_TICKER.fullmatch(name) for name in self.names):
+            return None
+        return market_of_names(self.names)
+
+    @property
     def count(self) -> int:
         """How many of the largest."""
         return int(self.value) if self.form is Form.LARGEST else 0
@@ -98,13 +108,17 @@ def read_list(line: str) -> FileList | None:
         value = ", ".join(_names(value))
     elif len(value) > 80 or "," in value:
         raise ValueError(f"names one {form}, and no more")
-    return FileList(Form(form), value)
+    found = FileList(Form(form), value)
+    _ = found.venue
+    return found
 
 
 def _names(value: str) -> list[str]:
-    """Names in their one order and spelling, as the store writes a class of shares: BRK-B."""
-    names = sorted({name.upper().replace(".", "-") for name in re.split(r"[\s,]+", value) if name})
-    if wrong := [name for name in names if not _TICKER.fullmatch(name)]:
+    """Names in their one order and spelling: BRK-B for a US share class, 0700.HK in Hong Kong."""
+    names = sorted({_ticker(name.upper()) for name in re.split(r"[\s,]+", value) if name})
+    if wrong := [
+        name for name in names if not (_TICKER.fullmatch(name) or _HONG_KONG_TICKER.fullmatch(name))
+    ]:
         raise ValueError(f"has {wrong[0]!r}, which is no ticker")
     if not LEAST_NAMES <= len(names) <= MOST_NAMES:
         raise ValueError(
@@ -112,6 +126,13 @@ def _names(value: str) -> list[str]:
             f" {MOST_NAMES} at most"
         )
     return names
+
+
+def _ticker(name: str) -> str:
+    """Keep an exchange suffix and normalize Hong Kong's leading zero to its quoted spelling."""
+    if _HONG_KONG_TICKER.fullmatch(name):
+        return f"{int(name.removesuffix('.HK')):04d}.HK"
+    return name.replace(".", "-")
 
 
 __all__ = ["FORMS", "LEAST_NAMES", "OWN_LIST", "FileList", "Form", "read_list"]

@@ -364,7 +364,9 @@ def frozen(read: Any, workspace: str) -> dict[str, int]:
     }
 
 
-def end_parts(port: StorePort, workspace: str, kept: Collection[str]) -> int:
+def end_parts(
+    port: StorePort, workspace: str, kept: Collection[str], *, listings: Sequence[str] | None = None
+) -> int:
     """End what a workspace reads of the parts its catalog holds no more; the choices ended."""
     said = "A workspace's catalog holds some factors no more: it reads no row of theirs."
     form = _FORM | {"required": ["kept"]}
@@ -372,7 +374,7 @@ def end_parts(port: StorePort, workspace: str, kept: Collection[str]) -> int:
         define_in(port.log, con, "event_type", ENDED, said, form, workspace=workspace)
     event = envelope(ENDED, ("workspace", workspace), workspace=workspace, node="store")
     with port.admitting(whole=True):
-        ended = port.end_choices(workspace, sorted(kept), event["event_id"])
+        ended = port.end_choices(workspace, sorted(kept), event["event_id"], listings=listings)
         port.owe(event | {"attrs": canonical({"kept": sorted(kept)}).decode()})
     return ended
 

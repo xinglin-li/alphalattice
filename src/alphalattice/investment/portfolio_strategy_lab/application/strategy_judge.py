@@ -13,7 +13,7 @@ shut while the file was judged, and what it ends with is what the file holds tod
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 
@@ -41,6 +41,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.list_book import
     hold_the_list,
     walk_with_exits,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.lot_execution import PaperBook
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import (
     LastBook,
     PartAnswer,
@@ -166,7 +167,7 @@ def judge_file(trial: RunningTry, market: ListMarket, run: FileRun) -> JudgedFil
         answers.table(),
         answers.cut,
         asked_again,
-        book.last(run.symbols),
+        replace(book.last(run.symbols), paper=path.paper),
     )
 
 
@@ -186,16 +187,17 @@ def go_on(market: ListMarket, run: FileRun, last: LastBook) -> GoneOn:
     """
     listed = hold_the_list(market).held
     book = _book_of(run.file, market, run.ask, lambda _: None, opened=last)
-    path, exits = _walk(market, book)
+    path, exits = _walk(market, book, paper_book=last.paper)
     run.ask_again()
     first = len(market.points) - len(path.gross_simple_returns)
     beside = BookPath(
         listed.gross_simple_returns[first:],
         listed.one_way_turnovers[first:],
         listed.executed_weights[first:],
+        net_native=None if listed.net_native is None else listed.net_native[first:],
     )
     learned = None if run.fits is None else run.fits.learned()
-    ended = book.last(run.symbols)
+    ended = replace(book.last(run.symbols), paper=path.paper)
     return GoneOn(market.formation_sessions[first:], path, beside, exits, ended, learned)
 
 
@@ -220,7 +222,11 @@ def _book_of(
 
 
 def _walk(
-    market: ListMarket, book: StrategyBook, *, exits_pay: float = 1.0
+    market: ListMarket,
+    book: StrategyBook,
+    *,
+    exits_pay: float = 1.0,
+    paper_book: PaperBook | None = None,
 ) -> tuple[BookPath, tuple[ListExit, ...]]:
     return walk_with_exits(
         market,
@@ -229,6 +235,7 @@ def _walk(
         exits_pay=exits_pay,
         entry_observer=book.filled,
         after=book.opening,
+        paper_book=paper_book,
     )
 
 
@@ -238,7 +245,9 @@ def facts(judged: JudgedFile, *, bps_per_side: int) -> dict[str, Any]:
     sessions, beside = judged.market.formation_sessions, judged.beside
     earned = judged.path.net_simple_returns(bps_per_side)
     listed = beside.held.net_simple_returns(bps_per_side)
-    ahead = lead(earned, listed)
+    venue = None if judged.market.paper is None else judged.market.paper.venue
+    annual = TRADING_SESSIONS_PER_YEAR if venue is None else venue.session_count("annual_sessions")
+    ahead = lead(earned, listed, annual_sessions=annual)
     return {
         "span": {
             "first": sessions[0].isoformat(),
@@ -246,13 +255,32 @@ def facts(judged: JudgedFile, *, bps_per_side: int) -> dict[str, Any]:
             "prices_through": judged.market.points[-1].holding_end_session.isoformat(),
             "sessions": len(sessions),
         },
-        "strategy": _book(judged.path, earned, judged.if_worthless, judged.exits, bps_per_side),
-        "held_list": _book(beside.held, listed, beside.if_worthless, beside.exits, bps_per_side),
+        "strategy": _book(
+            judged.path, earned, judged.if_worthless, judged.exits, bps_per_side, annual
+        ),
+        "held_list": _book(
+            beside.held, listed, beside.if_worthless, beside.exits, bps_per_side, annual
+        ),
         "lead": {"yearly": ahead.yearly, "error": ahead.error, "sessions_together": TOGETHER},
         "years": _years(sessions, earned, listed),
         "days_cut": judged.days_cut,
         "days_asked_again": judged.asked_again,
-        "costs": {"basis_points_a_side": bps_per_side},
+        "costs": {"basis_points_a_side": bps_per_side}
+        if judged.market.paper is None
+        else {
+            "currency": judged.market.paper.venue.currency,
+            "charges": float(judged.path.native_charges or 0),
+            "list_charges": float(beside.held.native_charges or 0),
+            "cash_left_by_lots": float(judged.path.cash_left_by_lots or 0),
+            "paper_capital": float(
+                judged.market.paper.capital or judged.market.paper.venue.paper_capital or 0
+            ),
+        },
+        **(
+            {"venue": venue.id, "index": venue.reference, "annual_sessions": annual}
+            if venue is not None
+            else {}
+        ),
         "members_without_a_price": dict(beside.sessions_without_a_price),
         "market": judged.market.content_hash,
         "last_book": judged.last.document(),
@@ -266,23 +294,27 @@ def _book(
     if_worthless: BookPath,
     exits: Sequence[ListExit],
     bps_per_side: int,
+    annual_sessions: float,
 ) -> dict[str, Any]:
     """One book's return, roughness, trading and holdings, from its returns after costs."""
-    measured = evaluate_net_simple_return_path(net_simple_returns=net)
+    measured = evaluate_net_simple_return_path(
+        net_simple_returns=net, annual_sessions=annual_sessions
+    )
     unpaid = measured.annualized_return  # no name left it, so it is the same book
     if if_worthless.lost_all is not None:
         unpaid = -1.0  # it lost everything, which no path of returns goes on from
     elif if_worthless is not path:
         unpaid = evaluate_net_simple_return_path(
-            net_simple_returns=if_worthless.net_simple_returns(bps_per_side)
+            net_simple_returns=if_worthless.net_simple_returns(bps_per_side),
+            annual_sessions=annual_sessions,
         ).annualized_return
     held = path.executed_weights
     return {
         "yearly_return": measured.annualized_return,
         "yearly_volatility": measured.annualized_volatility,
         "deepest_fall": -measured.maximum_drawdown,
-        "traded_a_year": float(path.one_way_turnovers.mean() * TRADING_SESSIONS_PER_YEAR),
-        "costs_a_year": float((path.gross_simple_returns - net).mean() * TRADING_SESSIONS_PER_YEAR),
+        "traded_a_year": float(path.one_way_turnovers.mean() * annual_sessions),
+        "costs_a_year": float((path.gross_simple_returns - net).mean() * annual_sessions),
         "names_held": float(np.count_nonzero(held > TOLERANCE, axis=1).mean()),
         "largest_name": float(held.max()),
         "cash": float(1.0 - held.sum(axis=1).mean()),

@@ -6,6 +6,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, Self, cast, runtime_checkable
 from uuid import UUID
 
@@ -65,6 +66,11 @@ from alphalattice.investment.portfolio_strategy_lab.application.limited_day impo
     rules_of,
     shared_out,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.lot_execution import (
+    HeldPaper,
+    advance_paper_book,
+    paper_turnover,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.research_experiment import (
     SelectedPortfolioBook,
 )
@@ -122,6 +128,7 @@ class PortfolioEntryBook(_Sealed):
     weights: tuple[float, ...]
     cash: float
     sleeves: tuple[tuple[float, ...], ...]
+    paper: HeldPaper | None = Field(default=None, exclude_if=lambda v: v is None)
     component_sleeve_counts: tuple[int, ...] = Field(default=(), exclude_if=lambda v: not v)
     part_cash: tuple[float, ...] = Field(default=(), exclude_if=lambda v: not v)
     """Only a strategy file's book has it: each part's own cash, its sleeve being what the part
@@ -475,6 +482,9 @@ class PortfolioObservedSettlement(_Sealed):
     """What the owner's limits changed of this entry, on its own open's prices."""
     cost_fraction_5bps: float
     cost_fraction_10bps: float
+    cost_fraction_native: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    net_return_native: float | None = Field(default=None, exclude_if=lambda v: v is None)
+    cash_left_by_lots: Decimal | None = Field(default=None, exclude_if=lambda v: v is None)
     gross_return: float | None = None
     net_return_5bps: float | None = None
     net_return_10bps: float | None = None
@@ -854,6 +864,8 @@ def market_on_axis(snapshot: LocalQAMarketSnapshot, axis: tuple[str, ...]) -> Lo
             "ordered_listing_ids": axis,
             "bars": tuple(v for v in snapshot.bars if v.listing_id in axis),
             "actions": tuple(v for v in snapshot.actions if v.listing_id in axis),
+            "listing_terms": {k: v for k, v in snapshot.listing_terms.items() if k in axis},
+            "later_split_basis": {k: v for k, v in snapshot.later_split_basis.items() if k in axis},
         }
     )
 
@@ -1647,6 +1659,14 @@ def _drift_to_exit(
 ) -> tuple[FloatArray, float, float]:
     if book.schedule.holding_end_session > observed.through:
         raise ValueError("portfolio_update.holding_observation_pending")
+    if book.paper is not None and not unlimited:
+        start, end = book.schedule.entry_session, book.schedule.holding_end_session
+        market = book.paper.on(observed, at=start)
+        before = book.paper.book
+        after = advance_paper_book(before, market.prices, after=start, through=end)
+        value = before.value(market.marks(start, before.shares.keys()))
+        then = after.value(market.marks(end, after.shares.keys()))
+        return *market.weights(after, end), float(then / value - 1)
     shares = book.unlimited if unlimited else book.weights
     held: FloatArray = np.asarray(shares)
     returns = _holding_returns(observed, observed.ordered_listing_ids, book.schedule, shares)
@@ -1693,6 +1713,13 @@ def settle_entry(
     eligible_statuses = {v.value for v in _ELIGIBLE}
     pretrade, cash, _ = _drift_to_exit(proposal.book, observed)
     provider = _provider(checkpoint, proposal.book, proposal.input, open_selected_book)
+    paper = proposal.book.paper
+    native = None if paper is None else paper.on(observed, at=proposal.book.schedule.entry_session)
+    if native is not None:
+        bind = getattr(provider, "with_market", None)
+        if not callable(bind):
+            raise ValueError("portfolio_update.file_opening_invalid")
+        bind(native)
     free = proposal.book.unlimited
     decides_from = _drift_to_exit(proposal.book, observed, unlimited=True)[0] if free else pretrade
     decision = provider(
@@ -1726,12 +1753,29 @@ def settle_entry(
         )
         limited = day_limits(rules, kept, axis=axis, held=pretrade, asked=target)
         decision = replace(asked, target_weights=kept.target)
-    executed, executed_cash, turnover, missed = execute_portfolio_entry(
-        decision=decision,
-        pretrade_weights=pretrade,
-        pretrade_cash=cash,
-        execution_available=available,
-    )
+    native_fraction, lots_cash = None, None
+    if native is None or paper is None:
+        executed, executed_cash, turnover, missed = execute_portfolio_entry(
+            decision=decision,
+            pretrade_weights=pretrade,
+            pretrade_cash=cash,
+            execution_available=available,
+        )
+    else:
+        day = proposal.schedule.entry_session
+        before = advance_paper_book(
+            paper.book, native.prices, after=proposal.book.schedule.entry_session, through=day
+        )
+        names = checkpoint.ordered_listing_ids
+        eligible = {name for name, allowed in zip(names, available, strict=True) if allowed}
+        filled, value = native.fill(before, day, decision.target_weights, eligible=eligible)
+        executed, executed_cash = native.weights(filled.book, day)
+        turnover = paper_turnover(filled.traded, value)
+        missed = int(
+            np.count_nonzero((np.abs(decision.target_weights - pretrade) > TOLERANCE) & ~available)
+        )
+        native_fraction, lots_cash = float(filled.charges / value), filled.cash_left_by_lots
+        paper = replace(paper, book=filled.book)
     unlimited: FloatArray | None = None
     if not isinstance(provider, PartsProvider) and (free or decision is not asked):
         unlimited = execute_portfolio_entry(
@@ -1740,13 +1784,15 @@ def settle_entry(
             pretrade_cash=_cash_beside(decides_from) if free else cash,
             execution_available=available,
         )[0]
+    session = proposal.schedule.entry_session
     if leaving is None:
-        session = proposal.schedule.entry_session
         leaving = _leaving(observed, _last_closes(observed, session), session)
     if leaving:
         # The next formation projects its sleeves onto this book, so it leaves them there too.
         stays = np.array([v not in leaving for v in checkpoint.ordered_listing_ids], dtype=np.bool_)
         executed_cash += float(executed[~stays].sum())
+        if native is not None and paper is not None:
+            paper = replace(paper, book=native.payout(paper.book, session, leaving))
         executed = np.where(stays, executed, 0.0)
         unlimited = None if unlimited is None else np.where(stays, unlimited, 0.0)
     if unlimited is not None and np.abs(unlimited - executed).max() <= TOLERANCE:
@@ -1767,6 +1813,7 @@ def settle_entry(
         sleeves=tuple(_values(row) for row in sleeves),
         component_sleeve_counts=proposal.book.component_sleeve_counts,
         part_cash=part_cash,
+        paper=paper,
         unlimited=() if unlimited is None else _values(unlimited),
     )
     policy = PortfolioCostPolicy()
@@ -1794,6 +1841,8 @@ def settle_entry(
         limits=limited,
         cost_fraction_5bps=costs[0],
         cost_fraction_10bps=costs[1],
+        cost_fraction_native=native_fraction,
+        cash_left_by_lots=lots_cash,
     )
 
 
@@ -1833,6 +1882,9 @@ def settle_outcome(
         gross_return=gross,
         net_return_5bps=net[0],
         net_return_10bps=net[1],
+        net_return_native=None
+        if entry.cost_fraction_native is None
+        else (1.0 + gross) * (1.0 - entry.cost_fraction_native) - 1.0,
     )
     return PortfolioObservedSettlement.create(**values)
 

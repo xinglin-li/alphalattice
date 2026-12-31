@@ -82,16 +82,16 @@ def test_a_file_that_breaks_its_form_stops_the_start_and_is_named(
 
 
 @pytest.mark.parametrize(
-    ("mic", "zone", "suffix", "currency", "scale"),
+    ("mic", "zone", "suffix", "currency", "scale", "reach"),
     [
-        ("XHKG", "Asia/Hong_Kong", ".HK", "HKD", 1),
-        ("XTKS", "Asia/Tokyo", ".T", "JPY", 1),
-        ("XLON", "Europe/London", ".L", "GBP", 0.01),
+        ("XHKG", "Asia/Hong_Kong", ".HK", "HKD", 1, "held"),
+        ("XTKS", "Asia/Tokyo", ".T", "JPY", 1, "compared"),
+        ("XLON", "Europe/London", ".L", "GBP", 0.01, "compared"),
     ],
     ids=["hong-kong", "tokyo", "london-pence"],
 )
 def test_each_cash_market_names_its_quote(
-    mic: str, zone: str, suffix: str, currency: str, scale: float
+    mic: str, zone: str, suffix: str, currency: str, scale: float, reach: str
 ) -> None:
     """A Yahoo price bears the local currency, published quote scale and calendar."""
     of = market(mic)
@@ -100,4 +100,4 @@ def test_each_cash_market_names_its_quote(
         suffix,
         "split_adjusted",
     )
-    assert (of.currency, of.quote_scale, of.reach) == (currency, scale, "asked about")
+    assert (of.currency, of.quote_scale, of.reach) == (currency, scale, reach)

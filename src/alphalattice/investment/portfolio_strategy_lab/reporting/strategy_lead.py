@@ -83,7 +83,12 @@ class Lead(NamedTuple):
     """None over `TOGETHER` sessions or fewer, which hold no two runs of them to compare."""
 
 
-def lead(strategy: FloatArray, held_list: FloatArray) -> Lead:
+def lead(
+    strategy: FloatArray,
+    held_list: FloatArray,
+    *,
+    annual_sessions: float = TRADING_SESSIONS_PER_YEAR,
+) -> Lead:
     """The lead of a strategy's daily returns over its list's, both after costs, on the same days.
 
     The error is the one a circular block bootstrap of the daily difference tends to, worked out
@@ -96,8 +101,8 @@ def lead(strategy: FloatArray, held_list: FloatArray) -> Lead:
         raise ValueError("a lead is of sessions, one after another")
     found = error_of(ahead)
     return Lead(
-        float(ahead.mean()) * TRADING_SESSIONS_PER_YEAR,
-        None if found is None else found * TRADING_SESSIONS_PER_YEAR,
+        float(ahead.mean()) * annual_sessions,
+        None if found is None else found * annual_sessions,
     )
 
 

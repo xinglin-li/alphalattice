@@ -917,7 +917,7 @@ def test_a_day_read_for_one_file_serves_the_next_while_nothing_it_is_read_from_m
     days = StrategyFileDays(tmp_path, _machine, tell_lists=lambda: told.append("told"))
     earlier = world_reads.cutoff(_machine())
     held: Any = SimpleNamespace(holds=lambda _: True, listings=())
-    days._sealed = strategy_file_daily._Sealed("held", "factors", earlier, {FRIDAY: held})
+    days._sealed = strategy_file_daily._Sealed("held", "factors", earlier, {(None, FRIDAY): held})
     monkeypatch.setattr(
         strategy_file_daily,
         "list_told_on",

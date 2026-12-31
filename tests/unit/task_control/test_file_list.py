@@ -11,6 +11,7 @@ from alphalattice.control.task_control.strategy_guard import StrategyRefused
 TEST_SOURCE = "src/alphalattice/control/task_control/file_list.py"
 
 THIRTY = [f"A{chr(65 + at % 26)}{chr(65 + at // 26)}" for at in range(30)]
+HONG_KONG = [f"{number:04d}.HK" for number in range(1, 31)]
 
 
 def of(line: str) -> str:
@@ -33,6 +34,12 @@ def of(line: str) -> str:
             "names: " + ", ".join(sorted([*THIRTY, "BRK-B"])),
             True,
             id="names",
+        ),
+        pytest.param(
+            "names: 00005.hk " + ", ".join(reversed(HONG_KONG)),
+            "names: " + ", ".join(HONG_KONG),
+            True,
+            id="hong-kong-names",
         ),
     ],
 )

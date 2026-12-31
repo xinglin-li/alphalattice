@@ -31,7 +31,6 @@ SEALED = frozenset(
     {
         "capabilities/data/calendar.py",
         "capabilities/data/contracts.py",
-        "capabilities/data/quality.py",
         "capabilities/portfolio_backtesting/benchmark.py",
         "capabilities/portfolio_backtesting/metrics.py",
         "capabilities/portfolio_inputs/benchmark.py",
@@ -44,7 +43,6 @@ SEALED = frozenset(
         "foundation/causal_outcomes/execution/readers.py",
         "foundation/feature_engine/producers/reference_data.py",
         "foundation/feature_engine/runtime/dated_days.py",
-        "foundation/feature_engine/runtime/service.py",
         "foundation/feature_engine/runtime/strategy_days.py",
         "foundation/feature_engine/storage/repositories.py",
         "foundation/market_data_ops/runtime/filing_prices.py",

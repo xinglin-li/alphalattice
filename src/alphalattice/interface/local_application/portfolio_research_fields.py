@@ -290,6 +290,7 @@ requirements = {
             }
         ),
     ),
+    "WORKSPACE_PREPARE_PLAN": (frozenset(), frozenset({"table_names"})),
     "WORKSPACE_PREPARE_READBACK": (frozenset(), frozenset({"task_id"})),
     "PREPARATION_PREVIEW": (frozenset(), frozenset({"task_id"})),
     "WORKSPACE_PREPARE_CONFIRM": (

@@ -39,6 +39,7 @@ import numpy.typing as npt
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
 from alphalattice.capabilities.data.errors import DataQualityError
+from alphalattice.capabilities.data.market_days import session_clocks
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint as stop_checkpoint
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.data_platform.readiness import latest_settled_us_session
@@ -133,6 +134,7 @@ from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import format_book_weight
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
+from alphalattice.markets import Market
 
 FORWARD_HORIZON: Final = timedelta(days=330)
 """How far past the latest completed session an activation runs its strategy: the installed
@@ -689,20 +691,20 @@ class StrategyActivation:
             ),
         )
 
-    def first_days(self, since: date) -> tuple[date, date, date, int]:
+    def first_days(self, since: date, *, of: Market | None = None) -> tuple[date, date, date, int]:
         """When a strategy whose book has decided through `since` would begin if started now: the
         first session it decides in time, the one it enters on, the last one before it, and how
         many sessions lie between it and `since`."""
-        point = self._first_actionable(self.clock())[1]
+        point = self._first_actionable(self.clock(), of=of)[1]
         begins = point.formation_session
-        before = planned_local_qa_schedule(begins - timedelta(days=14), begins)
+        before = planned_local_qa_schedule(begins - timedelta(days=14), begins, of=of)
         return (
             begins,
             point.entry_session,
             max(p.formation_session for p in before if p.formation_session < begins),
             sum(
                 since < p.formation_session < begins
-                for p in planned_local_qa_schedule(since, begins)
+                for p in planned_local_qa_schedule(since, begins, of=of)
             ),
         )
 
@@ -1443,8 +1445,28 @@ class StrategyActivation:
             },
         }
 
-    def _first_actionable(self, observed_at: datetime) -> tuple[date, CausalExecutionSchedulePoint]:
+    def _first_actionable(
+        self, observed_at: datetime, *, of: Market | None = None
+    ) -> tuple[date, CausalExecutionSchedulePoint]:
         """The first planned entry still ahead of the person, using the execution schedule."""
+        if of is not None:
+            today = observed_at.astimezone(of.zone).date()
+            completed = max(
+                day.day
+                for day in session_clocks(of, today - timedelta(days=14), today)
+                if day.closes <= observed_at
+            )
+            point = next(
+                (
+                    p
+                    for p in planned_local_qa_schedule(completed, today, of=of)
+                    if p.entry_open_at > observed_at
+                ),
+                None,
+            )
+            if point is None:
+                raise ValueError("strategy_activation.schedule_unavailable")
+            return completed, point
         of = own_market(OWN_LIST)
         table = materialize_calendar_schedule(
             of.mics,

@@ -107,6 +107,8 @@ from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger
     PortfolioLedgerStore,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import render_decision_update
+from alphalattice.markets import Market
+from alphalattice.markets import market as venue_of
 
 from ..limits.owner_limits import NOTHING_SET, Bound, bound_now, day_rules
 from .plain_refusals import refused
@@ -299,6 +301,12 @@ _OVERTAKEN = frozenset(
 """Another update moved the data after this plan: running it again never helps, a new plan does."""
 
 
+def running_venue(checkpoint: RunningBook) -> Market | None:
+    """The venue of an activated native book; the existing plan is unchanged otherwise."""
+    paper = checkpoint.initial_book.paper
+    return None if paper is None else venue_of(paper.venue)
+
+
 class PortfolioUpdateApplication:
     """Own admitted decision updates and durable issued-observation readback."""
 
@@ -474,13 +482,14 @@ class PortfolioUpdateApplication:
                 if value.history_hash != binding.checkpoint_hash:
                     raise ValueError("portfolio_update.checkpoint_lineage_mismatch")
             market = MarketDataRepository(self.session.workspace)
+            paper = value.initial_book.paper
             universe = market.current_quality_filtered_research_manifest(
-                market_profile_id="us-current-index-research"
+                market_profile_id="us-current-index-research" if paper is None else paper.venue
             )
             if universe is None:
                 raise ValueError("portfolio_update.universe_not_admitted")
             names = universe.listings
-            if not isinstance(value, PortfolioDecisionCheckpoint):
+            if not isinstance(value, PortfolioDecisionCheckpoint) and paper is None:
                 since = first_undecided(value, history[-1] if history else None)
                 listed = self._names_since(since, market, universe)
                 names = market.listing_scope(universe, listing_ids=listed)
@@ -660,6 +669,7 @@ class PortfolioUpdateApplication:
             listing_ids=checkpoint.ordered_listing_ids,
             observed_at=self.clock(),
             retained_listing_ids=checkpoint.ordered_listing_ids,
+            of=running_venue(checkpoint),
         )
 
     def _load_plan(self, plan_hash: str) -> PortfolioUpdatePlan:

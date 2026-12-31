@@ -24,6 +24,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     RawDailyBar,
 )
+from alphalattice.foundation.market_data_ops.storage.listing_terms import HeldListingTerms
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 _FORMULA_ID = "formation-close-next-common-open-following-common-open-simple-return"
@@ -85,6 +86,12 @@ class LocalQAMarketSnapshot(_Contract):
     schedule: tuple[CausalExecutionSchedulePoint, ...]
     bars: tuple[_CapturedBar, ...]
     actions: tuple[CorporateActionEvent, ...]
+    venue: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    listing_terms: dict[str, tuple[HeldListingTerms, ...]] = Field(
+        default_factory=dict, exclude_if=lambda v: not v
+    )
+    later_split_basis: dict[str, float] = Field(default_factory=dict, exclude_if=lambda v: not v)
+    """The multiplier back to as-traded prices from splits after the observed window."""
     content_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @classmethod
@@ -108,6 +115,9 @@ class LocalQAMarketSnapshot(_Contract):
             not axis
             or axis != tuple(sorted(listing_scope))
             or keys != tuple(sorted(set(keys)))
+            or not set(self.listing_terms) <= listing_scope
+            or not set(self.later_split_basis) <= listing_scope
+            or any(not 0 < v < float("inf") for v in self.later_split_basis.values())
             or not sessions
             or sessions != tuple(sorted(set(sessions)))
             or self.through not in sessions

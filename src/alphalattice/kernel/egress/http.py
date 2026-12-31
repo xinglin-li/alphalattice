@@ -75,6 +75,7 @@ class HttpSource:
     MODEL_HUB: ClassVar[HttpSource]
     SEC: ClassVar[HttpSource]
     UNIVERSE: ClassVar[HttpSource]
+    EXCHANGE_LISTING_TERMS: ClassVar[HttpSource]
     YAHOO_FINANCE: ClassVar[HttpSource]
 
     def admits(self, host: str | None) -> bool:
@@ -101,6 +102,13 @@ HttpSource.SEC = HttpSource(
 )
 HttpSource.UNIVERSE = HttpSource(
     "universe", frozenset({"en.wikipedia.org"}), 10.0, 30.0, pool_seconds=10.0
+)
+HttpSource.EXCHANGE_LISTING_TERMS = HttpSource(
+    "exchange-listing-terms",
+    frozenset({"www.hkex.com.hk"}),
+    HttpSource.UNIVERSE.connect_seconds,
+    HttpSource.UNIVERSE.read_seconds,
+    redirects=False,
 )
 HttpSource.YAHOO_FINANCE = HttpSource(
     "yfinance",

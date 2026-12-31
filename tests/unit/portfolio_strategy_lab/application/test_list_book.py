@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
 
 import numpy as np
 import pyarrow as pa
@@ -28,11 +29,13 @@ from alphalattice.investment.portfolio_strategy_lab.application.list_book import
     list_market,
     walk_with_exits,
 )
+from alphalattice.investment.portfolio_strategy_lab.application.lot_execution import ListingLot
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import LastBook
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_judge import (
     JudgedFile,
     facts,
 )
+from alphalattice.markets import market
 
 TEST_SOURCE = "src/alphalattice/investment/portfolio_strategy_lab/application/list_book.py"
 
@@ -496,3 +499,33 @@ def test_each_holdings_return_is_the_dailys_own():
             untraded += not {(axis[at], n + 1), (axis[at], n + 2)}.isdisjoint(quiet)
     # and some of them begin where there is no bar, or meet one nobody traded in
     assert compared > 100 and unpriced > 5 and untraded > 20
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_list_is_held_as_a_book")
+def test_the_hong_kong_list_keeps_native_lots_cash_and_dividends():
+    days = _weekdays(date(2023, 8, 28), 5)
+    name = "0700.HK"
+    prices = Prices(
+        days,
+        {name: [FLAT, FLAT, (99.5, 99.5), (50.0, 50.0), (99.5, 99.5)]},
+        {name: {2: 0.5}},
+        frozenset({(name, 3)}),
+    )
+    listed = list_market(
+        universe=f"names {name}",
+        points=_points(days),
+        members={day: (name,) for day in days},
+        bars=prices.tables(),
+        actions=prices.actions(),
+        revision=HASH,
+        venue=market("XHKG"),
+        lots={name: ListingLot(10, True)},
+        capital=Decimal("2000"),
+    )
+    path = hold_the_list(listed).held
+    assert path.paper is not None
+    assert path.paper.shares == {name: 10}
+    assert path.paper.cash == Decimal("1002.91")
+    assert path.native_charges == Decimal("2.09")
+    np.testing.assert_allclose(path.net_simple_returns(5), [-2.09 / 2000, 0, 0])
+    assert path.one_way_turnovers.tolist() == [0.25, 0.0, 0.0]

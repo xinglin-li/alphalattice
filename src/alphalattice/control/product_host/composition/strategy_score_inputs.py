@@ -124,6 +124,7 @@ from alphalattice.kernel.execution import (
     execution_port,
 )
 from alphalattice.kernel.identity import Stamp, blake3_from_hex
+from alphalattice.markets import Market
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -612,7 +613,7 @@ class StepBackings:
         self.prepared.clear()
 
 
-def workspace_score_source_identity(workspace: Path) -> str:
+def workspace_score_source_identity(workspace: Path, *, of: Market | None = None) -> str:
     """Read the current qualified workspace score-source identity.
 
     Args:
@@ -621,13 +622,13 @@ def workspace_score_source_identity(workspace: Path) -> str:
     Returns:
         Deterministic identity of installed score inputs.
     """
-    return workspace_input_status(workspace).source_identity
+    return workspace_input_status(workspace, of=of).source_identity
 
 
-def workspace_input_status(workspace: Path) -> InputStatus:
+def workspace_input_status(workspace: Path, *, of: Market | None = None) -> InputStatus:
     """The workspace's installed input status, read whole once: the handle a stage or request
     carries, whose `recheck` reads only its recorded revisions."""
-    return read_input_status(workspace, installed_data_update_binding(workspace))
+    return read_input_status(workspace, installed_data_update_binding(workspace, of=of))
 
 
 def build_workspace_score_inputs(

@@ -25,7 +25,7 @@ from alphalattice.capabilities.domain_contracts.source_identity import (
     source_role_acquisition,
     source_rule_closure_hash,
 )
-from alphalattice.control.data_platform.readiness import latest_settled_us_session
+from alphalattice.control.data_platform.readiness import latest_settled_session
 from alphalattice.control.product_host.composition import strategy_documents
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     feature_catalog_for,
@@ -44,6 +44,7 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     read_day,
 )
 from alphalattice.foundation.market_data_ops.storage import world_reads
+from alphalattice.foundation.market_data_ops.storage.listing_terms import held_listing_terms
 from alphalattice.foundation.market_data_ops.storage.world_companies import list_told_on
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     DayInput,
@@ -67,9 +68,14 @@ from alphalattice.investment.portfolio_strategy_lab.application.file_parts impor
     opening_book,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.list_day import list_of_day
+from alphalattice.investment.portfolio_strategy_lab.application.lot_execution import (
+    HeldPaper,
+    ListingLot,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import LastBook
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits import Learned
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_trial import learn_by
+from alphalattice.markets import Market
 
 if TYPE_CHECKING:
     from datetime import date, datetime
@@ -142,15 +148,30 @@ def running_file(
     """
     if (strategy.learns is None) != (learned is None):
         raise ValueError("portfolio_update.file_learned_unnamed")
+    listed = read_list(strategy.universe)
+    venue = None if listed is None else listed.venue
     (filled,) = (
         point
-        for point in planned_local_qa_schedule(last.session, last.session)
+        for point in planned_local_qa_schedule(last.session, last.session, of=venue)
         if point.formation_session == last.session
     )
-    if any(last.names) and filled.holding_end_session != latest_settled_us_session(now):
+    if any(last.names) and filled.holding_end_session != latest_settled_session(now, of=venue):
         raise ValueError("portfolio_update.file_run_ended_earlier")
     symbols = {**last.symbols, **listings}
     axis = tuple(sorted({*listings, *(name for names in last.names for name in names)}))
+    paper = None
+    if venue is not None:
+        if last.paper is None:
+            raise ValueError("portfolio_update.file_opening_invalid")
+        terms = held_listing_terms({symbols[name]: name for name in axis}, world_reads.cutoff(now))
+        paper = HeldPaper(
+            venue.id,
+            {
+                name: ListingLot(terms[symbols[name]].board_lot, terms[symbols[name]].stamp_duty)
+                for name in axis
+            },
+            last.paper,
+        )
     return PortfolioFileCheckpoint.create(
         activated_at=now,
         strategy_id=strategy_id,
@@ -164,7 +185,7 @@ def running_file(
         largest_name=strategy.largest_name,
         ordered_listing_ids=axis,
         listing_labels=tuple(symbols[name] for name in axis),
-        initial_book=opening_book(last, axis, filled),
+        initial_book=opening_book(last, axis, filled, paper=paper),
         learned=learned,
         source_hashes=(source_hash,),
     )
@@ -187,7 +208,7 @@ class _Sealed:
     source: str
     factors: str
     known_us: int
-    days: dict[date, DayRead] = field(default_factory=dict)
+    days: dict[tuple[str | None, date], DayRead] = field(default_factory=dict)
 
 
 class StrategyFileDays:
@@ -234,7 +255,9 @@ class StrategyFileDays:
         if index is not None and self._tell_lists is not None:
             self._tell_lists()  # while another writer has the store the day reads what it holds
             now = world_reads.cutoff(self._clock())
-        if sealed is None or sealed.source != source or through not in sealed.days:
+        venue = None if of is None else of.venue
+        key = (None if venue is None else venue.id, through)
+        if sealed is None or sealed.source != source or key not in sealed.days:
             return now
         moved = index and list_told_on(index, now) != list_told_on(index, sealed.known_us)
         return now if moved else sealed.known_us
@@ -303,7 +326,7 @@ class StrategyFileDays:
             named, judged_on, short = list_of_day(
                 *(workspace, catalog, of, through), now_us=known_us, across=running.ranks_across
             )
-            read = self._read(catalog, source, factors, through, known_us, named.union)
+            read = self._read(catalog, source, factors, through, known_us, named.union, of=of.venue)
             if short is not None:
                 assert read.own is not None
                 return kept_as_it_is(
@@ -338,6 +361,8 @@ class StrategyFileDays:
         day: date,
         known_us: int,
         names: Collection[str] = (),
+        *,
+        of: Market | None = None,
     ) -> DayRead:
         """The session of these inputs with the workspace's own list and `names`: as it was read
         for another file, or read now for the files after this one."""
@@ -347,10 +372,11 @@ class StrategyFileDays:
             known_us,
         ):
             sealed = _Sealed(source, factors, known_us)
-        if (read := sealed.days.get(day)) is None or not read.holds(names):
+        key = (None if of is None else of.id, day)
+        if (read := sealed.days.get(key)) is None or not read.holds(names):
             besides = names if read is None else {*names, *read.listings}
-            read = read_day(self._workspace, catalog, day, now_us=known_us, besides=besides)
-            sealed.days[day] = read
+            read = read_day(self._workspace, catalog, day, now_us=known_us, besides=besides, of=of)
+            sealed.days[key] = read
             self._sealed = sealed
         return read
 

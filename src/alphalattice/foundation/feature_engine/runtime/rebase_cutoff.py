@@ -65,7 +65,7 @@ def rebase_moved(
         service.manifest, listing_id=listing_id, through=as_of_session, start=calendar[0],
         _connection=None,
     )  # fmt: skip
-    spy = MarketReference.spy(service.manifest)
+    spy = MarketReference.of(service.manifest)
     market, _raw, _actions = service.feature_state.projected_feature_frame(
         spy.manifest, listing_id=spy.listing_id, through=as_of_session
     )

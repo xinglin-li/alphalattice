@@ -13,14 +13,15 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from alphalattice.foundation.market_data_ops.sources.universe import (
+    NAMED_MARKET_STANDARD,
     NASDAQ_100_STANDARD,
     ORIGINAL_RESEARCH_WHITELIST_STANDARD,
     CurrentUniverseBootstrap,
     ResearchWhitelistStandard,
     membership_fingerprint,
 )
-from alphalattice.kernel.identity import canonical_hash
-from alphalattice.markets import asked_market
+from alphalattice.kernel.identity import canonical_hash, integrity_blake3_canonical
+from alphalattice.markets import asked_market, holding_market, market_of_names
 from alphalattice.protocols.research_authoring.selection import load_safe_yaml_document
 
 _LISTING_NAMESPACE = UUID("1d8862b4-a419-4d1a-999d-cf70583f9957")
@@ -305,6 +306,8 @@ def build_current_index_acquisition_manifest(
     bounds the initial data-maintenance task while keeping every source label
     in the separate candidate-manifest provenance record.
     """
+    if bootstrap.standard.construction_rule == NAMED_MARKET_STANDARD.construction_rule:
+        return _named_acquisition(bootstrap)
     config = read_market_profile(profile_path)
     profile = _market_profile(
         config,
@@ -360,6 +363,50 @@ def build_current_index_acquisition_manifest(
             if original
             else qualification_policy_identity(obligations)
         ),
+        qualification_obligations=obligations,
+    )
+
+
+def _named_acquisition(bootstrap: CurrentUniverseBootstrap) -> UniverseManifest:
+    """The named list and its declared reference under one held market profile."""
+    candidate = bootstrap.source_manifest
+    venue = holding_market(market_of_names(bootstrap.candidate_symbols))
+    provider = "yfinance"
+    source = venue.sources[provider]
+    profile = MarketProfile(
+        market_profile_id=venue.id,
+        display_name=venue.name["en"],
+        market=venue.id,
+        currency=venue.currency or "",
+        calendar_id=venue.calendar,
+        provider=provider,
+        daily_price_basis=source.prices,
+        manifest_as_of=candidate.as_of_timestamp.astimezone(venue.zone).date(),
+        data_validity_class=bootstrap.standard.data_validity_class,
+    )
+    listings = tuple(
+        ManifestListing(
+            _listing_id(profile, name.symbol), name.symbol, venue.id, name.provider_symbol
+        )
+        for name in candidate.candidates
+    )
+    obligations = (history_quality_obligation(bootstrap.standard),)
+    revision = integrity_blake3_canonical(
+        {
+            "candidate_manifest_hash": candidate.content_hash,
+            "profile": asdict(profile) | {"manifest_as_of": profile.manifest_as_of.isoformat()},
+            "listings": [asdict(one) for one in listings],
+            "qualification_obligations": list(obligations),
+        }
+    )
+    return UniverseManifest(
+        manifest_id=f"{profile.market_profile_id}:acquisition:{revision[:16]}",
+        profile=profile,
+        listings=listings,
+        revision_sha256=revision,
+        membership_fingerprint=membership_fingerprint(candidate),
+        universe_components=(venue.id,),
+        qualification_policy_hash=qualification_policy_identity(obligations),
         qualification_obligations=obligations,
     )
 

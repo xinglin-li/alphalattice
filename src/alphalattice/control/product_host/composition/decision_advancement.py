@@ -47,7 +47,7 @@ from alphalattice.control.data_platform.maintenance.contracts import (
     WorkspaceDataUpdatePlan,
     WorkspaceDataUpdateReceipt,
 )
-from alphalattice.control.data_platform.readiness import latest_settled_us_session
+from alphalattice.control.data_platform.readiness import latest_settled_session
 from alphalattice.control.product_host.composition.portfolio_application import (
     PLAN_FIELDS as PORTFOLIO_PLAN_FIELDS,
 )
@@ -211,6 +211,9 @@ from alphalattice.investment.portfolio_strategy_lab.publication.advancement_ledg
     AdvancementLedgerStore,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import render_decision_update
+from alphalattice.markets import MARKETS, Market
+
+from .portfolio_updates import running_venue
 
 if TYPE_CHECKING:
     from .strategy_file_daily import StrategyFileDays
@@ -826,7 +829,8 @@ class DecisionAdvancementApplication:
         )
         root = self.updates.running(plan.package_id, current=False)
         if (
-            plan.workspace_manifest_hash != self._bound_fields(plan if captured else None)
+            plan.workspace_manifest_hash
+            != self._bound_fields(plan if captured else None, of=running_venue(checkpoint))
             # what the owner says once the inputs are captured is the next plan's
             or (not captured and (plan.limits, plan.opened_again) != bound_now(plan.package_id))
             or plan.catalog_hash != self.updates.application.resolver.strategy_catalog_hash
@@ -909,15 +913,15 @@ class DecisionAdvancementApplication:
         finally:
             _REQUEST_SOURCE.reset(source)
 
-    def _source_now(self, *, recheck: bool = False) -> str:
+    def _source_now(self, *, recheck: bool = False, of: Market | None = None) -> str:
         """The workspace's score source: read whole once per plan request and carried in it,
         rechecked by its revisions where a decision rests on it now (`recheck`), or read whole
         for a caller outside a plan request."""
         held = _REQUEST_SOURCE.get()
         if held is None:
-            return workspace_input_status(self.session.workspace).source_identity
+            return workspace_input_status(self.session.workspace, of=of).source_identity
         if not held:
-            held.append(workspace_input_status(self.session.workspace))
+            held.append(workspace_input_status(self.session.workspace, of=of))
         elif recheck:
             held[0] = held[0].recheck()
         return held[0].source_identity
@@ -935,12 +939,15 @@ class DecisionAdvancementApplication:
         as `seen` where they were read before. It begins `anew` after a stopped update was ended
         or its day changed, `BEGINS_ANEW` times at most, and is then refused by name."""
         checkpoint = self.updates.running(package_id)
-        latest = latest_settled_us_session(self.clock())
+        venue = running_venue(checkpoint)
+        latest = latest_settled_session(self.clock(), of=venue)
         undated = target is None
         target = target or latest
         if target > latest:
             raise ValueError("research_update.target_not_completed")
-        if target not in {p.formation_session for p in planned_local_qa_schedule(target, target)}:
+        if target not in {
+            p.formation_session for p in planned_local_qa_schedule(target, target, of=venue)
+        }:
             raise ValueError("research_update.target_not_session")
         # Exact results come first, then pending requests; both keep their original identity
         # despite changed preparation timestamps or the branch they themselves published.
@@ -959,11 +966,11 @@ class DecisionAdvancementApplication:
                 if (
                     not self._rules_stand(prior)
                     or prior.checkpoint_hash != checkpoint.content_hash
-                    or prior.workspace_manifest_hash != self._bound_fields()
+                    or prior.workspace_manifest_hash != self._bound_fields(of=venue)
                 ):
                     continue
                 sealed = self._step(prior, STAGES[2])
-                if sealed is not None and sealed.source_hash != self._source_now():
+                if sealed is not None and sealed.source_hash != self._source_now(of=venue):
                     continue
                 if self.reusable(prior):
                     return self._plan_body(prior, True)
@@ -1021,7 +1028,7 @@ class DecisionAdvancementApplication:
             raise ValueError("research_update.model_epoch_unavailable")
         decisions = tuple(
             p.formation_session
-            for p in planned_local_qa_schedule(first, target)
+            for p in planned_local_qa_schedule(first, target, of=venue)
             if first <= p.formation_session <= min(target, decides_to)
         )
         # Asked only where no session is owed: features a dead worker left half built name no
@@ -1029,7 +1036,8 @@ class DecisionAdvancementApplication:
         source_changed = (
             not decisions
             and previous is not None
-            and self.updates._load_plan(previous.plan_hash).source_hash != self._source_now()
+            and self.updates._load_plan(previous.plan_hash).source_hash
+            != self._source_now(of=venue)
             and self.updates.revision_impact(self.updates._market(checkpoint, target), previous)
             is not None
         )
@@ -1059,7 +1067,11 @@ class DecisionAdvancementApplication:
         )
         score_days = tuple(sorted({d for _, d in work.requests}))
         # Seal this Task's own data plan.
-        state = self.data.plan(fresh=True)
+        state = (
+            self.data.plan(fresh=True)
+            if venue is None
+            else self.data.plan(fresh=True, of=venue, through=target)
+        )
         change = cast("dict[str, object]", state.get("change") or {})
         if state["status"] == "PLANNED" and change.get("taken_under"):
             # The index's own change is taken by an update of its own, and the day is then planned
@@ -1108,7 +1120,7 @@ class DecisionAdvancementApplication:
                 "file_hash": checkpoint.runs_bytes,
             }
         plan = DecisionAdvancementPlan.create(
-            workspace_manifest_hash=self._bound_fields(),
+            workspace_manifest_hash=self._bound_fields(of=venue),
             catalog_hash=self.updates.application.resolver.strategy_catalog_hash,
             package_id=package_id,
             score_binding=bindings[0] if len(bindings) == 1 else None,
@@ -2185,19 +2197,22 @@ class DecisionAdvancementApplication:
                 plan,
                 stage,
                 (str(result.evidence[0].content_hash),),
-                workspace_score_source_identity(self.session.workspace),
+                workspace_score_source_identity(
+                    self.session.workspace, of=MARKETS.get(plan.data_plan.binding.market_profile_id)
+                ),
             )
         source = self._need(plan, STAGES[1]).source_hash
         if stage == STAGES[2]:
             self._fresh(plan)
             # The stage's one whole read: every later check rechecks its recorded revisions.
-            carried = workspace_input_status(self.session.workspace)
+            running = self.updates.running(plan.package_id)
+            venue = running_venue(running)
+            carried = workspace_input_status(self.session.workspace, of=venue)
             if carried.source_identity != source:
                 raise ValueError("research_update.source_changed_before_seal")
-            running = self.updates.running(plan.package_id)
             market = MarketDataRepository(self.session.workspace)
             manifest = market.current_quality_filtered_research_manifest(
-                market_profile_id="us-current-index-research"
+                market_profile_id="us-current-index-research" if venue is None else venue.id
             )
             assert manifest is not None
             covered = market.manifest_raw_range(manifest)
@@ -2211,7 +2226,8 @@ class DecisionAdvancementApplication:
                 )
                 first_input = seed.formation_sessions[0]
             calendar = tuple(
-                p.formation_session for p in planned_local_qa_schedule(covered[0], first_input)
+                p.formation_session
+                for p in planned_local_qa_schedule(covered[0], first_input, of=venue)
             )
             if first_input not in calendar:
                 raise ValueError("research_update.calibration_seed_history_unavailable")
@@ -2232,6 +2248,7 @@ class DecisionAdvancementApplication:
                     listing_ids=running.ordered_listing_ids,
                     observed_at=observed_at,
                     retained_listing_ids=running.ordered_listing_ids,
+                    of=venue,
                 )
             if not set(plan.decision_sessions) <= {v.session_date for v in snapshot.bars}:
                 raise ValueError("research_update.session_observations_missing")
@@ -2728,13 +2745,19 @@ class DecisionAdvancementApplication:
             held = self._commit(plan, key, (answer.content_hash,), source)
         return self._load("file-days", held.products[0], FileDayAnswer)
 
-    def _bound_fields(self, captured: DecisionAdvancementPlan | None = None) -> str:
+    def _bound_fields(
+        self, captured: DecisionAdvancementPlan | None = None, *, of: Market | None = None
+    ) -> str:
         """The manifest fields this update's plan binds (`PLAN_FIELDS`), as it seals them and as
         `_require` and a reuse compare them.
 
         Once its inputs are `captured`, a file's update reads the data update's binding from its
         own plan: a factor turned on or off since is the next update's, and does not refuse it.
         """
+        if of is not None:
+            return self._owner_fields(
+                tuple(field for field in PLAN_FIELDS if field != "data_update")
+            )
         if captured is None or captured.file_hash is None:
             return self._owner_fields(PLAN_FIELDS)
         begun = self.updates.manifest.with_bindings(data_update=captured.data_plan.binding)
@@ -3110,7 +3133,9 @@ class DecisionAdvancementApplication:
             )
             # Another strategy's start or stop moves the fields this update bound: a finished one
             # is then read by those it ran with, as its own sealed step holds them.
-            stands = plan.workspace_manifest_hash == self._bound_fields()
+            stands = plan.workspace_manifest_hash == self._bound_fields(
+                of=MARKETS.get(plan.data_plan.binding.market_profile_id)
+            )
             for (index, day), v, sp in zip(plan.requests, feature_steps, score_plans, strict=True):
                 fields = None if stands else sp.workspace_manifest_hash
                 if (
@@ -3300,7 +3325,8 @@ class DecisionAdvancementApplication:
                 break
         else:
             return None
-        if self._source_now(recheck=True) != self._need(plan, STAGES[2]).source_hash:
+        venue = MARKETS.get(plan.data_plan.binding.market_profile_id)
+        if self._source_now(recheck=True, of=venue) != self._need(plan, STAGES[2]).source_hash:
             raise ValueError("research_update.source_changed_requires_new_plan")
         return cast(UUID, task.task_id)
 

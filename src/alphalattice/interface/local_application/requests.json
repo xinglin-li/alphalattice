@@ -3504,8 +3504,7 @@
     "What does it not do well?",
     "Can it look at other markets, such as forex, gold, bonds or Hong Kong shares?",
     "Does it work with Interactive Brokers or Robinhood?",
-    "Can it send an order?",
-    "Which languages does it speak?"
+    "Can it send an order?"
    ],
    "guide/what-it-does#apps": [
     "Which agent apps does it work with?",
@@ -3570,7 +3569,10 @@
    "guide/handbook/getting-started#prerequisites-by-system": [
     "What are the system requirements?",
     "What do I need to have installed first?",
-    "Which Python version does it need?"
+    "Which Python version does it need?",
+    "Does it run on an Intel Mac?",
+    "Does it work on Apple silicon?",
+    "Which macOS version does it need?"
    ],
    "guide/handbook/getting-started#measured-preparation-and-cpu-budget": [
     "How long does the first run take?",
@@ -3747,7 +3749,10 @@
    ],
    "guide/handbook/plugins#the-custom-factor-slot": [
     "How do I add a factor of my own?",
-    "Plug in a factor I wrote."
+    "Plug in a factor I wrote.",
+    "How does my own factor get in?",
+    "Is a factor found by its folder?",
+    "Do I have to register a custom factor?"
    ],
    "guide/handbook/methods": [
     "How does it test a result?",
@@ -3768,6 +3773,59 @@
    "guide/handbook/design-principles#3-the-program-computes-the-agent-judges-the-person-decides": [
     "Can the AI make up numbers?",
     "Who works out the figures, the AI or the program?"
+   ],
+   "guide/index-fund": [
+    "Is this better than just buying an index fund?",
+    "Will it beat the market?",
+    "Why not simply hold the S&P 500?",
+    "Can I make money with this?",
+    "I own VOO or SPY, what can it do for me?"
+   ],
+   "guide/what-it-does#who": [
+    "Who is it for?",
+    "Is it for professionals or private investors?",
+    "Can my whole team share it?",
+    "Is it suitable for someone new to investing?",
+    "Do I need to know how to code or do statistics?"
+   ],
+   "guide/what-it-does#languages": [
+    "Which languages does it speak?",
+    "Can I use it in Chinese?",
+    "How do I change the language of the Workbench?",
+    "Why is my report in English?"
+   ],
+   "guide/handbook/third-party-and-data#commercial-use": [
+    "May my company use it commercially?",
+    "What is the license?",
+    "Can I sell something built on it?"
+   ],
+   "guide/handbook/research-flows#change-what-your-agents-are-told": [
+    "Can I change the prompts?",
+    "How do I change what a specialist is told?",
+    "Does an upgrade overwrite my instructions?"
+   ],
+   "positions/daily-update#limits": [
+    "What if my computer is asleep in the evening?",
+    "My computer was off, are the missed days worked out?",
+    "Does it start with Windows?"
+   ],
+   "positions/own-strategy#watch": [
+    "What does below its history mean?",
+    "Is my strategy still working?",
+    "What does the status of a running strategy mean?"
+   ],
+   "positions/own-strategy": [
+    "How do I replace the running strategy with another?",
+    "Switch to my new strategy."
+   ],
+   "risk/limits": [
+    "Never put more than 10% in one stock.",
+    "How do I cap a sector?",
+    "Are there limits by default?"
+   ],
+   "help/when-it-stops#permission": [
+    "Where do I answer its question, on the page or here?",
+    "I answered twice, which one counts?"
    ]
   },
   "zh": {
@@ -3798,8 +3856,7 @@
     "只支持美股吗？",
     "能看港股、外汇、黄金或者债券吗？",
     "能接上券商帮我下单吗？",
-    "能把持仓直接变成订单吗？",
-    "支持哪些语言？"
+    "能把持仓直接变成订单吗？"
    ],
    "guide/what-it-does#apps": [
     "支持哪些智能体应用？",
@@ -3865,7 +3922,10 @@
    "guide/handbook/getting-started#prerequisites-by-system": [
     "对电脑有什么要求？",
     "需要先装什么？",
-    "要哪个版本的 Python？"
+    "要哪个版本的 Python？",
+    "Intel 芯片的 Mac 能用吗？",
+    "支持 Apple 芯片吗？",
+    "需要哪个版本的 macOS？"
    ],
    "guide/handbook/getting-started#measured-preparation-and-cpu-budget": [
     "第一次要跑多久？",
@@ -4051,7 +4111,10 @@
    ],
    "guide/handbook/plugins#the-custom-factor-slot": [
     "怎么加自己的因子？",
-    "自己写的因子怎么放进去？"
+    "自己写的因子怎么放进去？",
+    "自己写的因子怎么用起来？",
+    "因子放进文件夹就会自动生效吗？",
+    "自定义因子需要登记吗？"
    ],
    "guide/handbook/methods": [
     "它是怎么检验结果的？",
@@ -4073,6 +4136,58 @@
    "guide/handbook/design-principles#3-the-program-computes-the-agent-judges-the-person-decides": [
     "AI 会不会编造数字？",
     "数字是 AI 算的还是程序算的？"
+   ],
+   "guide/index-fund": [
+    "这个会比直接买指数基金更好吗？",
+    "能跑赢大盘吗？",
+    "为什么不直接买标普 500？",
+    "用它能赚钱吗？",
+    "我持有标普 500 基金，它能帮我做什么？"
+   ],
+   "guide/what-it-does#who": [
+    "适合什么人用？",
+    "是给专业人士用的，还是给个人用的？",
+    "团队可以共用吗？",
+    "新手适合用吗？",
+    "不会编程、不懂统计能用吗？"
+   ],
+   "guide/what-it-does#languages": [
+    "支持哪些语言？",
+    "可以用中文吗？",
+    "怎么把工作台改成中文？",
+    "报告为什么是英文？"
+   ],
+   "guide/handbook/third-party-and-data#commercial-use": [
+    "公司可以商用吗？",
+    "可以拿它做产品出售吗？"
+   ],
+   "guide/handbook/research-flows#change-what-your-agents-are-told": [
+    "提示词可以改吗？",
+    "怎么修改专员的指令？",
+    "升级会覆盖我改过的指令吗？"
+   ],
+   "positions/daily-update#limits": [
+    "晚上电脑休眠了，还会更新吗？",
+    "电脑关机了几天，会补上吗？",
+    "它会随电脑启动吗？"
+   ],
+   "positions/own-strategy#watch": [
+    "低于历史表现是什么意思？",
+    "我的策略还有效吗？",
+    "策略的状态怎么看？"
+   ],
+   "positions/own-strategy": [
+    "怎么用新策略取代现在的策略？",
+    "换成我的新策略。"
+   ],
+   "risk/limits": [
+    "单只股票不要超过 10%。",
+    "怎么限制一个行业的权重？",
+    "默认有上限吗？"
+   ],
+   "help/when-it-stops#permission": [
+    "在网页上回答，还是在对话里回答？",
+    "两边都回答了，以哪个为准？"
    ]
   }
  },

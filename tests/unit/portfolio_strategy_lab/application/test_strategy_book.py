@@ -44,6 +44,7 @@ def market(returns: list[list[float]], **lanes: Any) -> SimpleNamespace:
         ordered_listing_ids=NAMES,
         realized_simple_returns=np.array(returns, dtype=float),
         capacity_evidence_available=False,
+        paper=None,
         sector_exposure_matrix=np.zeros((1, shape[1])),
         equal_weight_sector_exposure=np.zeros(1),
         **{

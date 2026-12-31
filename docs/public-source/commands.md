@@ -3197,7 +3197,7 @@ Starts a planned workspace preparation: the CLI starts one under the workspace's
 
 Plans first-use workspace preparation, or recovery of a stopped one; acquires nothing.
 
-- Optional `--recovery-task-hash`, `--recovery-task-id`.
+- Optional `--recovery-task-hash`, `--recovery-task-id`, `--names`.
 
 - `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.

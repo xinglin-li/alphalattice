@@ -1051,20 +1051,24 @@ class DuckDbWorkspaceMaintenanceRegistry:
                     )
         return owed
 
-    def latest_cycle(self, market_profile_id: str) -> WorkspaceMaintenanceCycle | None:
+    def latest_cycle(
+        self, market_profile_id: str, *, completed: bool = False
+    ) -> WorkspaceMaintenanceCycle | None:
         """Resolve the most recently updated cycle for one market profile.
 
         Args:
             market_profile_id: Workspace market profile identifier.
+            completed: Consider only completed cycles.
 
         Returns:
             The latest matching cycle, or None where that profile has none.
         """
 
         def operation(connection: sqlite3.Connection) -> str | None:
+            status = " AND status = 'completed'" if completed else ""
             latest = connection.execute(
                 "SELECT cycle_id FROM maintenance_cycle WHERE workspace_id = ?"
-                " AND market_profile = ? ORDER BY updated_us DESC, cycle_id DESC LIMIT 1",
+                f" AND market_profile = ?{status} ORDER BY updated_us DESC, cycle_id DESC LIMIT 1",
                 (self.workspace_id, market_profile_id),
             ).fetchone()
             return None if latest is None else str(latest[0])

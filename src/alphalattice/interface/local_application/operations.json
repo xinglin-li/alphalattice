@@ -3085,7 +3085,8 @@
   "WORKSPACE_PREPARE_PLAN": {
    "allowed": [
     "recovery_task_hash",
-    "recovery_task_id"
+    "recovery_task_id",
+    "table_names"
    ],
    "required": []
   },

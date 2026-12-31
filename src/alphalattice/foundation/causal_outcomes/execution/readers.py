@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 from bisect import bisect_left
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
+from math import prod
 from pathlib import Path
 from typing import Protocol, Self, cast
 
@@ -15,6 +16,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
+from alphalattice.capabilities.data.market_days import session_clocks
 from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, canonical_json
 from alphalattice.capabilities.domain_contracts.spans import span, spanned
@@ -26,8 +28,11 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
+from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.listing_terms import fresh_listing_terms
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
+from alphalattice.markets import Market
 
 from .artifacts import (
     CLAIM_CATEGORY,
@@ -79,7 +84,7 @@ from .methods import (
 
 
 def planned_local_qa_schedule(
-    start: date, through: date
+    start: date, through: date, *, of: Market | None = None
 ) -> tuple[CausalExecutionSchedulePoint, ...]:
     """Resolve intended sessions from the installed calendar, not from future bars.
 
@@ -87,6 +92,20 @@ def planned_local_qa_schedule(
     is explicitly a schedule lookup, never evidence of data availability.
     """
     end = through + timedelta(days=14)
+    if of is not None:
+        market_clocks = {
+            clock.day: {
+                "session_open_timestamp": clock.opens,
+                "session_close_timestamp": clock.closes,
+            }
+            for clock in session_clocks(of, start, end)
+        }
+        return resolve_schedule_points(
+            recipe=build_one_session_recipe(),
+            ordered_sessions=tuple(market_clocks),
+            session_clocks=market_clocks,
+        )
+
     table = materialize_calendar_schedule(
         ("XNYS", "XNAS"),
         start=start,
@@ -142,10 +161,17 @@ def read_local_qa_market_snapshot(
     listing_ids: tuple[str, ...],
     observed_at: datetime,
     retained_listing_ids: tuple[str, ...] = (),
+    of: Market | None = None,
 ) -> LocalQAMarketSnapshot:
     """Read only admitted daily bars, including an entry whose exit is still absent."""
-    manifest = _qa_source_manifest(store, listing_ids, retained_listing_ids)
-    schedule = planned_local_qa_schedule(start, through)
+    manifest = (
+        _qa_source_manifest(store, listing_ids, retained_listing_ids)
+        if of is None
+        else store.current_quality_filtered_research_manifest(market_profile_id=of.id)
+    )
+    if manifest is None:
+        raise ValueError("causal_outcomes.qa_source_support_absent")
+    schedule = planned_local_qa_schedule(start, through, of=of)
     point = next((v for v in schedule if v.formation_session == through), None)
     if (
         point is None
@@ -164,6 +190,14 @@ def read_local_qa_market_snapshot(
     for listing in listing_ids:
         bars.extend(_captured_market_bars(bars_by_listing[listing]))
         actions.extend(v for v in actions_by_listing[listing] if v.effective_date <= through)
+    terms = {}
+    if of is not None and of.listing_terms is not None:
+        scoped = store.listing_scope(manifest, listing_ids=listing_ids)
+        by_name = {listing.provider_symbol: listing.listing_id for listing in scoped}
+        history = fresh_listing_terms(
+            by_name, world_reads.cutoff(observed_at), today=observed_at.astimezone(of.zone).date()
+        )
+        terms = {listing: history[name] for name, listing in by_name.items()}
     return LocalQAMarketSnapshot.create(
         source_hash=manifest.revision_sha256,
         through=through,
@@ -171,7 +205,28 @@ def read_local_qa_market_snapshot(
         schedule=schedule,
         bars=tuple(sorted(bars, key=lambda v: (v.session_date, v.listing_id))),
         actions=tuple(actions),
+        venue=None if of is None else of.id,
+        listing_terms=terms,
+        later_split_basis=({} if of is None else _later_split_basis(actions_by_listing, through)),
     )
+
+
+def _later_split_basis(
+    by_listing: Mapping[str, Sequence[CorporateActionEvent]], through: date
+) -> dict[str, float]:
+    """Recover the price scale without admitting a later action as a holding's outcome."""
+    result = {}
+    for listing, events in by_listing.items():
+        factor = prod(
+            event.new_shares_per_old_share
+            for event in events
+            if event.effective_date > through
+            and event.new_shares_per_old_share is not None
+            and event.action_kind == "SPLIT"
+        )
+        if factor != 1:
+            result[listing] = float(factor)
+    return result
 
 
 def local_qa_point_rows(
@@ -228,6 +283,13 @@ def local_qa_prefix(
         v.formation_session for v in snapshot.schedule
     }:
         raise ValueError("causal_outcomes.qa_calendar_support_absent")
+    basis = dict(snapshot.later_split_basis)
+    if snapshot.venue is not None:
+        by_listing: dict[str, list[CorporateActionEvent]] = {}
+        for action in snapshot.actions:
+            by_listing.setdefault(action.listing_id, []).append(action)
+        for name, factor in _later_split_basis(by_listing, through).items():
+            basis[name] = basis.get(name, 1) * factor
     return LocalQAMarketSnapshot.create(
         source_hash=snapshot.source_hash,
         through=through,
@@ -246,6 +308,9 @@ def local_qa_prefix(
             if v.session_date <= through and (start is None or v.session_date >= start)
         ),
         actions=tuple(v for v in snapshot.actions if v.effective_date <= through),
+        venue=snapshot.venue,
+        listing_terms=snapshot.listing_terms,
+        later_split_basis=basis,
     )
 
 

@@ -163,6 +163,20 @@ The `universe` line can name a list taken from your workspace's own. Nothing is 
 
 A file on such a list [goes to work](#put-it-to-work) like any other. `strategy days` exports the days of your workspace's own list alone.
 
+#### Hong Kong names
+
+For a prepared Hong Kong list, use `names:` followed by its tickers, such as
+`0700.HK` and `0005.HK`. Keep every name on the same market. The workspace
+needs the list's prices and factors, the exchange's current board lots and
+stamp-duty flags, and `2800.HK` prices. The strategy is judged against its
+own list held in equal shares. `2800.HK` is shown alongside it.
+
+The paper book starts with HKD 1,000,000. It buys in whole board lots and says
+what that left in cash. It uses the exchange's recorded open, applies each fee
+and stamp-duty rate in force that day, and releases sale proceeds two Hong Kong
+sessions later. Historical fills use today's published board lots. Filings and
+Committee review are unavailable for these listings.
+
 ### Judge it beside its own list
 
 `strategy judge` runs a checked file over the past, one day at a time, and shows one scorecard: what the file earned beside simply holding every name of its list, the same amount in each.

@@ -483,9 +483,12 @@ class StrategyJudgeCommand:
         folder = make_confined_parents(workspace, f"{kind.folder}/{KEPT_IN}/{trial}/any").parent
         try:
             tables = tables_of(workspace, checked, running.tables)
+            selected = read_list(checked.universe)
             scorecard = judge.judge(
                 workspace,
-                workspace_feature_catalog(workspace),
+                workspace_feature_catalog(
+                    workspace, of=None if selected is None else selected.venue
+                ),
                 checked,
                 running,
                 folder,
@@ -567,7 +570,8 @@ class StrategyJudgeCommand:
         """
         workspace = self.session.workspace
         log, held = ledger()
-        through = sessions_held(workspace)[1]
+        of = read_list(entry_of(log, trial).universe)
+        through = sessions_held(workspace, of=None if of is None else of.venue)[1]
         listed = blake3_filename(list_revision).rpartition("-")[2][:12]
         folder = make_confined_parents(
             workspace, f"{STRATEGY.folder}/{KEPT_IN}/{trial}/{listed}/any"
@@ -597,10 +601,12 @@ class StrategyJudgeCommand:
         judged = strategy_documents.read(workspace, scorecard)
         last = LastBook.read(judged["last_book"])
         log, held = ledger()
-        catalog, now_us = workspace_feature_catalog(workspace), world_reads.cutoff(utc_now())
+        now_us = world_reads.cutoff(utc_now())
         lived = lived_days(history.read_forward_record())
         entered = entry_of(log, trial)
-        if (of := read_list(entered.universe)) is not None:
+        of = read_list(entered.universe)
+        catalog = workspace_feature_catalog(workspace, of=None if of is None else of.venue)
+        if of is not None:
             strategy_trial.require_later_list(
                 workspace, catalog, of, last, now_us=now_us, lived=lived
             )
@@ -670,8 +676,9 @@ class StrategyJudgeCommand:
         """The scorecard of a try that has ended, as it reads today."""
         scorecard = strategy_documents.read(self.session.workspace, standing.scorecard)
         span = scorecard["span"]
+        of = read_list(entry_of(ledger()[0], trial).universe) if "venue" in scorecard else None
         shut = strategy_scorecard.KeptShut(
-            through=sessions_held(self.session.workspace)[1],
+            through=sessions_held(self.session.workspace, of=None if of is None else of.venue)[1],
             exported=was_exported(
                 date.fromisoformat(span["first"]), date.fromisoformat(span["last"])
             ),
@@ -1222,12 +1229,23 @@ def checked_entry(
     tables = _tables().entered(workspace, file) if getattr(file, "tables", None) else {}
     rows = tables_of(workspace, file, {name: one.content for name, one in tables.items()})
     ahead = file.ahead if isinstance(file, ModelFile) else 0
-    span = strategy_trial.judged_span(workspace, file.learns, now_us=now_us, ahead=ahead, **rows)
+    venue = None if of is None else of.venue
+    if venue is not None and model:
+        raise DataError("A Hong Kong list is held by strategy files.", code=NOT_HELD)
+    span = strategy_trial.judged_span(
+        workspace, file.learns, now_us=now_us, ahead=ahead, of=venue, **rows
+    )
     of_list = (
         {}
         if of is None
         else entered_list(
-            *(workspace, workspace_feature_catalog(workspace), of, span.first, span.last),
+            *(
+                workspace,
+                workspace_feature_catalog(workspace, of=of.venue),
+                of,
+                span.first,
+                span.last,
+            ),
             now_us=now_us,
             lived=lived_days(history.read_forward_record()),
             model=model,

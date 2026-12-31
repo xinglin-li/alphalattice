@@ -47,6 +47,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 from alphalattice.kernel.execution import execution_port
 from alphalattice.kernel.identity import blake3_filename
 from alphalattice.kernel.resources import worker_width
+from alphalattice.markets import MARKETS, market
 
 _REFERENCE_NAMESPACE = UUID("15bf0e17-4d4f-4a5e-8aae-026a01aa7f0d")
 SPY_REFERENCE_ID = "SPY"
@@ -64,6 +65,18 @@ class MarketReference:
     symbol: str
     listing_id: str
     manifest: UniverseManifest
+
+    @classmethod
+    def of(cls, parent: UniverseManifest) -> MarketReference:
+        """Use the reference admitted with a named market, or the isolated US reference."""
+        venue = MARKETS.get(parent.profile.market_profile_id)
+        if venue is None or venue.id == market(None).id:
+            return cls.spy(parent)
+        symbol = venue.reference
+        listing = None if symbol is None else parent.listing_for_symbol(symbol)
+        if symbol is None or listing is None:
+            raise ValueError("feature.spy_reference_not_ready")
+        return cls(symbol, symbol, listing.listing_id, parent)
 
     @classmethod
     def spy(cls, parent: UniverseManifest) -> MarketReference:
@@ -117,7 +130,12 @@ class MarketReferenceMaintainer:
 
     def refresh(self, *, as_of_session: date, observed_at: datetime) -> ReferenceRefreshOutcome:
         """Maintain SPY using the same sanitizer/action-audit discipline as listings."""
-        reference = MarketReference.spy(self.parent_manifest)
+        try:
+            reference = MarketReference.of(self.parent_manifest)
+        except ValueError as error:
+            return ReferenceRefreshOutcome("blocked", None, str(error))
+        if reference.manifest is self.parent_manifest:
+            return self._from_admitted_listing(reference, as_of_session, observed_at)
         self.market_data.bootstrap(reference.manifest)
         current = self.feature_state.verified_market_reference(
             reference.manifest,
@@ -233,27 +251,12 @@ class MarketReferenceMaintainer:
                             observed_at=observed_at,
                         ),
                     )[0]
-            revision = stage_canonical_digest(
-                {
-                    "reference": SPY_REFERENCE_ID,
-                    "raw_sessions": [
-                        (session.isoformat(), close)
-                        for session, close in zip(
-                            sessions, bars.column("close").to_numpy().tolist(), strict=True
-                        )
-                    ],
-                    "action_receipt": receipt.receipt_hash,
-                }
-            )
-            self.feature_state.upsert_market_reference(
-                reference_id=SPY_REFERENCE_ID,
-                listing_id=reference.listing_id,
-                provider=self.provider.name,
-                symbol=reference.symbol,
-                revision_hash=revision,
-                action_audit_receipt_hash=receipt.receipt_hash,
-                latest_session=sessions[-1],
-                observed_at=observed_at,
+            return self._publish(
+                reference,
+                sessions,
+                bars["close"].to_numpy().tolist(),
+                receipt.receipt_hash,
+                observed_at,
             )
         except ActionAuditScopeInsufficient:
             self.market_data.record_failures(
@@ -292,6 +295,77 @@ class MarketReferenceMaintainer:
                 exc.code,
                 observed_at + timedelta(minutes=5) if exc.retryable else None,
             )
+
+    def _from_admitted_listing(
+        self, reference: MarketReference, as_of_session: date, observed_at: datetime
+    ) -> ReferenceRefreshOutcome:
+        """Publish a reference from the prices and audit already admitted with the list."""
+        provider = self.provider.name
+        listing = reference.listing_id
+        current = self.feature_state.verified_market_reference(
+            reference.manifest,
+            reference_id=reference.reference_id,
+            requested_as_of=as_of_session,
+            listing_id=listing,
+        )
+        if current is not None:
+            if str(current["provider"]) != provider:
+                return ReferenceRefreshOutcome(
+                    "blocked", None, "market_reference.provider_identity_mismatch"
+                )
+            return ReferenceRefreshOutcome("completed", str(current["revision_hash"]))
+        receipt = self.market_data.reusable_action_audit_receipt(
+            reference.manifest,
+            listing_id=listing,
+            provider=provider,
+            requested_as_of=as_of_session,
+            now=observed_at,
+        )
+        if receipt is None:
+            return ReferenceRefreshOutcome("blocked", None, "feature.spy_reference_not_ready")
+        bars = self.market_data.raw_bar_tables(
+            {listing: receipt.history_start}, through=as_of_session
+        )[listing]
+        sessions = bars["session_date"].to_numpy().tolist()
+        if not sessions or sessions[-1] != as_of_session:
+            return ReferenceRefreshOutcome("blocked", None, "feature.spy_reference_not_ready")
+        return self._publish(
+            reference,
+            sessions,
+            bars["close"].to_numpy().tolist(),
+            receipt.receipt_hash,
+            observed_at,
+        )
+
+    def _publish(
+        self,
+        reference: MarketReference,
+        sessions: Sequence[date],
+        closes: Sequence[float],
+        receipt_hash: str,
+        observed_at: datetime,
+    ) -> ReferenceRefreshOutcome:
+        """Seal the same reference evidence for an isolated or admitted listing."""
+        revision = stage_canonical_digest(
+            {
+                "reference": reference.reference_id,
+                "raw_sessions": [
+                    (session.isoformat(), close)
+                    for session, close in zip(sessions, closes, strict=True)
+                ],
+                "action_receipt": receipt_hash,
+            }
+        )
+        self.feature_state.upsert_market_reference(
+            reference_id=reference.reference_id,
+            listing_id=reference.listing_id,
+            provider=self.provider.name,
+            symbol=reference.symbol,
+            revision_hash=revision,
+            action_audit_receipt_hash=receipt_hash,
+            latest_session=sessions[-1],
+            observed_at=observed_at,
+        )
         return ReferenceRefreshOutcome("completed", revision)
 
 

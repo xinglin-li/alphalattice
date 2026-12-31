@@ -112,7 +112,7 @@ class DatedMarket:
                 "The earlier SPY reference prices have not arrived yet.",
                 code=REFERENCE_NOT_IN,
             )
-        spy = MarketReference.spy(manifest).listing_id
+        spy = MarketReference.of(manifest).listing_id
         asked = {spy, listed.reference, *besides}
         asked |= {name.listing_id for name in listed.names.values() if name.held_from}
         asked |= {name.older for name in listed.names.values() if name.older}

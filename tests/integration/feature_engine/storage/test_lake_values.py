@@ -207,7 +207,10 @@ def test_a_part_a_catalog_holds_no_more_goes_as_a_replaced_row_does(port):
     parts = [PartRows(PART, rows()), PartRows(ADDED, rows(5.0, factor="quality"))]
     publish(port, "w1", parts, read_from(), began_us=1)
     before = port.log.read("SELECT max(recorded_us) FROM event")[0][0]
-    assert end_parts(port, "w1", [PART]) == 4
+    assert end_parts(port, "w1", [PART], listings=NAMES[:1]) == 2
+    assert read(port, "w1", ADDED, "quality") == [5.0, 5.0]
+    assert read(port, "w1") == [1.0] * 4
+    assert end_parts(port, "w1", [PART], listings=NAMES[1:]) == 2
     assert read(port, "w1", ADDED, "quality") == []
     assert read(port, "w1", ADDED, "quality", told_after(port.log.read, before)) == [5.0] * 4
     assert left(port, 8) == (4, 4, 4)

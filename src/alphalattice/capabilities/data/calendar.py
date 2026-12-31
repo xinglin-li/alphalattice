@@ -7,7 +7,6 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from importlib import import_module
 from typing import Any, Final, Protocol, cast
 from zoneinfo import ZoneInfo
 
@@ -15,9 +14,12 @@ import pyarrow as pa
 
 from alphalattice.capabilities.data.errors import DataQualityError
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.markets import MARKETS
 
 CALENDAR_SCHEMA_VERSION: Final = "calendar-schedule-v1"
-SUPPORTED_CALENDARS: Final = frozenset({"XNYS", "XNAS"})
+SUPPORTED_CALENDARS: Final = frozenset({"XNYS", "XNAS"}) | frozenset(
+    venue.calendar for venue in MARKETS.values() if venue.reach == "held"
+)
 _US_EXCHANGE_TZ = ZoneInfo("America/New_York")
 _FIRST_DAY: Final = date(1993, 1, 1)
 """Where every calendar starts: a fixed day before the oldest fund filing a list holds. The
@@ -60,8 +62,9 @@ def _python_date(value: Any) -> date:
 def exchange_calendar(calendar_id: str) -> _ExchangeCalendar:
     """The one calendar of an exchange its readers share: the library keeps only its last build,
     so a caller that asks it for another range makes the next reader build this one again."""
-    calendars = import_module("exchange_calendars")  # lazy: Only needed for session-day reads.
-    return cast(_ExchangeCalendar, calendars.get_calendar(calendar_id, start=_FIRST_DAY))
+    from exchange_calendars import get_calendar  # lazy: only needed for session-day reads
+
+    return cast(_ExchangeCalendar, get_calendar(calendar_id, start=_FIRST_DAY))
 
 
 def _us_session(day: date, *, direction: str) -> date:
@@ -71,8 +74,9 @@ def _us_session(day: date, *, direction: str) -> date:
 def planned_history_floor() -> date:
     """The first session a plan's history may start on: the library's own first, twenty years
     before today, read from the one held calendar."""
-    library = import_module("exchange_calendars.exchange_calendar")  # lazy: as above.
-    return _us_session(library.GLOBAL_DEFAULT_START.date(), direction="next")
+    from exchange_calendars.exchange_calendar import GLOBAL_DEFAULT_START  # lazy: as above
+
+    return _us_session(GLOBAL_DEFAULT_START.date(), direction="next")
 
 
 def _us_day_start(day: date) -> datetime:
@@ -273,7 +277,7 @@ def materialize_calendar_schedule(
     end: date,
     as_of_timestamp: datetime,
 ) -> pa.Table:
-    """Materialize closed XNYS/XNAS sessions through an explicit as-of clock."""
+    """Materialize closed sessions through an explicit as-of clock."""
     as_of = _as_of(as_of_timestamp)
     held = _CALENDAR_READS.get()
     schedule = (

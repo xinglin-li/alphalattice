@@ -1260,6 +1260,15 @@ def test_resolved_session_authority_excludes_weekends_and_is_content_addressed()
     )
     assert narrower.authority_hash != first.authority_hash
 
+    hong_kong = resolve_trading_session_authority(
+        start=date(2024, 9, 5),
+        end=date(2024, 9, 9),
+        as_of_timestamp=stamp,
+        calendar_ids=("XHKG",),
+    )
+    assert hong_kong.sessions == (date(2024, 9, 5), date(2024, 9, 9))
+    assert hong_kong.session_closes[-1] == datetime(2024, 9, 9, 8, tzinfo=UTC)
+
     start, end = date(2026, 1, 3), date(2026, 1, 17)
     boundary = resolve_trading_session_authority(start=start, end=end, as_of_timestamp=stamp)
     days = (date(2026, 1, 2), start, date(2026, 1, 5), end, date(2026, 1, 18))

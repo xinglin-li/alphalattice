@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Final, Literal, get_args
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 type Reach = Literal["asked about", "compared", "held"]
@@ -96,6 +97,10 @@ class Market:
     reach: Reach
     day_ends: DayEnd = "exchange_close"
     sessions_why: str | None = None
+    paper_capital: float | None = None
+    """Native money at the start of a book that buys whole lots."""
+    listing_terms: str | None = None
+    """The exchange workbook a native list needs at each refresh."""
 
     def session_count(self, name: SessionCount) -> int:
         """Return a proved count or name the market and the missing convention."""
@@ -158,6 +163,12 @@ def _market(path: Path) -> tuple[Market, bool]:
             else re.fullmatch("[A-Z]{3}", market.currency) is None
         ),
         "quote_scale": not market.quote_scale > 0,
+        "paper_capital": market.paper_capital is not None and not market.paper_capital > 0,
+        "listing_terms": market.listing_terms is not None
+        and (
+            urlsplit(market.listing_terms).scheme != "https"
+            or not urlsplit(market.listing_terms).hostname
+        ),
         "day_ends": market.day_ends not in get_args(DayEnd.__value__),
         "sources": not market.sources
         or any(
@@ -216,6 +227,30 @@ def asked_market(symbol: str) -> Market | None:
             if mic == of.id and source and source.matches(symbol):
                 return of
     return None
+
+
+def market_of_names(symbols: Collection[str]) -> Market:
+    """Require one declared market, with one conflicting symbol of each on a mixed list."""
+    seen: dict[str, tuple[Market, str]] = {}
+    for symbol in sorted(symbols):
+        venue = asked_market(symbol) or market(None)
+        seen.setdefault(venue.id, (venue, symbol))
+    if len(seen) > 1:
+        evidence = ", ".join(f"{symbol} ({venue.id})" for venue, symbol in seen.values())
+        raise ValueError(f"market.several: {evidence}")
+    return next((venue for venue, _ in seen.values()), market(None))
+
+
+def holding_market(venue: Market) -> Market:
+    """A prepared list is admitted only where the exchange declares held execution."""
+    if venue.reach != "held":
+        raise ValueError(f"market.list_not_held: {venue.id} can be {venue.reach}")
+    return venue
+
+
+def market_file(venue: Market) -> Path:
+    """The installed file whose declaration supplied this market."""
+    return Path(__file__).with_name(f"{venue.id}.json")
 
 
 def market(mic: str | None) -> Market:
