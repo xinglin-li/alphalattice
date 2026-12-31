@@ -140,7 +140,7 @@ run('workbench_today',async()=>{
   });
   await check('the answer stands first and without a frame, and under it one row of cards, the rebalance, its review and the agent\'s work, each with the way to its page; what is held stands on its own page',async()=>{
     const r=reader(),markup=await r.open();
-    assert.ok(r.card(markup,'changes').startsWith('Rebalance Open rebalance 5 New 2 \u00b7 Increased 1 \u00b7 Reduced 1 \u00b7 Exited 1 After 0.0% Before 0.5% Oracle ORCL \u22120.52 Carnival CCL +0.51 ')&&!partOf(markup,'changes').includes('pair-scale'),r.card(markup,'changes'));
+    assert.ok(r.card(markup,'changes').startsWith('Rebalance Open rebalance 5 New 2 \u00b7 Increased 1 \u00b7 Reduced 1 \u00b7 Exited 1 After 0.0% Before 0.5% Oracle ORCL \u22120.52% Carnival CCL +0.51% ')&&!partOf(markup,'changes').includes('pair-scale'),r.card(markup,'changes'));
     assert.ok(r.card(markup,'review').startsWith('Review Open risks Passed, with reservations 1 on watch Analog Devices ADI 1.45% 10-K 11-24 The 10-K says a tax case could materially affect earnings'),r.card(markup,'review'));
     const against=reader({day:{...RAN,reviewed_as:{...RAN.reviewed_as,companies:RAN.reviewed_as.companies.map(one=>({...one,against:1}))}}}),chip=await against.open();
     const row=partOf(chip,'review');assert.ok(row.indexOf('page-source')>row.indexOf('page-share')&&row.indexOf('page-chip')>row.indexOf('</small>'),'the filing stands with the company, and how many are against it alone ends the row');
@@ -196,7 +196,7 @@ run('workbench_today',async()=>{
   await check('a company opens on what it weighs and came to, its price beside the index, why it is held, each time it was held, its industry, its filings and its review; what it is stands beside them',async()=>{
     const r=opened(),markup=await r.show(),[url]=r.asked.filter(one=>one.startsWith('/api/workbench/company')),query=new URLSearchParams(url.split('?')[1]);
     assert.deepEqual([query.get('company'),query.get('date'),query.get('book'),query.get('language')],['ADI','2026-12-23',BOOK,'en']);
-    assert.equal(r.strip(),'Weight 1.45% \u22120.50 Share of risk 2.1% Past year +22.7% S&P 14.7% Held for 3 days Since entry \u22122.4% from Dec 21');
+    assert.equal(r.strip(),'Weight 1.45% \u22120.50% Share of risk 2.1% Past year +22.7% S&P 14.7% Held for 3 days Since entry \u22122.4% from Dec 21');
     assert.deepEqual(r.heads(),['Price','Reason held When chosen Now','Each time it was held 2','Risk','Industry peers','Filings 3','Review 2']);
     const nodes=markupNodes(markup),ends=nodes.filter(n=>n.tag==='small'&&hasClass(n,'plot-ended')).length;assert.equal(ends,2);assert.ok(r.part('Price').includes('ADI +1.5%')&&r.part('Price').includes('S&P 500 +1.0%'),'both from the same close to the last: '+r.part('Price'));assert.ok(r.part('Price').startsWith('+0.5% Excess over S&P 500'),r.part('Price'));
     assert.equal(r.part('Reason held'),'momentum fell from No. 28 to No. 74, out of the top 70, so 1 of its 3 parts lets it go momentum 28 \u2192 74 reversal 9 \u2192 past 517 1 35 in 70 out 517 1 517');
@@ -230,7 +230,7 @@ run('workbench_today',async()=>{
     const bare={title:'Too large for its rank',why:'',next:'',quote:null},r=opened({},{day:{...RAN,reviewed_as:{...RAN.reviewed_as,companies:[{...WATCHED,line:bare.title,risks:[bare]}]}}});await r.show();assert.ok(!r.heads().includes('Risk')&&r.heads().includes('Review 2'),r.heads().join());
   });
   await check('what the day knows stands before the company is read; what its records do not hold is left out, and one not read says so with the rest in its place',async()=>{
-    const r=opened();r.page();await settle();assert.equal(r.strip(),'Weight 1.45% \u22120.50');assert.equal(markupNodes(r.at().split('class="panel-measures">')[1].split('</dl>')[0]).filter(n=>hasClass(n,'ph')).length,8,'its figures have their places');assert.ok(r.about().startsWith('Company and position Ticker ADI Industry Technology'));assert.ok(markupNodes(r.at()).some(n=>hasClass(n,'card-held')),'its parts are grey until they come');
+    const r=opened();r.page();await settle();assert.equal(r.strip(),'Weight 1.45% \u22120.50%');assert.equal(markupNodes(r.at().split('class="panel-measures">')[1].split('</dl>')[0]).filter(n=>hasClass(n,'ph')).length,8,'its figures have their places');assert.ok(r.about().startsWith('Company and position Ticker ADI Industry Technology'));assert.ok(markupNodes(r.at()).some(n=>hasClass(n,'card-held')),'its parts are grey until they come');
     const {places,peers,rounds,said,...bare}=COMPANY,less=opened({'/api/workbench/company':bare,'/api/workbench/review':{...REVIEW,filings:{},turns:{}}});await less.show();assert.deepEqual(less.heads(),['Price','Risk']);
     const alone=opened({'/api/workbench/company':{...COMPANY,peers:{...COMPANY.peers,rows:COMPANY.peers.rows.map(row=>({...row,values:[row.values[0],row.values[1],'']}))}}});await alone.show();assert.equal(alone.part('Industry peers'),'Period Analog Devices Technology Past month +3.2% +1.1% Past year +22.7% \u2013','one it cannot be put beside has no column');
     const now=opened({'/api/workbench/company':{...COMPANY,unheld:true,places:{...COMPANY.places,rows:COMPANY.places.rows.map(({was,...one})=>one)}}});await now.show();assert.ok(now.heads().includes('Reason not held'),'without the marks of a choice: '+now.heads());assert.ok(now.part('Reason not held').includes('momentum 74 reversal past 517 1 35 in'),now.part('Reason not held'));
@@ -341,14 +341,14 @@ run('workbench_today',async()=>{
   });
   await check('the holdings say how far each industry stands from its part of the whole list, and the ten largest stand beside the day before',async()=>{
     const r=reader({hash:HELD}),markup=await r.open(),part=partOf(markup,'sectors');assert.ok(words(markup).startsWith('5 stocks Trend Rebound 1 more than the previous day Review Passed, with reservations '),words(markup));
-    assert.equal(r.card(markup,'sectors'),'Industry deviation Universe Holdings 76.4% Overweight \u00b7 Technology most, Financials least Technology +44.4 Energy +17.7 Financials \u221214.3 Industry unknown +14.3 0% 20% 40% 60% 80%','the furthest over first and the furthest under last, those with none on record after them');
+    assert.equal(r.card(markup,'sectors'),'Industry deviation Universe Holdings 76.4% Overweight \u00b7 Technology most, Financials least Technology +44.4% Energy +17.7% Financials \u221214.3% Industry unknown +14.3% 0% 20% 40% 60% 80%','the furthest over first and the furthest under last, those with none on record after them');
     assert.deepEqual([...part.matchAll(/class="page-road( one)?"/g)].map(([,one])=>Boolean(one)),[true,false,true,false],'the two its sentence names have the colour');
     assert.deepEqual([...part.matchAll(/data-tip="([^"]*)"/g)].map(([,tip])=>tip).slice(0,2),[r.word('holdings_apart_note'),'Universe 17.7% \u00b7 Holdings 62.1%'],'what is compared, and each row its two shares');
     assert.deepEqual(markupNodes(part).filter(n=>n.attrs['data-action']==='today-sector').map(n=>n.attrs['data-value']),['Technology','Energy'],'one with no holding has none to show');
     const own=reader({hash:HELD,day:{...RAN,apart:null}}),even=partOf(await own.open(),'sectors');assert.ok(!even.includes('card-led')&&(even.match(/class="page-road one"/g)||[]).length===4,'a book with its list\'s own mix has no such sentence, and one colour');
     assert.deepEqual(figuresOf(markup),[['Top 10 weight','6.4%','previous day 5.9%'],['Largest weight','2.50%','TXN'],['Forecast daily volatility','1.39%','22.1% annualized'],['Market and style risk','95%','the rest is stock-specific']],'the book in figures');assert.equal(partOf(markup,'top'),'','the ten themselves are the first ten of the table');
-    const drift=reader({hash:HELD,day:{...RAN,holdings:RAN.holdings.map(row=>row.ticker==='VLO'?{...row,held:1.38,now:'1.38%',points:-0.02}:row)}}),drawn=[...String(await drift.open()).matchAll(/<span class="(gain|loss|)">([+\u2212]\d\.\d\d)<\/span>/g)].map(([,tone,value])=>[value,tone]);
-    assert.deepEqual(drawn,[['+0.50','gain'],['\u22120.50','loss'],['\u22120.02',''],['+0.51','gain'],['+0.50','gain']],'one that only its price moved was not traded, and has no colour');
+    const drift=reader({hash:HELD,day:{...RAN,holdings:RAN.holdings.map(row=>row.ticker==='VLO'?{...row,held:1.38,now:'1.38%',points:-0.02}:row)}}),drawn=[...String(await drift.open()).matchAll(/<span class="(gain|loss|)">([+\u2212]\d\.\d\d%)<\/span>/g)].map(([,tone,value])=>[value,tone]);
+    assert.deepEqual(drawn,[['+0.50%','gain'],['\u22120.50%','loss'],['\u22120.02%',''],['+0.51%','gain'],['+0.50%','gain']],'one that only its price moved was not traded, and has no colour');
     const early=reader({hash:HELD,day:{...RAN,compared:null,moved:null,counts:{held:5},top:{now:'6.4%',count:10}}}),first=await early.open();
     assert.ok(words(first).startsWith('5 stocks Trend Rebound Review Passed'),words(first));assert.deepEqual(figuresOf(first)[0],['Top 10 weight','6.4%'],'a first day has nothing to compare');
     assert.equal(rowsOf(first,'held')[0].length,5,'so no change either');
@@ -367,16 +367,16 @@ run('workbench_today',async()=>{
   });
   await check('a row\'s small card says what its table has no column for: why the company is held or went, its part of the risk and its last days of price, grey until they are read',async()=>{
     const r=reader({hash:HELD}),card=(at,id,key)=>String(at.p.DataTable.peek(id,key));r.page();const early=card(r,'held','held:TXN');
-    assert.ok(words(early).startsWith('Technology Texas Instruments TXN Increased Weight 2.00 \u2192 2.50% +0.50 Share of risk'),words(early));assert.equal((early.match(/class="ph/g)||[]).length,3);assert.ok(!/<(button|a)\b/.test(early),'nothing in it is pressed');
-    await r.open();assert.equal(words(card(r,'held','held:TXN')),'Technology Texas Instruments TXN Increased No. 12 by momentum, into the top 35 Weight 2.00 \u2192 2.50% +0.50 Share of risk 1.2% 5 days +3.0%');
+    assert.ok(words(early).startsWith('Technology Texas Instruments TXN Increased Weight 2.00 \u2192 2.50% +0.50% Share of risk'),words(early));assert.equal((early.match(/class="ph/g)||[]).length,3);assert.ok(!/<(button|a)\b/.test(early),'nothing in it is pressed');
+    await r.open();assert.equal(words(card(r,'held','held:TXN')),'Technology Texas Instruments TXN Increased No. 12 by momentum, into the top 35 Weight 2.00 \u2192 2.50% +0.50% Share of risk 1.2% 5 days +3.0%');
     assert.ok(words(card(r,'held','held:VLO')).startsWith('Energy Valero Energy VLO No. 12'),words(card(r,'held','held:VLO')));
-    const moved=reader({hash:REBALANCE});await moved.open();const gone=words(card(moved,'moved','moved:ORCL'));assert.ok(gone==='Technology Oracle ORCL Exited It has no reversal score Weight 0.52 \u2192 \u2013 \u22120.52 5 days +3.0%',gone);
+    const moved=reader({hash:REBALANCE});await moved.open();const gone=words(card(moved,'moved','moved:ORCL'));assert.ok(gone==='Technology Oracle ORCL Exited It has no reversal score Weight 0.52 \u2192 \u2013 \u22120.52% 5 days +3.0%',gone);
     const kept={...COMPANIES,rows:COMPANIES.rows.map(row=>({...row,close:[],changes:[[5,0.03],[20,-0.012]]}))},shown=reader({hash:HELD,first:{'/api/workbench/companies':kept}});await shown.open();
     assert.ok(words(card(shown,'held','held:TXN')).endsWith('5 days +3.0% \u00b7 20 days \u22121.2%'),words(card(shown,'held','held:TXN')));
   });
   await check('every holding stands in one table by weight, with its industry, its rank by the scores that hold it, its change and what the review came to; one state at a press',async()=>{
     const r=reader({hash:HELD}),markup=await r.open(),names=markup=>rowsOf(markup,'held').map(cells=>cells[0]);
-    assert.deepEqual(rowsOf(markup,'held'),[['Texas Instruments TXN','Technology','momentum 3 \u00b7 reversal 4','2.50%','+0.50','Minor'],['Analog Devices ADI','Technology','reversal 12','1.45%','\u22120.50','Watch'],['Valero Energy VLO','Energy','reversal 15','1.40%','0.00','No new filing'],['Carnival CCL','Consumer cyclical','reversal 29','0.51%','+0.51','Not covered'],['Walt Disney DIS','Communication','momentum 12','0.50%','+0.50','No new filing']]);
+    assert.deepEqual(rowsOf(markup,'held'),[['Texas Instruments TXN','Technology','momentum 3 \u00b7 reversal 4','2.50%','+0.50%','Minor'],['Analog Devices ADI','Technology','reversal 12','1.45%','\u22120.50%','Watch'],['Valero Energy VLO','Energy','reversal 15','1.40%','0.00%','No new filing'],['Carnival CCL','Consumer cyclical','reversal 29','0.51%','+0.51%','Not covered'],['Walt Disney DIS','Communication','momentum 12','0.50%','+0.50%','No new filing']]);
     assert.deepEqual(markupNodes(markup).filter(n=>n.attrs['data-action']==='today-level').map(n=>n.attrs['data-value']),['','watch','minor','quiet','missed']);
     assert.deepEqual([...markup.matchAll(/data-action="today-level"[^>]*>([^]*?)<\/button>/g)].map(m=>words(m[1])),['All','Watch 1','Minor 1','No new filing 2','Not covered 1'],'how many the review read of them');
     assert.deepEqual(names(await r.press('today-level','quiet')),['Valero Energy VLO','Walt Disney DIS']);assert.equal(names(await r.press('today-level','')).length,5);
@@ -393,13 +393,13 @@ run('workbench_today',async()=>{
   });
   await check('its picture is what each industry held before and holds now, the furthest gone first, and how much went from one to another',async()=>{
     const r=reader({hash:REBALANCE}),markup=await r.open(),names=markup=>rowsOf(markup,'moved').map(cells=>cells[0]);
-    assert.equal(r.card(markup,'sectors'),'Industry changes Before After 15.9% of the weight moved across industries Industry unknown +15.9 Technology \u221214.1 Energy \u22121.8 0% 20% 40% 60% 80%');
+    assert.equal(r.card(markup,'sectors'),'Industry changes Before After 15.9% of the weight moved across industries Industry unknown +15.9% Technology \u221214.1% Energy \u22121.8% 0% 20% 40% 60% 80%');
     assert.deepEqual(names(await r.press('today-sector','Technology')),['Oracle ORCL','Texas Instruments TXN','Analog Devices ADI'],'one pressed shows its own companies');
     const none=reader({hash:REBALANCE,day:{...RAN,sectors:[]}});assert.equal(partOf(await none.open(),'sectors'),'','no industry on record, no picture');
   });
   await check('it lists why each company changed and how far, the largest first, one kind at a press',async()=>{
     const r=reader({hash:REBALANCE}),markup=await r.open(),names=markup=>rowsOf(markup,'moved').map(cells=>cells[0]);
-    assert.deepEqual(rowsOf(markup,'moved').map(cells=>cells.filter((_,i)=>i!==4)),[['Oracle ORCL','Exited','No reversal score','Technology','0.52 \u2192 \u2013','\u22120.52'],['Carnival CCL','New','No. 29 by reversal','Consumer cyclical','\u2013 \u2192 0.51%','+0.51'],['Texas Instruments TXN','Increased','No. 4 by reversal','Technology','2.00 \u2192 2.50%','+0.50'],['Analog Devices ADI','Reduced','No. 74 by momentum','Technology','1.95 \u2192 1.45%','\u22120.50'],['Walt Disney DIS','New','No. 12 by momentum','Communication','\u2013 \u2192 0.50%','+0.50']]);
+    assert.deepEqual(rowsOf(markup,'moved').map(cells=>cells.filter((_,i)=>i!==4)),[['Oracle ORCL','Exited','No reversal score','Technology','0.52 \u2192 \u2013','\u22120.52%'],['Carnival CCL','New','No. 29 by reversal','Consumer cyclical','\u2013 \u2192 0.51%','+0.51%'],['Texas Instruments TXN','Increased','No. 4 by reversal','Technology','2.00 \u2192 2.50%','+0.50%'],['Analog Devices ADI','Reduced','No. 74 by momentum','Technology','1.95 \u2192 1.45%','\u22120.50%'],['Walt Disney DIS','New','No. 12 by momentum','Communication','\u2013 \u2192 0.50%','+0.50%']]);
     assert.deepEqual(markupNodes(markup).filter(n=>n.attrs['data-action']==='today-kind').map(n=>n.attrs['data-value']),['','opened','increased','reduced','exited']);
     assert.equal(markupNodes(markup).filter(n=>hasClass(n,'table-under')&&hasClass(n,'is-narrow')).length,5,'and a narrow page has the reason under the name');
     assert.deepEqual(names(await r.press('today-kind','opened')),['Carnival CCL','Walt Disney DIS']);assert.equal(names(await r.press('today-kind','')).length,5);
@@ -437,6 +437,7 @@ run('workbench_today',async()=>{
   await check('a day beside this one is one press away',async()=>{
     const later=await reader({hash:HELD,day:{...RAN,newer:{date:'2026-12-24',review:'REVIEW_UNFINISHED'}}}).open();assert.deepEqual(markupNodes(later).filter(n=>n.attrs['data-action']==='today-day'&&n.attrs['data-value']==='2026-12-24').length,1);
     for(const [begun,key,mine] of [[false,'newer_pending','review_pending'],[true,'newer','review_unfinished'],[undefined,'newer','review_unfinished']]) { const waits={review:'REVIEW_UNFINISHED',review_begun:begun},r=reader({hash:HELD,day:{...RAN,newer:{date:'2026-12-24',...waits}}}),said=words(await r.open());assert.ok(said.includes(r.word('today_'+key,{date:'Dec 24'})),key+': '+said.slice(0,200));
+      const of=reader({hash:HELD,day:{...RAN,newer:{date:'2026-12-24',...waits,strategy:'Calmest eight'}}});assert.ok(words(await of.open()).includes(of.word('today_'+key+'_of',{date:'Dec 24',strategy:'Calmest eight'})),'another strategy\'s day is told by its name: '+key);
       const own=reader({day:{...RAN,verdict:null,reviewed:null,reviewed_as:null,...waits}});assert.ok(own.card(await own.open(),'review').includes(own.word('today_'+mine)),'and its own page says the same: '+mine); }
     for(const [of,older] of [[{running:false},true],[{running:true,days:['2099-01-01',RAN.date]},true],[{running:true,days:[RAN.date]},false]]){const early=reader({hash:HELD,day:{...RAN,latest:false,earlier_update:null,...of}});assert.equal(words(await early.open()).includes(early.word('today_older')),older,JSON.stringify(of));}
   });

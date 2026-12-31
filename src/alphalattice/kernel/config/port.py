@@ -55,6 +55,7 @@ _PUBLIC_NAMES = frozenset(
         "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT",
         "PATH",
         "PROGRAMDATA",
+        "PWD",
         "SEC_USER_AGENT",
         "TRACEPARENT",
         "UV",

@@ -95,6 +95,14 @@
     "en": "The risk model does not cover {names}, weight {weight}. The historical figures include them where prices are available.",
     "zh": "风险模型未覆盖 {names}，权重合计 {weight}。历史指标会纳入有价格的持仓。"
   },
+  "no_sector": {
+    "en": "Sector not held",
+    "zh": "无行业数据"
+  },
+  "without_a_sector": {
+    "en": "No sector is held here of {names}. In the risk model, companies without a sector count as one group, so the shares by sector are rougher. The next data update asks for the missing sectors.",
+    "zh": "缺少 {names} 的行业数据。风险模型将无行业数据的公司合并为一组，行业风险占比因此较粗略。下次数据更新会补取缺失的行业数据。"
+  },
   "share": {
     "en": "Share of risk",
     "zh": "风险占比"

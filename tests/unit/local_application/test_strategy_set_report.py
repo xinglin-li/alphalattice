@@ -6,7 +6,11 @@ from typing import Any
 
 import pytest
 
-from alphalattice.interface.local_application import cli_contract, strategy_set_report
+from alphalattice.interface.local_application import (
+    cli_contract,
+    request_offers,
+    strategy_set_report,
+)
 from alphalattice.interface.local_application.message_catalog import filled
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/strategy_set_report.py"
@@ -105,7 +109,8 @@ def test_a_set_is_offered_as_the_command_that_names_it() -> None:
     asked = {"operation": "STRATEGY_JUDGE", "strategy_file": "calm"}
     asked |= {"strategy_vary": ["names=10,20", "days=weekly"]}
     told = cli_contract.command(asked, prefix=("alphalattice",), quoting="posix")
-    assert told == "alphalattice strategy judge calm --vary names=10,20 --vary days=weekly"
+    line = ["alphalattice", "strategy", "judge", "calm", "--vary", "names=10,20"]
+    assert request_offers.split(told, "posix") == [*line, "--vary", "days=weekly"]
 
 
 @pytest.mark.proves("local_application.a_sets_words_say_what_came_of_it")

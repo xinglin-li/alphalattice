@@ -29,12 +29,20 @@
     "zh": "价格按当前记录读取：事后更正过的价格以更正后的数值计入，当时无人能够得知。"
   },
   "settled_by_later_splits": {
-    "en": "{columns}: the order of a day changes with the splits companies made after it, which nobody could know then. These figures only look back and are no verdict.",
-    "zh": "{columns}：每个交易日的排序会随公司此后的拆股而改变，当时无人能够得知。以下数字仅供回看，不作结论。"
+    "en": "These figures are descriptive and carry no verdict because later splits may have changed the values or which rows were included. That is so of {columns}, in today's shares; `total_return`, or a price over another of the same share, can have one.",
+    "zh": "此后的拆股可能改变了数值，或影响了哪些记录入选，因此以下数字仅供回看，不作结论。原因在于 {columns} 按今日股本口径计算；`total_return` 或同一股票的价格之比可以得出结论。"
   },
-  "later_splits_not_asked": {
-    "en": "{columns}: whether splits made later change the order of a day could not be asked of this question. These figures only look back and are no verdict.",
-    "zh": "{columns}：无法核实此后的拆股是否会改变每个交易日的排序。以下数字仅供回看，不作结论。"
+  "later_splits_not_ruled_out": {
+    "en": "These figures are descriptive and carry no verdict because later splits may have changed the values or which rows were included. The way {columns} is written does not rule that out.",
+    "zh": "此后的拆股可能改变了数值，或影响了哪些记录入选，因此以下数字仅供回看，不作结论。{columns} 的写法无法排除这种影响。"
+  },
+  "rows_by_later_splits": {
+    "en": "These figures are descriptive and carry no verdict because later splits may have changed the values or which rows were included. Rows chosen by `total_return` or `close_as_traded` can have one.",
+    "zh": "此后的拆股可能改变了数值，或影响了哪些记录入选，因此以下数字仅供回看，不作结论。按 `total_return` 或 `close_as_traded` 筛选的记录可以得出结论。"
+  },
+  "rows_by_a_price_of_today": {
+    "en": "These figures are descriptive and carry no verdict because later splits may have changed the values or which rows were included. With the floor on the price traded that day, `close_as_traded`, it can have one: `{statement}`",
+    "zh": "此后的拆股可能改变了数值，或影响了哪些记录入选，因此以下数字仅供回看，不作结论。改按当日实际成交价 `close_as_traded` 筛选，可以得出结论：`{statement}`"
   },
   "names_in_the_table": {
     "en": "The table holds {names} names; {last} have a row on its last day, {day}.",

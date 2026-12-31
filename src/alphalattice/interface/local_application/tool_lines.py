@@ -176,6 +176,13 @@ def effect_of(name: str) -> str:
     return "reads" if name == "search docs" else "changes" if row is None else str(row.effect)
 
 
+def keeps(name: str, given: Mapping[str, Any]) -> bool:
+    """Whether a command as given leaves more behind than the program's own count of looks: what
+    the registry calls a change, or an addition under a name the person gives it."""
+    effect = effect_of(name)
+    return effect == "changes" or (effect == "adds" and given.get("save_as") is not None)
+
+
 def asked(arguments: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
     """The command a call names, by its words alone, and the fields it gives. A command asked for
     its help, or for its schema in the same breath, is the one that shows it."""

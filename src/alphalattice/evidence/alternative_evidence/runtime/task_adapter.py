@@ -110,6 +110,7 @@ from ..sources.contracts import (
     AcquiredEvidenceSourceSet,
     SecFilingInventoryRead,
     SecFilingSelectionPlan,
+    SecUnreadReports,
     inventory_read_key,
 )
 from ..sources.filing_search import STANDING_DAYS, filed_since, standing_plan
@@ -1314,6 +1315,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
         counts: dict[str, int] = {}
         basis: dict[str, str] = {}
         nothing: set[str] = set()
+        unread_reports: list[SecUnreadReports] = []
         carried: set[str] = set()
         read_filings: list[AlternativeEvidenceReadFiling] = []
         plans: dict[str, list[SecFilingSelectionPlan]] | None = None
@@ -1368,6 +1370,9 @@ class AlternativeEvidenceDocumentTaskAdapter:
                         f"filing index read at the cutoff: nothing filed in the last "
                         f"{window_days} days"
                     )
+                elif read.plan.nothing_to_read and (reports := read.plan.unread_reports):
+                    unread_reports.append(reports)
+                    basis[entity] = reports.told
                 elif not unread:
                     carried.add(entity)
                     basis[entity] = (
@@ -1426,6 +1431,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
             counts=counts,
             basis=basis,
             nothing_filed=frozenset(nothing),
+            unread=tuple(sorted(unread_reports, key=lambda one: one.entity_id)),
             carried=frozenset(carried),
             read_filings=tuple(read_filings),
         )

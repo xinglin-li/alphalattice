@@ -10,6 +10,7 @@ from typing import Any, Final, Literal, NotRequired, Self, TypedDict, cast, get_
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.capabilities.domain_contracts.sealing import scoped_payload_digest
 from alphalattice.control.workspace_runtime.verified_facts import SOURCE_OBJECT_ZLIB, verified_body
 from alphalattice.kernel.identity import BLAKE3_PATTERN, blake3_filename
@@ -19,6 +20,7 @@ from ..contracts import (
     AlternativeEvidenceClass,
     AlternativeEvidenceContract,
     PublishedPrecision,
+    form_family,
     validate_contract_identity,
 )
 
@@ -451,6 +453,10 @@ auditor change and non-reliance on issued statements."""
 SecMaterialForm = Literal[
     "8-K",
     "8-K/A",
+    "8-K12B",
+    "8-K12B/A",
+    "8-K12G3",
+    "8-K12G3/A",
     "10-Q",
     "10-Q/A",
     "10-K",
@@ -460,13 +466,36 @@ SecMaterialForm = Literal[
     "NT 10-Q",
     "NT 10-Q/A",
 ]
-"""The forms the selection reads: the baselines, the current reports, and the
-late-filing notices (Form 12b-25), which are events beside the current reports."""
+"""The forms the selection reads: the baselines, the current reports, those of a move to a new
+number among them, and the late-filing notices (Form 12b-25), which are events beside them."""
+
+SecUnreadForm = Literal[
+    "6-K",
+    "6-K/A",
+    "20-F",
+    "20-F/A",
+    "40-F",
+    "40-F/A",
+    "10-KT",
+    "10-KT/A",
+    "10-QT",
+    "10-QT/A",
+]
+"""A company's own reports on forms with no reading here: a foreign company's, whose 6-K has no
+fixed shape, and those of a changed fiscal year. They are counted and named, never opened."""
+
+MATERIAL_FORMS: Final = tuple(
+    form
+    for form in (*get_args(SecMaterialForm), *get_args(SecUnreadForm))
+    if not form.endswith("/A")
+)
+"""The forms a filing plan selects from (`SecMaterialForm`) or names as not read here
+(`SecUnreadForm`), each with its amendments."""
 
 
 def current_report_items(form: str, value: object) -> tuple[str, ...]:
     """Read the modern item numbers on an official current report."""
-    if form.removesuffix("/A") != "8-K":
+    if form_family(form) != "8-K":
         return ()
     return tuple(
         dict.fromkeys(
@@ -485,6 +514,7 @@ def signal_rank(form: str, items: tuple[str, ...]) -> int:
 
 
 _SEC_MATERIAL_FORMS = frozenset(get_args(SecMaterialForm))
+_SEC_UNREAD_FORMS = frozenset(get_args(SecUnreadForm))
 
 
 _FILER: Final = "filerCik"
@@ -554,6 +584,7 @@ def sec_submission_fields(
     submissions: Mapping[str, object],
     *,
     evidence_as_of: datetime,
+    forms: frozenset[str] = _SEC_MATERIAL_FORMS,
 ) -> tuple[SecSubmissionFields, ...]:
     """Project cutoff-valid SEC rows with their accession and amendment provenance."""
     filings = submissions.get("filings")
@@ -587,7 +618,7 @@ def sec_submission_fields(
         if accepted > evidence_as_of:
             continue
         form = str(row["form"])
-        if form in _SEC_MATERIAL_FORMS:
+        if form in forms:
             row["items"] = item_values[index]
             rows.append(row)
     rows.sort(key=lambda value: _sec_acceptance_clock(str(value["acceptanceDateTime"])))
@@ -767,7 +798,7 @@ class SecFilingInventoryEntry(AlternativeEvidenceContract):
         if self.accepted_at.tzinfo is None or self.accepted_at.utcoffset() is None:
             raise ValueError("alternative_evidence.inventory_clock_invalid")
         if self.items and (
-            self.form.removesuffix("/A") != "8-K"
+            form_family(self.form) != "8-K"
             or any(re.fullmatch(r"[1-9]\.[0-9]{2}", item) is None for item in self.items)
         ):
             raise ValueError("alternative_evidence.inventory_items_invalid")
@@ -793,6 +824,70 @@ class SecFilingInventoryEntry(AlternativeEvidenceContract):
         other current report.
         """
         return signal_rank(self.form, self.items)
+
+
+def archive(cik: str, accession: str, name: str) -> str:
+    """A filing's document at the SEC."""
+    return f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}/{name}"
+
+
+class SecUnreadFiling(AlternativeEvidenceContract):
+    """A report the company filed on a form with no reading here, as its index names it."""
+
+    accession: str = Field(min_length=18, max_length=24)
+    cik: str = Field(pattern=r"^[0-9]{10}$")
+    form: SecUnreadForm
+    filed_on: date
+    accepted_at: datetime
+    primary_document: str = Field(min_length=1, max_length=300)
+
+    @property
+    def address(self) -> str:
+        """Where the SEC shows it."""
+        return archive(self.cik, self.accession, self.primary_document)
+
+
+class SecUnreadReports(AlternativeEvidenceContract):
+    """What a company filed in the window on forms with no reading here: how many reports, and the
+    newest of them."""
+
+    entity_id: str = Field(min_length=1, max_length=32)
+    window_days: int = Field(ge=1)
+    count: int = Field(ge=1)
+    newest: SecUnreadFiling
+
+    @property
+    def told(self) -> str:
+        """The reports in words, the newest with its day and its address."""
+        words: str = message_entries()["alternative_evidence.unread_reports"]["words"]["en"]
+        return words.format(
+            days=self.window_days,
+            count=self.count,
+            form=self.newest.form,
+            day=self.newest.filed_on,
+            link=self.newest.address,
+        )
+
+
+def unread_filings(
+    submissions: Mapping[str, object], *, cik: str, evidence_as_of: datetime, since: datetime
+) -> tuple[SecUnreadFiling, ...]:
+    """The company's reports accepted from `since` on forms with no reading here, newest first."""
+    rows = sec_submission_fields(
+        submissions, evidence_as_of=evidence_as_of, forms=_SEC_UNREAD_FORMS
+    )
+    return tuple(
+        SecUnreadFiling(
+            accession=row["accession"],
+            cik=row.get("cik", cik),
+            form=cast(SecUnreadForm, row["form"]),
+            filed_on=row["filed_on"],
+            accepted_at=row["accepted_at"],
+            primary_document=row["primary_document"],
+        )
+        for row in reversed(rows)
+        if row["accepted_at"] >= since
+    )
 
 
 class SecFilingSelectionDeferral(BaseModel):  # type: ignore[misc]
@@ -873,6 +968,9 @@ class SecFilingSelectionDraft(AlternativeEvidenceContract):
     superseded_baseline_count: int = Field(ge=0)
     outside_window_event_count: int = Field(ge=0)
     limitations: tuple[str, ...]
+    unread: tuple[SecUnreadFiling, ...] = Field(default=(), exclude_if=lambda value: value == ())
+    """The company's reports in the window on forms with no reading here, newest first; none of
+    them is in the counts above. Absent from the identity where there is none."""
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_plan(self) -> Self:
@@ -901,7 +999,7 @@ class SecFilingSelectionDraft(AlternativeEvidenceContract):
         if any(
             value.entity_id != self.entity_id or value.cik not in self.ciks
             for value in (*self.required, *self.events)
-        ):
+        ) or any(value.cik not in self.ciks for value in self.unread):
             raise ValueError("alternative_evidence.selection_plan_issuer_invalid")
         if self.accession_scope:
             if len(set(self.accession_scope)) != len(self.accession_scope):
@@ -927,14 +1025,30 @@ class SecFilingSelectionDraft(AlternativeEvidenceContract):
         return (*self.required, *self.events)
 
     @property
-    def nothing_filed(self) -> bool:
-        """Nothing accepted in the window: the issuer's own plan selected and deferred no filing.
-
-        The quiet holding names NOTHING_FILED, which never counts against a coverage
-        floor. A plan scoped to named accessions reads those, not the window, so it
-        never says so.
+    def nothing_to_read(self) -> bool:
+        """The issuer's own plan selected and deferred no filing of the window, so there is no
+        source to hold and the issuer never counts against a coverage floor. A plan scoped to
+        named accessions reads those, not the window, so it never says so.
         """
         return not self.accession_scope and not self.selected and not self.deferred
+
+    @property
+    def nothing_filed(self) -> bool:
+        """Nothing accepted in the window, on any form of a company's own reports: the quiet
+        holding names NOTHING_FILED."""
+        return self.nothing_to_read and not self.unread
+
+    @property
+    def unread_reports(self) -> SecUnreadReports | None:
+        """What the company filed in the window on forms with no reading here; None for none."""
+        if not self.unread:
+            return None
+        return SecUnreadReports(
+            entity_id=self.entity_id,
+            window_days=self.event_window_days,
+            count=len(self.unread),
+            newest=self.unread[0],
+        )
 
 
 class SecFilingSelectionPlan(SecFilingSelectionDraft):
@@ -1027,6 +1141,7 @@ class SecFilingInventoryRead(AlternativeEvidenceContract):
 
 
 __all__ = [
+    "MATERIAL_FORMS",
     "MAXIMUM_SOURCE_DOCUMENT_BYTES",
     "SOURCE_COMMIT_CATEGORY",
     "SOURCE_DEFERRAL_CATEGORY",
@@ -1039,5 +1154,10 @@ __all__ = [
     "SecFilingInventoryRead",
     "SecFilingSelectionDeferral",
     "SecFilingSelectionPlan",
+    "SecUnreadFiling",
+    "SecUnreadForm",
+    "SecUnreadReports",
+    "archive",
     "inventory_read_key",
+    "unread_filings",
 ]

@@ -59,6 +59,8 @@ UNMOVED: Final = 17
 its own, and the releases before the move read no other: they would find a moved workspace empty."""
 _SQLITE_HEADER_BYTES: Final = 100
 FOLDERS: Final = ("machine", "data", "blobs", "staging", "extensions")
+DATA_ROOT_RESTORED: Final = "data_root.restored"
+"""A live root was returned to an earlier backup and its recording coverage has a gap."""
 CATALOG_DEFERRED: Final = "catalog: deferred (ducklake extension absent)"
 SPEC_FIELDS: Final = {
     "event_types": ("event_type", ("work", "subject", "required", "text", "durable")),

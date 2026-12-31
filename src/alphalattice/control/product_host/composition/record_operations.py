@@ -1057,6 +1057,8 @@ def _conclusion(
     """What the entry came to in the words that stand for it: a submission's summary, a day's
     verdict, else what its review concluded, else a file's own word. A day no review was published
     of was not reviewed, once a later one has come to its verdict."""
+    if entry.source == "strategy_stop" and entry.by_agent and entry.came:
+        return entry_word("reason_by_agent", language, reason=entry.came)
     if entry.source == "strategy_stop" or (entry.source == "goal" and entry.state == "done"):
         return entry.came
     if entry.word is not None:

@@ -185,7 +185,7 @@ const LiveTries = (() => {
   }
   const note = (words) => html`<p class="try-note">${icon('warning')}<span>${words}</span></p>`;
   /* Why one did not run, in a sentence by what stopped it; the line its file stopped at is the agent's to read. */
-  const STOPS = {strategy_failed: 'failed_line', strategy_answer_invalid: 'failed_answer', strategy_sells_short: 'failed_short', strategy_borrows: 'failed_borrowed', strategy_memory: 'failed_room', strategy_no_room: 'failed_room', strategy_too_slow: 'failed_time'};
+  const STOPS = {strategy_failed: 'failed_line', strategy_answer_invalid: 'failed_answer', strategy_sells_short: 'failed_short', strategy_borrows: 'failed_borrowed', strategy_memory: 'failed_room', strategy_no_room: 'failed_room', strategy_too_slow: 'failed_time', strategy_unanswered: 'failed_ended'};
   const whyNot = ({failed}) => failed ? say(STOPS[failed.code.split('.').at(-1)] || 'failed_reach') : '', broken = (x) => x.failed ? Panel.section(say('why_not'), html`<p>${whyNot(x)}</p>`, {ic: 'info'}) : '';
 
   /* A book's figures, each with how it is said. */

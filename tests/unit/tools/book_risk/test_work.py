@@ -163,6 +163,16 @@ def test_a_books_risk_is_told_by_the_sectors_and_companies_that_carry_it() -> No
     ]
     assert not {"beside_index", "groups", "past_falls", "tilts", "model_record"} & said.keys()
 
+    # the figures stand where no Sector is held of a company, which is told by name
+    assert "without_a_sector" not in said
+    bare = answered(replace(book, sectors=sectors | {"A": "", "D": ""}), unpriced)
+    assert bare["volatility_annualized"] == said["volatility_annualized"]
+    assert [row["sector"] for row in bare["sectors"]] == ["Technology", None]
+    assert {row["name"]: row["sector"] for row in bare["holdings"]}["A Inc."] is None
+    told = bare["without_a_sector"]
+    assert told["names"] == ["A Inc."] and "An update of the workspace's data" in told["in_words"]
+    assert " 2 " in told["in_words"], "how many of the list have none"
+
     # a benchmark pair without holding prices still discloses the affected weights
     asked.clear()
 

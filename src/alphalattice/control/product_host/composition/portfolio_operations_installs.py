@@ -314,8 +314,13 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
             )
         if request.operation == "STRATEGY_DEACTIVATE":
             try:
+                from .research_update_automation import relayed_yes  # lazy: a stop alone asks
+
+                relayed = relayed_yes(request, self.dispatcher.clock())
                 return self.activations.deactivate(
-                    request.strategy_package_id, reason=request.change_reason
+                    request.strategy_package_id,
+                    reason=request.change_reason,
+                    said=None if relayed is None else str(relayed["words"]),
                 )
             except GateBusy:
                 raise  # The dispatcher keeps the holder and offers the submitted request.

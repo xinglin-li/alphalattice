@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import NoReturn
 from uuid import uuid4
 
-import duckdb
+import pytest
 
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
@@ -21,10 +23,11 @@ from alphalattice.control.task_control.contracts import (
     TaskRecord,
     TaskStageReceipt,
 )
+from alphalattice.foundation.data_layer.history_runtime import read_by_name
+from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
-from alphalattice.kernel import storage
 from tests.portfolio_strategy_lab import local_web_support as web
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.node_runner import run_node
@@ -36,7 +39,7 @@ def _no_studies() -> NoReturn:
 
 
 def test_real_task_records_drive_home_badges_and_grouped_history(
-    live: LocalPortfolioWebSession, tmp_path: Path
+    live: LocalPortfolioWebSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Real records drive Home attention, Tasks closure and grouped history."""
     assert live.session is not None
@@ -181,13 +184,21 @@ def test_real_task_records_drive_home_badges_and_grouped_history(
     )
     assert agent_closed["lifecycle"] == "CANCELLED"
     assert registry.task(agent_stop.task_id).failure_code == "task_control.ledger_rebuilt"
-    # An existing table-less database cannot prove that no decisions are pending. This open is
-    # outside the product's opener, so it names the file and the Host's instance lets it go.
-    market = live.workspace / "market-data.duckdb"
-    with storage.outside(market, replacing=True):
-        market.unlink()  # the Host's reads left their maintenance tables in it
-        duckdb.connect(str(market)).close()
-    status, _headers, body = _request(live, "/api/decisions")
+    # Give the workspace a catalog, then point only the case query at a log without tables.
+    live.operations.data_issues.panel.database.connect(read_only=False).close()
+    case_log = tmp_path / "cases.sqlite"
+
+    read = HostLog.read
+
+    def read_tableless_log(self, sql, given=()):
+        if "FROM input_question JOIN event_text" not in sql:
+            return read(self, sql, given)
+        with read_by_name(case_log), closing(sqlite3.connect(case_log)) as empty:
+            return empty.execute(sql, given).fetchall()
+
+    with monkeypatch.context() as case_store:
+        case_store.setattr(HostLog, "read", read_tableless_log)
+        status, _headers, body = _request(live, "/api/decisions")
     refusal = json.loads(body)
     unavailable = "feature_input.case_store_unavailable"
     assert (status, refusal["failure_code"]) == (400, unavailable)

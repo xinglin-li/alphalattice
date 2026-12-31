@@ -342,6 +342,16 @@ class AskedNames:
             )
         return self._answered(symbols, before, held, refused)
 
+    def enter(self, symbols: Sequence[str], names: Mapping[str, str]) -> None:
+        """Enter companies that none of the prices asked for passed, so that what else is known of
+        them is found by their symbol."""
+        if not symbols:
+            return
+        with self._store.writing():
+            for one in symbols:
+                self._store.bootstrap(self._manifest(one))
+        self._tell_names(symbols, names)
+
     def _tell_names(self, symbols: Iterable[str], names: Mapping[str, str]) -> None:
         """Tell world the basis of these companies' prices, by their markets, and their names."""
         profiles: dict[str, tuple[MarketProfile, dict[str, str]]] = {}

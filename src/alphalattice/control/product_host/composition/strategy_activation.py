@@ -416,6 +416,11 @@ def position_basis(basis: str, entry_open_at: datetime, now: datetime | None) ->
     return "Close estimate; conditional execution"
 
 
+def _plain(words: str) -> str:
+    """Words as they are compared: their case, spacing and closing mark set aside."""
+    return " ".join(words.casefold().split()).rstrip(".!\u3002\uff01")
+
+
 class StrategyActivation:
     """Own a person's activation and deactivation of an installed research strategy's book."""
 
@@ -1906,14 +1911,20 @@ class StrategyActivation:
             seconds[name] = round(time.monotonic() - started, 3)
 
     def deactivate(
-        self, package_id: str | None = None, *, reason: str | None = None
+        self,
+        package_id: str | None = None,
+        *,
+        reason: str | None = None,
+        said: str | None = None,
     ) -> dict[str, object]:
         """Stop a strategy running forward: remove its three bindings; its history stays.
 
         Args:
             package_id: The active installed package, or None for the only one bound. One another
                 strategy replaced no longer runs, and still settles what it decided.
-            reason: The person's words to keep with a completed stop.
+            reason: Why, to keep with a completed stop.
+            said: The person's words where an agent relayed the stop. A reason that stands in them
+                is the person's, and any other is told as the agent's account of it.
 
         Returns:
             What stopped and the new manifest's identity, with `detail` once nothing runs; with
@@ -1972,6 +1983,8 @@ class StrategyActivation:
                 details.append(worded("strategy_activation.stop_reason_withheld"))
             else:
                 answer["stop_reason"] = reason
+                own = said is None or _plain(reason) in _plain(said)
+                answer["stop_reason_by"] = "PERSON" if own else "AGENT"
         if not self.running():
             details.append(worded("strategy_activation.nothing_runs"))
         if detail := " ".join(line for line in details if line):
@@ -2034,12 +2047,14 @@ class StrategyActivation:
             "horizon": None,
         }
 
-    def name_of(self, package_id: str) -> str | None:
-        """The name a bound strategy file gives itself; None for an installed package."""
-        for row in self.manifest().decision_updates or ():
-            if row.strategy_package_id == package_id and row.runs is not None:
-                return str(self._file_state(row)["name"])
-        return None
+    def own_names(self) -> dict[str, str]:
+        """The name each bound strategy file gives itself, by its id; an installed package has
+        none of its own."""
+        return {
+            row.strategy_package_id: str(self._file_state(row)["name"])
+            for row in self.manifest().decision_updates or ()
+            if row.runs is not None
+        }
 
     def running(self, manifest: ResearchWorkspaceManifest | None = None) -> tuple[str, ...]:
         """The strategies that run forward, by id: each file, and each package the activation

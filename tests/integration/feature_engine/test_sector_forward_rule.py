@@ -38,9 +38,11 @@ from alphalattice.foundation.feature_engine.panels.closure_contracts import (
 )
 from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import identified
 from alphalattice.foundation.feature_engine.panels.sector_maps import (
+    UNCLASSIFIED,
     named_map,
     sector_history,
     sector_map,
+    sectors_of,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
@@ -319,6 +321,15 @@ def test_each_revision_gives_its_own_map_and_the_history_known_when_it_was_taken
     )
     assert after.at(WEDNESDAY) == dict(before) and after == feature_state.sector_history(manifest)
     assert not (workspace / "artifacts" / "feature-panel").exists(), "no file is written of them"
+
+    # by company, whichever revision named it: the same sectors, and one nobody spoke of apart
+    names = ["listing-msft", "listing-new", "listing-aapl"]
+    listed, said = sectors_of(workspace, names, manifest_revision=manifest.revision_sha256)
+    assert [one.listing_id for one in listed.entries] == sorted(names)
+    of = {one.listing_id: one for one in listed.entries}
+    assert [of[one.listing_id] for one in maps[2].entries] == list(maps[2].entries)
+    assert dict(said) == dict(after) | {"listing-new": UNCLASSIFIED}
+    assert said.reclassifications == after.reclassifications
 
 
 @pytest.mark.usefixtures("panel_machine")

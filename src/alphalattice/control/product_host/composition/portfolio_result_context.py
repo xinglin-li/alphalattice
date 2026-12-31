@@ -45,9 +45,10 @@ from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.content_store import verified_model_read_scope
 from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
 from alphalattice.foundation.feature_engine.panels.sector_maps import (
+    UNCLASSIFIED,
     named_map,
     sector_history,
-    sector_map,
+    sectors_of,
 )
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
@@ -55,8 +56,8 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     listed,
     open_returns,
     sessions_held,
+    workspace_manifest,
 )
-from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.storage import coverage
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.activity import refusal_code, returned_status
@@ -281,19 +282,20 @@ def position_summary(
 
 
 def installed_source(
-    workspace: Path, manifest: ResearchWorkspaceManifest
+    workspace: Path, manifest: ResearchWorkspaceManifest, expected: str | None = None
 ) -> LifecyclePortfolioAuthority | None:
     """The installed strategy's lifecycle authority, which names the research input it was built on.
 
     Args:
         workspace: The Host's workspace.
         manifest: Its research workspace manifest.
+        expected: The authority a saved book names, when required.
 
     Returns:
         The authority, or None when none is kept or can be read.
     """
     try:
-        installed = installed_authority(workspace, manifest)
+        installed = installed_authority(workspace, manifest, expected)
     except (ValueError, OSError, KeyError):
         return None
     return None if installed is None else installed[1]
@@ -351,6 +353,18 @@ def installed_authority(
     )
 
 
+def drafted_authority(manifest: ResearchWorkspaceManifest, package_id: object) -> str | None:
+    """The authority a strategy trained here was built on; None for the one installed whole."""
+    return next(
+        (
+            blake3_from_filename(Path(v.artifact.relative_path).stem)
+            for v in manifest.research_strategies or ()
+            if v.strategy_id == package_id
+        ),
+        None,
+    )
+
+
 def universe_listing_ids(workspace: Path) -> dict[str, str]:
     """Ticker to listing id, read from the universe the product itself resolves.
 
@@ -364,19 +378,30 @@ def universe_listing_ids(workspace: Path) -> dict[str, str]:
     to a different universe revision than the book would fail the same way
     and be much harder to diagnose.
 
-    Where a strategy file runs and none is installed there is no such surface:
-    its book's listings are those of the workspace's own list, with the names
-    that left it, which a book holds until its last part of them is sold.
+    A strategy file's book stands on no such surface: its listings are those of
+    the workspace's own list, with the names that left it, which a book holds
+    until its last part of them is sold. Where a file runs beside an installed
+    strategy a review may be of either, so both are here; a listing both name
+    goes by the list's own symbol for it.
     """
     manifest = read_research_workspace_manifest(workspace)
+    if not any(row.runs is not None for row in manifest.decision_updates or ()):
+        return _installed_listing_ids(workspace, manifest)
+    market = MarketDataRepository(workspace)
+    mine = market.current_quality_filtered_research_manifest(market_profile_id=LIST)
+    if mine is None:
+        raise ValueError("portfolio_update.checkpoint_listing_authority_mismatch")
+    today = {each.provider_symbol: each.listing_id for each in mine.listings}
+    ever: dict[str, str] = coverage.every_listing(market, mine.profile)
+    own = ever | today
     if manifest.runs_files_alone:
-        market = MarketDataRepository(workspace)
-        mine = market.current_quality_filtered_research_manifest(market_profile_id=LIST)
-        if mine is None:
-            raise ValueError("portfolio_update.checkpoint_listing_authority_mismatch")
-        today = {each.provider_symbol: each.listing_id for each in mine.listings}
-        ever: dict[str, str] = coverage.every_listing(market, mine.profile)
-        return ever | today
+        return own
+    named = {*own.values()}
+    installed = _installed_listing_ids(workspace, manifest).items()
+    return {symbol: listing for symbol, listing in installed if listing not in named} | own
+
+
+def _installed_listing_ids(workspace: Path, manifest: ResearchWorkspaceManifest) -> dict[str, str]:
     installed = installed_authority(workspace, manifest)
     if installed is None:
         artifact_root = workspace / "runtime" / "artifacts"
@@ -399,20 +424,29 @@ def universe_listing_ids(workspace: Path) -> dict[str, str]:
 
 
 def installed_temporal_statements(
-    workspace: Path, manifest: ResearchWorkspaceManifest, start: date, end: date
+    workspace: Path,
+    manifest: ResearchWorkspaceManifest,
+    start: date,
+    end: date,
+    *,
+    authority_hash: str | None = None,
+    package_id: str | None = None,
 ) -> tuple[str, ...]:
-    """What an installed book can claim about time, from its strategy's research input.
+    """What an installed book can claim about time, from its own strategy's research input.
 
     Args:
         workspace: The Host's workspace.
         manifest: Its research workspace manifest.
         start: The book's first session.
         end: Its last.
+        authority_hash: The authority a saved book names.
+        package_id: The strategy a dated book is of, where that names none.
 
     Returns:
         The statements, none when the installed input or its Panel is not kept.
     """
-    if (source := installed_source(workspace, manifest)) is None:
+    expected = authority_hash or drafted_authority(manifest, package_id)
+    if (source := installed_source(workspace, manifest, expected)) is None:
         return ()
     scope = binding_temporal_scope(
         workspace, str(source.input_binding_hash), window_start=start, window_end=end
@@ -1054,14 +1088,14 @@ def book_day(operations: Any, task: UUID) -> BookDay:
     book = _dated_book(workspace, manifest, body, positions).book()
     if isinstance(book, dict):
         raise ValueError(str(book["reason"]))
-    model = book.model()
+    model, sectors = book.model(), book.sectors.at(book.formation)
     return BookDay(
         formation=book.formation,
         entry=positions.schedule.entry_session,
         listings=book.listings,
         weights=book.weights,
         names=body["listing_labels"],
-        sectors=book.sectors.at(book.formation),
+        sectors={one: "" if of == UNCLASSIFIED else of for one, of in sectors.items()},
         uncovered=book.uncovered,
         covered=book.covered,
         model=model,
@@ -1139,14 +1173,7 @@ def _dated_book(
     # A drafted strategy's positions read its own authority's Risk; the installed books', the
     # research slot's.
     package = readback.get("strategy_package_id")
-    drafted = next(
-        (
-            blake3_from_filename(Path(v.artifact.relative_path).stem)
-            for v in manifest.research_strategies or ()
-            if v.strategy_id == package
-        ),
-        None,
-    )
+    drafted = drafted_authority(manifest, package)
     # A file's book is weighed on the workspace's own list, whatever is installed beside it.
     of_a_file = _file_asked(readback) is not None or any(
         v.runs is not None
@@ -1237,9 +1264,10 @@ def _file_asked(readback: Mapping[str, Any]) -> Mapping[str, Any] | None:
 def _listed_book(
     workspace: Path, readback: Mapping[str, Any], positions: PortfolioUpdatePositions
 ) -> _DatedBook | dict[str, Any]:
-    """A strategy file's book: beside the returns and the Sectors
-    of the workspace's own list, as they were known when the file was asked. A name is covered
-    once it has traded for the whole stretch the model is fitted on; a younger one stands outside.
+    """A strategy file's book: beside the returns of the workspace's own list, as they were known
+    when the file was asked, and the last Sector said of each of its companies. Those of which none
+    is held move together as one group. A name is covered once it has traded for the whole stretch
+    the model is fitted on; a younger one stands outside.
 
     Raises:
         ValueError: The positions are no file's, or the prices held do not reach back as far as
@@ -1253,18 +1281,14 @@ def _listed_book(
     axis = closed_sessions(began, day - timedelta(days=1), known_us=known_us)[-required - 1 :]
     if len(axis) <= required:
         return _unevaluated("risk_research.return_surface_short_of_the_date")
-    mine = MarketDataRepository(workspace).current_quality_filtered_research_manifest(
-        market_profile_id=LIST
-    )
-    state = None if mine is None else FeatureStateRepository(workspace).current_sector_state(mine)
-    if state is None:
-        raise ValueError("feature_closure.sector_map_capture_failed")
-    classification = sector_map(workspace, state.sector_revision)
-    history = sector_history(workspace, state.sector_revision)
     held = {k: w for k, w in zip(readback["listing_labels"], positions.weights, strict=True) if w}
     members = listed(workspace, (day,), now_us=known_us, lived={day: known_us})[day]
-    known = {entry.listing_id for entry in classification.entries}
-    axis_names = sorted(known & {*members, *held})
+    axis_names = sorted({*members, *held})
+    classification, history = sectors_of(
+        workspace,
+        axis_names,
+        manifest_revision=workspace_manifest(MarketDataRepository(workspace)).revision_sha256,
+    )
     simple = open_returns(workspace, axis_names, axis, known_us=known_us)[1:]
     before = required - decomposition.INSTALLED_RISK_DECOMPOSITION_RECIPE.factor_fit_sessions
     whole = np.isfinite(simple[:before]).any(axis=0) & np.isfinite(simple[-1])
@@ -1291,7 +1315,8 @@ def _listed_book(
         covered=covered,
         source=source,
         bound=(
-            *(state.sector_revision, recipe_hash),
+            *(classification.sector_revision, recipe_hash),
+            *map(astuple, sectors.reclassifications),
             *(axis[1:], change_xxh3_128_hex(fitted.tobytes())),
         ),
         sectors=sectors,
@@ -1325,6 +1350,8 @@ class _WorkedOut:
     """The listings of the five largest parts, a holding each, the largest first."""
     covered: float
     source: str
+    unclassified: tuple[str, ...]
+    """The holdings weighed with no Sector held of them."""
 
 
 def _worked_out(book: _DatedBook) -> _WorkedOut:
@@ -1339,6 +1366,7 @@ def _worked_out(book: _DatedBook) -> _WorkedOut:
             listing: (float(weight), float(share)) for listing, weight, share in parts if weight
         },
     )
+    sectors = book.sectors.at(book.formation)
     five = np.argsort(-risk.shares, kind="stable")[:5]
     return _WorkedOut(
         told=told,
@@ -1346,6 +1374,7 @@ def _worked_out(book: _DatedBook) -> _WorkedOut:
         largest=tuple(book.listings[i] for i in five if w[i]),
         covered=book.covered,
         source=book.source,
+        unclassified=tuple(one for one in told.shares if sectors[one] == UNCLASSIFIED),
     )
 
 
@@ -1380,6 +1409,11 @@ def _evaluated(
             for listing in risk.largest
         ],
         "covered_weight": risk.covered,
+        **(
+            {"without_a_sector": [names[one]["alias"] for one in risk.unclassified]}
+            if risk.unclassified
+            else {}
+        ),
         "source_hash": risk.source,
         "claim": "REPORT_ONLY_NEVER_USED_FOR_WEIGHTS",
     }

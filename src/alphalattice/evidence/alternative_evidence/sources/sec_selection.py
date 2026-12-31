@@ -10,6 +10,7 @@ from .contracts import (
     SecFilingInventoryEntry,
     SecFilingSelectionDeferral,
     SecFilingSelectionDraft,
+    SecUnreadFiling,
     companyfact_witnesses,
     sec_submission_fields,
 )
@@ -40,6 +41,7 @@ def plan_sec_filing_selection(
     accession_scope: frozenset[str] | None = None,
     read_earlier: frozenset[str] = frozenset(),
     former_ciks: tuple[str, ...] = (),
+    unread: tuple[SecUnreadFiling, ...] = (),
 ) -> SecFilingSelectionDraft:
     """Plan one issuer's selection from its cutoff-valid material inventory.
 
@@ -51,7 +53,8 @@ def plan_sec_filing_selection(
     in it has an empty plan, which the packing reports as nothing filed. The
     capacity is the bound, and what it cannot take is deferred by name. A
     candidate an earlier analysis read (`read_earlier`) is deferred as read
-    earlier: its findings carry, and the capacity goes to what is new.
+    earlier: its findings carry, and the capacity goes to what is new. What it filed in the
+    window on a form with no reading here (`unread`) is named in the plan and never selected.
     """
     capacity = min(policy_budget, unit_capacity)
     ordered = tuple(sorted(entries, key=lambda value: (value.accepted_at, value.accession)))
@@ -114,6 +117,7 @@ def plan_sec_filing_selection(
         superseded_baseline_count=0,
         outside_window_event_count=len(ordered) - len(candidates),
         limitations=limitations,
+        unread=unread,
     )
 
 

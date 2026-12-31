@@ -152,7 +152,7 @@ alphalattice --workspace "<dir>" strategy days --first-day 2024-01-02 --last-day
 
 - **`factors`**, **`ranks`** and **`returns`** are the three tables, each a folder of files. `pandas.read_parquet("<folder>/factors")` reads one whole. `about.json` says what each table holds and which version of each input its days were read from. The returns are simple returns with dividends; a factor made from returns, such as `mom_252_21` or `vol_63`, is made from log returns.
 - **A past day is given as it was known at its close.** A day that AlphaLattice lived through with you is read as it stood when its book was made. If it has no book made in time, but its factor values were there by the next open, it is read as it stood at that open. Any other day, an earlier one or one that AlphaLattice was off for, is made from the history as it was fetched later, and `about.json` says so. A value that the store can no longer give back as it was is refused by name, never replaced with today's.
-- **The last year stays shut.** An export ends one year before the last session your workspace holds. That year judges a strategy once, and an idea chosen after seeing it would be judged on what it already knew.
+- **The last year stays shut.** An export ends one year before the last session your workspace holds. That year is for a strategy you have settled on, and an idea chosen after seeing it would be judged on what it already knew.
 
 ### Judge it on another list
 
@@ -314,7 +314,7 @@ In the Workbench, the Research log shows the set as one entry, which opens on it
 alphalattice --workspace "<dir>" strategy deploy my-idea
 ```
 
-- **Your yes also opens the year that stayed shut, once.** The file is run over it before its first day, and you are shown what it and its list earned there. The result does not take your yes back: it is yours to weigh. To stop this file alone, take the deactivation your answer offers, or run `alphalattice strategy deactivate <package>` with the package it names; where several strategies are at work, the command without a name stops none of them and lists them. The others keep their accounts and their place on the daily schedule.
+- **Your yes also opens the year that stayed shut.** The file is run over it before its first day, and you are shown what it and its list earned there. The day it was first opened is marked and stays marked; a later yes, on newer days or another version of its list, runs over it again. The result does not take your yes back: it is yours to weigh. To stop this file alone, take the deactivation your answer offers, or run `alphalattice strategy deactivate <package>` with the package it names; where several strategies are at work, the command without a name stops none of them and lists them. The others keep their accounts and their place on the daily schedule.
 
 Add `--reason "why you stopped it"` to keep your words with the stop. You can
 find them in the Record and see them with the stopped strategy using

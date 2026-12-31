@@ -21,7 +21,7 @@
    "quote_scale": "Multiply a quoted price by this value to get its amount in the named currency. London pence have a scale of 0.01 GBP.",
    "price_basis": "The source basis of the daily price, including indicative rates and vendor chains."
   },
-  "marks": {"day": "day", "hides": {"sector": ["industry_today"], "open": ["shares_today"], "high": ["shares_today"], "low": ["shares_today"], "close": ["shares_today"], "volume": ["shares_today"], "dividend": ["shares_today"]}},
+  "marks": {"day": "day", "hides": {"sector": ["industry_today"], "open": ["shares_today"], "high": ["shares_today"], "low": ["shares_today"], "close": ["shares_today"], "volume": ["shares_today"], "dividend": ["shares_today"]}, "shares": {"open": 1, "high": 1, "low": 1, "close": 1, "dividend": 1, "volume": -1}, "own": ["symbol"]},
   "days": ["day", "day"],
   "also": ["prices", "bar", "bars", "raw_bar", "raw_bar_latest", "raw_bar_versions", "raw_bar_asof", "daily_bar", "ohlcv", "stock_price", "stock_prices", "quote", "quotes", "returns", "corporate_action", "corporate_action_asof", "corporate_action_versions", "dividends", "splits"],
   "asks": [
@@ -94,7 +94,7 @@
    "beside_action": "The same of the day's `split` and `dividend`, each under that name, where the source tells it apart from the price: `beside_action->'dividend'->>'record_date'`.",
    "ended_at": "When a reading omitted a price, split, or dividend it had previously given for this day. Empty if no such omission remains."
   },
-  "marks": {"day": "known_day", "unsaid": ["volume_unit", "split", "dividend", "beside", "beside_action", "corrected", "read_at", "public_at", "ended_at"]},
+  "marks": {"day": "known_day", "unsaid": ["volume_unit", "split", "dividend", "beside", "beside_action", "corrected", "read_at", "public_at", "ended_at"], "shares": {"open": 1, "high": 1, "low": 1, "close": 1, "dividend": 1, "volume": -1}, "own": ["symbol", "market", "source"]},
   "days": ["day", "day"],
   "also": ["source_prices", "own_price", "external_price"],
   "asks": [

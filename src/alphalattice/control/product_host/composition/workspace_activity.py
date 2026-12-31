@@ -875,6 +875,8 @@ class WorkspaceActivity:
                 stopped_strategies=stopped,
                 stop_reason_withheld=stopped is not None
                 and body.get("stop_reason_withheld") is True,
+                stop_reason_by_agent=isinstance(reason, str)
+                and body.get("stop_reason_by") == "AGENT",
                 text=reason if isinstance(reason, str) else None,
                 spans=span.spans,
             )
@@ -971,6 +973,7 @@ class WorkspaceActivity:
         offered_requests: Mapping[str, Any] | None = None,
         stopped_strategies: list[str] | None = None,
         stop_reason_withheld: bool = False,
+        stop_reason_by_agent: bool = False,
         text: str | None = None,
         spans: list[dict[str, Any]] | None = None,
     ) -> str | None:
@@ -1002,6 +1005,8 @@ class WorkspaceActivity:
             payload["stopped_strategies"] = stopped_strategies
         if stop_reason_withheld:
             payload["stop_reason_withheld"] = True
+        if stop_reason_by_agent:
+            payload["stop_reason_by_agent"] = True
         if offered_requests is not None:
             payload["offered_requests"] = sorted(
                 name

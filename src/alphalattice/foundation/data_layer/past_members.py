@@ -51,9 +51,12 @@ def older_listings(con: Any) -> dict[str, list[str]]:
     return dict(zip(symbols or (), listings or (), strict=True))
 
 
-def bore_before(con: Any, asked: Collection[str]) -> tuple[list[str], list[str]]:
+def bore_before(
+    con: Any, asked: Collection[str], *, prices: bool = False
+) -> tuple[list[str], list[str]]:
     """The companies `price` calls by one of these symbols, or by one and a number beside it, and of
-    each of those the days it bore the symbol alone: a question by it reads only today's bearer."""
+    each of those the days it bore the symbol alone: a question by it reads only today's bearer.
+    A question over `prices` is told of one that has none here, as one whose prices did not pass."""
     told = con.execute(
         "SELECT list(symbol), list(first_day), list(last_day), list(plain) FROM (SELECT symbol,"
         " first_day, last_day, regexp_replace(symbol, $1, '') AS plain FROM company"
@@ -61,10 +64,15 @@ def bore_before(con: Any, asked: Collection[str]) -> tuple[list[str], list[str]]
         [_NUMBERED, [*asked]],
     )
     held, *days, plain = (one or [] for one in storage.first(told))
-    return held, [
+    said = [
         f"{was} was another company's symbol from {first} to {last}: its rows are {symbol}'s."
         for symbol, first, last, was in zip(held, *days, plain, strict=True)
         if symbol != was and was in asked
+    ]
+    return held, said + [
+        f"No price of {symbol} stands here: `alphalattice data fetch {symbol}` says why."
+        for symbol, first in zip(held, days[0], strict=True)
+        if prices and first is None
     ]
 
 

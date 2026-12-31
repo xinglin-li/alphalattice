@@ -39,6 +39,7 @@ from alphalattice.foundation.feature_engine.producers.factors.formula_language i
 )
 from alphalattice.protocols.plugin_contract.readers import FactorDay, NotHeld
 
+from . import later
 from .frame import DAY, LIST_FROM, NAME, Column, Panel, Shape, Table, hidden
 
 MONTHS: Final = 30
@@ -152,6 +153,7 @@ def transform(found: Table, new: Mapping[str, str], market: Panel) -> Table:
         new: Each new column's formula, over the columns of numbers, `market` and one another.
         market: SPY's own return, by session and for every name.
     """
+    flat = {MARKET: 0.0}
     dated = {name for name, one in found.columns.items() if one.number and one.known is not None}
     trees = {}
     for name, text in new.items():
@@ -182,6 +184,7 @@ def transform(found: Table, new: Mapping[str, str], market: Panel) -> Table:
             known=max((one.known or 0 for one in of), default=0),
             spans=max((one.spans for one in of), default=0),
             hides=hidden(told, read),
+            in_shares=later.power(tree, {one: told.columns[one].in_shares for one in read} | flat),
             made_by=told.made_by(read),
         )
         made[name] = _worked(tree, leaves, sectors), card
@@ -255,7 +258,7 @@ def after(found: Table, name: str, ahead: int, returns: Panel, less: Panel | Non
     """
     _free(found, name)
     came = outcomes(_worth(returns), ahead, less)
-    card = Column(np.empty(0), known=ahead, spans=ahead)
+    card = Column(np.empty(0), known=ahead, spans=ahead, in_shares=0)
     return found.with_panels({name: (came[: len(found.sessions)], card)})
 
 
@@ -313,7 +316,14 @@ def left(found: Table, column: str, of: Sequence[str], name: str) -> Table:
         rest[day, seen] = values[day][seen] - beside @ slope
     own = found.column(column)
     source = [column, *of]
-    card = Column(np.empty(0), own.known, own.spans, hidden(found, source), found.made_by(source))
+    card = Column(
+        np.empty(0),
+        own.known,
+        own.spans,
+        hidden(found, source),
+        found.made_by(source),
+        in_shares=later.unmoved(found, source),
+    )
     return found.with_panels({name: (rest, card)})
 
 
@@ -498,7 +508,13 @@ def join(found: Table, second: Table, columns: Sequence[str]) -> Table:
             if at < len(panel):
                 given = (there >= 0) & np.isfinite(said[row])
                 panel[at, there[given]] = said[row, given]
-        card = Column(np.empty(0), hides=hidden(second, [column]), made_by=second.made_by([column]))
+        stands = later.unmoved(second, (DAY, NAME)) == 0
+        card = Column(
+            np.empty(0),
+            hides=hidden(second, [column]),
+            made_by=second.made_by([column]),
+            in_shares=second.columns[column].in_shares if stands else None,
+        )
         made[column] = _carried(panel), card
     return found.with_panels(made)
 
@@ -916,7 +932,12 @@ def in_groups(found: Table, column: str, count: int, name: str) -> Table:
     single = found.shape is Shape.ONE
     place = among_its_past(values, count) if single else grouped(values, count, least)
     card = Column(
-        np.empty(0), one.known, one.spans, hidden(found, [column]), found.made_by([column])
+        np.empty(0),
+        one.known,
+        one.spans,
+        hidden(found, [column]),
+        found.made_by([column]),
+        in_shares=later.unmoved(found, [column]),
     )
     return found.with_panels({name: (np.where(place < 0, np.nan, place + 1.0), card)})
 
@@ -928,7 +949,10 @@ def size_and_beta(returns: Panel, traded: Panel, market: Panel) -> dict[str, tup
     leaves = {"returns": returns, "traded": traded, "market": beside}
     formulas = {"size": "log(ts_mean(traded, 21))", "beta": "ts_beta(returns, market, 252)"}
     return {
-        name: (_worked(parse(text, leaves=frozenset(leaves)), leaves), Column(np.empty(0)))
+        name: (
+            _worked(parse(text, leaves=frozenset(leaves)), leaves),
+            Column(np.empty(0), in_shares=0),
+        )
         for name, text in formulas.items()
     }
 

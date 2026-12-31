@@ -88,7 +88,7 @@ from .evidence_review_application import (
     _PreparedAnalystWork,
 )
 from .evidence_review_delivery import EvidenceReviewDelivery
-from .evidence_review_resume import brought
+from .evidence_review_resume import UnitStates, brought
 from .evidence_source_ways import source_ways
 from .plain_refusals import SOURCE_SHORT_CODES, STALE_PACKET, unit_failure_words
 
@@ -973,15 +973,12 @@ class EvidenceCroProjector:
         latest = next(self.app._run_tasks(resolved.scope), None)
         if adapter is None or latest is None or adapter.run_of(latest) is None:
             return []
-        return self._task_failed_units(latest)
+        return self._task_failed_units(adapter.unit_states(latest))
 
-    def _task_failed_units(self, task: TaskRecord) -> list[_FailedUnit]:
-        """Read the failed units sealed by this exact attempt, without selecting a book."""
-        adapter = self.app.evidence_task_adapter
-        if adapter is None:
-            return []
+    def _task_failed_units(self, states: UnitStates) -> list[_FailedUnit]:
+        """The failed units among one attempt's, without selecting a book."""
         failed = []
-        for unit_id, value in sorted(adapter.unit_states(task).items()):
+        for unit_id, value in sorted(states.items()):
             if value["state"] != "FAILED":
                 continue
             entities = tuple(cast(tuple[str, ...], value["ordered_entity_ids"]))
@@ -998,7 +995,7 @@ class EvidenceCroProjector:
             )
         return failed
 
-    def _unit_way(self, state: dict[str, object], entities: tuple[str, ...]) -> _UnitWay:
+    def _unit_way(self, state: Mapping[str, object], entities: tuple[str, ...]) -> _UnitWay:
         """A failed unit's words, way on and issuers without a source: those its failure
         sealed, every issuer of a unit that held no document, and none named by a failure sealed
         before, which recorded none."""
@@ -1161,6 +1158,7 @@ class EvidenceCroProjector:
         preparation: tuple[EvidenceCroStageWork, ...] = ()
         run_hash: str | None = None if sealed is None else sealed.run_hash
         nothing_filed: tuple[str, ...] = () if sealed is None else sealed.nothing_filed
+        unread = () if sealed is None else tuple(one.entity_id for one in sealed.unread)
         latest = next(self.app._run_tasks(scope), None)
         stale: str | None = None
         if adapter is not None and latest is not None:
@@ -1168,6 +1166,7 @@ class EvidenceCroProjector:
             if run is not None and (sealed is None or run.run_hash == sealed.run_hash):
                 run_hash = run.run_hash
                 nothing_filed = run.nothing_filed
+                unread = tuple(one.entity_id for one in run.unread)
                 # Packets prepared under a package an install has since replaced.
                 stale = adapter.stale_authority(latest)
                 states = {
@@ -1260,12 +1259,13 @@ class EvidenceCroProjector:
                     **({} if way is None or label not in {"FAILED", "PREPARED"} else way._asdict()),
                 )
             )
-        # A holding that filed nothing in the window, or has nothing new in it,
+        # A holding with nothing new to read in the window
         # mapped to its issuer; it is named apart from the units, never counted
         # as unmapped.
         mapped = (
             {entity for entities in units for entity in entities}
             | set(nothing_filed)
+            | set(unread)
             | set(carried)
         )
         book_listings = len(resolved.projection.positions)
@@ -1305,6 +1305,7 @@ class EvidenceCroProjector:
                 if nothing_filed
                 else None
             ),
+            issuers_unread=len(unread),
             issuers_carried=len(carried),
             carried_weight=(
                 format_book_weight(math.fsum(positions[entity].ending_weight for entity in carried))
@@ -1328,7 +1329,8 @@ class EvidenceCroProjector:
         if run is None:
             return {}
         recorded = self.app.evidence_policy.mode is AlternativeEvidenceMode.RECORDED
-        units_failed = self._task_failed_units(task)
+        states = adapter.unit_states(task)
+        units_failed = self._task_failed_units(states)
         sources_short = recorded and any(unit.sources_short for unit in units_failed)
         retry = any(
             unit.next_action != "REPORT_THE_CAUSE_AND_READ_COVERAGE"
@@ -1349,7 +1351,10 @@ class EvidenceCroProjector:
             return {}
         units = "; ".join(f"{row['unit_id']} ({row['issuer_count']} issuers)" for row in failed)
         # What the other units brought stands beside the retry of these.
-        requests = {**brought(self.app, task), "coverage": {"operation": "EVIDENCE_CRO"}}
+        requests = {
+            **brought(self.app, task, states=states),
+            "coverage": {"operation": "EVIDENCE_CRO"},
+        }
         if retry:
             requests["preview"] = {"operation": "EVIDENCE_PREVIEW"}
         if sources_short:

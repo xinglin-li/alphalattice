@@ -899,6 +899,25 @@ def test_a_company_named_brings_its_reports_and_no_consent_is_kept(
     assert fetched()[1][1]["why"] == company_reports.NOT_OPEN and not sent
 
 
+@pytest.mark.proves("composition.a_question_asked_is_the_yes_to_its_public_data")
+def test_a_company_whose_prices_do_not_pass_has_its_reports_read(
+    workspace: Path, sent: list[str]
+) -> None:
+    """What the SEC knows of it is found by its symbol, and its prices still say why they are not
+    here."""
+    source = Source()
+    source.invalid_prices.add("APP")
+    app, nobody = _fetch(_host(workspace, source), "APP", "NOPE")["companies"]
+    _refused_by(app, "invalid_ohlc")
+    assert app["reports"]["read_now"] and app["reports"]["new_figures"] > 0
+    assert "reports" not in nobody
+    found = "SELECT count(*) FROM figure WHERE symbol = 'APP' AND figure = 'revenue'"
+    said = history.read_sql(statement=found)
+    assert said["rows"][0][0] > 0 and not said["notes"]
+    (why,) = history.read_sql(statement="SELECT day FROM price WHERE symbol = 'APP'")["notes"]
+    assert why == "No price of APP stands here: `alphalattice data fetch APP` says why."
+
+
 @pytest.mark.proves("product_host.a_question_on_reports_says_how_far_they_are_read")
 def test_an_answer_on_reports_says_how_far_the_list_is_read(
     workspace: Path, monkeypatch: pytest.MonkeyPatch

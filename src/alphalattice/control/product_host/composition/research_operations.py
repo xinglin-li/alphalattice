@@ -128,6 +128,7 @@ def _strategy(
                     state["stopped_at"] = stopped.occurred_at.isoformat()
                     if stopped.reason is not None:
                         state["stop_reason"] = stopped.reason
+                        state["stop_reason_by"] = "AGENT" if stopped.by_agent else "PERSON"
             return state
         assert request.task_id is not None
         if request.operation == "RESEARCH_STRATEGY_INSTALL":

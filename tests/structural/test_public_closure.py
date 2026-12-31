@@ -421,7 +421,11 @@ def _asset_replace_in_scope(blobs, public, producer, scope):
         blobs[persistence] = (root / persistence).read_bytes()
         blobs[owner] = (root / owner).read_bytes()
         public.add(owner)
-        for imported in ("capabilities/domain_contracts/domain/errors.py", "kernel/files/port.py"):
+        for imported in (
+            "capabilities/domain_contracts/domain/errors.py",
+            "kernel/files/paths.py",
+            "kernel/files/port.py",
+        ):
             blobs[f"src/alphalattice/{imported}"] = b""  # the owners' own imports, public
             public.add(f"src/alphalattice/{imported}")
     public.add(persistence)

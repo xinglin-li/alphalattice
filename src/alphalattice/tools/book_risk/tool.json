@@ -70,11 +70,15 @@
       },
       "sectors": {
         "type": "array",
-        "description": "Each Sector held: its weight and its share of the book's risk, the largest first. The shares sum to one."
+        "description": "Each Sector held: its weight and its share of the book's risk, the largest first. The shares sum to one. The holdings of which no Sector is held stand in one row whose `sector` is null."
+      },
+      "without_a_sector": {
+        "type": "object",
+        "description": "The holdings of which no Sector is held here (`names`), what that does to the figures and what brings the Sectors (`in_words`). Left out where every holding has one."
       },
       "holdings": {
         "type": "array",
-        "description": "Each company held: its Sector, its weight and its share of the book's risk, the largest share first. The shares sum to one."
+        "description": "Each company held: its Sector (null where none is held), its weight and its share of the book's risk, the largest share first. The shares sum to one."
       },
       "beside_index": {
         "type": "object",
@@ -115,6 +119,10 @@
       "beside": {
         "type": "object",
         "description": "The whole answer of the update asked for as `beside`."
+      },
+      "warnings": {
+        "type": "array",
+        "description": "An agent's notice when the risk answer could reach a study's held dates."
       },
       "claim": {
         "type": "string",
@@ -282,6 +290,7 @@
       "companies",
       "covered_weight",
       "uncovered",
+      "without_a_sector",
       "not_held",
       "beside"
     ],

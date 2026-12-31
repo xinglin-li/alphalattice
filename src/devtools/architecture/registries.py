@@ -808,7 +808,8 @@ def _census_gaps(facts: dict[str, Any], data: dict[str, Any], text: str) -> dict
         for match in re.finditer(r'"physical_namespace_target"\s*:\s*"([^"\\]+)"', line)
     }
     for path, items in facts.items():
-        module = path.removesuffix(".py")[4:].replace("/", ".").removesuffix(".__init__")
+        module = path.removesuffix(".py")[4:].replace("/", ".")
+        module = module.removesuffix(".__init__").removesuffix(".__main__")  # the package's own
         unit = ".".join(module.split(".")[: 3 if module.startswith("alphalattice.") else 2])
         sites.setdefault(unit, path + ":1")
         if not any(

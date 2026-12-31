@@ -106,10 +106,12 @@ const BookRisk = (() => {
       Chart.points({label: say('companies'), rows: x.holdings.map(dot), x: {name: say('weight'), words: percents}, y: {name: say('share'), words: percents}, same: say('even'), lined: true, opens: ''}));
   }
   /* A ring at a Sector's part of the money and a dot at its part of the risk; the one the sentence names has the colour. */
+  const bare = (x) => !x.without_a_sector ? '' : html`<p class="page-note">${say('without_a_sector', {names: x.without_a_sector.names.join(I18N.zh ? '、' : ', ')})}</p>`;
+  const sectorOf = (name) => name ? LiveToday.sectorWord(name) : say('no_sector');
   function sectors(x) {
-    const [first] = x.sectors, apart = (row) => signed(Number(fmt(100 * row.share, 1)) - Number(fmt(100 * row.weight, 1)), 'number', 1);
-    const row = (one) => ({name: LiveToday.sectorWord(one.sector), now: 100 * one.share, was: 100 * one.weight, tone: one === first ? 'one' : '', said: apart(one), tip: `${say('share')} ${share(one.share)} \u00b7 ${say('weight')} ${share(one.weight)}`});
-    return Board.card('sectors', {name: say('sectors'), lined: true, tools: Chart.sides([say('weight'), say('share')]), value: share(first.share, 0), note: say('sectors_note', {sector: LiveToday.sectorWord(first.sector), weight: share(first.weight, 0)})},
+    const [first] = x.sectors, apart = (row) => signed(Number(fmt(100 * row.share, 1)) - Number(fmt(100 * row.weight, 1)), 'number', 1) + '%';
+    const row = (one) => ({name: sectorOf(one.sector), now: 100 * one.share, was: 100 * one.weight, tone: one === first ? 'one' : '', said: apart(one), tip: `${say('share')} ${share(one.share)} \u00b7 ${say('weight')} ${share(one.weight)}`});
+    return Board.card('sectors', {name: say('sectors'), lined: true, tools: Chart.sides([say('weight'), say('share')]), value: share(first.share, 0), note: say('sectors_note', {sector: sectorOf(first.sector), weight: share(first.weight, 0)})},
       Chart.pairs({label: say('sectors'), rows: x.sectors.map(row)}));
   }
   /* A group is named by its largest companies, and under them by the Sectors that hold a fifth of it or more. */
@@ -117,7 +119,7 @@ const BookRisk = (() => {
     const all = (x.groups || []).filter((one) => one.names.length > 2).slice(0, 5);
     if (!all.length) return '';
     const [first] = all, others = x.companies - sum(all.map((one) => ({n: one.names.length})), 'n'), rest = {names: [], share: 1 - sum(all, 'share'), weight: sum(x.holdings, 'weight') - sum(all, 'weight')};
-    const sectorsOf = (one) => Object.entries(one.sectors || {}).sort((a, b) => b[1] - a[1]).filter(([, weight]) => weight >= one.weight / 5).map(([sector]) => LiveToday.sectorWord(sector)).join(within());
+    const sectorsOf = (one) => Object.entries(one.sectors || {}).sort((a, b) => b[1] - a[1]).filter(([, weight]) => weight >= one.weight / 5).map(([sector]) => sectorOf(sector)).join(within());
     const nameOf = (one) => one.names.length ? one.names.slice(0, 2).map(called).join(within()) : say('groups_rest', {n: count(others)}), underOf = (one) => one.names.length ? say('groups_count', {n: count(one.names.length - 2), sectors: sectorsOf(one)}) : '';
     const columns = [
       {key: 'name', word: say('groups_names'), say: nameOf},
@@ -168,7 +170,7 @@ const BookRisk = (() => {
     if (!x) return html`${head}${skeleton('rows')}`;
     const open = Board.opened() === BASIS, way = btnAttrs(html`${say('basis')}${icon('chevron')}`, 'card', BASIS, 'button basis-way', html`aria-expanded="${open}"${open ? html` aria-controls="risk-basis"` : ''}`);
     const names = new Map(v.holdings.map((row) => [row.ticker, row.name])), called = (ticker) => names.get(ticker) || ticker;
-    return html`${headed(html`<span class="page-note">${say('as_of', {date: x.risk_as_of})}</span>`, way)}<div class="page-column">${lead(x)}${open ? basis(x) : ''}${uncovered(x)}<div class="page-cards is-led">${companies(x, called)}${sectors(x)}${together(x, called)}</div><div class="page-cards">${falls(x)}</div><div class="page-cards">${record(x)}</div></div>`;
+    return html`${headed(html`<span class="page-note">${say('as_of', {date: x.risk_as_of})}</span>`, way)}<div class="page-column">${lead(x)}${open ? basis(x) : ''}${uncovered(x)}${bare(x)}<div class="page-cards is-led">${companies(x, called)}${sectors(x)}${together(x, called)}</div><div class="page-cards">${falls(x)}</div><div class="page-cards">${record(x)}</div></div>`;
   }
   return {page};
 })();

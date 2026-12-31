@@ -92,3 +92,7 @@ body[data-page] strong {
 .mono {
   overflow-wrap: break-word;
 }
+/* One date, ticker or figure with its unit: the line ends before it or after it. */
+.unbroken {
+  white-space: nowrap;
+}

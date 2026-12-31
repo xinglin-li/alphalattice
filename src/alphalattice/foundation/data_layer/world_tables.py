@@ -14,6 +14,7 @@ import json
 import re
 from collections import ChainMap
 from collections.abc import Iterator, Mapping, Sequence
+from fractions import Fraction
 from importlib import resources
 from typing import Any, Final, NamedTuple
 
@@ -198,7 +199,7 @@ def _view(name: str, entry: Mapping[str, Any], columns: Mapping[str, Column]) ->
     _only(name, entry, "name physicalType description synonyms properties")
     own = _own(name, entry, _VIEW_OWN)
     marks = dict(own["marks"])
-    if unknown := sorted(marks.keys() - {"unsaid", "hides"}):
+    if unknown := sorted(marks.keys() - {"unsaid", "hides", "shares", "own"}):
         raise _invalid(name, f"says {', '.join(unknown)}, which nothing here reads")
     unsaid, hides = [*marks.get("unsaid", ())], dict(marks.get("hides", {}))
     lines = {
@@ -211,7 +212,12 @@ def _view(name: str, entry: Mapping[str, Any], columns: Mapping[str, Column]) ->
     register = {
         "line": " ".join(entry["description"].split()),
         "columns": lines,
-        "marks": {"day": KNOWN_DAY, "unsaid": unsaid, "hides": hides},
+        "marks": {
+            "day": KNOWN_DAY,
+            "unsaid": unsaid,
+            "hides": hides,
+            **{one: marks[one] for one in ("shares", "own") if one in marks},
+        },
         "days": own["days"],
         "also": [one["synonym"] for one in entry.get("synonyms", ())],
         "asks": [[one["question"], " ".join(one["statement"].split())] for one in own["asks"]],
@@ -313,6 +319,7 @@ def read(name: str, text: str) -> WorldTable:
     if view is not None:
         marks, shown = view.entry["marks"], view.entry["columns"].keys()
         spans = {*view.entry["days"], marks["day"], *marks["unsaid"], *marks["hides"]}
+        spans |= {*marks.get("shares", ()), *marks.get("own", ())}
         if gone := sorted(spans - shown):
             raise _invalid(
                 name, f"has a view that spans or marks {', '.join(gone)}, no column of it"
@@ -358,15 +365,26 @@ def _rules() -> dict[str, list[dict[str, Any]]]:
 
 
 def marks_of(view: Mapping[str, Any]) -> sql_known.Marks:
-    """The marks of a view's columns, read from its entry in the register."""
+    """The marks of a view's columns, read from its entry in the register. `shares` names those in
+    today's shares, each with the power of a later split it stands in, or with the column whose
+    word says it; `own` names what tells the view's names apart."""
     own = view["marks"]
     hides, unsaid = own.get("hides", {}), own.get("unsaid", ())
-    return {
-        column: sql_known.Mark(
-            column not in unsaid, tuple(hides.get(column, ())), column == own.get("day")
+    shares, keys = own.get("shares", {}), own.get("own", ())
+    found = {}
+    for column in view["columns"]:
+        power = shares.get(column, None if "shares_today" in hides.get(column, ()) else 0)
+        by_name = power if isinstance(power, dict) else {}
+        found[column] = sql_known.Mark(
+            column not in unsaid,
+            tuple(hides.get(column, ())),
+            column == own.get("day"),
+            None if by_name or power is None else Fraction(power),
+            column if column in keys else "",
+            frozenset(keys) if column in shares else frozenset(),
+            by_name,
         )
-        for column in view["columns"]
-    }
+    return found
 
 
 ADMISSION_RULES: Final = _rules()

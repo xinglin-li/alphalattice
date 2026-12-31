@@ -45,7 +45,7 @@ A strategy that turns over 20 times a year pays about 2% a year when each purcha
 | --- | --- |
 | Keep changing the settings until it passes. | Decide how many versions to try, then draw the conclusion. |
 
-A rule changed often enough fits its own past and little else. AlphaLattice keeps the most recent year out of every backtest and uses it once, when you put a strategy to work.
+A rule changed often enough fits its own past and little else. AlphaLattice keeps the most recent year out of every backtest and first uses it when you put a strategy to work.
 
 ## Use figures before they were public {#early}
 

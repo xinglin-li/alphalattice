@@ -172,6 +172,31 @@ def test_every_task_stop_sentence_fits_its_bound_and_reads_whole() -> None:
     assert lost == [], (len(lost), lost[:12])
 
 
+@pytest.mark.proves("local_application.one_place_writes_a_command_for_a_shell")
+def test_one_place_writes_a_command_for_a_shell() -> None:
+    """A second quoting is a line some terminal refuses: `request_offers.join` writes each one."""
+    kept = {
+        "interface/local_application/request_offers.py": "the owner",
+        "control/product_host/composition/evidence_authority_setup.py": (
+            "the source setup's own words, which its owner splits again and no shell reads"
+        ),
+        "control/product_host/composition/evidence_source_ways.py": "the same setup's words",
+        "control/product_host/composition/portfolio_operations_dispatch.py": (
+            "the same setup's words"
+        ),
+        "interface/local_application/native_setup.py": "an app's settings, which the app splits",
+        "kernel/execution/spawn.py": "a process's own arguments, started with no shell",
+    }
+    source = SCRIPT.parents[1] / "src" / "alphalattice"
+    quotes = re.compile(r"\bshlex\.(?:quote|join)\b|\blist2cmdline\b|\bfrom shlex import\b")
+    found = {
+        path.relative_to(source).as_posix()
+        for path in source.rglob("*.py")
+        if quotes.search(path.read_text(encoding="utf-8"))
+    }
+    assert found == kept.keys(), sorted(found ^ kept.keys())
+
+
 def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> None:
     """Every product text naming the workspace flag is a kept full form."""
 

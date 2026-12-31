@@ -1,115 +1,86 @@
-"""Whether what a question compares by was settled by a split that came later.
+"""What a split that came later does to what a question compares by.
 
-A price here stands in today's shares: each earlier level is divided by the splits made since, and
-nobody knew those on its day. A ratio, a change or a price times its volume says the same whatever
-those splits were; a level does not. So the question itself is asked: its rows are read again with
-the prices of each company multiplied by a constant of its own and its volumes divided by it, and
-where the names of a day then stand in another order, or are other names, a later split decides.
+A price here stands in today's shares: each earlier one is divided by the splits made since, and
+nobody knew those on its day. So a column carries the power of those splits it stands in, 1 for a
+price and -1 for a count of shares, read from the statement that gave it (`sql_known`). A formula
+over such columns has the power they give it. Where that is 0, a price times its volume or over
+another of the same share, no later split changes a value. Any other power, and any form that shows
+none, gets no verdict: asking once more with other splits could show that they moved a company up
+or down its day, and never that they did not.
 """
 
 from __future__ import annotations
 
-import re
-from collections.abc import Sequence
-from typing import Any, Final
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from fractions import Fraction
+from typing import Final
 
-import numpy as np
-from numpy.typing import NDArray
-
-from .frame import LIST_FROM, Panel, Shape
-
-SHARES: Final = "shares_today"
-"""Said of a column in today's shares, and of what is made of one."""
-STATEMENT: Final = re.compile(r"\s*(?:--[^\n]*\n\s*)*(?:select|with|from)\b", re.I)
-"""How what a table begins from starts where it is a statement."""
-_IN_SHARES: Final = "open|high|low|close|volume|dividend|value"
-_CHOSEN: Final = re.compile(rf"\b(?:where|qualify)\b.*\b(?:{_IN_SHARES})\b", re.I | re.S)
-_FOLLOWS: Final = (
-    "where|join|inner|left|right|full|cross|asof|anti|semi|natural|positional|on|using|group|order"
-    "|limit|qualify|window|having|union|intersect|except|tablesample|offset"
+from alphalattice.foundation.feature_engine.producers.factors.formula_language import (
+    Constant,
+    FormulaError,
+    Node,
+    Tree,
+    signatures,
+    units,
 )
-_READ: Final = re.compile(
-    rf'\b(from|join)\s+"?(price|figure)"?(?![\w"])(?!\s*\()'
-    rf"(?=(\s+(?:as\s+)?(?!(?:{_FOLLOWS})\b)[a-z_\"][\w\"]*)?)",
-    re.I,
-)
-_TIMES: Final = {
-    "price": ", ".join(
-        [f"{one} * {{by}} AS {one}" for one in ("open", "high", "low", "close", "dividend")]
-        + ["volume / {by} AS volume"]
-    ),
-    "figure": "value * CASE unit WHEN 'USD/shares' THEN {by} WHEN 'shares' THEN 1 / {by}"
-    " ELSE 1 END AS value",
-}
-"""Each view's columns in today's shares, as a split of `by` for one leaves them."""
+
+from .frame import DAY, NAME, Table
+
+_AMONG_NAMES: Final = frozenset(one.partition("(")[0] for one in signatures()["SECTION"])
+_ALIKE: Final = frozenset({"+", "-", "max", "min", "where", ">", "<", ">=", "<=", "=="})
+"""Operators whose last two values must be of one power."""
+_NOTHING: Final = Constant(0.0)
 
 
-def chooses(statement: str) -> bool:
-    """Whether a statement keeps or drops rows by a column in today's shares."""
-    return _CHOSEN.search(statement) is not None
-
-
-def split(statement: str, names: Sequence[str], way: int) -> str | None:
-    """The statement over prices that later splits of each company's own have moved, or None where
-    no view it reads is found. A constant is a power of two, which moves no last digit.
+def power(tree: Tree, of: Mapping[str, float | None]) -> float | None:
+    """The power of a later split a formula's values stand in; None where its form shows none.
 
     Args:
-        statement: A SELECT over the market's views.
-        names: The companies the question is of; a few have each a constant no other has.
-        way: 1, or -1 for the constants turned over.
+        tree: The formula.
+        of: Each column it reads, with its own.
     """
-    if len(names) < LIST_FROM:
-        each = " ".join(
-            f"WHEN '{name.replace(chr(39), chr(39) * 2)}' THEN {at - len(names) // 2}"
-            for at, name in enumerate(names)
-        )
-        power = f"CASE symbol {each} ELSE 0 END"
-    else:
-        power = "(CAST(hash(symbol) % 25 AS INTEGER) - 12)"
-    by = f"power(2.0, {way} * {power})"
-
-    def moved(found: re.Match[str]) -> str:
-        view = found[2].lower()
-        named = "" if found[3] else f" AS {view}"
-        return f"{found[1]} (SELECT * REPLACE ({_TIMES[view].format(by=by)}) FROM {view}){named}"
-
-    asked, reads = _READ.subn(moved, statement)
-    return asked if reads else None
+    if any(one is None for one in of.values()):
+        return None
+    scales = {name: (Fraction(one or 0),) for name, one in of.items()} or {"": (Fraction(0),)}
+    try:
+        return float(units(_plain(tree, scales), scales)[0])
+    except FormulaError:
+        return None
 
 
-def moves(was: Panel, now: Panel, shape: Shape, *, holds: bool) -> bool:
-    """Whether a day's names, or one share's days, stand in another order or are others.
-
-    Args:
-        was: The signal as it is asked, by session and name.
-        now: The same over the moved prices.
-        shape: What a row is set beside.
-        holds: Whether the signal is a condition, whose value counts and not its order.
-    """
-    seen = np.isfinite(was)
-    if (seen != np.isfinite(now)).any():
-        return True
-    if holds:
-        return bool((was[seen] != now[seen]).any())
-    if shape is Shape.ONE:
-        was, now, seen = was.T, now.T, seen.T
-    order = np.argsort(np.where(seen, was, np.inf), axis=1, kind="stable")
-    both = np.take_along_axis(seen, order, axis=1)
-    pairs = both[:, 1:] & both[:, :-1]
-    first, second = (
-        _steps(np.where(both, np.take_along_axis(one, order, axis=1), 0.0)) for one in (was, now)
-    )
-    up, level = first
-    after, still = second
-    turned = (up > level) & (after <= still / 1000) | (up <= level / 1000) & (abs(after) > still)
-    return bool((turned & pairs).any())
+def _plain(tree: Tree, scales: Mapping[str, tuple[Fraction, ...]]) -> Tree:
+    """The same formula, a 0 beside a value written as that value, since 0 is of any power; refused
+    where it sets names beside each other by one that a later split changes."""
+    if not isinstance(tree, Node):
+        return tree
+    parts = [_plain(one, scales) for one in tree.arguments]
+    if tree.operator in _ALIKE and len(parts) > 1:
+        if parts[-1] == _NOTHING:
+            parts[-1] = parts[-2]
+        elif parts[-2] == _NOTHING:
+            parts[-2] = parts[-1]
+    if tree.operator in _AMONG_NAMES and units(parts[0], scales) != (Fraction(0),):
+        raise FormulaError(f"factor_formula.level_use:{tree.operator}")
+    return replace(tree, arguments=tuple(parts))
 
 
-def _steps(values: Panel) -> tuple[Panel, Panel]:
-    """How far each value stands from the one before it, and the distance below which the last
-    digits alone may say so."""
-    beside: NDArray[Any] = np.maximum(abs(values[:, 1:]), abs(values[:, :-1]))
-    return np.diff(values, axis=1), 1e-7 * beside + 1e-10 * abs(values).max(axis=1, keepdims=True)
+def unmoved(found: Table, names: Sequence[str]) -> float | None:
+    """The power of what is made across names from columns: 0 where all of them have it, and none
+    where one has another or shows none."""
+    return 0 if all(found.column(name).in_shares == 0 for name in names) else None
 
 
-__all__ = ["SHARES", "STATEMENT", "chooses", "moves", "split"]
+def settled(found: Table, names: Sequence[str]) -> tuple[str, dict[str, str]] | None:
+    """Why what a question compares by is no verdict, by its word and what that is said of; None
+    where no later split changes a value or chose a row."""
+    if unmoved(found, (DAY, NAME)) is None:
+        return "rows_by_later_splits", {}
+    if moved := [name for name in names if found.column(name).in_shares not in {0, None}]:
+        return "settled_by_later_splits", {"columns": ", ".join(moved)}
+    if unread := [name for name in names if found.column(name).in_shares is None]:
+        return "later_splits_not_ruled_out", {"columns": ", ".join(unread)}
+    return None
+
+
+__all__ = ["power", "settled", "unmoved"]

@@ -52,6 +52,7 @@ from alphalattice.control.product_host.verdicts.index_days import (
 from alphalattice.control.task_control.authored_file import file_name
 from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.calls import record_price_read
 from alphalattice.foundation.data_layer.register_asked import (
     Company,
     nearest,
@@ -360,6 +361,7 @@ def courses(
                 "analysis.share_not_held" if ran else "analysis.prices_not_held", asked=name
             )
         return tuple(replace(ran[name], open_to=open_to) for name in asked)
+    record_price_read((date.min, through))
     at: Literal["CLOSE", "OPEN"] = "OPEN" if ran else "CLOSE"
     of_lists = [own.sessions[-1] for one, own in prices.items() if one not in apart]
     lists = max(of_lists or [own.sessions[-1] for own in prices.values()]).item()
@@ -410,6 +412,8 @@ def listed_closes(
                 symbol, known.title(known.companies[symbol]), own_market, prices[listing]
             )
         )
+    if found:
+        record_price_read((date.min, date.max))
     return tuple(found)
 
 

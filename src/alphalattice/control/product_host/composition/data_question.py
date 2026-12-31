@@ -4,7 +4,6 @@ companies a question names."""
 from __future__ import annotations
 
 import re
-import shlex
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import closing
 from contextvars import ContextVar
@@ -455,7 +454,7 @@ def _said_in_its_filings(statement: str, unread: Collection[str]) -> str | None:
         f"`figure` holds the same {len(FIGURES)} figures for every company: {', '.join(FIGURES)}."
         f"{missing} What a company counts in its own way, such as bookings, members, stores or"
         " employees, stands in the text of its filings, and one call finds and quotes it, with or"
-        f" without a price here: `{shlex.join(line)}`, in the words the filing would use."
+        f" without a price here: `{join(line, shell())}`, in the words the filing would use."
     )
 
 
@@ -1014,10 +1013,14 @@ def fetch_prices(
         for one, each in here.days.items()
         if one != INDEX
     ]
+    # What the SEC knows of a company is read whether its prices pass our check or not.
+    nobody = {one.symbol for one in here.found.values() if not one.known}
     shares += [
         Company(one, asked_listing(each.listing_id), each.first)
         for one, each in held.items()
-        if each.first is not None and one != INDEX and one not in here.markets
+        if one != INDEX and one not in here.markets
+        if each.first is not None
+        or not (one in nobody and each.failure_code in {NO_PRICES, NO_SUCH_COMPANY})
     ]
     reports: Mapping[str, dict[str, object]] = {}
     agreed = files_permitted(here.workspace, here.now)
@@ -1034,6 +1037,9 @@ def fetch_prices(
             clock=operations.goals.clock,
             permitted=lambda: files_of_a_question(here.workspace, here.access()),
         )
+        read = {symbol for symbol, told in reports.items() if "why" not in told}
+        no_price = [one.symbol for one in shares if one.since is None and one.symbol in read]
+        here.apart.enter(no_price, names)
 
     verified = here.listed | names.keys()
     verified.update(symbol for symbol, record in held.items() if record.sessions > 0)
@@ -1131,7 +1137,7 @@ def said_once(uses: Iterable[Mapping[str, Any] | None]) -> dict[str, object]:
 
 def fetch_command(symbols: Iterable[str]) -> str:
     """The command that brings these companies' prices."""
-    return "alphalattice data fetch " + " ".join(map(shlex.quote, symbols))
+    return join(["alphalattice", "data", "fetch", *symbols], shell())
 
 
 class Brought(NamedTuple):
@@ -1385,6 +1391,7 @@ def market_quote(
     if not rows.num_rows or (until is None and rows.num_rows != 1):
         raise NotHeld(NO_PRICES, asked=name)
     day = rows["session_date"][-1].as_py()
+    record_price_read((first, through))
     return MarketQuote(
         symbol=symbol,
         market=of.id,

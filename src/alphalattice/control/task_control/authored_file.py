@@ -28,7 +28,13 @@ from uuid import uuid4
 
 from alphalattice.control.task_control.file_list import LEAST_NAMES, read_list
 from alphalattice.control.task_control.plugin_child import NEXT
-from alphalattice.control.task_control.strategy_child import NO_ROOM, SLOW, UNANSWERED, UNHELD
+from alphalattice.control.task_control.strategy_child import (
+    ENDED,
+    NO_ROOM,
+    SLOW,
+    UNANSWERED,
+    UNHELD,
+)
 from alphalattice.control.task_control.strategy_guard import (
     FAILED,
     FIT,
@@ -75,12 +81,16 @@ _CHANGE = {
     "that opens files or databases by itself",
     FAILED: "correct the line; `day` holds pandas tables, and a value in them can be missing",
     MEMORY: "use less: a {noun}'s process has 2 GB for everything it holds",
-    SLOW: "do less work for each day; one answer has 10 seconds, and one fit five minutes",
+    SLOW: "do less work for each day: a Python loop over names or rows, and a fit made in "
+    "{asks}(day), are what takes long; use whole columns of `day`, and learn in fit. One answer "
+    "has 10 seconds, one fit five minutes, and all the days together 30 minutes",
     FIT: "return from fit what {asks}(day) needs as day.model, at most 16 MB: numbers, a "
     "table, or a fitted model of scikit-learn or statsmodels",
     TOO_LARGE: "learn from fewer sessions: a fit's past days must fit in its 2 GB of memory",
     UNANSWERED: "answer by returning from {asks}(day), and never end "
     "the process or write to its streams",
+    ENDED: "judge the same file again: it goes on from the saved answers. Where it ends again, "
+    "see whether the file ends its own process there, or a virus scanner or a lack of memory does",
     NO_ROOM: "wait for other work to finish, then ask again",
     UNHELD: "run it where systemd manages your user's processes, or on Windows or macOS: this "
     "Linux cannot stop a {noun} that takes too much memory",

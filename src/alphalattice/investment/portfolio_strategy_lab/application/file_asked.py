@@ -16,6 +16,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.task_control.authored_file import refusal_words
 from alphalattice.control.task_control.file_exam import Asked
 from alphalattice.control.task_control.strategy_authoring import answer
+from alphalattice.control.task_control.strategy_child import MACHINES
 from alphalattice.control.task_control.strategy_file import StrategyFile
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
@@ -37,7 +38,6 @@ from alphalattice.investment.portfolio_strategy_lab.application.file_parts impor
     stuck_at_close,
     told_at_close,
 )
-from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits import WANTS
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_run import called_on
 from alphalattice.kernel.identity import identity_blake3, tagged_blake3
 
@@ -93,7 +93,7 @@ def ask_for_day(
             shares = answer(strategy, asking, day.table, held)
         asked = _by_listing(shares, called)
     except StrategyRefused as error:
-        if error.code in WANTS:
+        if error.code in MACHINES:
             raise
         what = refusal_words(error, f"{running.name}'s file", strategy.kind)["what"]
         fault = NoAnswer(error.code, what, error.line)

@@ -335,6 +335,7 @@ PRODUCT_OPERATION_FIELDS = frozenset(
         "offered_requests",
         "stopped_strategies",
         "stop_reason_withheld",
+        "stop_reason_by_agent",
         "latency_milliseconds",
         "request_fields",
         "spans",

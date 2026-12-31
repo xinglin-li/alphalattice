@@ -30,7 +30,7 @@ Reads (ANALYZE, REVIEW):
 - `alphalattice study compare --left <task> --right <task>`: Two completed books compared by their owner; it names no winner.
   --session: The session a dated view reads, as YYYY-MM-DD; for a book, names the book with the other book fields, as a book's offered requests fill them.
 - `alphalattice task show <task>`: A Task's actual state and permitted next step.
-EXECUTE (only as authorized): `study show`, `book draft`, `study plan`, `study run`, `risk-link add`. Run an answer's `next_commands` as returned; `alphalattice search docs "study show"` gives that one's fields, and `--help` after a command its flags.
+EXECUTE (only as authorized): `study show`, `book draft`, `study plan`, `study run`, `risk-link add`. Send one you choose from an answer's `next_commands` as returned; `alphalattice search docs "study show"` gives that one's fields, and `--help` after a command its flags.
 Any answer: exit 2 → its `next_requests`; exit 3 → wait once or use `task show`.
 
 # Method

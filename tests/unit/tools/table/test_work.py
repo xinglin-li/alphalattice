@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import replace
 from datetime import date
 from typing import Any
@@ -11,6 +10,10 @@ from typing import Any
 import numpy as np
 import pytest
 
+from alphalattice.foundation.feature_engine.producers.factors.formula_language import (
+    leaves_of,
+    parse,
+)
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.protocols.plugin_contract.readers import (
     FactorDay,
@@ -21,7 +24,7 @@ from alphalattice.protocols.plugin_contract.readers import (
     TablePriceInspection,
     TableRows,
 )
-from alphalattice.tools.table import blocks
+from alphalattice.tools.table import blocks, later
 from alphalattice.tools.table.work import answer
 
 TEST_SOURCE = "src/alphalattice/tools/table/work.py"
@@ -89,6 +92,7 @@ class Host:
             "total_return": TableColumn(self.returns[FIRST : self.last].ravel()),
             "mine": TableColumn(self.returns[FIRST : self.last].ravel(), known=None),
         }
+        columns = {name: replace(one, in_shares=0) for name, one in columns.items()}
         if source.endswith(".csv") or source == LATER:
             hides = () if source == LATER else ("told_by_file",)
             columns = {
@@ -232,8 +236,8 @@ def _traded(host: Host, foretells: float) -> None:
     def priced(source: str, **how: Any) -> TableRows:
         found = rows(source, **how)
         ours = {
-            "close": TableColumn(np.full(len(found.columns["day"].values), 50.0)),
-            "volume": TableColumn(volume[FIRST : host.last].ravel()),
+            "close": TableColumn(np.full(len(found.columns["day"].values), 50.0), in_shares=1),
+            "volume": TableColumn(volume[FIRST : host.last].ravel(), in_shares=-1),
         }
         return replace(found, columns={**found.columns, **ours})
 
@@ -278,7 +282,6 @@ def test_a_factor_is_tried_on_any_list_in_one_step(foretells, stands, lang, says
         assert sum(part in one for one in told["deceives"]) == 1, (part, told["deceives"])
 
 
-MOVED = re.compile(r"\* power\(2\.0, (-?1) \*")
 CHEAP = "SELECT * FROM price WHERE close > 20"
 
 
@@ -288,8 +291,8 @@ def _word(code: str, **slots: object) -> str:
 
 def _priced(host: Host, foretells: str | None = None) -> None:
     """Closes that follow the made-up returns from a level of each share's own, in today's shares,
-    and returns ahead that follow one of them where it is named. A statement that asks for them
-    moved is given them so, as the market's reader would."""
+    and returns ahead that follow the level or the day before where one is named. A statement that
+    keeps the dear says of no column what later splits do to it, as the market's reader would."""
     count = len(host.names)
     rng = np.random.default_rng(12)
     level = np.exp(rng.normal(3.0, 1.0, count))
@@ -306,49 +309,58 @@ def _priced(host: Host, foretells: str | None = None) -> None:
 
     def priced(source: str, **how: Any) -> TableRows:
         found = rows(source, **how)
-        way = MOVED.search(source)
-        by = np.exp2(int(way[1]) * (np.arange(count) * 7 % 25 - 12.0)) if way else 1.0
         days = slice(FIRST, host.last)
-        close = (host.closes / host.splits * by)[days].ravel()
-        ours = {
-            "close": TableColumn(close, hides=("shares_today",)),
-            "volume": TableColumn(
-                (volume * host.splits / by)[days].ravel(), hides=("shares_today",)
-            ),
-        }
-        kept = close > 20 if "close > 20" in source else np.ones(len(close), dtype=bool)
+        close = (host.closes / host.splits)[days].ravel()
+        shares = (volume * host.splits)[days].ravel()
+        today = ("shares_today",)
         columns = {
-            name: replace(one, values=one.values[kept])
-            for name, one in {**found.columns, **ours}.items()
+            **found.columns,
+            "close": TableColumn(close, hides=today, in_shares=1),
+            "volume": TableColumn(shares, hides=today, in_shares=-1),
+            "word": TableColumn(np.sign(close - 20), hides=today, in_shares=None),
         }
+        if source == CHEAP:
+            columns = {
+                name: replace(one, values=one.values[close > 20], in_shares=None)
+                for name, one in columns.items()
+            }
         return replace(found, columns=columns)
 
     host.rows = priced
 
 
+LEVEL, UNREAD, ROWS = (
+    "settled_by_later_splits",
+    "later_splits_not_ruled_out",
+    "rows_by_later_splits",
+)
+
+
 @pytest.mark.proves("tools.what_a_later_split_settles_gets_no_verdict")
 @pytest.mark.parametrize(
-    ("source", "step", "judged"),
+    ("source", "step", "why"),
     [
-        pytest.param(PRICE, {"by": "ts_mean(close, 21)"}, False, id="a-level"),
-        pytest.param(PRICE, {"by": "close / lag(close, 21)"}, True, id="a-ratio"),
-        pytest.param(PRICE, {"by": SHARE}, True, id="a-price-times-its-volume"),
+        pytest.param(PRICE, {"by": "ts_mean(close, 21)"}, LEVEL, id="a-level"),
+        pytest.param(PRICE, {"by": "close / lag(close, 21)"}, None, id="a-ratio"),
+        pytest.param(PRICE, {"by": SHARE}, None, id="a-price-times-its-volume"),
         pytest.param(
             PRICE,
             {"by": "close / lag(close, 21) * where(close > 20, 1, -1)"},
-            False,
+            UNREAD,
             id="a-level-inside-a-ratio",
         ),
-        pytest.param(CHEAP, {"by": "total_return"}, False, id="names-chosen-by-a-level"),
-        pytest.param(PRICE, {"when": "close > 20"}, False, id="a-condition-on-a-level"),
-        pytest.param(PRICE, {"when": "close > lag(close, 5)"}, True, id="a-condition-on-a-change"),
-        pytest.param(PRICE, {"on": "close", "beside": "total_return"}, False, id="a-slope"),
-        pytest.param(PRICE, {"on": "total_return", "beside": "volume"}, False, id="beside-a-level"),
+        pytest.param(PRICE, {"by": "rank(close)"}, UNREAD, id="names-ranked-by-a-level"),
+        pytest.param(PRICE, {"by": "word"}, UNREAD, id="a-column-that-does-not-say"),
+        pytest.param(CHEAP, {"by": "total_return"}, ROWS, id="names-chosen-by-a-level"),
+        pytest.param(PRICE, {"when": "close > 20"}, UNREAD, id="a-condition-on-a-level"),
+        pytest.param(PRICE, {"when": "close > lag(close, 5)"}, None, id="a-condition-on-a-change"),
+        pytest.param(PRICE, {"on": "close", "beside": "total_return"}, LEVEL, id="a-slope"),
+        pytest.param(PRICE, {"on": "total_return", "beside": "volume"}, LEVEL, id="beside-a-level"),
     ],
 )
-def test_what_a_later_split_settles_is_told_as_a_look_back(source, step, judged):
-    """The question itself is asked over prices each share's later splits have moved; what then
-    says another thing of a day is given with its figures, why, and no verdict."""
+def test_what_a_later_split_settles_is_told_as_a_look_back(source, step, why):
+    """A verdict is given where the form shows that no later split changes what is compared, or who
+    is; any other answer has its figures, one word on why, and no verdict."""
     host = Host(names=60)
     _priced(host)
     do = {"by": "sort", "when": "test", "on": "regress"}[next(iter(step))]
@@ -356,12 +368,60 @@ def test_what_a_later_split_settles_is_told_as_a_look_back(source, step, judged)
     (found,) = told["found"]
     figure = found[{"sort": "rank_correlation", "test": "gap", "regress": "slope"}[do]]
     assert figure["value"] is not None and figure["days"] > 500
-    assert ("stands" in figure, "bar" in figure, "detail" in found) == (judged, judged, not judged)
-    if not judged:
-        asked = [step[one] for one in ("by", "when", "on", "beside") if one in step]
-        assert found["detail"] == _word("settled_by_later_splits", columns=", ".join(asked))
+    assert ("stands" in figure, "bar" in figure) == (why is None, why is None)
+    level = "volume" if step.get("beside") == "volume" else next(iter(step.values()))
+    assert found.get("detail") == (why and _word(why, columns=level))
     assert told["deceives"].count(_word("later_corrections")) == 1
-    assert told["looks"] == 1
+    assert (told["looks"], host.read) == (1, [source])  # its rows are read once
+
+
+@pytest.mark.proves("tools.what_a_later_split_settles_gets_no_verdict")
+def test_a_floor_on_a_price_of_today_is_told_with_the_floor_that_can_have_a_verdict():
+    host = Host(names=60)
+    _priced(host)
+    rows, floor = host.rows, "SELECT day, symbol FROM price WHERE close_as_traded > 5"
+    host.rows = lambda *asked, **more: replace(rows(*asked, **more), by_the_price_traded=floor)
+    step = {"do": "sort", "by": "close / lag(close, 21)", "outcome": "after_5"}
+    (found,) = host.ask(CHEAP, step)["found"]
+    assert found["detail"] == _word("rows_by_a_price_of_today", statement=floor)
+    assert "stands" not in found["rank_correlation"] and floor in found["detail"]
+    (judged,) = host.ask(PRICE, step)["found"]
+    assert "stands" in judged["rank_correlation"] and "detail" not in judged
+
+
+@pytest.mark.proves("tools.what_a_later_split_settles_gets_no_verdict")
+def test_the_power_of_a_formula_is_read_from_its_form():
+    """Forms of the factor language: 0 is judged, and nothing else is."""
+    of = {"close": 1, "volume": -1, "gain": 0, "word": None}
+    forms = {
+        "close / ts_max(close, 252)": 0,
+        "log(close / lag(close, 21))": 0,
+        "log(ts_mean(close * volume, 21))": 0,
+        "ts_rank(close, 21) + ts_corr(close, volume, 21)": 0,
+        "ts_std(close, 21) / ts_mean(close, 21)": 0,
+        "ts_mean(max(delta(close, 1), 0), 14) / ts_mean(abs(delta(close, 1)), 14)": 0,
+        "where(delta(close, 5) > 0, 1, 0)": 0,
+        "rank(close / lag(close, 21))": 0,
+        "gain": 0,
+        "delta(close, 5)": 1,
+        "close * close * volume": 1,
+        "sqrt(volume)": -0.5,
+        "close > 20": None,
+        "close + volume": None,
+        "log(close)": None,
+        "clip(close, 1, 9)": None,
+        "max(close, 1)": None,
+        "rank(close)": None,
+        "demean(close) / close": None,
+        "zscore(volume)": None,
+        "word * 0": None,
+    }
+    read = {text: parse(text, leaves=frozenset(of)) for text in forms}
+    told = {
+        text: later.power(tree, {one: of[one] for one in leaves_of(tree)})
+        for text, tree in read.items()
+    }
+    assert told == forms
 
 
 @pytest.mark.proves("tools.what_a_later_split_settles_gets_no_verdict")
@@ -385,45 +445,28 @@ def test_a_planted_split_moves_a_level_and_leaves_a_ratio():
 
 
 @pytest.mark.proves("tools.what_a_later_split_settles_gets_no_verdict")
-@pytest.mark.parametrize("names", [1, 2, 4])
-def test_a_few_shares_are_asked_both_ways_and_one_share_beside_itself(names):
-    """Two shares keep their order when the dearer is moved up, so each is moved up in turn. One
-    share's level beside its own past is what it was, and a mark in dollars is not."""
-    host = Host(names=names)
+def test_what_is_made_of_a_column_stands_as_it_does():
+    """Kept and read again, in groups, taken out of another, joined and in a regime of a sort."""
+    host = Host(names=40, last=600)
     _priced(host)
-    sort = {"do": "sort", "by": "close", "outcome": "after_5"}
-    level = float(np.median(host.closes[FIRST:LAST]))
-    marked = {"do": "test", "when": f"close > {level:.2f}", "outcome": "after_5"}
-    by_level, by_mark = host.ask(PRICE, sort, marked)["found"]
-    assert ("detail" in by_level, "detail" in by_mark) == (names > 1, True)
-
-
-@pytest.mark.proves("tools.what_a_later_split_settles_gets_no_verdict")
-def test_a_kept_table_and_a_regime_keep_what_was_found_of_them():
-    """The steps that made a kept column are asked again, and a regime of a sort is no better."""
-    host = Host(names=60)
-    _priced(host)
-    new = {
-        "do": "transform",
-        "new": {"dear": "ts_mean(close, 21)", "rose": "close / lag(close, 1)"},
-    }
-    host.ask(PRICE, new, save_as="kept")
-    sorts = [{"do": "sort", "by": by, "outcome": "after_1"} for by in ("dear", "rose")]
+    host.ask(CHEAP, {"do": "transform", "new": {"held": "total_return * 1"}}, save_as="cheap")
+    new = {"dear": "ts_mean(close, 21)", "rose": "close / lag(close, 1)"}
+    made = [
+        {"do": "transform", "new": new},
+        {"do": "transform", "groups": {"column": "dear", "new": "by_dear"}},
+        {"do": "transform", "groups": {"column": "rose", "new": "by_rose"}},
+        {"do": "transform", "left": {"column": "rose", "of": ["dear"], "new": "less_dear"}},
+        {"do": "transform", "left": {"column": "rose", "of": ["size"], "new": "less_size"}},
+        {"do": "transform", "join": {"table": "cheap", "columns": ["held"]}},
+    ]
+    host.ask(PRICE, *made, save_as="kept")
+    judged = {"rose": True, "by_rose": True, "less_size": True, "dear": False, "by_dear": False}
+    judged |= {"less_dear": False, "held": False}
     regime = {"do": "test", "regime": "where(ts_mean(market, 5) > 0, 1, 0)"}
-    dear, again, rose, held = host.ask("kept", sorts[0], regime, sorts[1], regime)["found"]
-    assert ["detail" in one for one in (dear, again, rose, held)] == [True, True, False, False]
-    assert again["detail"] == dear["detail"]
-
-
-@pytest.mark.proves("tools.what_a_later_split_settles_gets_no_verdict")
-def test_a_statement_no_split_can_be_put_to_gets_no_verdict():
-    """Where its prices cannot be found in it, nobody knows, and the answer says so."""
-    host = Host(names=60)
-    _priced(host)
-    step = {"do": "sort", "by": "close / lag(close, 21)", "outcome": "after_5"}
-    (found,) = host.ask("SELECT * FROM (TABLE price)", step)["found"]
-    assert found["detail"] == _word("later_splits_not_asked", columns=step["by"])
-    assert "stands" not in found["rank_correlation"]
+    sorts = [{"do": "sort", "by": by, "outcome": "after_1"} for by in judged]
+    *found, held = host.ask("kept", *sorts, regime)["found"]
+    assert {by: "detail" not in one for by, one in zip(judged, found, strict=True)} == judged
+    assert held["detail"] == found[-1]["detail"]
 
 
 @pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
@@ -529,6 +572,7 @@ def test_a_model_score_only_gets_a_verdict_after_its_knowledge_ends(later_days):
         "other": TableColumn(np.zeros(on.size), 0, hides=("told_by_file",)),
         "came": TableColumn(came.ravel(), 1, 1, ("told_by_file",)),
     }
+    columns = {name: replace(one, in_shares=0) for name, one in columns.items()}
     rows = TableRows(columns, sessions, {"from": "scores.csv", "do": []}, None)
     host.rows = lambda *_a, **_k: rows
     origin = {"model": "Reader", "knowledge_ends": str(cutoff)}

@@ -178,7 +178,11 @@ def test_each_place_where_an_agent_begins_offers_the_graphs_in_the_librarys_word
             skill = (ROOT / f"{at}/skills/alphalattice-research/SKILL.md").read_text("utf-8")
             assert words not in " ".join(skill.split())
     assert INTRODUCTION.splitlines()[1:3] == [library().offer, library().own_code]
-    page = (ROOT / f"docs/agents/{library().none_fits}.md").read_text(encoding="utf-8")
+
+    def linked(at: str) -> str:  # a page links what the library names
+        return re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", (ROOT / at).read_text(encoding="utf-8"))
+
+    page = linked(f"docs/agents/{library().none_fits}.md")
     assert library().not_free.en in " ".join(page.split())
     free = library().not_free
     for at, said, opening, agents, readers in (  # the public pages tell the same four
@@ -186,7 +190,7 @@ def test_each_place_where_an_agent_begins_offers_the_graphs_in_the_librarys_word
         ("docs/site/prose/zh/guide/handbook", free.zh, "有四点不可变通：", "本人", "你"),  # noqa: RUF001
     ):
         limits = re.split(r"(?<=[.。]) ?", said.removeprefix(opening).replace(agents, readers))
-        told = (ROOT / at / "design-principles.md").read_text(encoding="utf-8")
+        told = linked(f"{at}/design-principles.md")
         assert len(limits) == 5 and all(f"\n- {one}\n" in told for one in limits[:4]), at
 
 

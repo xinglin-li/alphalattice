@@ -31,14 +31,16 @@ from alphalattice.foundation.data_layer.array_uses import bodies_let_go
 from alphalattice.foundation.data_layer.chain import CHAIN_VERSION, LINKS, fold_segments
 from alphalattice.foundation.data_layer.governance import COPYING
 from alphalattice.foundation.data_layer.history_runtime import host_duckdb
-from alphalattice.foundation.data_layer.log import HostLog, verify_whole
+from alphalattice.foundation.data_layer.log import HostLog, define_in, verify_whole
 from alphalattice.foundation.data_layer.root import (
+    DATA_ROOT_RESTORED,
     FOLDERS,
     UNMOVED,
     bound_reads,
     catalog,
     catalog_matches,
     copy_body,
+    data_root,
     duckdb_session,
     enable_catalog_wal,
     link_body,
@@ -880,6 +882,27 @@ def last_event(log: Path) -> tuple[int, int]:
         return next(reader.execute(held), (0, 0))
 
 
+def record_data_root_restored(log: HostLog, backup_cutoff_us: int) -> None:
+    """Record the gap after this backup while the restored live root is still staged."""
+    with log.unit() as con:
+        define_in(
+            log,
+            con,
+            "event_type",
+            DATA_ROOT_RESTORED,
+            "The machine's data root returned to the recording cutoff of a backup.",
+            {
+                "work": False,
+                "subject": None,
+                "required": ["backup_cutoff_us"],
+                "text": "none",
+                "durable": True,
+            },
+            workspace=None,
+        )
+        log.record(DATA_ROOT_RESTORED, attrs={"backup_cutoff_us": backup_cutoff_us}, durable=True)
+
+
 def restore_data_root(generation: Path, target: Path, *, aside: Path | None = None) -> Path:
     """Verify a generation, restore into a fresh root and run the existing owed-event repair.
 
@@ -902,6 +925,7 @@ def restore_data_root(generation: Path, target: Path, *, aside: Path | None = No
     manifest = _verified_manifest(generation, doors=doors)
     pool = generation.parent.parent / "files"
     partial = target.with_name(f".{target.name}.{uuid.uuid4().hex}.restore")
+    live = aside is not None or target.resolve() == data_root().resolve()
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         partial.mkdir()
@@ -915,6 +939,10 @@ def restore_data_root(generation: Path, target: Path, *, aside: Path | None = No
                 sqlite_read_only_uri(_real(generation / "machine/log.sqlite")), uri=True
             )
         ) as saved_log:
+            _, backup_cutoff_us = next(
+                saved_log.execute("SELECT seq, occurred_us FROM event ORDER BY seq DESC LIMIT 1"),
+                (0, 0),
+            )
             copy_files(
                 pool,
                 partial,
@@ -929,6 +957,8 @@ def restore_data_root(generation: Path, target: Path, *, aside: Path | None = No
                 raise _refuse("backup_unreadable", "restore needs the installed DuckLake extension")
             with closing(owner), closing(StorePort.open(partial, log, owner=owner)):
                 pass
+            if live:
+                record_data_root_restored(log, backup_cutoff_us)
         relocate_catalog(partial / "machine/catalog.sqlite", target / "data")
         if aside is not None:
             rename_folder(target, aside)

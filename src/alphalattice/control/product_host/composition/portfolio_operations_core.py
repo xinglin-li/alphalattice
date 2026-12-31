@@ -721,14 +721,16 @@ class _PortfolioOperationsCore:
             workspace = self.workspace_session.workspace
             manifest = self.workspace_manifest
 
-            def review_temporal_statements(start: date, end: date) -> tuple[str, ...]:
+            def review_temporal_statements(
+                start: date, end: date, **of: str | None
+            ) -> tuple[str, ...]:
 
                 # A review of the installed book reads its temporal statements.
                 from .portfolio_result_context import (  # lazy: on use
                     installed_temporal_statements,
                 )
 
-                return installed_temporal_statements(workspace, manifest, start, end)
+                return installed_temporal_statements(workspace, manifest, start, end, **of)
 
             review.installed_temporal_statements = review_temporal_statements
 

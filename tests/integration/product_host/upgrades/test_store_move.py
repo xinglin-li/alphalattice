@@ -698,6 +698,13 @@ def test_a_data_root_goes_back_whole_to_before_the_first_of_its_workspaces_moved
 
     aside = Path(done["set_aside"])
     assert number(root) == UNMOVED and number(aside) == SCHEMA_VERSION
+    _, cutoff = backup.last_event(Path(again["backup"]) / LOG)
+    with HostLog.open(root) as log:
+        [marker] = log.read(
+            "SELECT workspace_id, json_extract(attrs, '$.backup_cutoff_us') FROM event"
+            " WHERE type = 'data_root.restored'"
+        )
+        assert tuple(marker) == (None, cutoff)
     assert json.loads((aside / "set-aside.json").read_text("utf-8"))["said"] == "yes"
     for one, its in ((store, workspace_id), (other, other_id)):
         assert old_table(one) == len(QUALITY)

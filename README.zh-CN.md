@@ -127,7 +127,7 @@ uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3
 3. **End your turn as soon as you see `LOCAL_DECLARATIONS_VALIDATED`**, regardless of any other steps offered. The guide, specialists and local server load only at session startup. Tell the user to open a new session in the same folder, trust the folder if prompted and paste their request there. Provide the request ready to paste, with their date and in their language. The report uses that language. For example, `Positions for December 22, 2026, reviewed.` or `给我 2026 年 12 月 22 日的持仓，要复核过的。`
 4. In the new session, read the project’s `AGENTS.md` in full and follow it. Pass the user’s request and date through unchanged.
 5. The first use asks the user one question: whether to keep the workspace up to date each day. Pass on their own answer. Never answer for them.
-6. In that session, if a command is refused, run the command shown in the refusal.
+6. In that session, if a command is refused, read what the refusal says. Where it offers a command, run that one.
 7. Never open the AlphaLattice database directly or promise a return.
 
 ## 可直接提出的研究请求
@@ -227,10 +227,10 @@ AlphaLattice 提供 53 个内置因子。新增因子时，智能体编写公式
 
 ## 研究采用哪些检验标准
 
-- **计入全部尝试。** 策略入选后仍需在计入尝试次数的条件下达到临界值，方可认定其超额收益具有统计显著性。
+- **计入全部尝试。** 在此检验的每个版本，以及你告知的其他尝试，均计入次数。入选策略须达到与该次数对应的临界值，方可认定其超额收益具有统计显著性。
 - **使用决策时点已可取得的数据。** 行情以决策日收盘为准，公告以 SEC 接收时间为准。报告列明公告复核截止时间。
 - **采用同一名单的持有基准。** 将策略与同期持续持有同一股票名单的表现比较，两者按同一原则计入交易成本。
-- **考虑收益时段重叠。** 按 21 天分段估计误差，避免重复计入重叠时段提供的信息。
+- **考虑收益时段重叠。** 按 21 天分段估计误差，以反映重叠时段收益之间的相关性，不高估证据强度。
 - **结论与证据强度一致。** 证据未达到检验标准时，报告注明未能确认显著差异。
 
 [查阅研究步骤及对应代码](docs/public-source/methods.zh-CN.md)
@@ -315,7 +315,7 @@ Claude Code 和 Codex 桌面应用可在对话旁的内置浏览器中打开工�
 ## 如何理解结果的局限
 
 - **示例策略仅用于展示研究流程。** 示例不构成推荐，亦不能证明策略能够获得未来收益。
-- **幸存者偏差可能抬高历史表现。** 标普 500 研究从当前名单出发，遗漏较早倒闭或被剔除的公司。原本达到通过标准的结果须列为“无法判断”。纳斯达克 100 的非训练策略按各交易日当时的成分股检验。训练策略仍使用当前名单，报告会注明。因子与模型研究须在已按标普 500 准备的工作区开始。
+- **幸存者偏差可能抬高历史表现。** 标普 500 研究从当前名单出发，遗漏较早倒闭或被剔除的公司。原本达到通过标准的结果须列为“无法判断”。纳斯达克 100 的非训练策略按各交易日当时的成分股检验。训练策略仍使用当前名单，报告会注明。因子可在任一名单上检验；训练模型须使用已按标普 500 准备的工作区。
 - **行情历史有最低要求。** 标普 500 名单只纳入有约十年行情的股票，包括 Palantir、CrowdStrike 与 Arm 在内的较新公司未纳入。纳斯达克 100 名单要求两年记录。
 - **复核范围为提交给美国证监会（SEC）的文件。** 新闻不在范围内。文件数设有上限，超过 20 MB 的文件会跳过，报告注明所涉及的公司。
 - **研究持仓不构成投资建议或下单指令。** AlphaLattice 不执行交易。
@@ -360,7 +360,7 @@ Claude Code 和 Codex 桌面应用可在对话旁的内置浏览器中打开工�
 
 当前版本为 0.3.3.1。
 
-- **扩展市场覆盖。** 先覆盖港股，再拓展至其他市场。
+- **扩展市场覆盖。** 策略现已可持有受支持的港股名单。下一步完善港股研究的其余环节，再拓展至其他市场。
 - **提供收益归因。** 分析市场、行业和选股对收益的贡献，并识别策略何时开始偏离历史表现。
 - **后续计划。** 经你批准后读取新闻，并支持在同一组合中使用多个策略。
 

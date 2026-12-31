@@ -679,7 +679,12 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
 
                 answer["limits_moved"] = moved_since(planned, language)
             if chosen is not newest:
-                answer["newer"] = {"date": newest[0]["positions_session"], **awaited(*newest[:2])}
+                newer = {"date": newest[0]["positions_session"], **awaited(*newest[:2])}
+                package = str(newest[0]["strategy_package_id"])
+                if listed_apart and package in running_books:  # whichever of them it is
+                    row = _at_work_row(self, package, running_books[package], language)
+                    newer["strategy"] = row["strategy"]
+                answer["newer"] = newer
             if listed_apart:
                 answer["at_work"] = [
                     _at_work_row(self, package, running, language) | newest_day(package)

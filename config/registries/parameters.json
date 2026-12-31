@@ -3013,7 +3013,7 @@
 },
 "src/alphalattice/evidence/alternative_evidence/runtime/coverage.py::max_length::512": {
 "class": "LIMIT",
-"count": 3
+"count": 4
 },
 "src/alphalattice/evidence/alternative_evidence/runtime/coverage.py::max_length::80": {
 "class": "LIMIT",
@@ -3136,15 +3136,15 @@
 },
 "src/alphalattice/evidence/alternative_evidence/sources/contracts.py::max_length::24": {
 "class": "LIMIT",
-"count": 4
+"count": 5
 },
 "src/alphalattice/evidence/alternative_evidence/sources/contracts.py::max_length::300": {
 "class": "LIMIT",
-"count": 6
+"count": 7
 },
 "src/alphalattice/evidence/alternative_evidence/sources/contracts.py::max_length::32": {
 "class": "LIMIT",
-"count": 4
+"count": 5
 },
 "src/alphalattice/evidence/alternative_evidence/sources/contracts.py::max_length::4": {
 "class": "LIMIT",
@@ -3156,7 +3156,7 @@
 },
 "src/alphalattice/evidence/alternative_evidence/sources/contracts.py::min_length::18": {
 "class": "LIMIT",
-"count": 4
+"count": 5
 },
 "src/alphalattice/evidence/alternative_evidence/sources/contracts.py::signal_rank::2": {
 "class": "METHOD",

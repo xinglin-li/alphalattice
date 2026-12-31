@@ -2156,8 +2156,9 @@ class InteractiveSession:
             self.failure = error
 
     def check(self) -> None:
-        """Report an expired deadline or an unproved stop to the caller."""
-        if self._resource is not None:
+        """Report an expired deadline or an unproved stop to the caller. One that has stopped
+        only tells how it ended: nothing of its Task's is used by that."""
+        if self._resource is not None and not self.stopped:
             self._resource.check_owner()
         if self.failure is not None:
             raise TreeNotStopped("spawn.session_stop_unconfirmed") from self.failure

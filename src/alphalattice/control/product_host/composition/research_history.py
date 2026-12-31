@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from contextlib import suppress
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any, Final, Literal
 from uuid import UUID
@@ -38,6 +39,9 @@ from alphalattice.foundation.data_layer.reading import with_sealed_days
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
+)
+from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
+    PortfolioFileCheckpoint,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.task import (
     PORTFOLIO_PUBLIC_TASK_KIND,
@@ -376,6 +380,8 @@ class HistoryEntry:
     """The sessions an update that has not brought its positions is to decide."""
     producer_kind: str | None = None
     """The task kind that supplies its exact publication reader."""
+    strategy_name: str | None = None
+    """What a strategy's file calls itself; None of an installed strategy or another kind's row."""
 
     def body(self, *, whole: bool = False) -> dict[str, Any]:
         """Serialize history metadata with an explicit timestamp and non-null book selector.
@@ -951,7 +957,11 @@ class ResearchHistory:
             if index is None:
                 raise ValueError("research_history.cursor_entry_unavailable")
             selected = selected[index + 1 :]
-        page = selected[:limit]
+        called = self._names(rows.values(), {v.strategy_package_id for v in selected[:limit]})
+        page = [
+            replace(v, strategy_name=called.get(v.strategy_package_id or ""))
+            for v in selected[:limit]
+        ]
         following = f"{query_hash}/{page[-1].entry_id}" if len(selected) > len(page) else None
         # One entry selected: its own requests are the answer's; a page offers the next.
         offered: dict[str, dict[str, Any]] = {}
@@ -982,6 +992,23 @@ class ResearchHistory:
             "metadata_task_count": len(task_batch.records),
             "verification": "METADATA_ONLY_SELECTED_READBACK_VERIFIES_DESCENDANTS",
         }
+
+    def _names(self, rows: Iterable[HistoryEntry], asked: Collection[str | None]) -> dict[str, str]:
+        """The name each strategy file asked for gave itself, by the newest book of its updates. A
+        book that cannot be read leaves its rows without one: the page is of all the others too."""
+        newest = {
+            v.strategy_package_id: v.checkpoint_hash
+            for v in sorted(rows, key=lambda v: (v.recorded_at, v.entry_id))
+            if v.checkpoint_hash is not None and v.strategy_package_id in asked
+        }
+        named: dict[str, str] = {}
+        if newest and self.updates() is not None:
+            for package, sealed in newest.items():
+                with suppress(ValueError, OSError):
+                    book = self.checkpoint(sealed)
+                    if isinstance(book, PortfolioFileCheckpoint):
+                        named[str(package)] = book.name
+        return named
 
     @staticmethod
     def _update_entry(

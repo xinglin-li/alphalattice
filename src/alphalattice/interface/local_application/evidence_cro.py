@@ -348,6 +348,9 @@ class EvidenceCroCoverageProgress:
     """Holdings whose filing index at the cutoff held nothing in the window:
     named apart from the units, not prepared and never a finding of no risk."""
     nothing_filed_weight: str | None = None
+    issuers_unread: int = 0
+    """Holdings whose every filing in the window is on a form with no reading here:
+    not prepared, and named as not reviewed with the newest one's day and address."""
     issuers_carried: int = 0
     """Holdings with no new filing in the window, every filing read earlier:
     not prepared again, reviewed by what those readings found."""
@@ -2562,6 +2565,7 @@ def evidence_cro_body(projection: EvidenceCroProjection) -> dict[str, object]:
             "complete": projection.coverage_progress.complete,
             "issuers_nothing_filed": projection.coverage_progress.issuers_nothing_filed,
             "nothing_filed_weight": projection.coverage_progress.nothing_filed_weight,
+            "issuers_unread": projection.coverage_progress.issuers_unread,
             "issuers_carried": projection.coverage_progress.issuers_carried,
             "carried_weight": projection.coverage_progress.carried_weight,
             **(

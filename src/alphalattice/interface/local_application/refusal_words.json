@@ -248,6 +248,7 @@
  "model_check.file_absent": {"detail": "There is no such file in the workspace's models folder.", "next_action": "WRITE_IT_WITH_MODEL_NEW"},
  "task_control.strategy_memory_unheld": {"detail": "This Linux cannot hold a strategy's process to its memory, so none of the file was run and its try stays open.", "next_action": "JUDGE_AGAIN_UNDER_A_SYSTEMD_USER_SESSION"},
  "task_control.strategy_no_room": {"detail": "This computer has no memory free for a strategy's process now; nothing was started.", "next_action": "JUDGE_AGAIN_WHEN_OTHER_WORK_HAS_FINISHED"},
+ "task_control.strategy_ended": {"detail": "The strategy's process ended twice before it had answered; `failure_cause` names where. What ended it is not known, and the file may be it. The try stays open and goes on from the saved answers.", "next_action": "JUDGE_AGAIN"},
  "portfolio_update.file_run_ended_earlier": {"detail": "The file's run ended before the last completed session, so the sessions between were never asked. Nothing was started.", "next_action": "RUN_THE_FILE_ON_TO_THE_LAST_SESSION"},
  "portfolio_update.file_learned_unnamed": {"detail": "The file learns, and what its judged run had learned was not given with it. Nothing was started.", "next_action": "RUN_THE_FILE_ON_TO_THE_LAST_SESSION"},
  "script.command_unknown": {"detail": "No command has this name.", "next_action": "LIST_THE_FUNCTIONS_WITH_DIR"},

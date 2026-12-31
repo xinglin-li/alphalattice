@@ -32,7 +32,7 @@ from alphalattice.capabilities.portfolio_backtesting.contracts import (
 )
 from alphalattice.capabilities.portfolio_backtesting.metrics import evaluate_net_simple_return_path
 from alphalattice.capabilities.quant.level_paths import YEAR_OF_SESSIONS
-from alphalattice.control.task_control.strategy_child import NO_ROOM, UNHELD
+from alphalattice.control.task_control.strategy_child import MACHINES
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.foundation.data_layer.history_file_tries import Claim
 from alphalattice.investment.portfolio_strategy_lab.application.list_book import (
@@ -107,7 +107,7 @@ def as_told(
             else:
                 steps.append(filled("todays_list", again, slice(None), charged))
         except (DataError, ListBookRefused, StrategyRefused) as error:
-            if getattr(error, "code", None) in {NO_ROOM, UNHELD}:  # the same run goes on later
+            if getattr(error, "code", None) in MACHINES:  # the same run goes on later
                 raise
             left_out.append({"step": "todays_list", "why": "not_held"})
     said: dict[str, Any] = {"steps": steps, "left_out": left_out}

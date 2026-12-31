@@ -175,7 +175,14 @@ def _source_rows(
     steps = {"from": source, "do": []}
     if any(one.whole_precision is not None for one in read.values()):
         steps["exact"] = True
-    return readers.TableRows(read, _of(read), steps, said["through"], notes=tuple(said["notes"]))
+    return readers.TableRows(
+        read,
+        _of(read),
+        steps,
+        said["through"],
+        notes=tuple(said["notes"]),
+        by_the_price_traded=said.get("by_the_price_traded"),
+    )
 
 
 def _record_table_lineage(steps: Mapping[str, Any]) -> None:
@@ -232,9 +239,9 @@ def _list_rows(
         raise readers.NotHeld("table.expected_unreadable")
     symbols = list(asked) * len(days) if asked else [names[listing] for listing in listings]
     columns = {
-        "day": readers.TableColumn(np.repeat(sessions, counts), 0),
-        "symbol": readers.TableColumn(np.asarray(symbols), 0),
-        "listing_id": readers.TableColumn(np.asarray(listings), 0),
+        "day": readers.TableColumn(np.repeat(sessions, counts), 0, in_shares=0),
+        "symbol": readers.TableColumn(np.asarray(symbols), 0, in_shares=0),
+        "listing_id": readers.TableColumn(np.asarray(listings), 0, in_shares=0),
     }
     return readers.TableRows(
         columns,
@@ -724,6 +731,7 @@ def keep_table(
             "known": of.known,
             "spans": of.spans,
             "hides": list(of.hides),
+            "in_shares": of.in_shares,
             **({"made_by": of.made_by.wire()} if of.made_by is not None else {}),
         }
         for one, of in columns.items()

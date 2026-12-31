@@ -151,7 +151,7 @@ class BookDay:
     names: Mapping[str, str]
     """Each listing's name as the update's own positions print it."""
     sectors: Mapping[str, str]
-    """Each listing's Sector on that day."""
+    """Each listing's Sector on that day; empty where none is held of it."""
     uncovered: Mapping[str, float]
     """The weight of each held listing the model does not cover: it has no Sector there, or no
     return for a session up to this day."""
@@ -231,6 +231,9 @@ class TableColumn:
     made_by: ModelOrigin | None = None
     whole_precision: int | None = None
     """Precision of a scale-zero decimal column kept exactly, including its missing rows."""
+    in_shares: float | None = None
+    """The power of a later split its values stand in: 1 for a price in today's shares, -1 for a
+    count of shares, 0 where no later split changes them; None where nothing shows it."""
 
     @property
     def number(self) -> bool:
@@ -253,6 +256,9 @@ class TableRows:
     name: str | None = None
     """The name it is kept under; None of a statement or a file."""
     notes: tuple[str, ...] = ()
+    by_the_price_traded: str | None = None
+    """Its statement with a floor on `close` put on the price as it was traded that day, where that
+    alone leaves no later split a say in which rows it has."""
     listing_matches: Mapping[str, tuple[str, ...]] | None = None
     """Listing keys for each symbol the caller asked to resolve."""
     market_advanced: bool = False

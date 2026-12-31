@@ -63,7 +63,8 @@ const LiveViews = (() => {
       // A missing package label is a naming absence, not the book's name. The
       // exact owner code remains metadata and the saved object's coded fact.
       parts.push(packageId);
-      words.push(packageId && (labelOf(packageId) || declaredCodeWord(packageId)) ? codeWords(packageId) : t('Installed strategy result'));
+      if (entry?.strategy_name) words.push(entry.strategy_name);
+      else words.push(packageId && (labelOf(packageId) || declaredCodeWord(packageId)) ? codeWords(packageId) : t('Installed strategy result'));
     }
     else if (kind === 'TASK_RECORD') {
       const taskKind = entry?.task_kind ? codeWords(entry.task_kind) : '';
@@ -123,7 +124,7 @@ const LiveViews = (() => {
     openDialog(t('Workspace · local'), t(view === 'create' ? 'Create a workspace' : 'Open an existing workspace'), html`<p>${t(`workbench.page.settings_${way}_does`)}</p>${toAsk(ask, [ask, command].filter(Boolean).join('\n'))}`, '', false, () => workspaceDialog(view));
   }
   /* The object language: the one name of a thing wherever it appears -- its kind and
-   * its subject -- and its truth (the owners' disclaimer) beside the name, never inside it. A
+   * its subject, a strategy's own name before the kind so that a narrow row keeps it -- and its truth (the owners' disclaimer) beside the name, never inside it. A
    * Task is named by the saved object it produced when the history has it, else by its kind; its
    * goal sentence is its truth. The evidence types read by the round-76 table (`EVIDENCE`). */
   function nameOf(x) {
@@ -137,7 +138,7 @@ const LiveViews = (() => {
     }
     const kind = t(x.name || x.kind || ''), subject = x.words || x.summary || '';
     const typed = x.raw?.kind === 'INSTALLED_RESULT' && subject === kind;
-    return {kind, subject, name: subject && !typed ? `${kind} · ${subject}` : kind, markup: subject && x.wordsMarkup ? html`${kind} · ${x.wordsMarkup}` : null, truth: ''}; // `markup`: the same name with an identifier in the mono, for a row's title
+    return {kind, subject, name: !subject || typed ? kind : x.raw?.strategy_name ? `${subject} · ${kind}` : `${kind} · ${subject}`, markup: subject && x.wordsMarkup ? html`${kind} · ${x.wordsMarkup}` : null, truth: ''}; // `markup`: the same name with an identifier in the mono, for a row's title
   }
   const truthOf = (x) => nameOf(x).truth;
   const taskSuccessor = (x) => {

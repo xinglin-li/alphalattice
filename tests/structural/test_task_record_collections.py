@@ -158,11 +158,7 @@ PARTIAL_READERS = {
     COMPOSITION + "research_history.py": ("ResearchHistory", "listing"),
     # The memory refusal names the Tasks still executing, read only when it refuses.
     COMPOSITION + "resource_estimates.py": ("ResourceGate", "run_refusal"),
-    # Readable completed studies can add a notice about a possible holdout read.
-    COMPOSITION + "research_experiments.py": (
-        "ResearchExperimentApplication",
-        "listing holdout_query_cutoff",
-    ),
+    COMPOSITION + "research_experiments.py": ("ResearchExperimentApplication", "listing"),
     COMPOSITION + "portfolio_operations_dispatch.py": (
         "PortfolioOperationsDispatch",
         "_execute_host",

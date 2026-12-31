@@ -90,6 +90,7 @@ from enum import StrEnum
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 
+from ..contracts import form_family
 from ..documents.contracts import AlternativeEvidenceDocumentReference
 from ..documents.structure import (
     DocumentStructure,
@@ -2831,7 +2832,7 @@ class TypedDisclosureChange:
 
 
 def _observation_key(observation: TypedDisclosureObservationLike) -> str:
-    form = observation.document_type.upper().removesuffix("/A")
+    form = form_family(observation.document_type)
     return f"{observation.entity_id}|{observation.family}|{form}|{observation.item or '-'}"
 
 

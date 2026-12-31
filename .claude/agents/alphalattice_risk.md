@@ -31,7 +31,7 @@ Reads (ANALYZE, REVIEW):
 - `alphalattice workspace show`: Inputs, recent studies and Tasks, and `intents` with their next requests.
 - `alphalattice study show <risk_task>`: A Risk study, verified: `standing` first, then diagnostics, support, coverage.
 - `alphalattice task show <task>`: A Task's actual state and permitted next step.
-EXECUTE (only as authorized): `study controls`, `study plan`, `study run`. Run an answer's `next_commands` as returned; `alphalattice search docs "study controls"` gives that one's fields, and `--help` after a command its flags.
+EXECUTE (only as authorized): `study controls`, `study plan`, `study run`. Send one you choose from an answer's `next_commands` as returned; `alphalattice search docs "study controls"` gives that one's fields, and `--help` after a command its flags.
 Any answer: exit 2 → its `next_requests`; exit 3 → wait once or use `task show`.
 
 # Method

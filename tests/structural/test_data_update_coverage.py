@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import ast
+import inspect
 from pathlib import Path
+from textwrap import dedent
 
 import pytest
 
-from alphalattice.control.product_host.composition.tool_calls import PRICE_READERS
-from alphalattice.foundation.data_layer.calls import PRICE_READ_OPERATIONS
+from alphalattice.control.product_host.composition.day_facts import raw_prices, strategy_days
+from alphalattice.control.product_host.composition.tool_calls import READERS
+from alphalattice.foundation.data_layer.calls import PRICE_READ_OPERATIONS, record_price_read
 from alphalattice.interface.local_application.tool_table import WORK
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -16,18 +19,40 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.mark.proves("product_host.a_tool_that_reads_prices_is_registered")
 def test_a_tool_that_adds_a_price_reader_must_register_its_operation() -> None:
-    """A new operation trips the guard as soon as one of its readers exposes prices."""
+    """Reader names follow their implementation to the price owners or to an explicit read mark."""
 
-    def missing(tools):
+    def reads_held_days(reader, seen):
+        if reader in (record_price_read, raw_prices, strategy_days):
+            return True
+        if not inspect.isfunction(reader) or reader in seen:
+            return False
+        if reader.__module__ != __name__ and not reader.__module__.startswith(
+            "alphalattice.control.product_host.composition."
+        ):
+            return False
+        seen.add(reader)
+        variables = inspect.getclosurevars(reader)
+        names = variables.globals | variables.nonlocals
+        return any(
+            reads_held_days(names.get(node.func.id), seen)
+            for node in ast.walk(ast.parse(dedent(inspect.getsource(reader))))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        )
+
+    def missing(tools, registered):
         return {
             operation
             for operation, (_, readers) in tools.items()
-            if PRICE_READERS.intersection(readers)
+            if any(reads_held_days(registered[name], set()) for name in readers)
         } - set(PRICE_READ_OPERATIONS)
 
-    assert missing(WORK) == set()
-    sample = WORK | {"FUTURE_PRICES": ("future", ("table_factors",))}
-    assert missing(sample) == {"FUTURE_PRICES"}
+    def future_prices(days):
+        record_price_read(days)
+
+    assert missing(WORK, READERS) == set()
+    sample = WORK | {"FUTURE_PRICES": ("future", ("future_prices",))}
+    assert missing(sample, READERS | {"future_prices": future_prices}) == {"FUTURE_PRICES"}
+    assert missing(sample, READERS | {"future_prices": lambda: ()}) == set()
 
 
 def test_every_research_snapshot_reuse_reader_calls_the_cover_owner():

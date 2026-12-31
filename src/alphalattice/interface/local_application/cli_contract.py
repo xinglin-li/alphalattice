@@ -66,6 +66,9 @@ from alphalattice.interface.local_application.request_offers import (
     offered_requests as offered_requests,
 )
 from alphalattice.interface.local_application.request_offers import (
+    one_shell as one_shell,
+)
+from alphalattice.interface.local_application.request_offers import (
     shell as shell,
 )
 from alphalattice.interface.local_application.thin_cli import (
@@ -2548,6 +2551,18 @@ def _workspace_opened() -> dict[str, Any]:
     return {"workspace_opened": {"workspace": folder, "detail": said}}
 
 
+def _for_one_shell(answer: Mapping[str, Any]) -> dict[str, Any]:
+    """The shell an answer's commands are written for, where not every one on this system reads
+    them; nothing where any does."""
+    offered = answer.get("next_commands") or ()
+    lines = [*(offered.values() if isinstance(offered, Mapping) else offered)]
+    lines.append(answer.get("next_command"))
+    shell_name = one_shell(*(line for line in lines if isinstance(line, str)))
+    if shell_name is None:
+        return {}
+    return {"commands_for": str(worded("cli.commands_for")).format(shell=shell_name)}
+
+
 def _read_here() -> dict[str, Any]:
     """Which workspace a line that named none was answered from."""
     workspace = READ_HERE.get()
@@ -2636,6 +2651,7 @@ def envelope(
         | _workspace_opened()
         | _read_here(),
     )
+    answer |= _for_one_shell(answer)
     if (said := REFUSAL_SAID.get()) is not None:
         code = str(answer["failure_code"] or refusal_code(owner) or answer["status"])
         said[:] = [code.partition(":")[0]]  # what follows may be the caller's own word
@@ -3104,6 +3120,7 @@ class LocalResearchClientError(ValueError):
     binding_context: dict[str, Any] | None = None
     workspace_absence: WorkspaceAbsence | None = None
     workspaces_here: Sequence[Path] | None = None
+    reached_by_link = False
     """The research workspaces that stand where a line that names none was typed."""
     occupied_host: OccupiedHost | None = None
     next_commands: list[str] | None = None

@@ -72,7 +72,7 @@ def bring(
     port: Any,
     transport: OfficialTransport,
     points: Callable[[bytes], list[Point]],
-    listings: Mapping[str, date],
+    listings: Mapping[str, date | None],
     cik: str,
 ) -> Brought:
     """Bring the company of `listings`, each from its first day, that files under `cik`, with what
@@ -95,7 +95,7 @@ def bring(
             filed = [one for one in filed if one.accession not in later]
             own = [point for point in own if point.accession not in later]
         listed, said = listed + filed, said + own
-    names: dict[Name, date] = {("listing", one): since for one, since in listings.items()} | bound
+    names = _shares(listings, min(bound.values())) | bound
     (issuer,) = bind_issuers(port, [names], fetched_at=read_at)
     reports = admit_notices(port, {issuer: listed}, fetched_at=read_at)
     read = figures(said, listed)
@@ -109,7 +109,7 @@ def keep_up(
     port: Any,
     transport: OfficialTransport,
     points: Callable[[bytes], list[Point]],
-    listings: Mapping[str, date],
+    listings: Mapping[str, date | None],
     cik: str,
 ) -> Brought:
     """Bring what the company that files under `cik` has filed since it was last read, from its
@@ -130,11 +130,17 @@ def keep_up(
         for one in listed
     ):
         return bring(port, transport, points, listings, cik)
-    names: dict[Name, date] = {("listing", one): since for one, since in listings.items()}
-    names["cik", cik.lstrip("0")] = min(one.accepted_at for one in listed).date()
+    since = min(one.accepted_at for one in listed).date()
+    names = _shares(listings, since) | {("cik", cik.lstrip("0")): since}
     (issuer,) = bind_issuers(port, [names], fetched_at=at)
     new = own_reports(port, [one for one in listed if one.accession not in held])
     return Brought(issuer, admit_notices(port, {issuer: new}, fetched_at=at).rows, 0, (), 0)
+
+
+def _shares(listings: Mapping[str, date | None], filed: date) -> dict[Name, date]:
+    """A company's shares, each from its first day, or from the first day it `filed` where none of
+    its prices are held."""
+    return {("listing", one): since or filed for one, since in listings.items()}
 
 
 def bind_shares(port: Any, shares: Mapping[str, date], cik: str, *, at: datetime) -> bool:

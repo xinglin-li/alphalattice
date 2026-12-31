@@ -164,10 +164,18 @@ function figureTile(label, value, to = null, note = '') {
   if (!to) return html`<div class="stat">${body}</div>`;
   return to.page ? html`<a class="stat stat-link" href="${routeUrl(to.page, to.extra || {})}">${body}</a>` : btnAttrs(body, to.action, to.value || '', 'stat stat-link');
 }
+/* A date, a ticker with a hyphen and a figure with its unit are each read whole, so a line never ends inside one. */
+const WHOLE = /\d{4}-\d{2}(?:-\d{2})?|\b[A-Z]{1,5}-[A-Z]\b|(?<![\d/.,-])[+\u2212\u00b1]?\d[\d,.]*%? (?:[A-Za-z]+|\p{Script=Han}{1,3})/gu;
+function unbroken(words) {
+  if (typeof words !== 'string') return words;
+  let from = 0; const parts = [];
+  for (const found of words.matchAll(WHOLE)) { parts.push(words.slice(from, found.index), html`<span class="unbroken">${found[0]}</span>`); from = found.index + found[0].length; }
+  return from ? html`${parts}${words.slice(from)}` : words;
+}
 function propertyRow(row) {
   const value = Array.isArray(row) ? row : [row.label, row.value, row.subLabel, row.subValue];
   const [label, content, subLabel = '', subValue = ''] = value;
-  return html`<div class="kv"><dt>${label}${subLabel ? html`<small>${subLabel}</small>` : ''}</dt><dd data-tip="@overflow">${content}${subValue ? html`<small>${subValue}</small>` : ''}</dd></div>`; // a value cut by the line reads whole on hover (law 88)
+  return html`<div class="kv"><dt>${label}${subLabel ? html`<small>${subLabel}</small>` : ''}</dt><dd data-tip="@overflow">${unbroken(content)}${subValue ? html`<small>${unbroken(subValue)}</small>` : ''}</dd></div>`; // a value cut by the line reads whole on hover (law 88)
 }
 function kv(rows, cls = '') {
   return html`<dl class="facts-properties${cls ? ' ' + cls : ''}" data-fact-shape="properties">${rows.map(propertyRow)}</dl>`;
@@ -342,7 +350,7 @@ function formGroup(label, rows, {note = '', tools = '', id = ''} = {}) { // law 
  * row is the control and ends in ›), a pop-up (`picker`), a segment, a switch (`switchRow`), a
  * stepper (`stepper`), a pill (`btn`). Free text keeps the `.field` block. */
 function formRow({title, line = '', control = '', detail = '', mono = false, action = '', value = '', href = '', cls = ''}) {
-  const words = html`<span class="form-words"><span class="form-title">${title}</span>${line ? html`<small class="form-line">${line}</small>` : ''}</span>`;
+  const words = html`<span class="form-words"><span class="form-title">${title}</span>${line ? html`<small class="form-line">${unbroken(line)}</small>` : ''}</span>`;
   const right = html`${detail !== '' ? html`<span class="form-detail${mono ? ' mono' : ''}">${detail}</span>` : ''}${control}`;
   if (href) return html`<a class="form-row form-row-open${cls ? ' ' + cls : ''}" href="${href}" aria-label="${title}">${words}<span class="form-control">${right}<span class="form-tail" aria-hidden="true">›</span></span></a>`;
   if (action) return btnAttrs(html`${words}<span class="form-control">${right}<span class="form-tail" aria-hidden="true">›</span></span>`, action, value, `form-row form-row-open${cls ? ' ' + cls : ''}`, html`aria-label="${title}"`); // the row's name is its title

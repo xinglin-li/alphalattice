@@ -287,7 +287,9 @@ class AdmittedEvidencePolicy:
         if run.units:
             return run.units[0].request
         return self.request(
-            ordered_entity_ids=((*run.carried, *run.nothing_filed)[0],),
+            ordered_entity_ids=(
+                (*run.carried, *run.nothing_filed, *(one.entity_id for one in run.unread))[0],
+            ),
             evidence_as_of=run.evidence_as_of,
         )
 

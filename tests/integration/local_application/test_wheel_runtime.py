@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import runpy
 import shlex
 import shutil
 import signal
@@ -1089,6 +1090,10 @@ def test_the_console_entry_and_runtime_exceptions_are_explicit(
             for option in ("--version", "-V"):
                 assert entry.main([option]) == 0
                 assert capsys.readouterr() == ("alphalattice 2.3.4\n", "")
+            patch.setattr(sys, "argv", ["alphalattice", "--version"])
+            with pytest.raises(SystemExit) as ended:  # `python -m alphalattice` is the command
+                runpy.run_module("alphalattice", run_name="__main__")
+            assert (ended.value.code, capsys.readouterr().out) == (0, "alphalattice 2.3.4\n")
 
             def missing(name: str) -> None:
                 raise metadata_module.PackageNotFoundError(name)

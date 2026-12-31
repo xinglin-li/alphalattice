@@ -32,6 +32,7 @@ from typing import Protocol
 
 from alphalattice.kernel.identity import blake3_digest
 
+from ..contracts import form_family
 from ..documents.comparison import (
     COMPARISON_RULES_ID,
     ComparableUnit,
@@ -381,7 +382,7 @@ def topics_of_unit(
 
 
 def _event_topics(heading: str, detail: str, document_type: str) -> tuple[EvidenceTopic, ...]:
-    family_form = document_type.upper().removesuffix("/A")
+    family_form = form_family(document_type)
     if family_form in LATE_FILING_FORMS:
         # The report the issuer could not file on time: a controls matter first.
         return (EvidenceTopic.GOVERNANCE_CONTROLS,)

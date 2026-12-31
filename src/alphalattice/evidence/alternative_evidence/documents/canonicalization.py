@@ -18,7 +18,7 @@ from alphalattice.evidence.live_evidence.online_sources import (
 )
 from alphalattice.kernel.identity import blake3_digest
 
-from ..contracts import ADMITTED_DOCUMENT_CAPACITY, AlternativeEvidenceReadingDepth
+from ..contracts import ADMITTED_DOCUMENT_CAPACITY, AlternativeEvidenceReadingDepth, form_family
 from ..sources.contracts import AcquiredEvidenceDocument
 from .contracts import (
     AlternativeEvidenceCanonicalDocument,
@@ -65,7 +65,7 @@ class SecTableCarry:
 
     def __init__(self, document_type: str) -> None:
         """Track the current SEC form, Part, and Item for table admission."""
-        self.family_form = document_type.upper().removesuffix("/A")
+        self.family_form = form_family(document_type)
         self.part: str | None = None
         self.item: str | None = None
 
@@ -341,7 +341,7 @@ def _full_narrative_applies(
 
 
 def _material_section(form: str, label: str) -> bool:
-    family = form.upper().removesuffix("/A")
+    family = form_family(form)
     if family == "8-K":
         return label == "ALL_NARRATIVE"
     if label.startswith("SUBSEQUENT_EVENTS_"):

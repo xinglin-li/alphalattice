@@ -113,12 +113,7 @@ class _Host:
     ahead: dict[str, int] = field(default_factory=dict)
     """Each return ahead of a month or more a question asked for, with its sessions."""
     checks: dict[str, CheckState] = field(default_factory=dict)
-    source: str = ""
-    """What the table's rows were first read from: a statement, or a file."""
-    made: list[Mapping[str, Any]] = field(default_factory=list)
-    """The steps that made the table a question stands on."""
-    kept: bool = False
-    """Whether rows of it were read at another time than now, as a kept table's are."""
+    by_the_price_traded: str | None = None
     last_sort_back: str | None = None
     """What the last sort says of why it is no verdict; None where it may give one."""
 
@@ -145,8 +140,8 @@ class _Done:
     """What it says, worked out already: each look at returns ahead is counted, and its bar set.
     None of a transform."""
     prepare: Callable[[], Callable[[], dict[str, Any]]] | None = None
-    drivers: tuple[Table, Sequence[str], bool] | None = None
-    """What it compares by: the table, the columns, and whether they are a condition."""
+    drivers: tuple[Table, Sequence[str]] | None = None
+    """What it compares by: the table and the columns."""
 
 
 def answer(
@@ -208,9 +203,7 @@ def answer(
     check_only = bool(steps) and all(step.get("do") == "check" for step in steps)
     if check_only and begun.columns is None:
         raise NotHeld("table.check_needs_rows", asked=rows_from)
-    host.prices_through = begun.through
-    host.source, host.kept = str(begun.steps["from"]), begun.name is not None
-    host.made += begun.steps["do"]
+    host.prices_through, host.by_the_price_traded = begun.through, begun.by_the_price_traded
     found, remade = _whole(host, begun, steps)
     again = None
     if remade:
@@ -230,7 +223,6 @@ def answer(
             raise
         if made.found is not found or (made.say is None and made.prepare is None):
             done.append(made.step)
-            host.made.append(made.step)
         if made.say is not None or made.prepare is not None:
             says.append((at, made))
         found = made.found
@@ -400,9 +392,9 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
                 say=host.say,
                 look=host.looked,
             )
-            return _Done(found, step, told, drivers=(found, [column], False))
+            return _Done(found, step, told, drivers=(found, [column]))
         pairs = blocks.moves_first(found, column, market)
-        by = found, [column], False
+        by = found, [column]
         return _Done(found, step, lambda: pairs(host.looked(1)), drivers=by)
     if step["do"] == "test" and "regime" in step:
         regime = _asked(step, "regime")
@@ -425,9 +417,9 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
                 say=host.say,
                 look=host.looked,
             )
-            return _Done(found, step, told, drivers=(made, names, True))
+            return _Done(found, step, told, drivers=(made, names))
         told = blocks.regimes(made, sort, names[0])
-        by = made, names, True
+        by = made, names
         return _Done(found, step, lambda: told(host.looked(spans)), drivers=by)
     if step["do"] == "regress":
         return _regressed(host, found, step)
@@ -441,7 +433,7 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
     if spans >= MONTH:
         host.ahead[outcome] = spans
     beside = {"shape": found.shape, "outcome": outcome}
-    by = seen, drivers, step["do"] == "test"
+    by = seen, drivers
     origin = seen.made_by([*drivers, outcome])
     if step["do"] == "test":
         if origin is not None:
@@ -547,7 +539,7 @@ def _model_sorted(
     told = windows.answer(
         prior, post, joined.any(axis=1) & groups_fit, later.spans, say=host.say, look=host.looked
     )
-    return _Done(found, step, lambda: beside | told(), drivers=(seen, drivers, False))
+    return _Done(found, step, lambda: beside | told(), drivers=(seen, drivers))
 
 
 def _regressed(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
@@ -560,7 +552,7 @@ def _regressed(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
     seen = _with_size_and_beta(host, _with_outcome(host, found, outcome), [signal, *controls])
     spans = seen.outcome(outcome).spans
     regression = blocks.regress(seen, signal, controls, outcome)
-    by = seen, [signal, *controls], False
+    by = seen, [signal, *controls]
     return _Done(found, step, lambda: regression(host.looked(spans)), drivers=by)
 
 
@@ -569,8 +561,10 @@ def _without_later(host: _Host, made: _Done) -> _Done:
     they are no verdict, and neither a bar nor a word on whether they stand."""
     if made.drivers is None or made.say is None:
         return made
-    word = _settled_later(host, *made.drivers)
-    why = None if word is None else host.say(word, columns=", ".join(made.drivers[1]))
+    said = later.settled(*made.drivers)
+    if said is not None and said[0] == "rows_by_later_splits" and host.by_the_price_traded:
+        said = "rows_by_a_price_of_today", {"statement": host.by_the_price_traded}
+    why = None if said is None else host.say(said[0], **said[1])
     if "regime" in made.step:
         why = why or host.last_sort_back
     elif made.step["do"] == "sort":
@@ -579,68 +573,6 @@ def _without_later(host: _Host, made: _Done) -> _Done:
         return made
     tell = made.say
     return replace(made, say=lambda: {"detail": why, **model_dates.looked_back(tell())})
-
-
-def _settled_later(host: _Host, seen: Table, names: Sequence[str], holds: bool) -> str | None:
-    """The word for columns whose order on a day later splits settle, or that could not be asked
-    whether they do; None of the rest. What is read of a file is as its reader said it is."""
-    by = [name for name in names if later.SHARES in seen.column(name).hides]
-    if not by and not later.chooses(host.source):
-        return None
-    ways = (1,) if seen.shape is Shape.LIST else (1, -1)
-    try:
-        as_asked = _again(host, seen, names, 0) if host.kept else seen
-        for way in ways:
-            again = _again(host, seen, names, way)
-            for name in names:
-                if not seen.column(name).number:
-                    continue
-                was, now = (_beside(seen, one, name) for one in (as_asked, again))
-                if later.moves(was, now, seen.shape, holds=holds):
-                    return "settled_by_later_splits"
-    except NotHeld:
-        return "later_splits_not_asked"
-    return None
-
-
-def _beside(found: Table, again: Table, name: str) -> blocks.Panel:
-    """A column of the table read again, in the places of the first: a row that is only in one of
-    them has no value in the other."""
-    panel = np.full((len(found.sessions), len(found.names)), np.nan)
-    days = np.searchsorted(found.sessions, again.column(DAY).values)
-    names = np.searchsorted(found.names, again.column(NAME).values)
-    inside = (days < len(found.sessions)) & (names < len(found.names))
-    held = days[inside], names[inside]
-    same = (found.sessions[held[0]] == again.column(DAY).values[inside]) & (
-        found.names[held[1]] == again.column(NAME).values[inside]
-    )
-    panel[held[0][same], held[1][same]] = again.column(name).values[inside][same]
-    return panel
-
-
-def _again(host: _Host, seen: Table, names: Sequence[str], way: int) -> Table:
-    """The table a question compares by, made again by its own steps from prices that later splits
-    of each company have moved one `way`, or from the prices as they are, for 0."""
-
-    def rows(source: str, **how: Any) -> TableRows:
-        if not later.STATEMENT.match(source):
-            found = host.rows(source, **how)
-            of_prices = later.STATEMENT.match(str(found.steps["from"]))
-            return replace(found, columns=None) if of_prices else found
-        asked = later.split(source, seen.names.tolist(), way) if way else source
-        if asked is None:
-            raise NotHeld("table.driver_unsaid", asked=source)
-        found = host.rows(asked, **how)
-        columns = found.columns or {}
-        return replace(
-            found, columns={name: replace(one, known=0) for name, one in columns.items()}
-        )
-
-    mirror = replace(host, rows=rows, made=[], checks={}, compared={}, ahead={})
-    begun = TableRows(None, seen.calendar, {"from": host.source, "do": host.made}, None)
-    found, _ = _whole(mirror, begun)
-    found, _ = _with_formulas(mirror, found, names)
-    return _with_size_and_beta(mirror, found, names)
 
 
 def _described(
@@ -791,7 +723,6 @@ def _transformed(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
             if "made_by" in join
             else host.rows(_asked(join, "table"))
         )
-        host.kept |= begun.name is not None
         found = blocks.join(found, _whole(host, begun)[0], _listed(join, "columns"))
         step = {**step, "join": {**join, "made_by": begun.steps}}
     if new := step.get("new"):

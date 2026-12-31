@@ -20,6 +20,7 @@ import numpy as np
 from alphalattice.foundation.feature_engine.runtime.strategy_tables import spelled
 from alphalattice.protocols.plugin_contract.readers import NotHeld, TableColumn
 
+from . import later
 from .blocks import COST_A_SIDE
 from .frame import DAY, NAME, Array, Table, hidden
 
@@ -80,12 +81,12 @@ def laid_out(found: Table, column: str) -> tuple[Table, dict[str, Any]]:
     given[found.places[0]] = True
     days = np.repeat(np.arange(len(given)), len(names))
     each = np.tile(np.arange(len(names)), len(given))
-    hides = hidden(found, [column])
+    hides, stands = hidden(found, [column]), later.unmoved(found, [column, DAY, NAME])
     columns = {
-        DAY: TableColumn(found.sessions[days]),
-        NAME: TableColumn(names[each].astype(object)),
-        WEIGHT: TableColumn(shares.ravel(), hides=hides),
-        GIVEN: TableColumn(given[days].astype(np.float64), hides=hides),
+        DAY: TableColumn(found.sessions[days], in_shares=stands),
+        NAME: TableColumn(names[each].astype(object), in_shares=stands),
+        WEIGHT: TableColumn(shares.ravel(), hides=hides, in_shares=stands),
+        GIVEN: TableColumn(given[days].astype(np.float64), hides=hides, in_shares=stands),
     }
     laid = replace(found, columns=columns, names=names, places=(days, each))
     return laid, _told(laid, shares[given], given)

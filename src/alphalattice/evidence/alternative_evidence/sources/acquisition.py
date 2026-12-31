@@ -345,6 +345,7 @@ class AlternativeEvidenceAcquisitionService:
                         + (f"{earlier} read earlier, " if earlier else "")
                         + f"{len(plan.deferred) - earlier} deferred by the plan, "
                         f"{plan.outside_window_event_count} outside the window."
+                        + (f" Also {plan.unread_reports.told}." if plan.unread_reports else "")
                     )
                     obtained = {value.revision for value in entity_documents}
                     for value in entity_outcomes:

@@ -42,7 +42,7 @@ from alphalattice.foundation.data_layer import history, history_runtime, log
 from alphalattice.foundation.data_layer import project as project_lock
 from alphalattice.foundation.feature_engine.runtime.strategy_days import workspace_manifest
 from alphalattice.foundation.market_data_ops.runtime.filing_prices import manifest_at
-from alphalattice.foundation.market_data_ops.storage import world_reads
+from alphalattice.foundation.market_data_ops.storage import company_sectors, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application import native_bridge, thin_cli
 from alphalattice.interface.local_application.cli_contract import (
@@ -418,6 +418,9 @@ def journey(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
             seen.report = agent.send(seen.closed["next_requests"]["report"])
             seen.goal = agent.submits(seen.report)
             seen.first = agent.positions(first)
+            [most, *_] = seen.first["date_risk"]["top_contributors"]
+            gone = ({most["listing_id"]}, None)
+            seen.bare = [_without_sectors(patch, agent, first, one) for one in gone]
             automation = agent.host.operations.automation
             seen.schedule = automation.settings()
             seen.judged = agent.strategies()
@@ -435,6 +438,7 @@ def journey(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
             agent.holds = True  # from here on the reports are being read whenever they can be
             seen.second = agent.next_day(3)
             seen.asked_after = Counter(agent.asked)
+            seen.log = agent.send({"operation": "RESEARCH_HISTORY"})["entries"]
             seen.stopped = agent.next_day(4, "BLOCKED")
             seen.stopped_day = agent.positions(agent.updates()[-1])
             seen.change = agent.takes_the_new_list()
@@ -454,6 +458,24 @@ def journey(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
             if agent.host is not None:
                 agent.host.stop()
     return seen
+
+
+def _without_sectors(patch: Any, agent: Any, task: Any, gone: set[str] | None) -> dict[str, Any]:
+    """The day's risk where no sector is held of the `gone`, or of any company."""
+    at = company_sectors.at
+
+    def fewer(*of: Any) -> Any:
+        return {
+            us: one._replace(
+                current={k: v for k, v in one.current.items() if gone is not None and k not in gone}
+            )
+            for us, one in at(*of).items()
+        }
+
+    with patch.context() as without:
+        without.setattr(company_sectors, "at", fewer)
+        risk: dict[str, Any] = agent.positions(task)["date_risk"]
+    return risk
 
 
 @pytest.mark.proves("product_host.a_first_use_on_the_nasdaq_100_ends_in_reviewed_positions")
@@ -543,6 +565,13 @@ def test_the_risk_seat_reads_the_lists_own_prices(journey: SimpleNamespace) -> N
     young = {nasdaq_100.YOUNG, nasdaq_100.GROWING}
     assert young <= {row["name"] for row in rows}
     assert risk["covered_weight"] == pytest.approx(1 - len(young) / len(rows))
+    assert "without_a_sector" not in risk
+    one, every = journey.bare
+    assert len(one["without_a_sector"]) == 1
+    assert len(every["without_a_sector"]) == len(rows) - len(young)
+    for bare in (one, every):
+        assert bare["risk_status"] == "EVALUATED" and bare["volatility_annualized"] > 0
+        assert bare["covered_weight"] == risk["covered_weight"]
 
 
 @pytest.mark.proves("product_host.a_first_use_on_the_nasdaq_100_runs_the_next_day_by_itself")
@@ -557,6 +586,9 @@ def test_the_next_day_is_made_with_nobody_there(journey: SimpleNamespace) -> Non
     }
     days = (journey.first, journey.second)
     assert [day["schedule"]["formation_session"] for day in days] == ["2026-07-31", "2026-08-03"]
+    kinds = ("CONTINUOUS_UPDATE", "CRO_REVIEW")
+    of_it = {(row["kind"], row["strategy_name"]) for row in journey.log if row["kind"] in kinds}
+    assert of_it == {(kind, "The strongest twenty") for kind in kinds}, "each row says whose it is"
 
 
 @pytest.mark.proves("product_host.a_first_use_on_the_nasdaq_100_runs_the_next_day_by_itself")

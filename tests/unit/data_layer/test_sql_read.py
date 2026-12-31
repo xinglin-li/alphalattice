@@ -46,8 +46,8 @@ def test_a_table_past_its_size_names_its_rows_and_columns(con, tmp_path):
 def test_a_form_that_does_not_say_its_columns_leaves_every_one_unsaid(con, tmp_path):
     told = sql_read.table(con, statement="SELECT", file=tmp_path / "rows", at_most=8)
     assert told["columns"] == [
-        {"name": "day", "known": None, "hides": []},
-        {"name": "x", "known": None, "hides": []},
+        {"name": "day", "known": None, "hides": [], "in_shares": None},
+        {"name": "x", "known": None, "hides": [], "in_shares": None},
     ]
 
 

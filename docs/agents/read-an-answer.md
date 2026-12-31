@@ -24,8 +24,8 @@ one: work that runs, the person's yes, whose turn it is, or what an open goal or
 refusal's names its way out.
 
 An answer with none gives no order: what follows is yours to choose. Its offers stand by name,
-which ranks nothing, and `next_gives` says what each command gives. An offered command runs as it
-is printed, so it needs no `--help` or schema first. For one under `next_templates`, fill its
+which ranks nothing, and `next_gives` says what each command gives. The one you choose is sent as
+it is printed, so it needs no `--help` or schema first. For one under `next_templates`, fill its
 choices or wait for its stated condition.
 
 Where none is offered, or you meet a refusal or an unknown term, ask `alphalattice search docs

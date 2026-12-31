@@ -68,6 +68,7 @@ INDEXED: Final = (
     "status",
     "stopped_strategies",
     "stop_reason_withheld",
+    "stop_reason_by_agent",
     *(GENAI[key] for key in GENAI_IDS),
 )
 SUBJECT_INDEXED: Final = ("native_session_id", "agent_session", "agent_vendor", "role")
@@ -336,6 +337,8 @@ class StrategyStop(NamedTuple):
     record_id: str
     reason: str | None
     reason_withheld: bool = False
+    by_agent: bool = False
+    """Whether the reason is in the agent's own words, not in what the person said."""
 
 
 class LogObservations:
@@ -482,7 +485,8 @@ class LogObservations:
                 json_type(attrs, '$.stopped_strategies'),
                 json_extract(attrs, '$.observation.in_text'),
                 (SELECT text FROM event_text WHERE event_text.seq = event.seq),
-                json_extract(attrs, '$.stop_reason_withheld')
+                json_extract(attrs, '$.stop_reason_withheld'),
+                json_extract(attrs, '$.stop_reason_by_agent')
             FROM event
             WHERE workspace_id = ? AND type = 'product.operation' AND phase = 'completed'
               AND occurred_us >= ?
@@ -514,14 +518,14 @@ class LogObservations:
         )
         if not rows:
             return None
-        occurred, record, current, in_text, text, withheld = rows[0]
+        occurred, record, current, in_text, text, withheld, by_agent = rows[0]
         reason = (json.loads(text)["text"] if in_text else text) if current else None
-        return StrategyStop(
-            datetime.fromtimestamp(occurred / 1_000_000, UTC), record, reason, bool(withheld)
-        )
+        at = datetime.fromtimestamp(occurred / 1_000_000, UTC)
+        return StrategyStop(at, record, reason, bool(withheld), bool(by_agent))
 
-    def strategy_stop_reasons(self, packages: Sequence[str]) -> dict[str, str]:
-        """Project the reasons of the latest stops for the requested strategies in one read."""
+    def strategy_stop_reasons(self, packages: Sequence[str]) -> dict[str, tuple[str, bool]]:
+        """Project the reasons of the latest stops for the requested strategies in one read, each
+        with whether it is in the agent's own words."""
         if not packages:
             return {}
         rows = self._rows(
@@ -535,11 +539,12 @@ class LogObservations:
                 GROUP BY p.value
             )
             SELECT stops.package, CASE WHEN json_extract(e.attrs, '$.observation.in_text')
-                THEN json_extract(r.text, '$.text') ELSE r.text END
+                THEN json_extract(r.text, '$.text') ELSE r.text END,
+                json_extract(e.attrs, '$.stop_reason_by_agent')
             FROM stops JOIN event e USING (seq) JOIN event_text r USING (seq)""",
             (self._workspace, json.dumps(packages)),
         )
-        return {package: reason for package, reason in rows if reason is not None}
+        return {package: (said, bool(by)) for package, said, by in rows if said is not None}
 
     def read(self, observation_id: str) -> ObservationRecord:
         """One observation by its id, the id of the event that keeps it.

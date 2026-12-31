@@ -152,11 +152,13 @@ def test_a_share_that_joins_is_bound_from_what_is_held(port: StorePort) -> None:
 def test_a_company_whose_reports_give_no_notice_is_read_whole_once(
     port: StorePort, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A foreign company's annual report is on no list the notices keep: its figures alone say it
-    was read."""
+    """A small company's annual report of before 2009 is on a form the notices do not keep: its
+    figures alone say it was read."""
     listed = company_figures.notices
     monkeypatch.setattr(
-        company_figures, "notices", lambda page: [one._replace(form="20-F") for one in listed(page)]
+        company_figures,
+        "notices",
+        lambda page: [one._replace(form="10-KSB") for one in listed(page)],
     )
     sec = Served()
     first = company_figures.keep_up(port, sec, said, SHARE, "1751008")

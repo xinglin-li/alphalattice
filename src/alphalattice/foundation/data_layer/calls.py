@@ -24,6 +24,7 @@ from statistics import quantiles
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
+from alphalattice.foundation.data_layer.root import DATA_ROOT_RESTORED
 from alphalattice.foundation.data_layer.sql_known import STATEMENT
 
 if TYPE_CHECKING:
@@ -322,6 +323,11 @@ _PRICE_EVIDENCE: Final = f"""
           AND json_extract(h.attrs, '$.{telemetry.PRICE_READ_TRACKED}') IS NULL
           AND NOT EXISTS (SELECT 1 FROM recorded)
         ORDER BY h.occurred_us DESC LIMIT ?6
+    ), last_return AS (
+        SELECT seq, occurred_us, json_extract(attrs, '$.backup_cutoff_us') AS backup_cutoff
+        FROM event INDEXED BY event_workspace_type
+        WHERE workspace_id IS NULL AND type = '{DATA_ROOT_RESTORED}'
+        ORDER BY seq DESC LIMIT 1
     ), coverage AS (
         SELECT 1 FROM event e INDEXED BY event_workspace_type
         WHERE e.workspace_id = ?1 AND e.type IN ('workspace.created', 'workspace.opened')
@@ -331,6 +337,10 @@ _PRICE_EVIDENCE: Final = f"""
             SELECT max(seq) FROM event INDEXED BY event_workspace_type
             WHERE workspace_id = ?1 AND type = 'record.brought'
           ), 0)
+          AND NOT EXISTS (
+            SELECT 1 FROM last_return
+            WHERE seq >= e.seq AND max(occurred_us, backup_cutoff) > ?4
+          )
         LIMIT 1
     )
     SELECT 'recorded', event_id, occurred_us, NULL FROM recorded

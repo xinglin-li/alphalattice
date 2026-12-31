@@ -1099,8 +1099,8 @@ class _Strategies:
     def running(self) -> tuple[str, ...]:
         return self.runs
 
-    def name_of(self, _package: str) -> None:
-        return None
+    def own_names(self) -> dict[str, str]:
+        return {}
 
     def manifest(self) -> Any:
         return SimpleNamespace(decision_updates=())
@@ -1927,3 +1927,40 @@ def test_a_newer_book_waits_until_its_strategys_old_record_has_settled(
     assert owner.manifest() == before and owner.running() == (old,)
     monkeypatch.setattr(live.operations.updates, "owes", lambda _name: False)  # it has settled
     assert _deploy(Agent(live), PACKAGE)["terms"]["record"] == "BEGINS_AGAIN"
+
+
+@pytest.mark.proves("product_host.a_stops_reason_is_told_in_whose_words_it_is")
+@pytest.mark.parametrize(
+    ("said", "by"),
+    [
+        ("Stop it, too much  Turnover!", "PERSON"),
+        ("\u505c\u6389\u5427\uff0c\u592a\u9891\u7e41", "AGENT"),
+        (None, "PERSON"),
+    ],
+)
+def test_a_reason_is_the_persons_only_where_it_stands_in_what_they_said(
+    said: str | None, by: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An agent relays the stop with a reason: one the person said is theirs and any other its own
+    account. With no words relayed the person typed it."""
+    manifest = SimpleNamespace(with_bindings=lambda **_: manifest, manifest_hash="after")
+    row = SimpleNamespace(strategy_package_id="one", closes_after=None)
+    manifest.decision_updates = [row]
+    for name, stands in {
+        "_bound": lambda *_: True,
+        "_without": lambda *_: {},
+        "update_research_workspace_manifest": lambda *_, **__: (manifest, manifest),
+    }.items():
+        monkeypatch.setattr(strategy_activation, name, stands)
+    host: Any = SimpleNamespace(
+        gate=SimpleNamespace(hold=nullcontext),
+        manifest=lambda: manifest,
+        between_updates=lambda _: None,
+        hold=lambda _: None,
+        running=lambda: ("another",),
+        workspace=None,
+    )
+    stopped = strategy_activation.StrategyActivation.deactivate(
+        host, "one", reason="Too much turnover.", said=said
+    )
+    assert (stopped["stop_reason"], stopped["stop_reason_by"]) == ("Too much turnover.", by)

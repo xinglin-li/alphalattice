@@ -58,6 +58,7 @@ from alphalattice.interface.local_application import (
     retrieval_environment,
 )
 from alphalattice.interface.local_application import client as client_module
+from alphalattice.interface.local_application import request_offers as request_offers
 from alphalattice.interface.local_application.answer_heads import PRINT_BYTES
 from alphalattice.interface.local_application.cli import command_parser, main
 from alphalattice.interface.local_application.cli_contract import (
@@ -3592,7 +3593,8 @@ def _take_the_road(
     sent = {d["operation"] for d in host.sent}
     assert ("STRATEGY_ACTIVATE_RUN" in sent) is (ends == _JUDGED), (case, sent)
     if case == "several-intents":  # sent as printed, it takes the road on the package it names
-        assert '"' not in answer["next_command"], answer["next_command"]
+        assert "{" not in answer["next_command"], answer["next_command"]
+        assert request_offers.one_shell(answer["next_command"]) is None
         onward = _first_use(host, offered=answer["next_command"])
         assert onward["status"] == "JUDGEMENT", onward
     if ends == _JUDGED:

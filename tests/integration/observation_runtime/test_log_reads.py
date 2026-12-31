@@ -46,7 +46,7 @@ from alphalattice.control.product_host.composition.workspace_activity import (
     trace_record,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
-from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer import backup, history
 from alphalattice.foundation.data_layer.log import envelope
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
@@ -202,6 +202,14 @@ def _prove_holdout_question(
     else:
         assert "cannot tell" in words["en"]
         assert "无法判断" in words["zh-CN"]
+    if other_workspace or offset < 0:
+        backup.record_data_root_restored(log, moments["started_us"])
+        after = holdout_reading(workspace, (date(2026, 3, 1), date(2026, 3, 31)))
+        if possible:
+            assert after == recorded
+        else:
+            assert after["status"] == "READING_UNAVAILABLE"
+            assert "record_id" not in after
 
 
 @pytest.mark.proves(

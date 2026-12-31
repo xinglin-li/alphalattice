@@ -911,25 +911,28 @@ class _Setup:
             tuple(value for value in documents if value.entity_id in requested)
         )
         # The floor as the coverage run judges it: an issuer whose filing index at
-        # the source's cutoff shows nothing filed in the window holds nothing to count and leaves
+        # the source's cutoff shows nothing to read in the window holds nothing to count and leaves
         # the share; a failed or unread acquisition stays in it. Said whether it installs or not.
         covered = {value.entity_id for value in admitted}
         uncovered = tuple(entity for entity in requested if entity not in covered)
-        filed_nothing = (
+        quiet = (
             index_quiet(
                 _sealed_plans(source_root, uncovered),
                 evidence_as_of=source_request.evidence_as_of,
                 window_days=source_request.source_policy.sec_recent_8k_days,
             )
             if uncovered
-            else frozenset()
+            else {}
         )
-        failed = tuple(entity for entity in uncovered if entity not in filed_nothing)
+        filed_nothing = [entity for entity, reports in quiet.items() if reports is None]
+        unread = {entity: reports.told for entity, reports in quiet.items() if reports}
+        apart = f"{len(unread)} filed on forms that are not read here, " if unread else ""
+        failed = tuple(entity for entity in uncovered if entity not in quiet)
         if not admitted:
             raise SourceCoverageRefused(
                 "evidence_review.materialization_has_no_admitted_documents:"
                 f"{len(filed_nothing)} of {len(requested)} issuers filed nothing in the window, "
-                f"{len(failed)} failed",
+                f"{apart}{len(failed)} failed",
                 evidence_as_of=source_request.evidence_as_of,
                 entities=requested,
                 failed=len(failed),
@@ -979,15 +982,13 @@ class _Setup:
         floor = (
             0.60 if arguments.minimum_entity_coverage is None else arguments.minimum_entity_coverage
         )
-        short = sources_short(
-            entities, covered, floor=floor, quiet=lambda _uncovered: filed_nothing
-        )
+        short = sources_short(entities, covered, floor=floor, quiet=lambda _uncovered: quiet)
         if short is not None:
             raise SourceCoverageRefused(
                 "evidence_review.materialization_issuer_coverage_incomplete:"
                 f"{short.held} of {short.issuers} counted issuers hold a document, "
-                f"{short.needed} needed, {short.quiet} filed nothing, "
-                f"{len(short.uncovered)} failed",
+                f"{short.needed} needed, {short.quiet - len(unread)} filed nothing, "
+                f"{apart}{len(short.uncovered)} failed",
                 evidence_as_of=source_request.evidence_as_of,
                 entities=entities,
                 failed=len(short.uncovered),
@@ -996,6 +997,7 @@ class _Setup:
         standing = {
             "hold_a_document": sorted(covered),
             "filed_nothing": sorted(filed_nothing),
+            **({"unread": dict(sorted(unread.items()))} if unread else {}),
             "failed": list(failed),
         }
         if getattr(arguments, "preflight", False):

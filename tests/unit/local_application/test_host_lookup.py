@@ -8,7 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from alphalattice.interface.local_application import request_offers
+from alphalattice.interface.local_application import (
+    cli_invocation,
+    host_lookup,
+    request_offers,
+    tool_lines,
+)
 from alphalattice.interface.local_application.host_lookup import workspaces_here
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/host_lookup.py"
@@ -26,29 +31,98 @@ def test_a_folder_means_itself_or_the_nearest_above_it_else_those_inside_it(tmp_
     mine, older = project / "alphalattice-workspace", project / "workspaces" / "older"
     deep = mine / "notes" / "2026"
     deep.mkdir(parents=True)
-    assert workspaces_here(project) == []
+    assert workspaces_here(project) == ([], False)
     _made(mine)
-    assert workspaces_here(project) == [mine]
-    assert workspaces_here(mine) == workspaces_here(deep) == [mine]
+    assert workspaces_here(project) == ([mine], False)
+    assert workspaces_here(mine) == workspaces_here(deep) == ([mine], False)
     _made(older, project / ".alphalattice")  # the project's own record goes by a manifest's name
-    assert workspaces_here(project) == [mine, older]
-    assert workspaces_here(project / ".alphalattice") == [mine, older]
+    assert workspaces_here(project) == ([mine, older], False)
+    assert workspaces_here(project / ".alphalattice") == ([mine, older], False)
     _made(deep)
-    assert workspaces_here(deep) == [deep]
+    assert workspaces_here(deep) == workspaces_here(deep.parent) == ([deep], False)
     _made(project)
-    assert workspaces_here(project) == workspaces_here(project / "workspaces") == [project]
+    assert workspaces_here(project) == ([project], False)
+    assert workspaces_here(project / "workspaces") == ([older], False)  # inside before above
 
 
 @pytest.mark.proves("local_application.a_line_that_reads_finds_the_workspace_that_stands_there")
-def test_a_line_for_a_person_is_one_that_every_shell_of_windows_reads(monkeypatch):
-    """A plain word and a double-quoted one; a part one of them would expand keeps the shell's own
-    form, and so does a program whose path needs quotes."""
+@pytest.mark.parametrize("above", ["the home folder", "a mount", "a project"])
+def test_a_folder_above_is_meant_only_where_it_is_one_projects(tmp_path, monkeypatch, above):
+    """The home folder and a drive's or a share's root hold more than one project's work; what
+    stands inside the home folder is still found from there."""
+    root = tmp_path.resolve() / "someone"
+    asked = root / "project" / "notes"
+    asked.mkdir(parents=True)
+    _made(root)
+    home = root if above == "the home folder" else tmp_path
+    monkeypatch.setattr(cli_invocation, "home", lambda: home)
+    if above == "a mount":
+        monkeypatch.setattr(host_lookup.os.path, "ismount", lambda one: Path(one) == root)
+    found = [root] if above == "a project" else []
+    assert workspaces_here(asked) == workspaces_here(root) == (found, False)
+    _made(root / "alphalattice-workspace")
+    inside = [root] if above == "a project" else [root / "alphalattice-workspace"]
+    assert workspaces_here(root) == (inside, False)
+    assert workspaces_here(asked) == (found, False)
+
+
+@pytest.mark.proves("local_application.a_line_that_reads_finds_the_workspace_that_stands_there")
+@pytest.mark.parametrize(
+    ("command", "given", "keeps"),
+    [
+        ("analyze look", {}, False),
+        ("analyze foretell", {}, False),
+        ("analyze gap", {}, False),
+        ("analyze table", {"save_as": None}, False),
+        ("analyze table", {"save_as": "winners"}, True),
+        ("data ask", {}, False),
+        ("data take", {}, True),
+        ("data fetch", {}, True),
+        ("goal open", {}, True),
+        ("task list", {}, False),
+        ("strategy check", {}, True),
+    ],
+    ids=[
+        "look",
+        "foretell",
+        "gap",
+        "table",
+        "table-under-a-name",
+        "ask",
+        "take",
+        "fetch",
+        "goal",
+        "tasks",
+        "check",
+    ],
+)
+def test_a_question_keeps_nothing_and_a_name_given_to_keep_does(command, given, keeps):
+    """Read from the registry of what each command leaves behind, never from its words."""
+    assert tool_lines.keeps(command, given) is keeps
+
+
+@pytest.mark.proves("local_application.a_line_that_reads_finds_the_workspace_that_stands_there")
+def test_a_line_is_one_that_every_shell_of_windows_reads(monkeypatch):
+    """A plain word and a double-quoted one, read back as the same parts; a part one of the shells
+    would expand keeps the one shell's form, and the answer names that shell."""
     monkeypatch.setattr(request_offers, "os", SimpleNamespace(name="nt"))
     monkeypatch.setattr(request_offers, "environment", dict)
-    typed = request_offers.typed
-    spaced = r"D:\my work\资料"
-    line = ["alphalattice", "--workspace", spaced, "analyze", "look", "BRK-B"]
-    assert typed(line) == f'alphalattice --workspace "{spaced}" analyze look BRK-B'
-    for part in (r"D:\100%\w", r"\\server\a share", "$home", "a`b", "D:\\my work\\"):
-        assert typed(["alphalattice", part]) == f"alphalattice '{part}'"
-    assert typed([r"D:\my work\alphalattice.exe", "serve"]).startswith("& '")
+    write, words = request_offers.join, ["alphalattice", "--workspace"]
+    program = r"D:\my work\alphalattice.exe"
+    for parts, line in (
+        ([*words, r"D:\R&D, O'Neil"], """alphalattice --workspace "D:\\R&D, O'Neil\""""),
+        ([*words, r"D:\研究", "BRK-B"], 'alphalattice --workspace "D:\\研究" BRK-B'),
+        ([*words, "D:/100%/w", "<dir>"], 'alphalattice --workspace "D:/100%/w" "<dir>"'),
+        ([*words, "//server/a share"], 'alphalattice --workspace "//server/a share"'),
+        ([program.replace("\\", "/"), "-x.y"], 'D":/my work/alphalattice.exe" "-x.y"'),
+    ):
+        for quoting in ("powershell", "posix"):
+            assert write(parts, quoting) == line
+            assert request_offers.split(line, quoting) == parts
+        assert request_offers.one_shell(line) is None
+    assert write([program], "powershell") == 'D":/my work/alphalattice.exe"'
+    assert write([*words, r"\\server\a share"], "posix").endswith(' "//server/a share"')
+    for part in ("%a% %b%", "$home", "a`b", "D:\\w w\\", "one\ntwo", "Go!now", "\u201cw\u201d"):
+        line = write(["alphalattice", part], "powershell")
+        assert line == request_offers.shells_own(["alphalattice", part], "powershell")
+        assert request_offers.one_shell("alphalattice serve", line) == "PowerShell"

@@ -25,7 +25,7 @@ from alphalattice.capabilities.domain_contracts.environment import recorded_envi
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
 from alphalattice.control.task_control.authored_file import AuthoredFile, refusal_words
 from alphalattice.control.task_control.file_exam import Asked
-from alphalattice.control.task_control.strategy_child import NO_ROOM, UNHELD
+from alphalattice.control.task_control.strategy_child import MACHINES
 from alphalattice.control.task_control.strategy_guard import FIT, StrategyRefused
 from alphalattice.control.task_control.strategy_learning import PastDays
 from alphalattice.control.workspace_runtime.verified_facts import verified_body
@@ -38,8 +38,6 @@ from alphalattice.kernel.identity import (
 )
 
 _LIBRARIES: Final = ("numpy", "pandas", "scikit-learn", "scipy", "statsmodels")
-WANTS: Final = frozenset({NO_ROOM, UNHELD})
-"""Refusals that say what this computer lacks and nothing of the file."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,7 +243,7 @@ class RunFits:
                     self._file, day, past, scratch, child=child, held_from=held_from, fixed=fixed
                 )
             except StrategyRefused as refused:
-                if refused.code in WANTS or self._in_use(day.table.day) is None:
+                if refused.code in MACHINES or self._in_use(day.table.day) is None:
                     raise
                 words = refusal_words(refused, f"{self._file.name}'s file", self._file.kind)
                 fit = Fit(day.table.day, failed=words)

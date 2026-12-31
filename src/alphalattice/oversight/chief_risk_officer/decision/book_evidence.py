@@ -49,6 +49,7 @@ from alphalattice.evidence.alternative_evidence.runtime.coverage import (
     UNIT_LIMIT,
     UNIT_PACKING_RULES_ID,
     AlternativeEvidenceCoverageRun,
+    LogicalSourceCounts,
     coverage_unit_ids,
     coverage_units,
     seal_coverage_run,
@@ -173,6 +174,11 @@ def _executed(states: dict[str, str]) -> set[str]:
     return {entity for entity, value in states.items() if value == "UNSTATED" or value in executed}
 
 
+def _unit_named(unit_id: str, issuers: str) -> str:
+    """The issuers a gap is of, with their unit; those of no unit by themselves."""
+    return f"unit {unit_id} ({issuers})" if unit_id else issuers
+
+
 def _coverage_gaps(
     scope: PortfolioIssuerScope,
     states: Mapping[str, str],
@@ -191,9 +197,9 @@ def _coverage_gaps(
         held = ", ".join(entity for entity in entities if entity not in exits)
         exited = ", ".join(entity for entity in entities if entity in exits)
         if held or not entities:
-            gaps.append(f"unit {unit_id} ({held}) is not reviewed: {reason}")
+            gaps.append(f"{_unit_named(unit_id, held)} is not reviewed: {reason}")
         if exited:
-            exit_context.append(f"unit {unit_id} ({exited}) is not reviewed: {reason}")
+            exit_context.append(f"{_unit_named(unit_id, exited)} is not reviewed: {reason}")
     for entity, state in states.items():
         if entity in executed:
             continue
@@ -383,16 +389,24 @@ class PortfolioEvidenceReviewInputs:
     """A handoff the host was given, beside those the finalization store holds."""
     read_update: Callable[[UUID, str], dict[str, object]] | None = None
     read_experiment: Callable[[UUID, str], dict[str, object]] | None = None
-    installed_temporal_statements: Callable[[date, date], tuple[str, ...]] | None = None
-    """The installed strategy's research input stated for a window: what an update, a
-    handoff or a result book can claim about time."""
+    installed_temporal_statements: Callable[..., tuple[str, ...]] | None = None
+    """An installed strategy's research input stated for a window's first and last session: what
+    an update, a handoff or a result book can claim about time. The strategy is named by the
+    `authority_hash` of a saved book or the `package_id` of a dated one."""
 
 
-def _installed_statements(
-    inputs: PortfolioEvidenceReviewInputs, start: date, end: date
+def _saved_statements(
+    inputs: PortfolioEvidenceReviewInputs, report: PortfolioDeclaredPathReport
 ) -> tuple[str, ...]:
     reader = inputs.installed_temporal_statements
-    return () if reader is None else reader(start, end)
+    if reader is None or inputs.ledger is None:
+        return ()
+    program, window = inputs.ledger.load_program(report.program_hash), report.window_guard
+    return reader(
+        window.selected_start,
+        window.selected_end,
+        authority_hash=program.alpha_evidence_manifest_hash,
+    )
 
 
 def open_sealed_book(inputs: PortfolioEvidenceReviewInputs, selector: BookSelector) -> SealedBook:
@@ -434,9 +448,7 @@ def open_sealed_book(inputs: PortfolioEvidenceReviewInputs, selector: BookSelect
             result_hash=None,
             candidate_hash=handoff.candidate_hash,
             handoff_hash=handoff.handoff_hash,
-            temporal_statements=_installed_statements(
-                inputs, report.window_guard.selected_start, report.window_guard.selected_end
-            ),
+            temporal_statements=_saved_statements(inputs, report),
         )
     if selector.result_hash is None:
         raise PortfolioEvidenceReviewError("product_host.evidence_review_book_unselected")
@@ -461,9 +473,7 @@ def open_sealed_book(inputs: PortfolioEvidenceReviewInputs, selector: BookSelect
         result_hash=selector.result_hash,
         candidate_hash=candidate_hash,
         handoff_hash=None,
-        temporal_statements=_installed_statements(
-            inputs, report.window_guard.selected_start, report.window_guard.selected_end
-        ),
+        temporal_statements=_saved_statements(inputs, report),
     )
 
 
@@ -518,6 +528,7 @@ def _open_update_book(inputs: PortfolioEvidenceReviewInputs, selector: BookSelec
         for v in (*history, value)
         if v.pending_proposal is not None
     )
+    reader = inputs.installed_temporal_statements
     context = body.get("committee_context")
     exact = {
         "update_task_id": str(subject.update_task_id),
@@ -534,8 +545,8 @@ def _open_update_book(inputs: PortfolioEvidenceReviewInputs, selector: BookSelec
         positions,
         tuple(labels),
         temporal_statements=()
-        if of_a_file
-        else _installed_statements(inputs, formation, formation),
+        if of_a_file or reader is None
+        else reader(formation, formation, package_id=subject.strategy_package_id),
         committee_context=context
         if isinstance(context, dict) and context.get("review_selector") == exact
         else None,
@@ -842,20 +853,16 @@ def project_coverage_run(
     admit_live_official: bool,
     admit_model_review: bool,
     unit_limit: int = UNIT_LIMIT,
-    source_counts: Mapping[str, int] | None = None,
-    nothing_filed: frozenset[str] = frozenset(),
-    carried: frozenset[str] = frozenset(),
-    read_filings: tuple[AlternativeEvidenceReadFiling, ...] = (),
+    counted: LogicalSourceCounts | None = None,
 ) -> AlternativeEvidenceCoverageRun:
     """Every unit this book needs at this cutoff, sealed as one run.
 
-    With each issuer's logical source count (`source_counts`,
+    With each issuer's logical source count (`counted`,
     `UNIT_PACKING_RULES_ID`) the book is packed heaviest first, and the issuers
-    whose filing index at the cutoff holds nothing in the window
-    (`nothing_filed`) or nothing an earlier analysis did not read (`carried`)
+    with nothing new to read (`LogicalSourceCounts.unpacked`)
     are named by the run instead of packed; without counts it is cut at the
     issuer limit alone. Each unit's request names what an earlier analysis
-    read of its issuers (`read_filings`), so only what is new is read; a book
+    read of its issuers, so only what is new is read; a book
     with nothing new is a run of no unit. The run's identity has no clock of
     its own beyond the cutoff, so a preview's captured intent and its later
     submission are one run; the counts it was packed from are part of it.
@@ -870,10 +877,8 @@ def project_coverage_run(
         admit_live_official: Whether live official acquisition is admitted.
         admit_model_review: Whether model review is admitted.
         unit_limit: Maximum issuers admitted to one unit.
-        source_counts: Logical source counts used for source-aware packing, when available.
-        nothing_filed: Issuers with no filing in the window.
-        carried: Issuers whose relevant filings were already read.
-        read_filings: Earlier read filings attached to each unit's request.
+        counted: Logical source counts used for source-aware packing, when available, with the
+            issuers that have nothing new to read and the filings read earlier.
 
     Returns:
         Sealed run naming packed units and issuers whose earlier or absent filings suffice.
@@ -883,6 +888,8 @@ def project_coverage_run(
     """
     if not scope.selected_issuers:
         raise PortfolioEvidenceReviewError("product_host.evidence_review_scope_empty")
+    held = counted or LogicalSourceCounts({}, {})
+    source_counts = None if counted is None else counted.counts
     units = []
     cut = coverage_units(
         scope.ordered_entity_ids,
@@ -891,14 +898,13 @@ def project_coverage_run(
         source_counts=source_counts,
         weight_rank=(
             None
-            if source_counts is None
+            if counted is None
             else {issuer.entity_id: issuer.weight_rank for issuer in scope.selected_issuers}
         ),
-        nothing_filed=nothing_filed,
-        carried=carried,
+        unpacked=held.unpacked,
     )
     ids = coverage_unit_ids(cut) if cut else {}
-    read = tuple(sorted(read_filings, key=lambda value: (value.entity_id, value.accession)))
+    read = tuple(sorted(held.read_filings, key=lambda value: (value.entity_id, value.accession)))
     for entities in cut:
         request = request_for(
             entities,
@@ -939,8 +945,9 @@ def project_coverage_run(
                 sorted((entity, source_counts[entity]) for entity in scope.ordered_entity_ids)
             )
         ),
-        nothing_filed=tuple(sorted(nothing_filed)),
-        carried=tuple(sorted(carried)),
+        nothing_filed=tuple(sorted(held.nothing_filed)),
+        unread=held.unread,
+        carried=tuple(sorted(held.carried)),
         read_filings=read,
     )
 
@@ -1287,7 +1294,8 @@ def compile_portfolio_coverage_dossier(
         projection: Exposure projection of the book.
         scope: Admitted issuer mapping of that projection.
         children: Unit IDs, exact obligations, and their verified evidence publications.
-        unreviewed: Unit IDs, issuer axes, and reasons for missing publications.
+        unreviewed: Unit IDs (empty for issuers of no unit), issuer axes, and reasons for missing
+            publications.
         nothing_filed: Issuers with no filing in the evidence window.
         carried: Earlier readings and the holdings and findings they still answer for.
         open_issues: Register issues whose evidence remains relevant to this review.

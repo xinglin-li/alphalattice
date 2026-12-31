@@ -519,6 +519,7 @@ def test_history_tells_the_host_alone_which_sessions_an_unfinished_update_was_to
     assert whole["decision_sessions"] == [plan.target.isoformat()]
     assert whole["checkpoint_hash"] == plan.checkpoint_hash
     assert set(whole) - set(told) == {"decision_sessions", "checkpoint_hash", "producer_kind"}
+    assert told["strategy_name"] is None, "a book that cannot be opened names no row"
 
 
 def test_a_stopped_research_update_retains_the_selected_package_and_target(tmp_path):

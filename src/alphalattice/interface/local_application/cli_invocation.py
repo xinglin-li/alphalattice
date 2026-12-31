@@ -7,9 +7,11 @@ import builtins
 import codecs
 import errno
 import io
+import os
 import sys
 import tempfile
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from contextvars import ContextVar
 from pathlib import Path
 from time import monotonic
@@ -105,6 +107,22 @@ def cwd() -> Path:
     """Read the command's own directory without changing the process directory."""
     call = CLI_CALL.get()
     return Path.cwd() if call is None else call.cwd
+
+
+def typed_folder() -> Path:
+    """The command's own directory as its shell names it, before any link on the way is followed:
+    a POSIX shell keeps that name in ``PWD``, and the system's own answer has lost it."""
+    folder, named = cwd(), environment().get("PWD", "")
+    with suppress(OSError):
+        if os.name != "nt" and os.path.isabs(named) and os.path.samefile(named, folder):
+            return Path(named)
+    return folder
+
+
+def home() -> Path:
+    """The home folder of the person whose command this is."""
+    named = environment().get("USERPROFILE" if os.name == "nt" else "HOME")
+    return Path(named) if named else Path.home()
 
 
 def unused_answer() -> Path:

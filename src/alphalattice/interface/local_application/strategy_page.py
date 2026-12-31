@@ -31,6 +31,8 @@ _AGAINST: Final = (
     *("zero_cash_jensen_alpha", "benchmark_relative_return"),
 )
 """What a run that brought a benchmark of its own measured against it, as its record names it."""
+_FINEST: Final = 4
+"""The most places a percent is written to, so that a small one does not read as nought."""
 _FEWEST_MONTHS: Final = 3
 """The fewest months that say how steadily it was ahead."""
 
@@ -121,6 +123,7 @@ class Strategy:
     rule: Mapping[str, Any] | None = None
     tables: Sequence[str] = ()
     stop_reason: str | None = None
+    stop_reason_by_agent: bool = False
 
 
 def strategy_page(strategies: Sequence[Strategy], language: Language) -> dict[str, Any]:
@@ -232,7 +235,7 @@ def _note(one: Strategy, name: str, months: Sequence[Mapping[str, Any]], languag
     if name == "turnover":
         if one.cost is None or one.sessions < YEAR_OF_SESSIONS:
             return ""
-        return _word("cost", language, cost=f"{100 * one.cost:.1f}%")
+        return _word("cost", language, cost=_percent(100 * one.cost, 1))
     if name in {"excess", "beyond"}:
         ahead = sum(month["amounts"]["excess"] > 0 for month in months)
         return _word("ahead", language, n=ahead, all=len(months)) if months else ""
@@ -356,6 +359,13 @@ def _day(iso: str, language: Language) -> str:
     return f"{at.month} 月 {at.day} 日" if language == "zh" else f"{at:%b} {at.day}"
 
 
+def _percent(value: float, places: int) -> str:
+    """A percent to its places, and to as many more as tell a small one from nought."""
+    while places < _FINEST and value and not float(f"{value:.{places}f}"):
+        places += 1
+    return f"{value:.{places}f}%"
+
+
 def _figure(name: str, value: float) -> str:
     """A figure as its own term is written: a ratio to two places, a loss below zero, a share."""
     if name == "sharpe":
@@ -363,9 +373,9 @@ def _figure(name: str, value: float) -> str:
     if name in {"total", "beyond", "excess"}:
         return _moved(100 * value)
     if name == "drawdown":
-        said = f"{-100 * abs(value):.0f}%"
+        said = _percent(-100 * abs(value), 0)
     else:
-        said = f"{100 * value:.1f}%" if name == "annual" else f"{100 * value:.0f}%"
+        said = _percent(100 * value, 1 if name == "annual" else 0)
     return said.replace("-", "\u2212")
 
 
@@ -433,7 +443,7 @@ def _built(one: Strategy, language: Language) -> list[dict[str, Any]]:
         "fills": "".join(_known("fills", [one.fills], language)),
         "turnover": "" if traded is None else _figure("turnover", traded),
         "side": "" if one.side is None else f"{one.side / 100:g}%",
-        "costs": "" if paid is None or one.sessions < YEAR_OF_SESSIONS else f"{100 * paid:.1f}%",
+        "costs": "" if paid is None or one.sessions < YEAR_OF_SESSIONS else _percent(100 * paid, 1),
         "holds": "" if one.held is None else _word("held", language, n=one.held),
     }
     return [
@@ -457,7 +467,9 @@ def _read(one: Strategy, language: Language) -> list[dict[str, str]]:
         said["left_out"] = _word("held", language, n=one.left_out)
     said |= {"began": one.began, "until": one.until}
     if one.stop_reason:
-        said["stop_reason"] = one.stop_reason
+        said["stop_reason_by_agent" if one.stop_reason_by_agent else "stop_reason"] = (
+            one.stop_reason
+        )
     if one.priced is not None:
         said["priced"] = f"{one.priced['share']:.1%}"
         missing = (company["ticker"] for company in one.priced["without"])

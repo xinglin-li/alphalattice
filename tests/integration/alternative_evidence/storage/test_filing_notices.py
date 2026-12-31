@@ -17,6 +17,7 @@ from alphalattice.evidence.alternative_evidence.storage.filing_notices import (
     Name,
     admit_notices,
     bind_issuers,
+    own_reports,
 )
 from alphalattice.foundation.data_layer import create_data_root, history, store
 from alphalattice.foundation.data_layer.chain import canonical
@@ -138,6 +139,8 @@ def test_a_report_is_one_row_a_share_with_its_day_from_the_sec(
     listed = [QUARTER, stake, QUARTER, RESULTS]
     admitted = admit_notices(port, {company: listed}, fetched_at=READ)
     assert (admitted.rows, admitted.dropped) == (2, {"not_a_companys_report": 1})
+    abroad = [RESULTS._replace(form=form) for form in ("6-K", "40-F", "8-K12B/A")]
+    assert own_reports(port, [stake, *abroad]) == abroad
     assert admit_notices(port, {company: listed[:1]}, fetched_at=READ).rows == 0
     assert admit_notices(port, {}, fetched_at=READ).snapshot is None
 

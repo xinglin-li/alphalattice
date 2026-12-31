@@ -35,6 +35,7 @@ ROW: dict[str, Any] = {
     "day": None,
     "first_use": 0,
     "tries": None,
+    "by_agent": None,
 }
 
 

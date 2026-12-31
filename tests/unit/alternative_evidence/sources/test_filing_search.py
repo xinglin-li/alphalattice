@@ -8,7 +8,10 @@ from uuid import UUID
 import pytest
 
 from alphalattice.evidence.alternative_evidence.sources import filing_search as sec
-from alphalattice.evidence.alternative_evidence.sources.contracts import SecFilingInventoryEntry
+from alphalattice.evidence.alternative_evidence.sources.contracts import (
+    SecFilingInventoryEntry,
+    SecUnreadFiling,
+)
 from alphalattice.evidence.alternative_evidence.sources.sec_edgar import require_official_url
 from tests._support.sec_full_text_search import Filed, SmallSec
 from tests.alternative_evidence_desk.sec_fixture_transport import fixture_sec_plan
@@ -311,6 +314,15 @@ AT = datetime(2026, 12, 24, 22, tzinfo=UTC)
 def entry(number, days, *, form="8-K"):
     """A filing accepted some days before the cutoff `AT`."""
     accepted = AT - timedelta(days=days)
+    if form == "6-K":
+        return SecUnreadFiling(
+            accession=f"0000999999-26-{number:06d}",
+            cik=cik(1),
+            form=form,
+            filed_on=accepted.date(),
+            accepted_at=accepted,
+            primary_document="d.htm",
+        )
     return SecFilingInventoryEntry(
         entity_id="ACME",
         cik=cik(1),
@@ -324,8 +336,11 @@ def entry(number, days, *, form="8-K"):
 
 
 def planned(entries, at, read=()):
+    held = [one for one in entries if one.accepted_at <= at]
+    start = at - timedelta(days=30)
+    unread = [one for one in held if one.form == "6-K" and one.accepted_at >= start]
     return fixture_sec_plan(
-        tuple(one for one in entries if one.accepted_at <= at),
+        tuple(one for one in held if one.form != "6-K"),
         entity_id="ACME",
         cik=cik(1),
         evidence_as_of=at,
@@ -333,6 +348,7 @@ def planned(entries, at, read=()):
         policy_budget=3,
         unit_capacity=24,
         read_earlier=frozenset(f"0000999999-26-{one:06d}" for one in read),
+        unread=tuple(unread),
     )
 
 
@@ -347,6 +363,10 @@ def planned(entries, at, read=()):
         pytest.param((entry(1, 5), entry(2, 9)), (1, 2), (2,), False, id="to-be-read-again"),
         pytest.param((entry(1, 5), entry(2, 0)), (), (), False, id="filed-since"),
         pytest.param((), (), (), True, id="never-filed"),
+        pytest.param(
+            (entry(1, 5, form="6-K"), entry(2, 31, form="6-K")), (), (), True, id="not-read-here"
+        ),
+        pytest.param((entry(1, 0, form="6-K"),), (), (), False, id="not-read-here-filed-since"),
     ],
 )
 @pytest.mark.proves("alternative_evidence.a_review_reads_the_index_of_a_company_that_filed")

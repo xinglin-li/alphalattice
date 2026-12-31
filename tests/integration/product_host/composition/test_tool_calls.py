@@ -115,11 +115,11 @@ def day(tmp_path, monkeypatch):
     host = SimpleNamespace(workspace_session=SimpleNamespace(workspace=tmp_path))
     state.host = host
 
-    def ask(**given):
+    def ask(*, caller="HUMAN", **given):
         request = PortfolioResearchOperationRequest(
             operation="BOOK_RISK", task_id=state.task, **given
         )
-        return tool_calls.route(WorkspaceOperationCall(host, request, "HUMAN"))
+        return tool_calls.route(WorkspaceOperationCall(host, request, caller))
 
     state.ask, state.open = ask, lambda: history.open_history("w", "w", tmp_path)
     state.open()
@@ -128,13 +128,43 @@ def day(tmp_path, monkeypatch):
 
 
 @pytest.mark.proves("product_host.a_days_service_answer_is_kept_with_it")
-def test_an_answer_worked_out_as_an_update_ends_is_read_after_a_restart(day):
+def test_an_answer_worked_out_as_an_update_ends_is_read_after_a_restart(day, monkeypatch):
     """The book is read once, as the update ends; a Host started again reads what was kept."""
-    tool_calls.keep_day(day.host, day.task)
+    base_answer = work.answer
+    formation = date(2026, 7, 31)
+    monkeypatch.setattr(
+        work,
+        "answer",
+        lambda **readers: base_answer(**readers) | {"risk_as_of": formation.isoformat()},
+    )
+    monkeypatch.setattr(
+        tool_calls,
+        "holdout_query_notice",
+        lambda days, _host, caller: (
+            "This query could reach held dates."
+            if days == (date.min, formation) and caller == "EXTERNAL_AUTOMATION"
+            else None
+        ),
+    )
+    with tracking_price_reads() as fresh:
+        tool_calls.keep_day(day.host, day.task)
+    assert fresh.days == (date.min, formation)
     history.close_history()
     day.open()
 
-    assert day.ask() == {"status": "BOOK_RISK", "volatility": 0.25}
+    with tracking_price_reads() as cached:
+        assert day.ask(caller="EXTERNAL_AUTOMATION") == {
+            "status": "BOOK_RISK",
+            "volatility": 0.25,
+            "risk_as_of": formation.isoformat(),
+            "warnings": [
+                {
+                    "code": "research_holdout.query_notice",
+                    "detail": "This query could reach held dates.",
+                }
+            ],
+        }
+    assert cached.days == fresh.days
     assert day.read == [str(day.task)]
 
 

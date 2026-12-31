@@ -281,7 +281,8 @@ def bring(
 def read_rows(
     path: Path, card: Sequence[Mapping[str, Any]], *, exact: bool = True
 ) -> dict[str, TableColumn]:
-    """A kept table's columns by name, with their card and precision."""
+    """A kept table's columns by name, with their card and precision. A card written before it
+    said how a column stands to later splits says nothing of it."""
     import pyarrow as pa  # lazy: read only where a table is
 
     held = table_rows.read(path)
@@ -298,6 +299,7 @@ def read_rows(
             one.get("spans", 0),
             tuple(one["hides"]),
             ModelOrigin.read(one["made_by"]) if "made_by" in one else None,
+            in_shares=one.get("in_shares"),
             whole_precision=precision,
         )
     return found

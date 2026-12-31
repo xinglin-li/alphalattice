@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import cache, partial
 from pathlib import Path
 from typing import Any, Final, Literal, Self, cast
@@ -1096,6 +1096,23 @@ class EvidenceReviewApplication:
             policy=book.policy,
         )
 
+    def asked_for(self, task: TaskRecord) -> list[BookSelector]:
+        """The books this Task was asked for, each once, in the order they asked: those its
+        admissions keep, or the one its dossier is of. No receipt of its work is read."""
+        if task.task_kind == AlternativeEvidenceDocumentTaskAdapter.task_kind:
+            kept = self.session.task_control_registry.admission_subjects(task.task_id)
+            records = [EvidenceTaskAdmission.model_validate(document) for document in kept]
+            asked = [
+                TypeAdapter(BookSelector).validate_python(record.selector)
+                for record in records
+                if record.tryout is None
+            ]
+            return [*dict.fromkeys(asked)]
+        if task.task_kind == CRO_REVIEW_COMMAND and (of := task.input.payload.get("dossier_hash")):
+            dossier = self.artifacts.load("cro-review-dossiers", str(of), PortfolioReviewDossier)
+            return [self._selector_for_dossier(dossier)]
+        return []
+
     def task_subject(self, task: TaskRecord) -> dict[str, object]:
         """Read admitted books and independent grouping from this Task's owner."""
 
@@ -1143,6 +1160,7 @@ class EvidenceReviewApplication:
                     "units_total": len(run.units),
                     "issuers_total": len(run.covered_entity_ids),
                     "issuers_nothing_filed": len(run.nothing_filed),
+                    "issuers_unread": len(run.unread),
                     "issuers_carried": len(run.carried),
                     "evidence_as_of": run.evidence_as_of.isoformat(),
                     "packing_rules_id": run.packing_rules_id,
@@ -1246,7 +1264,7 @@ class EvidenceReviewApplication:
     clock: Callable[[], datetime] = utc_now
     runtime_path: Path | None = None
     read_update: Callable[[UUID, str | None], dict[str, object]] | None = None
-    installed_temporal_statements: Callable[[date, date], tuple[str, ...]] | None = None
+    installed_temporal_statements: Callable[..., tuple[str, ...]] | None = None
     read_experiment: Callable[[UUID, str], dict[str, object]] | None = None
     installed_packages: Callable[[], Mapping[str, FrozenStrategyPackage]] = dict
     campaign_summary: Callable[[], dict[str, object]] | None = None
@@ -1594,10 +1612,7 @@ class EvidenceReviewApplication:
             network_consent=policy.network_consent,
             admit_live_official=policy.admit_live_official,
             admit_model_review=policy.admit_model_review,
-            source_counts=counted.counts,
-            nothing_filed=counted.nothing_filed,
-            carried=counted.carried,
-            read_filings=counted.read_filings,
+            counted=counted,
         )
         return ResolvedCoverage(resolved, run, prepare_only)
 
@@ -1908,8 +1923,7 @@ class EvidenceReviewApplication:
             priority_rank=scope.priority_rank,
             source_counts=counted.counts,
             weight_rank={issuer.entity_id: issuer.weight_rank for issuer in scope.selected_issuers},
-            nothing_filed=counted.nothing_filed,
-            carried=counted.carried,
+            unpacked=counted.unpacked,
         )
 
     def _unit_obligations(
@@ -2196,13 +2210,9 @@ class EvidenceReviewApplication:
         run = adapter.run_of(task)
         if run is None:
             return False
-        # The holdings that filed nothing in the window, and those whose every filing an earlier
-        # analysis read, are the run's too, named beside its units rather than packed into them.
-        packed = tuple(
-            entity
-            for entity in scope.ordered_entity_ids
-            if entity not in run.nothing_filed and entity not in run.carried
-        )
+        # The holdings with nothing new to read are the run's too, named beside its units rather
+        # than packed into them.
+        packed = tuple(entity for entity in scope.ordered_entity_ids if entity not in run.unpacked)
         return (
             run.covered_entity_ids == set(scope.ordered_entity_ids)
             and bool(run.units)
@@ -2705,6 +2715,7 @@ class EvidenceReviewApplication:
                 "source_counts": dict(run.source_counts),
                 "source_count_basis": basis,
                 "nothing_filed": list(run.nothing_filed),
+                **({"unread": {o.entity_id: o.told for o in run.unread}} if run.unread else {}),
                 "carried": list(run.carried),
                 # Evidence carries by issuer; a reader of the carry checks it by listing.
                 "issuer_listings": {
@@ -3661,7 +3672,20 @@ class EvidenceReviewApplication:
         review carried forward when nothing it read has changed."""
 
         window = self.evidence_policy.run_request(run).source_policy.sec_recent_8k_days
-        if run.carried:
+        if run.unread:
+            outcome = ReviewOutcome(
+                disposition="NOTHING_NEW",
+                detail=(
+                    f"No holding filed anything new to read here in the last {window} days: "
+                    f"{len(run.carried)} keep what was read in their filings earlier, "
+                    f"{len(run.nothing_filed)} filed nothing and {len(run.unread)} filed on "
+                    "forms that are not read here. Nothing is prepared, and the review reads as "
+                    f"of {run.evidence_as_of.date().isoformat()}. "
+                    + " ".join(f"{one.entity_id}: {one.told}." for one in run.unread)
+                ),
+                evidence_as_of=run.evidence_as_of,
+            )
+        elif run.carried:
             outcome = ReviewOutcome(
                 disposition="NOTHING_NEW",
                 detail=(
@@ -3842,6 +3866,8 @@ class EvidenceReviewApplication:
                 awaiting,
             )
         nothing_filed = () if run is None else run.nothing_filed
+        if run is not None:  # of no unit: what they filed is on forms with no reading here
+            lost += tuple(("", (one.entity_id,), one.told) for one in run.unread)
         if len(selections) == 1 and not nothing_filed and not carried and not lost and not issues:
             _unit_id, selected = current[0]
             assert selected.question is not None and selected.evidence is not None

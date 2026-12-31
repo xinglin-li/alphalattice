@@ -33,6 +33,13 @@ class AlternativeEvidenceContract(BaseModel):  # type: ignore[misc]
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+def form_family(form: str) -> str:
+    """The form whose rules a filing is read by: its own without an amendment's mark, and an 8-K's
+    for the two that a company files as it moves to a new number."""
+    family = form.upper().removesuffix("/A")
+    return "8-K" if family in {"8-K12B", "8-K12G3"} else family
+
+
 class AlternativeEvidenceMode(StrEnum):
     """Select recorded sources or admitted live official acquisition.
 
@@ -971,6 +978,7 @@ __all__ = [
     "SecCompanyFactsSnapshot",
     "SecIssuerRegistryEntry",
     "SecIssuerRegistrySnapshot",
+    "form_family",
     "matter_selection_identity",
     "matter_selection_retired",
     "seal_contract",

@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
 import shutil
 import time
 from collections.abc import Callable, Mapping
@@ -47,6 +46,7 @@ from alphalattice.evidence.alternative_evidence.sources.sec_edgar import (
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.request_offers import join, shell
 from alphalattice.kernel.identity import FileDigestTrust
 
 if TYPE_CHECKING:
@@ -161,7 +161,7 @@ def _said_by(call: WorkspaceOperationCall[PortfolioResearchOperations]) -> dict[
     if reads_only(call.caller):
         line = ["alphalattice", "evidence", "search", *companies]
         line += [part for one in phrases for part in ("--phrase", one)]
-        return refused(READS_ONLY) | {"command": shlex.join(line)}
+        return refused(READS_ONLY) | {"command": join(line, shell())}
     now, years = operations.goals.clock(), tuple(dict.fromkeys(request.filing_years or ()))
     today = now.date()
     if len(years) > _YEARS:

@@ -30,18 +30,17 @@ yours to decide; what holds for strategy files:
   try it was changed from, `--change` says the one thing changed, now and before, in this
   version's own words, and `--considered` what you weighed and left out.
 - Several values of one idea go in one call, so that none is chosen after seeing how another did:
-  `strategy judge my-idea --vary HOLD=10,20,40 --vary parts=1,3` (up to thirty), or
-  `strategy judge one two three`. One Task judges them with the app closed; the same command gives
-  the table so far, and `in_words` is the sentence to say.
-- Every version the person asked for is judged in this same turn. The goal ends when you submit
-  it: the conclusion in the scorecards' own words, what you considered and did not run, and what
+  `strategy judge my-idea --vary HOLD=10,20,40 --vary parts=1,3`, or
+  `strategy judge one two three`. A call takes up to thirty versions. One Task judges them with
+  the app closed; the same command gives the table so far, and `in_words` is the sentence to say.
+- The goal ends when you submit it: the conclusion in the scorecards' own words, what you considered and did not run, and what
   it taught.
 
 ## What always holds
 
 - An answer says what was found and, in `next_action`, what is owed or a refusal's way out. With
-  none, what follows is yours to choose. An offered command runs as printed, with no `--help`
-  first.
+  none, what follows is yours to choose. One you choose from its offers is sent as
+  printed, with no `--help` first.
 - Never save an answer to read it back, cut it with `head`, `tail` or `cut`, or parse
   it with a script; `--output` keeps a record.
 - Never poll every 30 seconds. Never end a turn to say that a step still runs or what is not done

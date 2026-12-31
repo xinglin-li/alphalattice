@@ -122,7 +122,7 @@ def _live(carry_only: frozenset[str] | None) -> LogicalSourceCounts:
             ]
             return SimpleNamespace(plan=SimpleNamespace(events=read, deferred=deferred))
         deferred = [SimpleNamespace(accession=v.accession, reason="READ_EARLIER") for v in read]
-        plan = SimpleNamespace(events=unread, deferred=deferred)
+        plan = SimpleNamespace(events=unread, deferred=deferred, nothing_to_read=False)
         return SimpleNamespace(plan=plan, nothing_filed=False)
 
     readings = SimpleNamespace(

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from typing import Literal, Protocol, Self
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, JsonValue, model_validator
@@ -43,6 +43,7 @@ from ..contracts import (
 from ..documents.canonicalization import full_filing_markdown
 from .campaign import SecCampaignLedger
 from .contracts import (
+    MATERIAL_FORMS,
     AcquiredEvidenceDocument,
     AcquiredEvidenceSourceDeferral,
     SecFilingInventoryEntry,
@@ -52,6 +53,7 @@ from .contracts import (
     joined_submissions,
     sec_submission_fields,
     signal_rank,
+    unread_filings,
 )
 from .sec_observations import (
     SEC_SOURCE_ID,
@@ -71,10 +73,12 @@ _SEC_DATA = "https://data.sec.gov"
 _SEC_ARCHIVES = "https://www.sec.gov/Archives/edgar/data"
 _REGISTRY_URL = "https://www.sec.gov/files/company_tickers.json"
 _ALLOWED_MIME = {"application/json", "text/json", "text/plain", "text/html"}
+_SEARCHED = "|".join(quote(form) for form in MATERIAL_FORMS)
 _FULL_TEXT_SEARCH = re.compile(
     r"https://efts\.sec\.gov/LATEST/search-index\?(?:q=%22[A-Za-z0-9%._~-]+%22&)?"
     r"dateRange=custom&startdt=\d{4}-\d\d-\d\d&enddt=\d{4}-\d\d-\d\d"
-    r"&forms=(?:NT%20)?(?:10-K|10-Q|8-K)(?:,(?:NT%20)?(?:10-K|10-Q|8-K))*&ciks=\d{10}(?:,\d{10})*(?:&from=[1-9]00)?"
+    rf"&forms=(?:{_SEARCHED})(?:,(?:{_SEARCHED}))*"
+    r"&ciks=\d{10}(?:,\d{10})*(?:&from=[1-9]00)?"
 )
 """The SEC's own full-text search, asked only in `filing_search.address`'s form."""
 
@@ -1302,8 +1306,10 @@ def _check_filing_outcome(read: SecSubmissionsRead, outcome: SecFilingOutcome) -
     outside = sum(row["accepted_at"] < start for row in rows) if not scope else 0
     accounted = {entry.accession for entry in plan.selected}
     accounted.update(entry.accession for entry in plan.deferred)
+    unread = unread_filings(read.payload, cik=read.cik, evidence_as_of=request.cutoff, since=start)
     if (
-        outside != plan.outside_window_event_count
+        plan.unread != (() if scope else unread)
+        or outside != plan.outside_window_event_count
         or set(observed) != accounted
         or (not scope and plan.required)
         or (not scope and len(plan.events) != min(plan.capacity, len(observed.keys() - prior)))

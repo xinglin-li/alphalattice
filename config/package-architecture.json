@@ -1256,6 +1256,7 @@
       "alphalattice.protocols.plugin_contract.evidence_source.EvidenceSourceRequest"
     ],
     "alphalattice.evidence.alternative_evidence.sources.sec_plugin": [
+      "alphalattice.evidence.alternative_evidence.sources.contracts.unread_filings",
       "alphalattice.evidence.alternative_evidence.sources.sec_observations",
       "alphalattice.evidence.alternative_evidence.sources.sec_selection",
       "alphalattice.protocols.plugin_contract.ExecutionContext"
@@ -1265,6 +1266,7 @@
       "alphalattice.evidence.alternative_evidence.sources.contracts.SecFilingInventoryEntry",
       "alphalattice.evidence.alternative_evidence.sources.contracts.SecFilingSelectionDeferral",
       "alphalattice.evidence.alternative_evidence.sources.contracts.SecFilingSelectionDraft",
+      "alphalattice.evidence.alternative_evidence.sources.contracts.SecUnreadFiling",
       "alphalattice.evidence.alternative_evidence.sources.contracts.companyfact_witnesses",
       "alphalattice.evidence.alternative_evidence.sources.contracts.sec_submission_fields"
     ]

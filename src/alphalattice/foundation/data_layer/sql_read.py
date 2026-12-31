@@ -22,7 +22,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 import shutil
 import sys
 import tempfile
@@ -546,8 +545,10 @@ def table(
 ) -> dict[str, Any]:
     """`take`'s table as Parquet for an agent's blocks to begin from, refused as `table.too_large`
     past `at_most` bytes. Told of it: each column with what `sql_known` says of it, 0 where it was
-    known at its row's close and None where its form does not show it, and what misleads in it; and
-    the newest day a price is held of."""
+    known at its row's close and None where its form does not show it, what misleads in it, and the
+    power of a later split it stands in; the newest day a price is held of; and, where a later
+    split has a say in its rows through a floor on a price, the statement with that floor on the
+    price as it was traded."""
     told, tree = take_with_tree(
         con, statement=statement, file=file, parquet=True, waits=waits, exact=exact
     )
@@ -562,22 +563,36 @@ def table(
         "SELECT DISTINCT function_name FROM duckdb_functions()"
         " WHERE function_type = 'scalar' AND stability = 'CONSISTENT'"
     ).to_arrow_table()
-    marked = sql_known.marks(
-        tree, MARKS, frozenset(scalars.column(0).to_numpy(zero_copy_only=False))
-    )
+    one_row = frozenset(scalars.column(0).to_numpy(zero_copy_only=False))
+    marked = sql_known.marks(tree, MARKS, one_row)
+    traded = None if _rows_stand(marked) else sql_known.by_the_price_traded(statement, tree)
+    if traded and not _rows_stand(sql_known.marks(_tree(con, traded), MARKS, one_row)):
+        traded = None
     if len(marked) != len(told["columns"]):
         marked = [sql_known.UNSAID] * len(told["columns"])
     return {
         "rows": told["rows"],
         "columns": [
-            {"name": name, "known": 0 if one.said else None, "hides": list(one.hides)}
+            {
+                "name": name,
+                "known": 0 if one.said else None,
+                "hides": list(one.hides),
+                "in_shares": None if one.power is None else float(one.power),
+            }
             for name, one in zip(told["columns"], marked, strict=True)
         ],
         "through": storage.first(con.execute("SELECT max(day)::VARCHAR FROM price"))[0]
         if _has_market(con)
         else None,
         "notes": told["notes"],
+        "by_the_price_traded": traded,
     }
+
+
+def _rows_stand(marked: Sequence[sql_known.Mark]) -> bool:
+    """Whether no later split has a say in which days and names a statement gives."""
+    of = [one.power for one in marked if one.day or one.key == "symbol"]
+    return bool(of) and all(one == 0 for one in of)
 
 
 def _whole(kinds: Iterable[tuple[str, str]]) -> str:
@@ -800,16 +815,15 @@ def _not_here(con: Any, tree: dict[str, Any], named: Iterable[str]) -> list[str]
     )
     if not asked:
         return factors
-    held, said = past_members.bore_before(con, asked)
+    held, said = past_members.bore_before(con, asked, prices="price" in named)
     said = [*factors, *said]
     if not (left := [one for one in asked if one not in held]):
         return said
-    return [
-        *said,
-        f"No company here has the symbol {', '.join(left)}, so this answer holds nothing of it:"
-        f" `alphalattice data fetch {' '.join(map(shlex.quote, left))}` brings its"
-        " prices, then ask again.",
-    ]
+    none = f"No company here has the symbol {', '.join(left)}, so this answer holds nothing of it"
+    if not all(re.fullmatch(r"[\w.-]+", one) for one in left):
+        return [*said, f"{none}."]  # a word no exchange writes is no company to fetch
+    fetch = f"`alphalattice data fetch {' '.join(left)}` brings its prices, then ask again."
+    return [*said, f"{none}: {fetch}"]
 
 
 def _columns_read(tree: dict[str, Any]) -> set[str] | None:

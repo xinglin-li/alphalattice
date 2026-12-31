@@ -991,6 +991,11 @@ def risk_view(risk: Mapping[str, Any] | None, held: Sequence[Mapping[str, Any]])
         f"a session, {risk['volatility_annualized']:.1%} a year; systematic share "
         f"{risk['systematic_share']:.0%}; covered weight {risk['covered_weight']:.0%}; largest "
         f"contributors {top}; "
+        + (
+            f"no sector is held of {', '.join(bare)}, which are weighed together as one group; "
+            if (bare := risk.get("without_a_sector"))
+            else ""
+        )
     )
 
 

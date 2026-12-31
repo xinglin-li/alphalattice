@@ -30,8 +30,10 @@ who wrote it, and put no author's name in a title, a label or a page.
   where the file would still trail its list with all of its costs won back. `question_tries` has
   the tries had and left, and which try has the highest lead against its error.
 - **What comes next is yours to think through, with the person.** The answer weighs none of it.
-  Whatever the word, `next_commands.account` puts the file in an account, which asks them first,
-  and `next_commands.change` copies it for one change. A question can also end there, with what
+  While the question is open, the scorecard has a `direction` and the workspace still holds the
+  file as it was judged, two commands stand there whatever the word: `next_commands.account` puts
+  the file in an account, which asks them first, and `next_commands.change` copies it for one
+  change. A question can also end there, with what
   need not be tried again and why.
 
 `claim.priced_again` is the same positions priced the way the publisher priced them. Say it after

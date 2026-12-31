@@ -56,7 +56,6 @@ from alphalattice.foundation.feature_engine.storage.lake_values import (
 )
 from alphalattice.foundation.feature_engine.storage.value_reads import ValueRows
 from alphalattice.interface.local_application.answers import ResearchHistoryAnswer
-from alphalattice.tools.table.later import split
 from tests._support.history_fixtures import open_store_fixture
 from tests.integration.data_layer import test_project as project_fixture
 from tests.integration.data_layer.analytics_view_values import EXPECTED
@@ -1191,28 +1190,6 @@ def test_a_statement_is_written_whole_with_when_each_column_was_known(agent_read
         filed = f"SELECT symbol, {day} AS day, 1.0 AS filed FROM filing WHERE symbol IS NOT NULL"
         told = reader.read("table", statement=filed, **asked)
         assert [one["known"] for one in told["columns"]] == [known] * 3
-    # A question about a factor puts later splits to the very statement it was asked by.
-    columns = "symbol, day, close, volume, total_return"
-    for statement in (
-        f"SELECT {columns} FROM price",
-        f"with own as (select p.* from price AS p where p.close > 0) SELECT {columns} FROM own",
-        "SELECT price.symbol, price.day, close, volume, total_return FROM price ORDER BY day",
-    ):
-        reader.read("table", statement=statement, **asked)
-        before = pq.read_table(to).sort_by([("symbol", "ascending"), ("day", "ascending")])
-        for names in (["SPLT", "SPY"], [f"S{one}" for one in range(40)]):
-            moved = split(statement, names, 1)
-            reader.read("table", statement=moved, **asked)
-            after = pq.read_table(to).sort_by([("symbol", "ascending"), ("day", "ascending")])
-            for one in ("symbol", "day", "total_return"):
-                assert after[one].equals(before[one])
-            was, now = (
-                {one: of[one].to_numpy() for one in ("close", "volume")} for of in (before, after)
-            )
-            assert (was["close"] != now["close"]).any()
-            assert (was["close"] * was["volume"] == now["close"] * now["volume"]).all()
-    figures = "SELECT symbol, value, unit FROM figure"
-    assert reader.read("sql", statement=split(figures, ["SPLT", "SPY"], -1))["columns"]
     for statement, more, code in (
         ("SELECT * FROM experience", {}, "data_take.history_view"),
         ("SELECT * FROM price", {"file": folder / "beside.parquet"}, REFUSED),

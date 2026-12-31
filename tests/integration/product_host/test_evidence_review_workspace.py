@@ -758,11 +758,12 @@ CUTOFF = "2026-08-12T00:00:00+00:00"
 
 
 def _rr5f_book(
-    tmp_path, monkeypatch, capsys, universe, *, filed: int, quiet: int, failed: int
+    tmp_path, monkeypatch, capsys, universe, *, filed: int, quiet: int, failed: int, unread=()
 ) -> Any:
     """RR5f's first Evidence setup in small: a book whose `filed` holdings filed an 8-K
     inside the 30-day window before the cutoff, whose `quiet` ones filed a 10-Q a quarter
-    before it, and whose `failed` ones filed inside it a body the source fails to serve, the
+    before it, save the `unread` with a 6-K inside it, and whose `failed` ones filed inside it a
+    body the source fails to serve, the
     installer's universe set to them. The workspace, the holdings by kind, the transport, and
     the real setup entry run on argv."""
     from scripts import materialize_evidence_cro_authority as setup
@@ -788,6 +789,7 @@ def _rr5f_book(
     bodies: dict[str, bytes] = {}
     for ticker in tickers:
         on, form = ("2026-05-01", "10-Q") if ticker in kinds["quiet"] else ("2026-08-01", "8-K")
+        on, form = ("2026-08-01", "6-K") if ticker in unread else (on, form)
         cik = ciks[ticker]
         filing = ScenarioFiling(
             f"{cik}-26-000001", form, on, f"{on}T20:00:00.000Z", f"{ticker.casefold()}.htm"
@@ -861,16 +863,20 @@ def test_the_installer_leaves_quiet_holdings_out_of_its_floor_as_the_coverage_ru
 ):
     """The installer leaves quiet holdings out of its floor as the coverage run does."""
 
-    book = _rr5f_book(
-        tmp_path / "eight", monkeypatch, capsys, installer_universe, filed=4, quiet=4, failed=0
-    )
+    held = {"filed": 4, "quiet": 4, "failed": 0, "unread": ("QB08",)}
+    book = _rr5f_book(tmp_path / "eight", monkeypatch, capsys, installer_universe, **held)
     code, result = book.run(*book.acquire)
     assert code == 0, result
     assert result["installed"] and result["minimum_entity_coverage"] == 0.6
     assert result["admitted_document_count"] == 4
     standing = {
         "hold_a_document": list(book.kinds["filed"]),
-        "filed_nothing": list(book.kinds["quiet"]),
+        "filed_nothing": list(book.kinds["quiet"][:-1]),
+        "unread": {
+            "QB08": "reports filed and not read here in the last 30 days: 1, the newest a 6-K of "
+            "2026-08-01, shown at https://www.sec.gov/Archives/edgar/data/9108/000000910826000001/"
+            "qb08.htm by the SEC"
+        },
         "failed": [],
     }
     assert result["issuer_coverage"] == standing
@@ -1526,3 +1532,71 @@ def test_a_quiet_install_offers_the_next_eight_holdings_by_weight(tmp_path, inst
     known = [{"ticker": f"T{n:02}"} for n in range(20) if n != 1]
     (registries / "r.json").write_text(json.dumps({"entries": known}), encoding="utf-8")
     assert "T01" not in install_offer(tmp_path, book, authored=False)["install"]["evidence_setup"]
+
+
+@pytest.mark.proves("product_host.each_strategy_is_reviewed_from_its_own_inputs")
+def test_a_file_beside_an_installed_strategy_has_its_own_companies_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A review may be of either strategy: the map names the companies of both, each listing by
+    the workspace's own symbol for it, and with no file at work the installed one's alone."""
+    from alphalattice.control.product_host.composition import portfolio_result_context as context
+
+    installed, runs = {"OLD": "one", "TWO": "two", "GONE": "left-the-list"}, ["STRATEGY_FILE"]
+    listed = [SimpleNamespace(provider_symbol=name, listing_id=name.lower()) for name in ("ONE",)]
+    mine = SimpleNamespace(listings=listed, profile=None)
+    market = SimpleNamespace(current_quality_filtered_research_manifest=lambda **_: mine)
+    for name, stands in {
+        "read_research_workspace_manifest": lambda _: SimpleNamespace(
+            decision_updates=[SimpleNamespace(runs=one) for one in (None, *runs)],
+            runs_files_alone=False,
+        ),
+        "_installed_listing_ids": lambda *_: installed,
+        "MarketDataRepository": lambda _: market,
+    }.items():
+        monkeypatch.setattr(context, name, stands)
+    monkeypatch.setattr(context.coverage, "every_listing", lambda *_: {"FILE": "the-files-own"})
+
+    assert context.universe_listing_ids(Path()) == {
+        "ONE": "one",
+        "TWO": "two",
+        "GONE": "left-the-list",
+        "FILE": "the-files-own",
+    }
+    runs.clear()
+    assert context.universe_listing_ids(Path()) == installed
+
+
+@pytest.mark.proves("product_host.each_strategy_is_reviewed_from_its_own_inputs")
+def test_a_strategys_statements_of_time_are_read_from_its_own_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two strategies are installed: a dated book is stated from the input of the one it is of, by
+    its name, and a saved book from the one its program names."""
+    from alphalattice.control.product_host.composition import portfolio_result_context as context
+
+    trained = fixture_digest("trained")
+    path = f"{blake3_filename(trained)}.json"
+    manifest: Any = SimpleNamespace(
+        research_strategies=[
+            SimpleNamespace(strategy_id="trained", artifact=SimpleNamespace(relative_path=path))
+        ]
+    )
+    monkeypatch.setattr(
+        context,
+        "installed_source",
+        lambda _workspace, _manifest, expected: SimpleNamespace(input_binding_hash=expected),
+    )
+    monkeypatch.setattr(
+        context,
+        "binding_temporal_scope",
+        lambda _workspace, binding, **_: {"status": "RECORDED", "statements": [binding]},
+    )
+    day = datetime(2026, 8, 3, tzinfo=UTC).date()
+
+    def stated(**of: str) -> tuple[str, ...]:
+        return context.installed_temporal_statements(Path(), manifest, day, day, **of)
+
+    assert stated(package_id="trained") == (trained,)
+    assert stated(package_id="installed-whole") == ("None",)
+    assert stated(authority_hash="the-saved-one") == ("the-saved-one",)

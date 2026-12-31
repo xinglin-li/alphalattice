@@ -12,8 +12,6 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol, cast
 from uuid import UUID
 
-from pydantic import TypeAdapter
-
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.evidence.alternative_evidence.contracts import (
     AlternativeEvidenceMode,
@@ -61,6 +59,10 @@ an analysis is published at or after its cutoff, so one published before now les
 has expired, and a reader of current analyses reads no older record (Z2)."""
 
 
+type UnitStates = Mapping[str, Mapping[str, object]]
+"""Each unit of a preparation by its id, as its receipts leave it."""
+
+
 class _Review(Protocol):
     artifacts: AlternativeEvidenceArtifactStore
     evidence_publications: AlternativeEvidenceAnalysisPublicationService | None
@@ -78,7 +80,7 @@ class _Review(Protocol):
 
     def review_offer(self, selector: BookSelector | None) -> dict[str, dict[str, Any]]: ...
 
-    def task_subject(self, task: TaskRecord) -> dict[str, object]: ...
+    def asked_for(self, task: TaskRecord) -> list[BookSelector]: ...
 
     def _publication_days(self) -> RecordDays | None: ...
 
@@ -180,7 +182,7 @@ def review_run(
     run packed the same is that review's next preparation: it stands, and reuses what it can.
     """
     adapter = app.evidence_task_adapter
-    if adapter is None or newest.carried or newest.nothing_filed:
+    if adapter is None or newest.unpacked:
         return newest
     runs = [newest]
 
@@ -203,7 +205,7 @@ def review_run(
     answered = {value.obligation_hash for value in current_answers(app, owed, now=app.clock())}
 
     def covered(run: AlternativeEvidenceCoverageRun) -> int:
-        held = {*run.carried, *run.nothing_filed}
+        held = set(run.unpacked)
         for unit in run.units:
             if unit.obligation.obligation_hash in answered:
                 held.update(unit.ordered_entity_ids)
@@ -425,22 +427,26 @@ def preview_units(
 
 
 def brought(
-    app: _Review, task: TaskRecord, *, book: BookSelector | None = None
+    app: _Review,
+    task: TaskRecord,
+    *,
+    book: BookSelector | None = None,
+    states: UnitStates | None = None,
 ) -> dict[str, dict[str, Any]]:
     """What a finished Task of the review leads to, for the book named, else the only one it was
     asked for: a preparation's packets that no analysis answers yet, the book's review state and
     the road that reviews it. A preparation that several books share names each and chooses none.
-    Before its end there is none of it."""
+    Before its end there is none of it. `states` are its units' where the caller has read them."""
     if task.lifecycle is not TaskLifecycle.SUCCEEDED:
         return {}
     if book is None:
-        shared = _admitted_books(app, task)
+        shared = app.asked_for(task)
         if len(shared) != 1:
             return {f"book_{at}": _state_of(one) for at, one in enumerate(shared, 1)}
         (book,) = shared
     purpose = task.input.payload.get("purpose")
     ways: dict[str, dict[str, Any]] = (
-        {} if purpose == "SUBMITTED_ANALYSIS" else {**_unanswered_packets(app, book, task)}
+        {} if purpose == "SUBMITTED_ANALYSIS" else {**_unanswered_packets(app, book, task, states)}
     )
     if purpose == "CONTINUE_READING":
         # Its reader holds every earlier part already: this session's windows beside the whole.
@@ -448,20 +454,12 @@ def brought(
     return {**ways, "book": _state_of(book), **app.review_offer(book)}
 
 
-def _admitted_books(app: _Review, task: TaskRecord) -> list[BookSelector]:
-    """The books a Task of the review was asked for, each once, in the order they asked."""
-    subjects = cast(list[dict[str, Any]], app.task_subject(task).get("subjects") or [])
-    apart = {"operation", "admitted_at", "selection"}
-    asked = [{key: said[key] for key in said.keys() - apart} for said in subjects]
-    return [*dict.fromkeys(map(TypeAdapter(BookSelector).validate_python, asked))]
-
-
 def _state_of(book: BookSelector) -> dict[str, str]:
     return {"operation": "EVIDENCE_CRO", **book.request_fields()}
 
 
 def _unanswered_packets(
-    app: _Review, book: BookSelector, task: TaskRecord
+    app: _Review, book: BookSelector, task: TaskRecord, states: UnitStates | None = None
 ) -> dict[str, dict[str, str]]:
     """The packets a finished preparation holds for a book and no analysis answers yet: those of
     the units it prepared, where it has units."""
@@ -469,7 +467,8 @@ def _unanswered_packets(
     adapter = app.evidence_task_adapter
     if adapter is None or not any(offer.get("evidence_unit_id") for offer in offers.values()):
         return offers
-    states = adapter.unit_states(task)
+    if states is None:
+        states = adapter.unit_states(task)
     return {
         name: offer
         for name, offer in offers.items()

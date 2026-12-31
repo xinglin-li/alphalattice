@@ -584,7 +584,10 @@ def test_a_fifty_name_book_is_prepared_analysed_and_reviewed_as_one_request(
 
 @pytest.mark.parametrize("built_book", [SMALL_BOOK], ids=["18"], indirect=True)
 def test_one_unit_failure_is_recorded_and_the_rest_of_the_book_goes_on(
-    book: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    book: Any,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """One unit failure is recorded and the rest of the book goes on."""
 
@@ -644,7 +647,16 @@ def test_one_unit_failure_is_recorded_and_the_rest_of_the_book_goes_on(
         assert failures[0].exception_type == "UnitSourcesShort"
         assert failures[0].exception_message == code
 
-        completed = run_one(service, {"operation": "STATUS", "task_id": task_id})
+        reads: list[UUID] = []
+        read_states = type(adapter).unit_states
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                type(adapter),
+                "unit_states",
+                lambda self, of: reads.append(of.task_id) or read_states(self, of),
+            )
+            completed = run_one(service, {"operation": "STATUS", "task_id": task_id})
+        assert reads == [task_id]  # its failures and its packets are told from one reading
         assert completed["lifecycle"] == "SUCCEEDED"
         assert completed["verified_stage_count"] == completed["total_stage_count"]
         assert completed["units_failed"] == 1
@@ -1075,13 +1087,14 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
 
     workspace, report = book
     # One quiet holding in each of three of the planned units: each filed its two periodic
-    # reports a quarter before the cutoff, outside the 30-day window.
-    quiet = ("QA03", "QA20", "QA41")
+    # reports a quarter before the cutoff, outside the 30-day window. A fourth filed since, on a
+    # form with no reading here.
+    quiet, foreign = ("QA03", "QA20", "QA41"), "QA30"
     registry = {item.ticker: (item.cik, item.legal_name) for item in coverage_registry().entries}
     filings: dict[str, list[ScenarioFiling]] = {}
     bodies: dict[str, bytes] = {}
     for entity, (cik, _name) in registry.items():
-        months = ("05", "04") if entity in quiet else ("08", "07")
+        months = ("05", "04") if entity in {*quiet, foreign} else ("08", "07")
         filings[cik] = [
             ScenarioFiling(
                 f"{cik}-26-{50 + index:06d}",
@@ -1095,6 +1108,9 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
                 zip(("10-Q", "10-K"), months, ("2026-03-28", "2025-09-27"), strict=True)
             )
         ]
+        if entity == foreign:
+            at = ("2026-08-03", "2026-08-03T20:00:00.000Z", "news.htm")
+            filings[cik].insert(0, ScenarioFiling(f"{cik}-26-000060", "6-K", *at))
         claim = PLANTED_CLAIMS[COVERAGE_TOPICS[entity]]
         for filing in filings[cik]:
             narrative = filing_body(filing.accession).decode()
@@ -1146,7 +1162,8 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
         run = adapter.run_of(task)
         assert run is not None and tuple(sorted(run.nothing_filed)) == quiet
         assert not set(quiet) & set(run.ordered_entity_ids)
-        assert len(run.units) == -(-(COVERAGE_BOOK_SIZE - len(quiet)) // 8)
+        assert [one.entity_id for one in run.unread] == [foreign]
+        assert len(run.units) == -(-(COVERAGE_BOOK_SIZE - len(quiet) - 1) // 8)
         assert {unit.request.evidence_as_of for unit in run.units} == {run.evidence_as_of}
         assert {value["state"] for value in adapter.unit_states(task).values()} == {"PREPARED"}
 
@@ -1168,7 +1185,13 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
         states = {issuer.entity_id: issuer.review_state for issuer in dossier.issuers}
         assert {entity: states[entity] for entity in quiet} == dict.fromkeys(quiet, "NOTHING_FILED")
         assert (dossier.coverage.nothing_filed_ending_weight_coverage or 0.0) > 0.0
-        assert dossier.coverage.unreached_ending_weight_coverage == 0.0
+        number = int(registry[foreign][0])
+        link = f"https://www.sec.gov/Archives/edgar/data/{number}/{number:010d}26000060/news.htm"
+        assert dossier.coverage.unavailable_reasons[-1] == (
+            f"{foreign} is not reviewed: reports filed and not read here in the last 30 days: 1, "
+            f"the newest a 6-K of 2026-08-03, shown at {link} by the SEC"
+        )
+        assert foreign not in states and dossier.coverage.unreached_ending_weight_coverage > 0.0
 
         # The next day one holding filed. The SEC's search names it: its index is read, and the two
         # that could not be read before. With no answer, or the last read too old, every index is.
@@ -1248,7 +1271,7 @@ def test_every_coverage_floor_is_judged_by_one_rule_that_leaves_quiet_holdings_o
     assert short is not None and asked[-1] == ("E", "F", "G", "H")
     assert str(short) == (
         "alternative_evidence.minimum_entity_coverage_not_met:"
-        "4 of 6 issuers hold a source, 5 needed, 2 filed nothing"
+        "4 of 6 issuers hold a source, 5 needed, 2 filed nothing to read"
     )
     assert (short.held, short.issuers, short.needed, short.quiet) == (4, 6, 5, 2)
     assert short.uncovered == ("G", "H")
@@ -1602,8 +1625,7 @@ def test_a_review_stands_on_the_run_that_accounts_for_most_issuers(
             scope_hash="scope",
             resource_binding_hash="package",
             evidence_as_of=_NOW,
-            carried=held,
-            nothing_filed=(),
+            unpacked={*held},
             units=[
                 SimpleNamespace(
                     obligation=SimpleNamespace(obligation_hash=key), ordered_entity_ids=entities

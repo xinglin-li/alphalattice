@@ -40,7 +40,7 @@ from contextlib import contextmanager, suppress
 from functools import partial
 from pathlib import Path
 from threading import Lock
-from typing import TYPE_CHECKING, Any, BinaryIO, TextIO
+from typing import TYPE_CHECKING, Any, BinaryIO, Final, TextIO
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS
@@ -64,7 +64,9 @@ from alphalattice.interface.local_application.cli_contract import (
     agent_provenance_headers,
     agent_session,
     client_refusal,
+    join,
     refusal_words,
+    shell,
     terminal_restore_command,
     terminal_serve_command,
     worded,
@@ -77,7 +79,7 @@ from alphalattice.interface.local_application.failure_codes import (
 )
 from alphalattice.interface.local_application.host_lookup import link_command, serving_answer
 from alphalattice.interface.local_application.message_catalog import filled
-from alphalattice.interface.local_application.request_offers import typed
+from alphalattice.interface.local_application.request_offers import one_shell
 from alphalattice.interface.local_application.thin_cli import (
     DETACHED_BREAKAWAY_DENIED,
     FIRST_USE_NOTICE,
@@ -659,15 +661,21 @@ def _ready(reader: int, seconds: float) -> bytes | None:
 def stop_command(workspace: Path) -> str:
     """The stop line's command, as the person launched this one (`command_prefix`): their own
     launch and data root, then this workspace's `host stop`."""
-    return typed([*command_prefix(), "--workspace", str(workspace), "host", "stop"])
+    return join([*command_prefix(), "--workspace", str(workspace), "host", "stop"], shell())
+
+
+_TO_TRY: Final = ("analyze", "look", "AAPL")
+"""A question any new workspace answers."""
 
 
 def person_step(workspace: Path, *, made: bool) -> str:
     """What a person's own start says: the folder it made or found, and a question to ask from a
     second terminal, whichever folder that one opens in."""
     here = str(worded("host.workspace_made" if made else "host.workspace_stood"))
-    line = [*command_prefix(), "--workspace", str(workspace), "analyze", "look", "AAPL"]
-    ask = str(worded("host.try_a_question")).format(line=typed(line))
+    line = join([*command_prefix(), "--workspace", str(workspace), *_TO_TRY], shell())
+    only = one_shell(line)
+    ask = str(worded("host.try_a_question" if only is None else "host.try_a_question_in"))
+    ask = ask.format_map({"line": line, "shell": only})
     return f"{here.format(workspace=workspace)}\n{ask}"
 
 

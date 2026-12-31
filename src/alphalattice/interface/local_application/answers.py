@@ -574,6 +574,8 @@ class HistoryEntry(_Answer):
     """Whether this positions publication is its Task's final output; unused for other entries."""
     positions_session: str | None = None
     """The issued positions' entry session, as their publication states it."""
+    strategy_name: str | None = None
+    """The name of the strategy file it is of, as the file calls itself; None for any other."""
     book_summary: EvidenceBookSummary | None = None
     """Cheap Evidence-owner discovery for an entry naming a Book, without current standing."""
     next_requests: dict[str, dict[str, Any]] = {}
@@ -1145,7 +1147,9 @@ class StrategyStandingAnswer(_Answer):
     strategy_package_id: str
     """The package named in the request."""
     stop_reason: str | None = None
-    """The person's words when they last stopped the inactive strategy and gave a reason."""
+    """The reason given when the inactive strategy was last stopped."""
+    stop_reason_by: Literal["PERSON", "AGENT"] | None = None
+    """Whose words the reason is in: the person's, or their agent's account of it."""
     stop_record_id: str | None = None
     """The completed stop's record, when it kept a reason."""
     stopped_at: str | None = None

@@ -222,10 +222,12 @@ _RECOVERABLE_BLOCKS = {
     # Its way on is the backup's cause resolved and the plan run again: the stopped Task resumes,
     # its first stage retaking the backup.
     "workspace_data_update.archive_failed",
-    # A strategy file's day was never asked: this computer had no room for its process or could
-    # not hold it, or the judged bytes were gone. The rerun asks for it once that is put right.
+    # A strategy file's day was not answered: this computer had no room for its process, could not
+    # hold it, or it ended twice, or the judged bytes were gone. The rerun asks for it once that is
+    # put right.
     "task_control.strategy_no_room",
     "task_control.strategy_memory_unheld",
+    "task_control.strategy_ended",
     "strategy_file.not_checked",
     # A table a strategy file reads could not be made for its day, or was made with another past.
     # That strategy waits; its day is asked once the table is right.

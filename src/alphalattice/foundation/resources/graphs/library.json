@@ -4,8 +4,8 @@
   "zh": "以下是他人拆解此类问题的思路，并非规定步骤：可以略去某个节点、合并两张图或从别处开始。"
  },
  "not_free": {
-  "en": "Four things are not free. No strategy is put to work without the person's consent; asking for a first use gives it for the one it starts. A strategy test marks its held-back year when it opens it, and for those days the workspace names the date and record of a question or export that could have reached them, reports no recorded read only when its records cover the period, and otherwise says that the reading history is unknown. Every attempt made in AlphaLattice is counted in the test. In a study or a strategy, no figure is used before the day it was published.",
-  "zh": "有四点不可变通：未经本人同意，任何策略都不会投入使用；提出首次使用，即同意启用其中的那个策略。策略检验开启留出年份时会标记为已查看，对于其中的日期，工作区会给出可能涉及这些日期的查询或导出的日期及记录编号，只有在记录覆盖相关区间时才会说明没有记录到读取，其他情况下会说明读取情况未知。在 AlphaLattice 中进行的每次尝试，都计入检验。在研究或策略中，任何数据在公布日期之前都不会被使用。"
+  "en": "Four things are not free. No strategy is put to work without the person's consent; asking for a first use gives it for the one it starts. A strategy test marks its held-back year when it opens it, and for those days the workspace names the date and record of a question or export that could have reached them, reports no recorded read only when its records cover the period, and otherwise says that the reading history is unknown. Each strategy or model file is counted in the test for each list from the start of its judgement there, with the versions its agent says it compared in scripts; a check on made-up days counts none. A study or a strategy reads a figure only from its declared day of publication on, with the exceptions the temporal statements name.",
+  "zh": "有四点不可变通：未经本人同意，任何策略都不会投入使用；提出首次使用，即同意启用其中的那个策略。策略检验开启留出年份时会标记为已查看，对于其中的日期，工作区会给出可能涉及这些日期的查询或导出的日期及记录编号，只有在记录覆盖相关区间时才会说明没有记录到读取，其他情况下会说明读取情况未知。策略文件或模型文件在每个股票池上的检验一经启动，即计入检验，智能体申报的在脚本中比较过的版本一并计入；用虚构数据试运行不计入。研究或策略只使用已到声明公布日期的数据，例外情形见时间口径。"
  },
  "example": {
   "en": "One thing others have done here, told by its parts. They are no order to follow: take what helps, leave the rest.",

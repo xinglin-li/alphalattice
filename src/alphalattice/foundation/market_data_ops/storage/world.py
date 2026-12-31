@@ -2105,9 +2105,13 @@ def _admit(
         f" FROM {newest('listing')} WHERE NOT retracted GROUP BY ALL) h ON h.listing_id = i.new"
         " GROUP BY ALL ORDER BY l.listing_id"
     ).fetchall()
+    latest = max(observed.values(), default=None)
+    if display == ASKED_ALIAS:  # one whose prices did not pass is held from the day it was read
+        listings = [
+            (*row[:5], row[5] or _day(observed.get(row[0], latest)), *row[6:]) for row in listings
+        ]
     dated = [row for row in listings if row[5] is not None]  # a listing with no row of any date
     ids = {row[0]: world_listing(row[0]) for row in dated}
-    latest = max(observed.values(), default=None)
     provider_ids = {
         name: port.log.require_lineage("provider", name)
         for name in sorted(providers | PROVIDERS.keys() | {display})
@@ -2191,6 +2195,13 @@ def _us(at: datetime | date) -> int:
     if at.tzinfo is None:
         at = at.replace(tzinfo=UTC)
     return (at - datetime.fromtimestamp(0, UTC)) // timedelta(microseconds=1)
+
+
+def _day(observed_us: int | None) -> str:
+    """The day a company was read, today where its row's own time was not kept."""
+    if observed_us is None:
+        return utc_now().date().isoformat()
+    return (datetime.fromtimestamp(0, UTC) + timedelta(microseconds=observed_us)).date().isoformat()
 
 
 def _known(observed_us: int | None) -> dict[str, int]:

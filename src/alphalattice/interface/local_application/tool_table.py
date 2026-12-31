@@ -379,7 +379,18 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "required": False,
             "meaning": (
                 "Each Sector held: its weight and its share of the book's risk, the "
-                "largest first. The shares sum to one."
+                "largest first. The shares sum to one. The holdings of which no "
+                "Sector is held stand in one row whose `sector` is null."
+            ),
+        },
+        {
+            "name": "without_a_sector",
+            "kind": "object",
+            "required": False,
+            "meaning": (
+                "The holdings of which no Sector is held here (`names`), what that "
+                "does to the figures and what brings the Sectors (`in_words`). Left "
+                "out where every holding has one."
             ),
         },
         {
@@ -387,8 +398,9 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "kind": "array",
             "required": False,
             "meaning": (
-                "Each company held: its Sector, its weight and its share of the "
-                "book's risk, the largest share first. The shares sum to one."
+                "Each company held: its Sector (null where none is held), its weight "
+                "and its share of the book's risk, the largest share first. The "
+                "shares sum to one."
             ),
         },
         {
@@ -496,6 +508,12 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "meaning": ("The whole answer of the update asked for as `beside`."),
         },
         {
+            "name": "warnings",
+            "kind": "array",
+            "required": False,
+            "meaning": ("An agent's notice when the risk answer could reach a study's held dates."),
+        },
+        {
             "name": "claim",
             "kind": "string",
             "required": False,
@@ -573,18 +591,18 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "they share; `LIST`, thirty or more beside each other on each day. A "
                 "judged value has its error and the bar it must pass for all the "
                 "looks taken; stands is null where the days are too few to say. What "
-                "stands on a price's level, which later splits set, is told as a look "
-                "back: a `detail` and its figures, with no verdict. `would_have_seen` "
-                "is the difference that would be seen 8 times in 10. Set describe's "
-                "expected to an array of symbols, the workspace's recorded roster "
-                "(list), or a dated roster from a kept table or SELECT. Set outcome "
-                "to a saved forward-return column or a horizon such as after_21. "
-                "Coverage separates missing end prices from a missing requested "
-                "outcome when the prices are present. When made_by declares a "
-                "language model and knowledge_ends, sort and test show the earlier "
-                "sample separately and judge only later sessions. A regime is a "
-                "binary state known at the day's close. Each figure over names has "
-                "the fewest and the most it compared on one of its days "
+                "a later split may change, a price's level or a form that does not "
+                "show otherwise, is told as a look back: a `detail` and its figures, "
+                "with no verdict. `would_have_seen` is the difference that would be "
+                "seen 8 times in 10. Set describe's expected to an array of symbols, "
+                "the workspace's recorded roster (list), or a dated roster from a "
+                "kept table or SELECT. Set outcome to a saved forward-return column "
+                "or a horizon such as after_21. Coverage separates missing end prices "
+                "from a missing requested outcome when the prices are present. When "
+                "made_by declares a language model and knowledge_ends, sort and test "
+                "show the earlier sample separately and judge only later sessions. A "
+                "regime is a binary state known at the day's close. Each figure over "
+                "names has the fewest and the most it compared on one of its days "
                 "(`names_a_day`). A list sort also counts the names it put in groups "
                 "(`ranked_a_day`), the rows of them with no outcome yet "
                 "(`without_an_outcome`), and with a sector column the leading "

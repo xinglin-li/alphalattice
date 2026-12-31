@@ -169,7 +169,13 @@ schema:
         description: True for a last quarter nobody printed, the year less its first nine months.
     customProperties:
       - {property: days, value: [period_end, period_end]}
-      - {property: marks, value: {unsaid: [until], hides: {value: [shares_today]}}}
+      - property: marks
+        value:
+          unsaid: [until]
+          hides: {value: [shares_today]}
+          # The power of a later split each figure stands in; one not named here has none.
+          shares: {value: {figure: {earnings_per_share: 1, diluted_shares: -1, shares_outstanding: -1}}}
+          own: [symbol, figure]
       - property: asks
         value:
           - question: What did Apple earn in each of its last eight quarters?

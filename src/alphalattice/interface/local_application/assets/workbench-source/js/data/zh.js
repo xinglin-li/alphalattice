@@ -5028,7 +5028,6 @@ window.ALPHA_ZH = {
   "No install is offered: no sealed book is open to name issuers from; select the book, then ask again.": "未提供安装：没有已封存的账本可用来指定发行人；请先选择账本，然后再次询问。",
   "No install is offered: the Host cannot read this workspace's universe; `workspace show` reads its data state.": "未提供安装：Host 无法读取此工作区的股票池；`workspace show` 可读取其数据状态。",
   "No install is offered: no holding of this book is a ticker the source serves; name issuers in the setup's `install` from its `choose`.": "未提供安装：这本账本没有任何持仓是该来源可提供的股票代码；请根据设置中 `choose` 的说明，在 `install` 中指定发行人。",
-  "No next install is offered: every holding the source serves was named in an install whose issuers filed nothing in the window; acquire again at a later cutoff.": "未提供下一次安装：该来源可提供的每个持仓都已在一次安装中被指定，而这些发行人在窗口内都没有申报；请在之后的截止日再次获取。",
   "This workspace has no admitted evidence runtime, so nothing is acquired; use the offered `alphalattice evidence install` setup in the running Host to install and admit it.": "这个工作区没有准入的证据运行环境，因此不会获取任何内容；使用运行中的 Host 提供的 `alphalattice evidence install` 设置来安装并准入它。",
   "No reviewer is admitted for a managed review in this workspace; the CRO's review is written by an agent from its bundle (`alphalattice bundle prepare --role CRO`).": "这个工作区没有为托管复核准入任何复核者；CRO 的复核由智能体根据其文档包撰写（`alphalattice bundle prepare --role CRO`）。",
   "This workspace holds no sealed book to review yet; a Portfolio study publishes one.": "这个工作区还没有可复核的已封存账本；投资组合研究会发布一个。",

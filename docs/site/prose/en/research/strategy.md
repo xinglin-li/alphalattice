@@ -51,7 +51,7 @@ Your agent fills in whatever you leave out. Open the file to see it, or ask your
 
 - It holds long positions only, without shorting or leverage, and trades once a day. Run any other rule in your own code, and [its daily returns are tested](outside.md#bring).
 - A backtest needs three years of prices, and a verdict needs four.
-- The most recent year is left out, so that repeated changes cannot be fitted to it. It is used once, when you put the strategy to work.
+- The most recent year is left out, so that repeated changes cannot be fitted to it. It is first used when you put the strategy to work.
 - On today's list, a t value above the threshold still reads **Undetermined**. A Nasdaq-100 workspace knows the members of each day and avoids this.
 - A strategy that passed can still lose money.
 

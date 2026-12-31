@@ -7,7 +7,10 @@ is told without its answers: that release sealed the map in a file, and it is re
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
+from typing import Final
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.quant.sector_history import SectorHistory
@@ -30,6 +33,8 @@ from alphalattice.foundation.market_data_ops.storage import (
     world_reads,
 )
 
+UNCLASSIFIED: Final = "SECTOR_NOT_HELD"
+"""The group of the companies whose sector is not held, in a map made for companies by name."""
 ABSENT = "feature_closure.sector_map_capture_failed"
 _CATEGORY = "sector-maps"
 
@@ -103,6 +108,57 @@ def sector_history(workspace: Path, sector_revision: str) -> SectorHistory:
     )
 
 
+def sectors_of(
+    workspace: Path, listings: Sequence[str], *, manifest_revision: str
+) -> tuple[SectorRevisionMap, SectorHistory]:
+    """The sectors of these companies and their changes, by what was last said of each, whichever
+    list took it and whether one took them all at once. The companies of which nothing is held
+    stand together under `UNCLASSIFIED`."""
+    database, latest = _database(workspace), world_reads.LATEST
+    said = company_sectors.at(database, listings, [latest])[latest]
+    standing = company_sectors.standing(database, listings)
+    current = {one: said.current.get(one) or UNCLASSIFIED for one in sorted(listings)}
+    entries = []
+    for listing, sector in current.items():
+        if sector == UNCLASSIFIED:
+            absent = manifest_revision  # the list as it stands, which names no sector of it
+            answer = ("NONE", listing, sector, None, absent, absent)
+        else:
+            of = standing[listing]
+            payload = of["payload_hash"]
+            symbol, evidence = of["source_symbol"] or listing, of["evidence_hash"] or payload
+            answer = (of["scheme"], symbol, sector, of["sector_key"], payload, evidence)
+        names = ("provider", "provider_symbol", "sector_name", "sector_key")
+        told = dict(zip((*names, "payload_hash", "evidence_hash"), answer, strict=True))
+        entries.append(SectorRevisionEntry(listing_id=listing, **told))
+    revision = sector_revision_hash(
+        manifest_revision=manifest_revision,
+        observations=[one.model_dump(mode="python") for one in entries],
+    )
+    values = {
+        "manifest_revision": manifest_revision,
+        "sector_revision": revision,
+        "entries": tuple(entries),
+    }
+    changes = (
+        replace(
+            one,
+            prior_sector=one.prior_sector or UNCLASSIFIED,
+            sector=one.sector or UNCLASSIFIED,
+        )
+        for one in said.changes
+        if current[one.listing_id] != UNCLASSIFIED
+    )
+    history = SectorHistory(
+        current_revision=revision,
+        current=current,
+        reclassifications=tuple(
+            sorted(changes, key=lambda one: (one.effective_session, one.listing_id))
+        ),
+    )
+    return identified(SectorRevisionMap, values, "map_hash"), history
+
+
 def sector_revisions(workspace: Path) -> list[str]:
     """Every revision the workspace's lists took, newest first."""
     return sector_readings.revisions(_database(workspace))
@@ -145,4 +201,11 @@ def _worked_out(workspace: Path, sector_revision: str) -> SectorRevisionMap | No
     return identified(SectorRevisionMap, values, "map_hash")
 
 
-__all__ = ["named_map", "sector_history", "sector_map", "sector_revisions"]
+__all__ = [
+    "UNCLASSIFIED",
+    "named_map",
+    "sector_history",
+    "sector_map",
+    "sector_revisions",
+    "sectors_of",
+]

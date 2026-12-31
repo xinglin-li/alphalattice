@@ -257,6 +257,7 @@ _PAGE: Final = (
     " 'came', CASE WHEN ?8 THEN CASE p.source WHEN 'goal' THEN came.text"
     " WHEN 'strategy_stop' THEN CASE WHEN json_extract(ended.attrs, '$.observation.in_text')"
     " THEN json_extract(came.text, '$.text') ELSE came.text END END END,"
+    " 'by_agent', json_extract(ended.attrs, '$.stop_reason_by_agent'),"
     " 'word', CASE p.source WHEN 'day' THEN (SELECT json(d.attrs) FROM event d"
     f" WHERE d.type = '{CONCLUDED}' AND d.subject_id = p.subject_id"
     " ORDER BY d.seq DESC LIMIT 1) END,"
@@ -454,7 +455,8 @@ class Entry(NamedTuple):
     outcome: str | None
     """A goal's, as its submission gave it."""
     came: str | None
-    """The one sentence a goal came to: its submission's summary, or why it was dropped."""
+    """The one sentence a goal came to: its submission's summary, or why it was dropped; or why a
+    strategy was stopped."""
     word: Mapping[str, Any] | None
     """What a day came to, as its verdict's `word`, `slots` and `tone`; None until it is known."""
     moved_us: int
@@ -471,6 +473,8 @@ class Entry(NamedTuple):
     no positions up to a date."""
     tries: tuple[EntryTry, ...]
     """In the order they were asked, a set's in the order they were named."""
+    by_agent: bool = False
+    """Whether `came`, why a strategy was stopped, is in the words of the person's agent."""
 
 
 class Done(NamedTuple):
@@ -648,7 +652,8 @@ def _entry(row: Mapping[str, Any]) -> Entry:
         )
         for one in row["tries"] or ()
     )
-    known = {"task": task, "day": day, "first_use": bool(row["first_use"]), "tries": tries}
+    known = {"task": task, "day": day, "tries": tries}
+    known |= {"first_use": bool(row["first_use"]), "by_agent": bool(row["by_agent"])}
     return Entry(**{**row, **known})
 
 

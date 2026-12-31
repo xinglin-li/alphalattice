@@ -589,18 +589,17 @@ def test_a_files_day_is_weighed_again_once_its_returns_are_read_on_another_basis
         actions,
     )
     profile = SimpleNamespace(daily_price_basis="raw")
-    listed = SimpleNamespace(profile=profile)
-    sector = SimpleNamespace(sector_revision=fixture_digest("committee sector revision"))
+    listed = SimpleNamespace(profile=profile, revision_sha256=fixture_digest("committee list"))
     holds = SimpleNamespace(
         path=tmp_path, current_quality_filtered_research_manifest=lambda **_: listed
     )
-    kept = context.named_map()
+    kept = (context.named_map(), context.sector_history())
     for owner, name, answer in (
         (context, "MarketDataRepository", holds),
-        (context, "FeatureStateRepository", SimpleNamespace(current_sector_state=lambda _: sector)),
         (context, "sessions_held", (s.days[0], s.days[-1])),
         (context, "listed", {day: held}),
-        (context, "sector_map", kept),
+        (context, "workspace_manifest", listed),
+        (context, "sectors_of", kept),
         (strategy_days, "MarketDataRepository", holds),
         (strategy_days, "workspace_manifest", listed),
         (strategy_days, "markets_at", (market,)),
@@ -1930,8 +1929,8 @@ def test_the_line_a_bundle_gives_runs_from_a_fresh_shell(
 
     def legacy_command(words):
         if words[-1] in {"<message.yaml>", "<seen>"}:
-            return f"{join(list(words[:-1]), quoting)} {words[-1]}"
-        return join(list(words), quoting)
+            return f"{request_offers.shells_own(list(words[:-1]), quoting)} {words[-1]}"
+        return request_offers.shells_own(list(words), quoting)
 
     def prepare_bundle(bundles, *, role, directory, route, **_fields):
         assert route is not None, directory

@@ -141,6 +141,7 @@ from alphalattice.interface.local_application.report_lines import (
     short_line,
     written_in,
 )
+from alphalattice.interface.local_application.request_offers import shells_own
 from alphalattice.interface.local_application.review_page import Stance, Turn
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
@@ -2897,9 +2898,9 @@ def bundle_parts(
         if quoting is not None:
             # Reconstruct the previous index for a held bundle's byte check.
             if parts[-1] in {"<message.yaml>", "<seen>"}:
-                old = f"{join(parts[:-1], quoting)} {parts[-1]}"
+                old = f"{shells_own(parts[:-1], quoting)} {parts[-1]}"
             else:
-                old = join(parts, quoting)
+                old = shells_own(parts, quoting)
             if old != current:
                 previous[f"`{current}"] = f"`{old}"
         return current

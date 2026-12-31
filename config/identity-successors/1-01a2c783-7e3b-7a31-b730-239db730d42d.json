@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:fdbcb310e87b9bac0710256f5a80b6532284dfe980e4bdf7a0a8632b7f99e95e",
+   "successor": "blake3:87caab6057e04b4a9f5942a5bb57ca669ed921d00139169436faa1a9d8dee949",
+   "change": "Each strategy is reviewed from its own inputs, and a risk is worked out where a sector is missing",
+   "reason": "The code these read from moved; the same inputs give the same values"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:680d13e7104c6b3553dbfbee93e35ec6d1bcf038682316c25b033261f94face1",
+   "successor": "blake3:d8148453652446ade719d56ae35d2fade0c2292165db2e6188a4caa99df3b390",
+   "change": "Each strategy is reviewed from its own inputs, and a risk is worked out where a sector is missing",
+   "reason": "The code these read from moved; the same inputs give the same values"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:dd6626329544ac2873e7ed599897a98cd3b0c7fc329869291181f082cdbde724",
+   "successor": "blake3:45ff58518022bf4e3ad10de1bcabc727b05b900ab6231828e04cfe2288b0e330",
+   "change": "Each strategy is reviewed from its own inputs, and a risk is worked out where a sector is missing",
+   "reason": "The code these read from moved; the same inputs give the same values"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:d26881fd79c19b6d2a710bd74b2178efa5a9ffc9615d8a8dbd570325725c565a",
+   "successor": "blake3:aadfc972b5ebec11d1a0109cc79c91347b8d960b943dbe6c8863ee1feab077be",
+   "change": "Each strategy is reviewed from its own inputs, and a risk is worked out where a sector is missing",
+   "reason": "The code these read from moved; the same inputs give the same values"
+  }
+ ]
+}

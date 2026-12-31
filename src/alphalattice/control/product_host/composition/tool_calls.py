@@ -144,13 +144,6 @@ WRITERS: Final[Mapping[str, str]] = MappingProxyType(
 )
 """The readers that write, each by the effect a tool must declare to be handed it."""
 
-_COURSE_READERS: Final = frozenset(
-    {"courses", "market_comparison", "market_quote", "price_history"}
-)
-"""Readers that can bring a whole course, benchmark or year-to-date price history."""
-PRICE_READERS: Final = _COURSE_READERS | {"table_rows", "table_bars", "table_factors"}
-"""Readers whose declarations must be covered by the held-date disclosure."""
-
 
 def route(call: WorkspaceOperationCall[Any]) -> dict[str, object]:
     """Serve a tool's operation. An answer that stands with a dated update is read where it is
@@ -159,24 +152,36 @@ def route(call: WorkspaceOperationCall[Any]) -> dict[str, object]:
     tool, named = WORK[operation]
     asked = {name: getattr(call.request, name) for name in REQUIREMENTS[operation][1]}
     given = {name: value for name, value in asked.items() if value is not None}
-    if operation not in KEPT:
+    if operation in KEPT:
+        answer = _of_the_day(operations, tool, named, given["task_id"])
+        if "beside" in given and answer["status"] != "REFUSED":
+            answer["beside"] = _of_the_day(operations, tool, named, given["beside"])
+    else:
         answer, _whole = _worked_out(operations, tool, named, given, call.caller)
-        if answer.get("status") == operation and (
-            warning := holdout_query_notice(read_price_days(), operations, call.caller)
-        ):
-            if operation == "ANALYZE_TABLE":
-                warnings = cast(list[dict[str, str]], answer.get("warnings", []))
-                answer["warnings"] = [
-                    {"code": "research_holdout.query_notice", "detail": warning},
-                    *warnings,
-                ]
-            else:
-                answer["sentence"] = f"{warning} {answer['sentence']}"
-        return answer
-    answer = _of_the_day(operations, tool, named, given["task_id"])
-    if "beside" not in given or answer["status"] == "REFUSED":
-        return answer
-    return answer | {"beside": _of_the_day(operations, tool, named, given["beside"])}
+    if answer.get("status") == operation and (
+        warning := holdout_query_notice(read_price_days(), operations, call.caller)
+    ):
+        if operation in {"ANALYZE_TABLE", "BOOK_RISK"}:
+            warnings = cast(list[dict[str, str]], answer.get("warnings", []))
+            answer["warnings"] = [
+                {"code": "research_holdout.query_notice", "detail": warning},
+                *warnings,
+            ]
+        else:
+            answer["sentence"] = f"{warning} {answer['sentence']}"
+    return answer
+
+
+def _book_risk_read(answer: dict[str, object]) -> dict[str, object]:
+    """A dated risk answer can expose its model's history even when its body is already kept."""
+    through = answer.get("risk_as_of")
+    if isinstance(through, str):
+        model = answer.get("model_record")
+        studied = model.get("through") if isinstance(model, Mapping) else None
+        last = max(through, studied) if isinstance(studied, str) else through
+        with suppress(ValueError):
+            record_price_read((date.min, date.fromisoformat(last)))
+    return answer
 
 
 def _of_the_day(
@@ -188,18 +193,18 @@ def _of_the_day(
     with suppress(ValueError):  # one that names no Task is refused by its reader
         task = UUID(str(task))
     if workspace is None or not isinstance(task, UUID):
-        return _worked_out(operations, tool, named, {"task_id": task})[0]
+        return _book_risk_read(_worked_out(operations, tool, named, {"task_id": task})[0])
     # workspaces hold their kept answers under this name, so it stays as it was
     name, code = f"services/{tool}/{task}.json", made_by(tool, named)
     if (held := history.read_kept_file(workspace, name)) is not None:
         kept = json.loads(held)
         if kept["made_by"] == code:
-            return dict(kept["answer"])
+            return _book_risk_read(dict(kept["answer"]))
     answer, whole = _worked_out(operations, tool, named, {"task_id": task})
     if whole:
         body = json.dumps({"made_by": code, "answer": answer}, allow_nan=False)
         history.keep_workspace_file(workspace, name, body.encode())
-    return answer
+    return _book_risk_read(answer)
 
 
 def keep_day(operations: Any, task: UUID) -> None:
@@ -274,10 +279,7 @@ def _worked_out(
             if name == "book_now" or (name == "courses" and (asks_book or "book_now" in named)):
                 how["read_book"] = read_book
             try:
-                result = READERS[name](operations, *asked, **how)
-                if name in _COURSE_READERS:
-                    record_price_read((date.min, date.max))
-                return result
+                return READERS[name](operations, *asked, **how)
             except NotHeld as error:
                 if name != "book_now" or asks_book or str(error) != "analysis.nothing_at_work":
                     lacked.append(name)

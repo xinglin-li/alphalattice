@@ -39,7 +39,7 @@ schema:
         logicalType: string
         physicalType: VARCHAR
         required: true
-        description: "The form, as the SEC names it: 10-K, 10-Q, 8-K, DEF 14A, and /A for an amendment."
+        description: "The form, as the SEC names it: 10-K, 10-Q, 8-K, DEF 14A, a foreign company's 6-K, and /A for an amendment."
       - name: items
         logicalType: string
         physicalType: VARCHAR
@@ -80,7 +80,7 @@ schema:
         type: custom
         engine: alphalattice
         description: An annual or quarterly report, a report of an event, a proxy statement, or an amendment of one.
-        implementation: regexp_full_match(form, '(10-KT?|10-QT?|8-K)(/A)?|(PRE|DEF)[AMR ]14A')
+        implementation: regexp_full_match(form, '(10-KT?|10-QT?|8-K(12B|12G3)?|6-K|20-F|40-F)(/A)?|(PRE|DEF)[AMR ]14A')
     customProperties:
       - {property: knownFrom, value: public_at}
       - {property: knownLagSeconds, value: 0}
@@ -105,7 +105,7 @@ schema:
       - name: symbol
         description: The company, by its symbol today; empty where this copy cannot say which company it is.
       - name: form
-        description: "The form, as the SEC names it: 10-K, 10-Q, 8-K."
+        description: "The form, as the SEC names it: 10-K, 10-Q, 8-K, a foreign company's 20-F and 6-K."
       - name: public_day
         description: The day it was public, in New York. Most results come after 16:00, so that day's close had not heard of them.
       - name: known_day

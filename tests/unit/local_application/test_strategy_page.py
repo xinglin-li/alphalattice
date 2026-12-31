@@ -18,11 +18,9 @@ def _file(picks: int | None = None, leaves: int | None = None, **changed: Any) -
         named="The strongest twenty",
         saved="2026-12-20",
         state="in_use",
-        figures={},
         line=(),
         first="",
         last="",
-        sessions=0,
         held=None,
         picks=picks,
         leaves=leaves,
@@ -31,9 +29,8 @@ def _file(picks: int | None = None, leaves: int | None = None, **changed: Any) -
         scores=(),
         todays_members=False,
         beside={},
-        cost=None,
         against="list",
-        **changed,
+        **{"figures": {}, "sessions": 0, "cost": None} | changed,
     )
 
 
@@ -68,3 +65,16 @@ def test_a_rule_over_a_table_says_its_sentence_and_names_the_table(
     values = [part["value"] for part in card["built"]]
     assert (values[0], values[-1], len(values)) == ("Ranks", weekly, 4)
     assert "20" in values[1] and "30" in values[2]
+
+
+@pytest.mark.proves("local_application.a_small_figure_is_told_from_nought")
+def test_a_small_figure_is_told_from_nought() -> None:
+    """What little trades a day and what that costs a year keep the digits that say it is some; a
+    larger figure and none at all are written as before."""
+    traded = {0.0012: "0.1%", 0.00003: "0.003%", 0.57: "57%", 0.0: "0%", 0.0000001: "0.0000%"}
+    for turnover, said in traded.items():
+        card = _file(figures={"turnover": turnover}, sessions=252, cost=0.0003, word="none")
+        [shown] = strategy_page([card], "en")["strategies"]
+        rows = {row["name"]: row["value"] for row in shown["built"]}
+        assert rows["Daily turnover"] == said
+        assert rows["Annual cost"] == "0.03%"

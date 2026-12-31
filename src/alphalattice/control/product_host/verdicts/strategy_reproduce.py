@@ -21,7 +21,6 @@ from alphalattice.control.product_host.composition import strategy_documents
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.strategy_judge_task import (
     KEPT_IN,
-    MACHINES,
     Declared,
     Judge,
     StrategyJudgeCommand,
@@ -40,6 +39,7 @@ from alphalattice.control.task_control.contracts import (
     TaskReplan,
     TaskSafeProjection,
 )
+from alphalattice.control.task_control.strategy_child import MACHINES
 from alphalattice.control.task_control.strategy_file import STRATEGY
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined

@@ -60,11 +60,11 @@ closes they are not read again."""
 @dataclass(frozen=True)
 class Company:
     """A company as its reports are looked for: its share, by the store's own id of it, and the
-    first day a price of it is held."""
+    first day a price of it is held; None where none is, which leaves its reports to be read."""
 
     symbol: str
     listing_id: str
-    since: date
+    since: date | None
 
 
 def numbers(registry: SecIssuerRegistrySnapshot) -> dict[str, str]:

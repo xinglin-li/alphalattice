@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
 from alphalattice.protocols.plugin_contract import ExecutionContext
 
+from .contracts import unread_filings
 from .sec_observations import (
     SEC_SOURCE_ID,
     SEC_SOURCE_VERSION,
@@ -74,6 +76,14 @@ def interpret(observation: SecObservation, invocation_id: UUID) -> SecOutcome:
                 ),
                 read_earlier=frozenset(request.read_revisions[observation.entity_id]),
                 former_ciks=observation.former_ciks,
+                unread=()
+                if observation.accessions is not None
+                else unread_filings(
+                    observation.payload,
+                    cik=observation.cik,
+                    evidence_as_of=request.cutoff,
+                    since=request.cutoff - timedelta(days=request.event_window_days),
+                ),
             ),
         )
     except ValueError as error:

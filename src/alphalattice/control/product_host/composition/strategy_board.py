@@ -62,7 +62,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.interface.local_application.strategy_page import Strategy, strategy_page
 from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
-    PortfolioStudyWindowGuard,
+    PortfolioDeclaredPathReport,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.task import (
     PORTFOLIO_PUBLIC_TASK_KIND,
@@ -157,7 +157,8 @@ def standing_strategies(operations: _PortfolioOperationsCore) -> tuple[list[Stra
         replace(
             one,
             **spans.get(one.package, {}),
-            stop_reason=reasons.get(one.package),
+            stop_reason=reasons.get(one.package, (None, False))[0],
+            stop_reason_by_agent=reasons.get(one.package, (None, False))[1],
             state="in_use"
             if one.package in running
             else "stopping"
@@ -510,7 +511,7 @@ def book_record(
         else tuple(part.component_id for part in installed.component_plan),
         "side": ledgers["economics"].cost_bps_per_side,
         "fills": None,
-        **_source(operations, report.window_guard),
+        **_source(operations, report),
     }
 
 
@@ -527,12 +528,15 @@ def saved_books(operations: _PortfolioOperationsCore) -> dict[str, UUID]:
 
 
 def _source(
-    operations: _PortfolioOperationsCore, window: PortfolioStudyWindowGuard
+    operations: _PortfolioOperationsCore, report: PortfolioDeclaredPathReport
 ) -> dict[str, Any]:
     """What an installed book's own research input says of its members over its backtest (`scope`),
     how far its data goes (`through`) and how many companies of it were left out."""
     workspace, manifest = operations.workspace_session.workspace, operations.workspace_manifest
-    source = None if manifest is None else installed_source(workspace, manifest)
+    assert operations.application is not None
+    program = operations.application.ledger.load_program(report.program_hash)
+    authority, window = program.alpha_evidence_manifest_hash, report.window_guard
+    source = None if manifest is None else installed_source(workspace, manifest, authority)
     if source is None:
         return {"scope": {}, "through": None, "left_out": 0}
     scope = binding_temporal_scope(

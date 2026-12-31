@@ -25,7 +25,6 @@ from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSe
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.strategy_judge_task import (
-    MACHINES,
     Declared,
     StrategyJudgeCommand,
     checked_entry,
@@ -67,6 +66,7 @@ from alphalattice.control.task_control.contracts import (
 )
 from alphalattice.control.task_control.file_exam import passed, source_of
 from alphalattice.control.task_control.strategy_authoring import came_from, examined
+from alphalattice.control.task_control.strategy_child import MACHINES
 from alphalattice.control.task_control.strategy_file import STRATEGY, StrategyFile
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined

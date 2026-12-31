@@ -125,7 +125,7 @@ uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3
 3. **End your turn as soon as you see `LOCAL_DECLARATIONS_VALIDATED`**, regardless of any other steps offered. The guide, specialists and local server load only at session startup. Tell the user to open a new session in the same folder, trust the folder if prompted and paste their request there. Provide the request ready to paste, with their date and in their language. The report uses that language. For example, `Positions for December 22, 2026, reviewed.` or `给我 2026 年 12 月 22 日的持仓，要复核过的。`
 4. In the new session, read the project’s `AGENTS.md` in full and follow it. Pass the user’s request and date through unchanged.
 5. The first use asks the user one question: whether to keep the workspace up to date each day. Pass on their own answer. Never answer for them.
-6. In that session, if a command is refused, run the command shown in the refusal.
+6. In that session, if a command is refused, read what the refusal says. Where it offers a command, run that one.
 7. Never open the AlphaLattice database directly or promise a return.
 
 ## What you can say to it
@@ -227,10 +227,10 @@ The report opens in the Workbench. You can also save it as one HTML file that op
 
 ## How we research, and how we test
 
-- **The more you try, the higher the bar.** Every strategy tried is counted, and the one you pick has to beat the best that luck alone would give among that many.
+- **The more you try, the higher the bar.** Every version tested here is counted, along with those you say you tried elsewhere. The best one has to beat what luck alone would give the best of that many.
 - **Only what was known that day.** Prices stand as of the close of the day a decision is made. A filing counts from the time the SEC accepted it, and each review says how late it read.
 - **Measured against doing nothing.** Each strategy is compared with simply holding the same list, after the same costs.
-- **Overlapping days are not counted twice.** Errors are estimated over blocks of 21 days, so many days do not look like much evidence.
+- **Overlapping days are allowed for.** Errors are estimated over blocks of 21 days, so days that share the same returns do not pass for more evidence than they hold.
 - **"We cannot tell" is an answer.** A result no different from luck says so.
 
 [What is done at each step, and the code that does it](docs/public-source/methods.md)
@@ -302,7 +302,7 @@ Run `alphalattice --workspace <workspace> workbench link` for a fresh link. With
 
 ## Time and cost
 
-We measured 0.3.3 on one Windows desktop, with one run per case, beside other work. The last row is 0.3.0’s and was not measured again. Costs use each provider’s published rates.
+The first two rows were measured with 0.3.3, once each, on one Windows desktop beside other work. The last row was measured with 0.3.0 and not again since. Costs use each provider’s published rates.
 
 | Task | Claude Code with Haiku | Codex with GPT-6 Luna |
 | --- | --- | --- |
@@ -315,7 +315,7 @@ The background service has a 10 GB memory budget. See the [release notes](docs/p
 ## What it cannot tell you
 
 - **The built-in strategy is an example.** It illustrates the full workflow without recommending the strategy or proving it profitable.
-- **Survivorship bias inflates historical results.** On the S&P 500 list, studies start from today's companies, which omits those that failed or dropped out earlier, so a result that would have passed there reads Undetermined. On the Nasdaq-100 a strategy file that does not learn is judged on the companies the index held on each day; one that learns reads today's list, and the result says so. Factor and model studies start in an S&P 500 workspace.
+- **Survivorship bias inflates historical results.** On the S&P 500 list, studies start from today's companies, which omits those that failed or dropped out earlier, so a result that would have passed there reads Undetermined. On the Nasdaq-100 a strategy file that does not learn is judged on the companies the index held on each day; one that learns reads today's list, and the result says so. A factor can be tested on any list; training a model needs a workspace that holds the S&P 500.
 - **The S&P 500 list requires about ten years of price history,** because its models learn from it. That excludes newer companies such as Palantir, CrowdStrike and Arm. The Nasdaq-100 list requires two years.
 - **Reviews cover SEC filings only.** They exclude news and cap the number of filings. Files over 20 MB are skipped. The report names the affected companies.
 - **These holdings are for research only.** They are neither investment advice nor orders. AlphaLattice never trades.
@@ -362,7 +362,7 @@ From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md
 
 Still to come:
 
-- **More markets.** Hong Kong first, then others.
+- **More markets.** A strategy can already hold a supported Hong Kong list. The rest of the work on Hong Kong comes next, then other markets.
 - **Where a return came from.** The market, the industry or the choice of stocks, and when a strategy stopped working.
 - **Later:** news with your consent and several strategies in one portfolio.
 

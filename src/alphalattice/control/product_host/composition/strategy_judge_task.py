@@ -69,6 +69,7 @@ from alphalattice.control.task_control.authored_file import (
 from alphalattice.control.task_control.contracts import (
     ResearchGoal,
     ResearchPlan,
+    StageFailureCause,
     TaskEvidence,
     TaskInputEnvelope,
     TaskLifecycle,
@@ -86,7 +87,7 @@ from alphalattice.control.task_control.runner import (
     StageExecutionResult,
 )
 from alphalattice.control.task_control.strategy_authoring import EXAMPLE, came_from
-from alphalattice.control.task_control.strategy_child import NO_ROOM, SLOW, UNHELD
+from alphalattice.control.task_control.strategy_child import MACHINES, SLOW
 from alphalattice.control.task_control.strategy_file import (
     STRATEGY,
     StrategyFile,
@@ -241,8 +242,6 @@ EXAMPLE_IDEA: Final = (
 EXAMPLE_CHANCE: Final = 0.4
 """The example's idea, and how likely we think it is to lead its own list over the years it is
 judged on."""
-MACHINES: Final = frozenset({NO_ROOM, UNHELD})
-"""What a child is refused with for this computer's want, not its file's: the try stays open."""
 COMPARED: Final = 5
 """The most tries one comparison holds."""
 _FAULTS: Final = {
@@ -474,12 +473,13 @@ class StrategyJudgeCommand:
                 StageDisposition.BLOCKED, failure_code=MEMORY_ALLOCATION_REFUSED
             )
         except (DataError, StrategyRefused, OSError) as error:
-            code = (
-                error.code
-                if isinstance(error, StrategyRefused)
-                else public_failure(error, self.declared.stopped)
+            if not isinstance(error, StrategyRefused):
+                code = public_failure(error, self.declared.stopped)
+                return StageExecutionResult(StageDisposition.BLOCKED, failure_code=code)
+            seen = StageFailureCause(exception_type=type(error).__name__, detail=error.detail[:400])
+            return StageExecutionResult(
+                StageDisposition.BLOCKED, failure_code=error.code, failure_cause=seen
             )
-            return StageExecutionResult(StageDisposition.BLOCKED, failure_code=code)
         return StageExecutionResult(
             StageDisposition.READY,
             evidence=(

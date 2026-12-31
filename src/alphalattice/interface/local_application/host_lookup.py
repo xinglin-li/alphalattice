@@ -204,20 +204,31 @@ def standing_workspaces(project: Path) -> list[Path]:
     ]
 
 
-def workspaces_here(folder: Path) -> list[Path]:
-    """The research workspaces a line typed in a folder may mean when it names none: the folder
-    itself or the nearest above it that is one, else those that stand in it. A folder that cannot
-    be read has none."""
+def workspaces_here(folder: Path) -> tuple[list[Path], bool]:
+    """The research workspaces a line typed in a folder may mean when it names none, and whether
+    the folder was reached through a link, where the person names the one meant.
+
+    The folder itself comes first, else those that stand directly in it, else the nearest above
+    that contains it. The home folder, a drive's or a share's root and any other mount hold more
+    than one project's work and are never meant. A folder that cannot be read has none."""
     try:
-        here = folder.resolve()
+        here = resolved_path(folder)
+        linked = here != path_spelling(Path(os.path.abspath(folder)))
         if here.name == RESEARCH_WORKSPACE_RECORD.parent.name:
             here = here.parent  # the project's own record, whose file goes by a manifest's name
-        for one in (here, *here.parents):
-            if (one / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file() and holds_its_manifest(one):
-                return [one]
-        return standing_workspaces(here)
+        home = resolved_path(cli_invocation.home())
+
+        def meant(one: Path) -> bool:
+            stands = (one / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file() and holds_its_manifest(one)
+            return stands and one != home and not os.path.ismount(one)
+
+        if meant(here):
+            return [here], linked
+        if inside := [one for one in standing_workspaces(here) if meant(one)]:
+            return inside, linked
+        return [*filter(meant, here.parents)][:1], linked
     except OSError:
-        return []
+        return [], False
 
 
 def holds_its_manifest(folder: Path) -> bool:

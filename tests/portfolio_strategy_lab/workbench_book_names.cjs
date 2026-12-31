@@ -100,6 +100,8 @@ async function historyNames() {
       }
     }
   }
+  const file = {kind: 'CRO_REVIEW', strategy_package_id: UNKNOWN, strategy_name: 'Calmest eight'};
+  assert.equal(f.c.V.nameOf({name: 'CRO review', words: f.c.V.studyFacts(null, file).words, raw: file}).name, 'Calmest eight · ' + f.c.locale.t('CRO review'), 'a strategy file by its own name, which a narrow row keeps');
   const target = entries[0]; await f.c.H.openItem(target.entry_id);
   const request = f.requests.find(url => url.startsWith('/api/workbench/portfolio?'));
   assert.equal(new URL(request, 'http://fixture').searchParams.get('task_id'), target.task_id);

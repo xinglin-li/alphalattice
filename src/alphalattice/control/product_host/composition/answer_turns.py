@@ -99,6 +99,7 @@ def finish_observation(
     if request.operation == "STRATEGY_DEACTIVATE" and body.get("status") == "DEACTIVATED":
         if recorded is None:
             body.pop("stop_reason", None)
+            body.pop("stop_reason_by", None)
             body["stop_record_missing"] = True
             notice = worded("strategy_activation.stop_record_missing")
             body["detail"] = " ".join(part for part in (body.get("detail"), notice) if part)

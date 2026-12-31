@@ -178,7 +178,7 @@ def on_sessions(columns: Mapping[str, TableColumn], sessions: Array) -> dict[str
     held = {name: replace(one, values=one.values[rows]) for name, one in columns.items()}
     held[DAY] = replace(held[DAY], values=sessions[at[rows]])
     if NAME not in columns:
-        held[NAME] = TableColumn(np.full(len(rows), _ONE, dtype=object))
+        held[NAME] = replace(held[DAY], values=np.full(len(rows), _ONE, dtype=object))
     return held
 
 

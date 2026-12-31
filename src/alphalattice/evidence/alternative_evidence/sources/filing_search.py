@@ -33,7 +33,12 @@ from pydantic import Field
 from alphalattice.capabilities.domain_contracts.spans import span
 
 from ..contracts import AlternativeEvidenceContract, seal_contract
-from .contracts import SecFilingSelectionDeferral, SecFilingSelectionPlan
+from .contracts import (
+    MATERIAL_FORMS,
+    SecFilingSelectionDeferral,
+    SecFilingSelectionPlan,
+    archive,
+)
 from .issuer_numbers import numbers, since
 from .sec_edgar import SecOfficialResponse
 
@@ -54,8 +59,6 @@ HEADER_BYTES: Final = 1_000_000
 FIRST_YEAR: Final = date(2001, 1, 1)
 """The first day the search covers."""
 
-MATERIAL_FORMS: Final = ("10-K", "10-Q", "8-K", "NT 10-K", "NT 10-Q")
-"""The forms a filing plan selects from (`SecMaterialForm`), each with its amendments."""
 STANDING_DAYS: Final = 7
 """The oldest index read a plan stands on, in days: five trading days, or fewer over a holiday."""
 
@@ -389,6 +392,7 @@ def standing_plan(
     first among the deferred."""
     start = evidence_as_of - timedelta(days=plan.event_window_days)
     named = {value.accession for value in plan.events} | {one.accession for one in plan.deferred}
+    named |= {one.accession for one in plan.unread}
     events = [value for value in plan.events if value.accepted_at >= start]
     deferred = [value for value in plan.deferred if value.accepted_at >= start]
     selected = tuple(value for value in events if value.accession not in read_earlier)
@@ -411,6 +415,7 @@ def standing_plan(
         "events": selected,
         "deferred": (*passed, *deferred),
         "outside_window_event_count": plan.discovered_count - len(events) - len(deferred),
+        "unread": tuple(value for value in plan.unread if value.accepted_at >= start),
     }
     del held["plan_hash"]
     return seal_contract(SecFilingSelectionPlan, "plan_hash", **held)
@@ -455,11 +460,6 @@ def accepted_at(content: bytes, accession: str) -> datetime:
         raise ValueError("alternative_evidence.sec_header_invalid")
     stamped = datetime.strptime(found[1].decode(), "%Y%m%d%H%M%S")
     return stamped.replace(tzinfo=_MARKET).astimezone(UTC)
-
-
-def archive(cik: str, accession: str, name: str) -> str:
-    """A filing's document at the SEC."""
-    return f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}/{name}"
 
 
 Step = Callable[[Read], FilingSearch]

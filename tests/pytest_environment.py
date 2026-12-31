@@ -467,10 +467,12 @@ def serve_apart(workspace: Path) -> Path:
     carry_arrays(workspace, workspace)
     carry_research_inputs(workspace, workspace)
     carry_knowledge_snapshots(workspace, workspace)
-    if (named := named_workspace_id(workspace)) is not None:
-        kept_panels.lay_on(served_root(workspace), workspace, named)
-    bring_apart(workspace, served_root(workspace))
-    return served_root(workspace)
+    root = served_root(workspace)
+    with owning(root):
+        if (named := named_workspace_id(workspace)) is not None:
+            kept_panels.lay_on(root, workspace, named)
+        bring_apart(workspace, root)
+    return root
 
 
 def released(root: Path) -> None:

@@ -745,20 +745,23 @@ class TestOnOneHost:
         stop = {"operation": "STRATEGY_DEACTIVATE", "strategy_package_id": beside}
         stopped = Agent(live).send(relays, **stop, change_reason=reason)
         assert (stopped["status"], stopped["stop_reason"]) == ("DEACTIVATED", reason)
+        assert stopped["stop_reason_by"] == "AGENT", "the person said yes, and no reason"
         record = stopped["stop_record_id"]
         assert owner.running() == (own,)
         client = LocalResearchClient(live.workspace)
         show = {"operation": "RESEARCH_STRATEGY_READBACK", "strategy_package_id": beside}
         stopped = client.request(show)
         assert (stopped["status"], stopped["stop_reason"]) == ("INACTIVE", reason)
+        assert stopped["stop_reason_by"] == "AGENT"
         assert stopped["stop_record_id"] == record
         found = client.request({"operation": "RECORD_LIST", "record_words": reason})
         assert record in {row["id"] for row in found["entries"]}
         entry = client.request({"operation": "RECORD_SHOW", "record_id": record})
-        assert entry["conclusion"] == reason
+        assert entry["conclusion"] == f"As your agent put it: {reason}"
         page = _json(live, "/api/workbench/strategies?language=zh")
         [card] = [row for row in page["strategies"] if row["runs_as"] == beside]
-        assert any(field["value"] == reason for field in card["read"])
+        told = {field["value"]: field["name"] for field in card["read"]}
+        assert told[reason].endswith("\uff08\u7531\u667a\u80fd\u4f53\u8f6c\u8ff0\uff09")
         repeated = _json(live, route, method="POST", payload={"strategy_package_id": beside})
         assert repeated["failure_code"] == "strategy_activation.not_active"
         automation = live.operations.automation
@@ -806,7 +809,7 @@ class TestOnOneHost:
         )
         assert latest.get("conclusion") is None and filtered not in str(latest)
         historical = client.request({"operation": "RECORD_SHOW", "record_id": record})
-        assert historical["conclusion"] == reason
+        assert historical["conclusion"] == f"As your agent put it: {reason}"
         page = _json(live, "/api/workbench/strategies?language=zh")
         [card] = [row for row in page["strategies"] if row["runs_as"] == beside]
         assert all(field["value"] != reason for field in card["read"])

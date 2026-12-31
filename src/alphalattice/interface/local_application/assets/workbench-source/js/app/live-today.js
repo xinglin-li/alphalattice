@@ -153,10 +153,10 @@ const LiveToday = (() => {
    * the list the strategy picks from, the furthest over first and the two the card names in colour, and is pressed to show its
    * companies. */
   const besideList = (v) => Chart.pairs({label: say('by_sector'), act: 'today-sector',
-    rows: v.sectors.filter((x) => x.held || (x.sector && x.of_list)).sort((a, b) => !a.sector - !b.sector || b.gap - a.gap).map((x) => ({key: x.held ? x.sector : '', name: sectorName(x), now: x.held, was: x.of_list, tone: x.sector && [v.apart?.most, v.apart?.least].includes(x.sector) ? 'one' : '', said: x.over, tip: `${t('workbench.page.holdings_listed')} ${x.listed} \u00b7 ${say('holdings')} ${x.share}`, on: x.sector && x.sector === sectorOf(v)}))});
+    rows: v.sectors.filter((x) => x.held || (x.sector && x.of_list)).sort((a, b) => !a.sector - !b.sector || b.gap - a.gap).map((x) => ({key: x.held ? x.sector : '', name: sectorName(x), now: x.held, was: x.of_list, tone: x.sector && [v.apart?.most, v.apart?.least].includes(x.sector) ? 'one' : '', said: Board.percent(x.over), tip: `${t('workbench.page.holdings_listed')} ${x.listed} \u00b7 ${say('holdings')} ${x.share}`, on: x.sector && x.sector === sectorOf(v)}))});
   /* The industries the day moved, the furthest gone first: what each held before and holds now. */
   const sectorsMoved = (v) => Chart.pairs({label: say('by_sector'), act: 'today-sector', rows: v.sectors.filter((x) => x.share !== x.before).sort((a, b) => Math.abs(b.held - b.was) - Math.abs(a.held - a.was))
-    .map((x) => ({key: x.sector, name: sectorName(x), was: x.was, now: x.held, tone: Board.toneOf(x.change), said: x.change, tip: `${x.before} \u2192 ${x.share}`, on: x.sector && x.sector === sectorOf(v)}))});
+    .map((x) => ({key: x.sector, name: sectorName(x), was: x.was, now: x.held, tone: Board.toneOf(x.change), said: Board.percent(x.change), tip: `${x.before} \u2192 ${x.share}`, on: x.sector && x.sector === sectorOf(v)}))});
   /* When a day's holdings were picked, and when they are held from. */
   const dates = (picked, entered) => [[t('workbench.page.holdings_picked'), picked], [t('workbench.page.holdings_entered'), entered]];
   /* One of the day's companies, opened (`LiveCompany`): one it holds or let go, or one its review names; a day without its own dates
@@ -194,7 +194,7 @@ const LiveToday = (() => {
   function near(v) {
     const last = v.running && !v.earlier_update && v.days?.[0] === v.date;
     const other = (words, date) => btn(words, 'today-day', date, 'text-btn');
-    const words = v.newer ? other(say(v.newer.review_begun === false ? 'newer_pending' : 'newer', {date: dayOnly(v.newer.date)}), v.newer.date) : v.latest === false && !last ? link(say('older'), 'overview', 'text-btn', {date: '', forward_update: '', performance: '', book: ''}) : '';
+    const words = v.newer ? other(say((v.newer.review_begun === false ? 'newer_pending' : 'newer') + (v.newer.strategy ? '_of' : ''), {date: dayOnly(v.newer.date), strategy: v.newer.strategy}), v.newer.date) : v.latest === false && !last ? link(say('older'), 'overview', 'text-btn', {date: '', forward_update: '', performance: '', book: ''}) : '';
     return words ? html`<p class="page-way">${words}</p>` : '';
   }
   const set = (name) => (value) => { S[name] = value; patchMain(); };

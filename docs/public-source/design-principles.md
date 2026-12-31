@@ -16,8 +16,8 @@ The purpose is to serve questions nobody foresaw. A product that prescribes ever
 Four limits are enforced by the program and do not depend on the agent's judgment:
 - No strategy is put to work without your consent; asking for a first use gives it for the one it starts.
 - A strategy test marks its held-back year when it opens it, and for those days the workspace names the date and record of a question or export that could have reached them, reports no recorded read only when its records cover the period, and otherwise says that the reading history is unknown.
-- Every attempt made in AlphaLattice is counted in the test.
-- In a study or a strategy, no figure is used before the day it was published.
+- Each strategy or model file is counted in the test for each list from the start of its judgement there, with the versions its agent says it compared in scripts; a check on made-up days counts none.
+- A study or a strategy reads a figure only from its declared day of publication on, with the exceptions the [temporal statements](temporal-statements.md) name.
 
 ## 1. One sentence, and the agent completes it safely
 

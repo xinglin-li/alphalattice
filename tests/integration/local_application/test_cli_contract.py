@@ -2388,17 +2388,36 @@ def test_a_line_that_names_no_workspace_goes_to_the_one_that_stands_there(
         )
     assert "read_here" not in typed("--workspace", str(mine), "task", "list")
     fake_host.workspaces.clear()
-    changed = typed("goal", "open")
-    assert changed["failure_code"] == "local_client.workspace_unbound"
-    assert str(mine) in changed["detail"] and [*changed["next_commands"]] == [mine.name]
+    rows = ("analyze", "table", "SELECT 1 AS one", "--steps", '[{"do": "count"}]')
+    for line in (("goal", "open"), (*rows, "--save-as", "mine"), ("data", "take", "KO")):
+        changed = typed(*line)
+        assert changed["failure_code"] == "local_client.workspace_unbound", changed
+        assert str(mine) in changed["detail"] and [*changed["next_commands"]] == [mine.name]
+    assert not fake_host.workspaces
+    assert str(mine) in typed(*rows)["read_here"]
+    fake_host.workspaces.clear()
+    link = tmp_path.resolve() / "link"
+    if os.name == "nt":  # a junction needs no privilege, as a symlink would
+        __import__("_winapi").CreateJunction(str(project), str(link))
+    else:
+        link.symlink_to(project, target_is_directory=True)
+        monkeypatch.setenv("PWD", str(link))
+    monkeypatch.chdir(link)
+    linked = typed("task", "list")
+    assert "through a link" in linked["detail"] and str(mine) in linked["next_commands"][mine.name]
+    monkeypatch.setenv("PWD", str(project))
     older.mkdir(parents=True)
     (older / "research-workspace.json").write_text("{}", encoding="utf-8")
     monkeypatch.chdir(project)
-    for line in (("task", "list"), ("--workspace", ".", "task", "list")):
-        several = typed(*line)
+    for given, line in (
+        (False, ("task", "list")),
+        (True, ("task", "list")),
+        (True, ("serve",)),
+    ):
+        several = typed(*(("--workspace", ".") if given else ()), *line)
         assert [*several["next_commands"]] == [mine.name, older.name]
         for one, again in zip((mine, older), several["next_commands"].values(), strict=True):
-            assert str(one) in again and again.endswith(" task list") and " . " not in again
+            assert str(one) in again and again.endswith(" ".join(line)) and " . " not in again
     assert not fake_host.workspaces
 
 

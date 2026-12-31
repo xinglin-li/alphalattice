@@ -27,7 +27,7 @@ from alphalattice.control.workspace_runtime.network_access import (
     persons_stop,
 )
 from alphalattice.evidence.alternative_evidence.sources.admission import DEFAULT_SOURCE_CONSENT
-from alphalattice.interface.local_application.cli_contract import join, refusal_words, shell
+from alphalattice.interface.local_application.cli_contract import join, refusal_words, shell, worded
 from alphalattice.interface.local_application.retrieval_environment import fill_command
 
 if TYPE_CHECKING:
@@ -300,8 +300,7 @@ NO_OFFER: Final = {
     "`workspace show` reads its data state.",
     "no_holding": "No install is offered: no holding of this book is a ticker the source serves; "
     "name issuers in the setup's `install` from its `choose`.",
-    "tried": "No next install is offered: every holding the source serves was named in an install "
-    "whose issuers filed nothing in the window; acquire again at a later cutoff.",
+    "tried": cast(str, worded("evidence_review.no_install_left")),
 }
 """Why no install is offered, and the way on: said in place of the offer."""
 
@@ -351,7 +350,7 @@ def offered_installs(
 
 
 QUIET_INSTALL: Final = "evidence_review.materialization_has_no_admitted_documents"
-"""An install stopped because each issuer it named filed nothing in the window."""
+"""An install stopped because each issuer it named filed nothing to read in the window."""
 
 
 SOURCE_MISSING: Final = "REFUSED_NO_ADMITTED_EVIDENCE_AUTHORITY"
@@ -366,7 +365,8 @@ def quiet_install(
     book: BookSelector | None,
     stopped: TaskInputEnvelope,
 ) -> dict[str, Any]:
-    """The way on of an install whose issuers each filed nothing in the window (`QUIET_INSTALL`).
+    """The way on of an install whose issuers each filed nothing to read in the window
+    (`QUIET_INSTALL`).
 
     The next eight by weight past them, ready (`install_offer`).
     """

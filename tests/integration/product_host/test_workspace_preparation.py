@@ -2121,7 +2121,7 @@ def test_explicit_qualified_data_binding_creates_its_manifest_without_manual_jso
     database = (root / "market-data.duckdb").read_bytes()
     inspection = inspect_existing_data_workspace(root)
     assert inspection["status"] == "QUALIFIED_LOCAL_INPUTS"
-    assert inspection["next_action"] == "BIND_EXISTING_DATA_WORKSPACE"
+    assert "next_action" not in inspection  # what succeeded gives no order
     assert not (root / "research-workspace.json").exists()
     assert (root / "market-data.duckdb").read_bytes() == database
     manifest = bind_existing_data_workspace(root)

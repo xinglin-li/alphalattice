@@ -21,9 +21,9 @@ change in another version's words is refused. `--considered` says what you weigh
 Set each file's `universe` when the person names another supported list. Compare a version with its
 own list and give its verdict, try count and judged dates with any return you cite.
 
-Every version the person asked for is judged in this same turn. The goal ends when it is submitted,
-with the conclusion in the scorecards' own words, what you considered and did not run, and what it
-taught.
+One call takes up to thirty versions, and one Task judges them with the app closed: the same command
+gives the table so far, and the whole of it at the end. The goal ends when it is submitted, with the
+conclusion in the scorecards' own words, what you considered and did not run, and what it taught.
 
 ## Judge several values of one idea at once
 

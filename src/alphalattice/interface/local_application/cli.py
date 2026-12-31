@@ -151,7 +151,7 @@ from alphalattice.interface.local_application.host_lookup import (
     workspaces_here,
 )
 from alphalattice.interface.local_application.read_views import summary_display
-from alphalattice.interface.local_application.request_offers import STAND_IN, typed
+from alphalattice.interface.local_application.request_offers import STAND_IN
 from alphalattice.interface.local_application.thin_cli import (
     CONTACT_TIMEOUT,
     DEFAULT_HTTP_WAIT_SECONDS,
@@ -2568,8 +2568,7 @@ def _command_line(
                 )
                 opens = named is not None and asks and may_open(named)
                 try:
-                    if args.noun != "serve":
-                        _one_meant(named)
+                    _one_meant(named)
                     args.workspace, bound, chosen_by = _workspace(
                         named,
                         directory,
@@ -2585,7 +2584,7 @@ def _command_line(
                         review_bundle="AGENT_BUNDLE_PREPARE" in operations,
                     )
                 except LocalResearchClientError as error:
-                    args.workspace, bound, chosen_by = _here(error, form), None, "FOLDER"
+                    args.workspace, bound, chosen_by = _here(error, form, args), None, "FOLDER"
                     READ_HERE.set(args.workspace)
                 if opens:
                     OPENING.set(Opening(Path(args.workspace).resolve()))
@@ -2792,21 +2791,21 @@ def _workspace(
     raise LocalResearchClientError("local_client.workspace_unbound")
 
 
-def _here(error: LocalResearchClientError, form: str) -> Path:
+def _here(error: LocalResearchClientError, form: str, args: argparse.Namespace) -> Path:
     """The workspace that stands where a line that names none was typed, for a question or any
-    other line that only reads. Every other line, and one that could mean several, is refused as
-    it was, with what stands there."""
-    unnamed = ("local_client.workspace_unbound", "local_client.workspace_binding_unverified")
-    if error.workspaces_here or str(error).partition(":")[0] not in unnamed:
+    other line that only reads. A line that keeps something (`tool_lines.keeps`), one that could
+    mean several and one typed behind a link are refused with what stands there; a binding that
+    is another's or cannot be verified keeps its own refusal."""
+    if error.workspaces_here or str(error) != "local_client.workspace_unbound":
         raise error
     from alphalattice.interface.local_application import tool_lines  # lazy: a line naming none
 
     note_loaded(tool_lines.__name__)
-    standing = workspaces_here(cli_invocation.cwd())
-    reads = form.startswith("analyze ") or tool_lines.effect_of(form) == "reads"
-    if reads and len(standing) == 1:
+    standing, linked = workspaces_here(cli_invocation.typed_folder())
+    keeps = tool_lines.keeps(form, vars(args))
+    if len(standing) == 1 and not keeps and not linked:
         return standing[0]
-    error.workspaces_here = standing
+    error.workspaces_here, error.reached_by_link = standing, linked and not keeps
     raise error
 
 
@@ -3139,7 +3138,8 @@ def _refused(
         detail = host_checked(detail, workspace)
     standing = getattr(error, "workspaces_here", None)
     if line and standing is not None:
-        said, commands = _what_stands(standing, line)
+        by_link = getattr(error, "reached_by_link", False)
+        said, commands = _what_stands(standing, line, by_link=by_link)
         in_session = agent_session(cli_invocation.environment()) is not None
         detail = f"{detail} {said}" if in_session else said
     if context:
@@ -3187,7 +3187,7 @@ def _refused(
 
 
 def _what_stands(
-    standing: Sequence[Path], line: Sequence[str]
+    standing: Sequence[Path], line: Sequence[str], *, by_link: bool
 ) -> tuple[str, dict[str, str] | None]:
     """What a line that named no workspace is told of its folder, and the same line for each
     workspace that stands there; where none does, what makes one."""
@@ -3199,17 +3199,19 @@ def _what_stands(
             asked.append(item)
 
     def named(workspace: Path | str) -> str:
-        return typed([*command_prefix(), WORKSPACE_OPTION, str(workspace), *asked])
+        words = [*command_prefix(), WORKSPACE_OPTION, str(workspace), *asked]
+        return join(words, shell(), native=True)
 
     if not standing:
-        makes = typed([*command_prefix(), "serve"])
+        makes = join([*command_prefix(), "serve"], shell())
         here = cli_invocation.cwd().resolve()
         said = str(worded("cli.none_stands_here")).format(folder=here, serve=makes)
         again = str(worded("This line with its workspace named: {subject}."))
         return f"{said} {again.replace('{subject}', f'`{named("<dir>")}`')}", None
     if len(standing) == 1:
         (one,) = standing
-        said = str(worded("cli.one_stands_here")).format(workspace=one, line=named(one))
+        why = "cli.one_behind_a_link" if by_link else "cli.one_stands_here"
+        said = str(worded(why)).format(workspace=one, line=named(one))
     else:
         listed = ", ".join(map(str, standing))
         said = str(worded("cli.several_stand_here")).format(workspaces=listed)

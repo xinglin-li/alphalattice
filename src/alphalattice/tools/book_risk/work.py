@@ -113,6 +113,7 @@ def answer(
         "positions_for": book.entry.isoformat(),
         **_by_the_model(book, at, whole),
         **said,
+        **_without_a_sector(book, held),
         "covered_weight": book.covered,
         "uncovered": [
             {"name": book.names[listing], "weight": weight}
@@ -142,6 +143,21 @@ def _held(book: BookDay, at: NDArray[np.intp]) -> Held:
     )
 
 
+def _without_a_sector(book: BookDay, held: Held) -> dict[str, object]:
+    """What is said where no Sector is held of some holdings; nothing where all have one."""
+    bare = [name for name, sector in zip(held.names, held.sectors, strict=True) if not sector]
+    if not bare:
+        return {}
+    grouped = sum(not book.sectors[one] for one in book.listings)
+    said = (
+        f"No sector is held here of {', '.join(bare)}. The risk is worked out all the same: the "
+        f"{grouped} companies of the list without one count as one group that moves together, so "
+        "the shares by sector and what the companies share are rougher. An update of the "
+        "workspace's data asks for the sectors that are missing."
+    )
+    return {"without_a_sector": {"names": bare, "in_words": said}}
+
+
 def _by_the_model(
     book: BookDay, held: NDArray[np.intp], whole: risk_desk.BookRisk
 ) -> dict[str, object]:
@@ -160,7 +176,7 @@ def _by_the_model(
         "as_many_as": (float(np.abs(book.weights[held]) @ alone) / session) ** 2,
         "sectors": [
             {
-                "sector": one,
+                "sector": one or None,
                 "weight": float(book.weights[of == one].sum()),
                 "share": float(whole.shares[of == one].sum()),
             }
@@ -170,7 +186,7 @@ def _by_the_model(
             {
                 "listing_id": book.listings[at],
                 "name": book.names[book.listings[at]],
-                "sector": str(of[at]),
+                "sector": str(of[at]) or None,
                 "weight": float(book.weights[at]),
                 "share": float(whole.shares[at]),
             }

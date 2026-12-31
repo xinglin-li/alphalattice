@@ -226,11 +226,10 @@ def _called(activations: StrategyActivation, running: Sequence[str]) -> dict[str
     """What a person knows each running strategy by, in each language: its own name, with its id
     where two have the same one."""
     names: dict[str, dict[str, str]] = {each: {} for each in running}
+    own = activations.own_names() if running else {}
     languages: dict[str, Language] = {"en": "en", "zh-CN": "zh"}
     for locale, language in languages.items():
-        said = {
-            each: activations.name_of(each) or strategy_name(each, language) for each in running
-        }
+        said = {each: own.get(each) or strategy_name(each, language) for each in running}
         alike = Counter(said.values())
         for each, name in said.items():
             names[each][locale] = name if alike[name] == 1 or name == each else f"{name} ({each})"

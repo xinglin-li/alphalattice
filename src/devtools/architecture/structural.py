@@ -4075,7 +4075,7 @@ def _logical_module_name(module: str) -> str:
     parts = module.split(".") if module else []
     if parts == ["devtools"]:
         return ""
-    if parts == ["alphalattice"] or (
+    if parts in (["alphalattice"], ["alphalattice", "__main__"]) or (  # the package's own files
         len(parts) == 2 and parts[0] == "alphalattice" and parts[1] in _PHYSICAL_NAMESPACE_GROUPS
     ):
         return ""

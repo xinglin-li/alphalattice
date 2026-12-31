@@ -88,6 +88,9 @@ serves, and prints a question to try in a second terminal. Ask your agent, or ty
 in the same folder: a question that names no workspace goes to the one that stands there, and its
 answer says which.
 
+On Windows its commands can be pasted into PowerShell, cmd or Git Bash; where a
+folder's name would be read differently in one of them, the answer says which terminal they are for.
+
 **What your computer needs**
 
 - Windows: nothing more.

@@ -136,8 +136,8 @@
     "zh": "一个结果，本图到此结束；此后的改动须另用其他日期或未来的日期检验。"
    },
    "sure": {
-    "en": "They are opened once.",
-    "zh": "只查看一次。"
+    "en": "Nothing was changed after they were first seen.",
+    "zh": "首次查看之后未再改动。"
    },
    "commands": [
     "strategy deploy",

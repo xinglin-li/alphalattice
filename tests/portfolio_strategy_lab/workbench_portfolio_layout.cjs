@@ -112,7 +112,7 @@ async function holdingsAnswerTheDay(lang) {
  assert.deepEqual(['before','after'].map(side=>arrow(markup,side).attrs['data-value']),[SESSIONS[1],'ran:2026-12-21'],'a further press goes on from the day asked for');
  release();state.gate=null;for(let i=0;i<6;i++)markup=await page();
  assert.deepEqual([q().get('date'),q().get('forward_update'),D.portfolioUpdate()],['2026-12-18','update-18','update-18']);
- assert.deepEqual(rows(markup).map(([key,words])=>key+words.match(/[\d.]+%/g).join()),['MPC2.44%','KEY0.51%']);
+ assert.deepEqual(rows(markup).map(([key,words])=>key+words.match(/[\d.]+%/g).join()),['MPC2.44%,0.01%','KEY0.51%,0.01%']);
  assert.ok(text(markup).includes(word('workbench.page.today_review_unfinished')),'a day not reviewed yet says so');
  assert.ok(text(markup).includes(c.codes('risk_research.installed_risk_surface_absent'))&&!text(markup).includes('1.39%'),'a day with no risk read says why and draws no figure');
  // A link that names the newest day's own update reads that day once and stays at it.
@@ -129,7 +129,7 @@ async function holdingsAnswerTheDay(lang) {
  markup=await turn('before');const replayed=rows(markup);
  assert.deepEqual([q().get('session'),q().get('performance'),q().get('date'),q().get('forward_update')],[SESSIONS[1],null,null,null]);
  assert.deepEqual(replayed.map(([key])=>key),['L-MU','L-EQIX','L-MU-2'],'two listings under one ticker stay two holdings');
- assert.ok(replayed[0][1].endsWith('1.52% +0.55')&&replayed[1][1].endsWith('1.49% +0.05'),replayed[1][1]);
+ assert.ok(replayed[0][1].endsWith('1.52% +0.55%')&&replayed[1][1].endsWith('1.49% +0.05%'),replayed[1][1]);
  assert.ok(text(markup).includes(word('workbench.page.holdings_stocks',{n:'3'})+' ')&&text(markup).includes(word('workbench.page.holdings_fewer',{n:'1'})),'how many, and how many fewer than the day before');
  assert.ok(replayed[2][1].includes(energy)&&text(markup).includes(word('workbench.page.holdings_replayed')));
  for(const value of ['+2.18%','15.32%','0.02%'])assert.ok(text(markup).includes(value),value);

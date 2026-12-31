@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -435,9 +436,17 @@ def test_every_printed_command_reads_back_as_the_request_it_came_from(
     powershell = command(
         request, prefix=("C:/My Tools/python.exe", *prefix[1:]), quoting="powershell"
     )
-    assert powershell is not None and powershell.startswith("& 'C:/My Tools/python.exe' ")
-    assert "'" + str(workspace.resolve()).replace("'", "''") + "'" in powershell
-    assert powershell.endswith("--after '@@file'")
+    assert powershell is not None
+    if os.name == "nt":  # one line for each of its shells, whichever was asked for
+        assert powershell == command(
+            request, prefix=("C:/My Tools/python.exe", *prefix[1:]), quoting="posix"
+        )
+        assert powershell.startswith('C":/My Tools/python.exe" ')
+        assert f'"{workspace.resolve()}"' in powershell and powershell.endswith('--after "@@file"')
+    else:
+        assert powershell.startswith("& 'C:/My Tools/python.exe' ")
+        assert "'" + str(workspace.resolve()).replace("'", "''") + "'" in powershell
+        assert powershell.endswith("--after '@@file'")
 
     assert request_of(["network", "set", "--enabled", "true"])["network_enabled"] is True
     assert request_of(["network", "set", "--enabled", "False"])["network_enabled"] is False

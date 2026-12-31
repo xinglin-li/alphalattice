@@ -29,6 +29,7 @@ from unittest.mock import ANY, Mock
 from uuid import UUID, uuid4
 
 import numpy as np
+import psutil
 import pytest
 import yaml
 from threadpoolctl import threadpool_limits
@@ -55,7 +56,7 @@ from alphalattice.control.product_host.research_authoring.feature_activations im
 from alphalattice.control.product_host.strategies import kept_tables
 from alphalattice.control.task_control import strategy_authoring
 from alphalattice.control.task_control.authored_file import keep, kept
-from alphalattice.control.task_control.strategy_child import NO_ROOM, UNHELD, Exchange
+from alphalattice.control.task_control.strategy_child import ENDED, NO_ROOM, UNHELD, Exchange
 from alphalattice.control.task_control.strategy_day import Day, DayTable, FitDay
 from alphalattice.control.task_control.strategy_file import STRATEGY, read_strategy
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
@@ -1924,7 +1925,9 @@ class TestOnOneHost:
         assert card["span"]["last"] < card["span"]["prices_through"] == card["kept_shut"]["after"]
 
     @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
-    @pytest.mark.parametrize("code", [NO_ROOM, UNHELD], ids=["no-memory-free", "memory-not-held"])
+    @pytest.mark.parametrize(
+        "code", [NO_ROOM, UNHELD, ENDED], ids=["no-memory-free", "memory-not-held", "ended-twice"]
+    )
     def test_a_computer_that_cannot_run_the_file_leaves_its_try_open(
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch, code: str
     ) -> None:
@@ -1944,6 +1947,7 @@ class TestOnOneHost:
 
         assert (refused["lifecycle"], "scorecard" in refused) == ("BLOCKED", False)
         assert refused["failure_code"] == code
+        assert refused["failure_cause"]["detail"] == "not here"
         assert again["trial"] == first["trial"]
         assert "failed" not in finished(live, again)["scorecard"]
 
@@ -2136,6 +2140,31 @@ def test_a_cancelled_judgement_goes_on_where_it_stood(
     assert whole["read_from"]["known_us"] == begun and moments == {begun}
     assert len(asked[0].asked) == alone["span"]["sessions"] - days, "it went on, and did not begin"
     assert as_left_alone(whole) == as_judged_next(alone)
+
+
+@pytest.mark.proves("composition.a_stopped_judgement_goes_on_under_its_own_try")
+def test_a_judgement_whose_process_is_ended_goes_on_by_itself(
+    own: LocalPortfolioWebSession,
+) -> None:
+    """Someone ends the file's process in the middle. Nobody asks again: the same Task starts it
+    once more, asks no answered day again, and ends in the scorecard of a run left alone."""
+    written(own, "alone", EQUAL)
+    alone = sealed(own, "alone")
+    written(own, "ended", SLOWLY, above="import time\n")
+    admitted = judge(own, "ended", **ENTRY)
+    answers = answered(own, admitted)
+    (process,) = (
+        one
+        for one in psutil.Process().children(recursive=True)
+        if any("strategy_guard" in part for part in one.cmdline())
+    )
+    process.kill()
+    days = len(answers.read_bytes().splitlines()) - 1
+    status = finished(own, admitted)
+
+    assert 0 < days < alone["span"]["sessions"]
+    assert stopped(status) is None
+    assert as_left_alone(document(own, admitted["trial"])) == as_judged_next(alone)
 
 
 @pytest.mark.proves("composition.a_stopped_judgement_goes_on_under_its_own_try")
