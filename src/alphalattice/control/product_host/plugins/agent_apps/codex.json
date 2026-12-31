@@ -1,5 +1,10 @@
 {
   "host_id": "codex",
+  "first_request": {
+    "version": "0.180.0",
+    "guidance": "project",
+    "tools": "automatic"
+  },
   "title": "Codex",
   "provider": "openai",
   "producer_id": "codex-native",

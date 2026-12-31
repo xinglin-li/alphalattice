@@ -9,7 +9,9 @@ import pytest
 from alphalattice.capabilities.knowledge import pages
 
 TEST_SOURCE = "src/alphalattice/capabilities/knowledge/pages.py"
-PAGES = {**pages.page_sections("en"), **pages.page_sections("zh")}
+PAGES = {
+    of: one for which in ("en", "zh", "agents") for of, one in pages.page_sections(which).items()
+}
 """The installed pages, read once as the module loads: no case reads a file."""
 ADDRESS = "https://alphalattice.dev/docs/guide/one/"
 PAGE = """\
@@ -119,8 +121,19 @@ def test_a_long_section_is_told_part_by_part_to_its_end() -> None:
         pytest.param(
             f"{pages.SITE}guide/what-it-does/#not-yet from 99999", None, id="past-its-end"
         ),
+        pytest.param("which agents/subagents may I start", None, id="no-page-of-the-agents"),
     ],
 )
 def test_a_section_is_opened_by_its_address(sentence: str, place: str | None) -> None:
     """A sentence that holds the address of a section here opens it, from the place it names."""
     assert pages.named(sentence) == (place and f"{pages.SITE}{place}")
+
+
+@pytest.mark.proves("knowledge.a_page_is_told_in_its_own_words")
+def test_an_agents_page_is_opened_by_its_short_name() -> None:
+    """It stands on no map of the site, and is told whole with the files it names."""
+    name = "agents/open-the-workspace#start-the-host-and-keep-it"
+    assert pages.named(f"what does {name} say?") == name
+    whole = pages.told(name, opened=True)[0]
+    assert (whole["address"], whole["section"]) == (name, "Start the Host and keep it")
+    assert "`references/operating.md`" in whole["says"] and "rest_by_search" not in whole

@@ -14,6 +14,8 @@ import psutil
 import pytest
 from scripts.release import install_smoke
 
+from tests._support.agent_app_first_request import record_opencode
+
 TEST_SOURCE = "scripts/release/release_boot.py"
 
 _STAND_IN = """
@@ -179,3 +181,10 @@ def test_a_session_that_ends_in_mid_install_leaves_no_download(tmp_path: Path, e
             host.process.kill()
         assert host.all_ended()
         assert not (host.state / "cached").exists()
+
+
+@pytest.mark.proves("local_application.first_request_carries_mcp_tools_and_guidance")
+@pytest.mark.skipif(sys.platform != "win32", reason="Pinned Windows OpenCode")
+def test_opencode_gets_mcp_before_the_first_agent_request(tmp_path: Path, record_property) -> None:
+    """OpenCode has the five product tools and full guide when it first answers the person."""
+    record_opencode(tmp_path, record_property)

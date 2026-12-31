@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -12,11 +13,12 @@ import pytest
 from alphalattice.capabilities.knowledge import library_guides
 from alphalattice.capabilities.knowledge.known import entry_told, known_entries, known_sources
 from alphalattice.capabilities.knowledge.methods import methods
-from alphalattice.capabilities.knowledge.pages import SAID, section_at
+from alphalattice.capabilities.knowledge.pages import SAID, page_sections, section_at
 from alphalattice.foundation.feature_engine.catalog.papers import factor_formulas
 from alphalattice.interface.local_application import search_docs
 from alphalattice.interface.local_application.cli import needs
 from alphalattice.interface.local_application.cli_contract import refusal_words
+from alphalattice.interface.local_application.command_cards import command_card
 from alphalattice.interface.local_application.glossary import glossary, word_asked, word_told
 from alphalattice.interface.local_application.tool_shelf import method_uses
 from alphalattice.protocols.plugin_contract import source_reference
@@ -26,6 +28,7 @@ EXPIRED = ("refusal", "research_experiment.preview_expired")
 UNBOUND = ("refusal", "local_client.workspace_unbound")
 COMMANDS, CLAUSES = search_docs.commands(needs), search_docs.requests()["families"]
 WAY_OUT = refusal_words(EXPIRED[1])["next_action"]
+REFUSALS = search_docs.refusal_words_said()
 """The installed declarations, read once as the module loads: no case reads a file."""
 ENTRIES, SOURCES, SHIPPED = known_entries(), known_sources(), tuple(factor_formulas())
 METHODS, USED = methods(), method_uses()
@@ -39,13 +42,13 @@ SOURCE_FILES = {
 
 
 class _Ranked:
-    """An index that finds its passages in the order they stand."""
+    """An index that finds its passages in the order they stand, each as near as said."""
 
-    def __init__(self, count: int) -> None:
-        self.count = count
+    def __init__(self, count: int, near: Sequence[float] = ()) -> None:
+        self.near = near or [1.0 / (place + 1) for place in range(count)]
 
     def search(self, _sentence: str) -> list[tuple[int, float]]:
-        return [(place, 1.0 / (place + 1)) for place in range(self.count)]
+        return [*enumerate(self.near)]
 
 
 class _Paged:
@@ -61,17 +64,27 @@ class _Paged:
         return {}
 
 
+def _held(
+    *nearest: tuple[str, str],
+    pages: search_docs.PageSearch | None = None,
+    near: Sequence[float] = (),
+) -> search_docs.Search:
+    """A search that finds these, the nearest first."""
+    passages = tuple(search_docs.Passage("", (target,)) for target in nearest)
+    index = _Ranked(len(passages), near)
+    return search_docs.Search(passages, index, False, COMMANDS, {}, REFUSALS, pages)
+
+
 def _told(
     sentence: str,
     *nearest: tuple[str, str],
     learned: Any = (),
     sent: Any = search_docs._bytes,
     pages: search_docs.PageSearch | None = None,
+    near: Sequence[float] = (),
 ) -> dict[str, Any]:
     """The answer where the search finds these, the nearest first."""
-    passages = tuple(search_docs.Passage("", (target,)) for target in nearest)
-    index = _Ranked(len(passages))
-    held = search_docs.Search(passages, index, False, COMMANDS, {}, pages)
+    held = _held(*nearest, pages=pages, near=near)
     return search_docs.told(sentence, held, learned, sent=sent)
 
 
@@ -150,7 +163,7 @@ def test_shipped_source_refuses_missing_or_empty_coverage(tmp_path, invalid):
 
 @pytest.mark.proves("local_application.a_lookup_is_short_and_says_where_else")
 def test_an_answer_is_short_and_says_what_each_family_does_not_answer() -> None:
-    """At most three things in two kilobytes, each family with its nearest commands, what they
+    """At most three things in its room, each family with its nearest commands, what they
     change, who decides them and where another question goes; what has no room is named."""
     judge, stop = "strategy judge", "strategy deactivate"
     near = [("command", name) for name in (judge, "data ask", stop)]
@@ -228,6 +241,7 @@ def test_a_command_is_answered_with_what_it_needs(command: str, needs: list[str]
         pytest.param("it expired", [EXPIRED, UNBOUND, ("command", "study plan")], True, id="words"),
         pytest.param(f"{EXPIRED[1]}: what now?", [("command", "study plan")], True, id="code"),
         pytest.param("plan a study", [("command", "study plan"), EXPIRED], False, id="a-wish"),
+        pytest.param("plan a study", [EXPIRED, ("command", "study plan")], False, id="a-near-wish"),
     ],
 )
 def test_a_refusal_is_answered_first_or_not_at_all(
@@ -254,6 +268,99 @@ def test_one_entry_of_knowledge_stands_beside_the_commands() -> None:
         assert found[0] == said and said["against"]
         assert said["sources"][0].endswith(tuple(one.address for one in SOURCES.values()))
         assert [one.get("family") for one in found[1:]] == ["study"]
+
+
+@pytest.mark.proves("local_application.a_refusal_is_asked_by_its_code_or_its_words")
+@pytest.mark.parametrize(
+    "asked",
+    [
+        pytest.param("goal open: this workspace has had its first use", id="six words in a row"),
+        pytest.param("GOAL_OPEN refused: first use already opened", id="the words of its code"),
+    ],
+)
+def test_a_refusal_said_again_is_answered_first(asked: str) -> None:
+    """What an agent copied from a refusal finds it, though the search stands nearer to a wish."""
+    first = _told(asked, ("command", "study plan"))["found"][0]
+    assert first["refusal"] == "goal.first_use_already_opened"
+
+
+@pytest.mark.proves("local_application.a_command_is_found_by_its_name")
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "strategy judge",
+        "alphalattice strategy judge",
+        "strategy judge --chance 0.4 mine",
+        "strategy judge <name>",
+    ],
+)
+def test_a_commands_own_line_is_answered_by_that_command_alone(asked: str) -> None:
+    """With or without the program's name and its options, it is one command and its whole card."""
+    told = search_docs._own_line(asked, _held(EXPIRED))
+    assert told is not None
+    ((one,),) = [found["commands"] for found in told["found"]]
+    assert one == {
+        **(command_card("strategy judge", whole=True) or {}),
+        "command": "alphalattice strategy judge",
+        "changes": True,
+    }
+    assert search_docs._own_line("strategy judge and what it costs", _held(EXPIRED)) is None
+
+
+@pytest.mark.proves("local_application.a_command_is_found_by_its_name")
+def test_the_first_command_of_an_answer_carries_its_card() -> None:
+    """The others keep their line, and where its card has no room so does the first."""
+    near = (("command", "strategy judge"), ("command", "data ask"))
+    first, other = (one["commands"][0] for one in _told("is my result luck", *near)["found"])
+    assert (
+        first.items()
+        >= {**(command_card("strategy judge") or {}), "command": first["command"]}.items()
+    )
+    assert first["example"] and not {"example", "whole"} & other.keys()
+    tight = _told("is it luck", near[0], sent=lambda body: 9_999 if "example" in str(body) else 1)
+    assert "example" not in tight["found"][0]["commands"][0]
+
+
+@pytest.mark.proves("local_application.a_command_is_found_by_its_name")
+@pytest.mark.parametrize(
+    ("asked", "first"),
+    [
+        ("committee submit: post the PM's stance", "committee submit"),
+        ("evidence consent set, to allow two filings a company", "evidence-consent set"),
+        ("which fields does the feature plan command take", "feature plan"),
+        ("experience record show 01a2bc95", "record show"),
+        ("strategy new, then strategy judge", "strategy new"),
+    ],
+    ids=["begun with", "without its hyphen", "within", "two that share a word", "two in order"],
+)
+def test_a_command_a_sentence_names_comes_first(asked: str, first: str) -> None:
+    """Whatever the rest of the sentence is nearer to, a refusal or an entry included."""
+    near = (EXPIRED, ("knowledge", "trap/best-of-many"), ("command", "data ask"))
+    assert _told(asked, *near)["found"][0]["commands"][0]["command"] == f"alphalattice {first}"
+
+
+@pytest.mark.proves("local_application.a_task_leads_to_its_command")
+@pytest.mark.parametrize(
+    ("asked", "near", "leads"),
+    [
+        pytest.param("rank the list by last month's fall", 0.7, "family", id="a task"),
+        pytest.param(
+            "\u5e2e\u6211\u627e\u4e0a\u6708\u8dcc\u5f97\u6700\u591a\u7684\u80a1\u7968",
+            0.7,
+            "family",
+            id="a task in Chinese",
+        ),
+        pytest.param("rank the list by last month's fall", 0.5, "knowledge", id="far from it"),
+        pytest.param("do last month's losers bounce back?", 0.7, "knowledge", id="a question"),
+        pytest.param("show me how a bounce is measured", 0.7, "knowledge", id="an explanation"),
+        pytest.param("open trap/best-of-many", 0.7, "knowledge", id="an entry by its name"),
+    ],
+)
+def test_a_task_leads_to_the_command_that_does_it(asked: str, near: float, leads: str) -> None:
+    """Before what is known of it, where the command stands near; a question keeps the order."""
+    held = (("knowledge", "trap/best-of-many"), ("command", "analyze table"))
+    told = _told(asked, *held, near=(1.0, near))["found"]
+    assert leads in told[0]
 
 
 @pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
@@ -304,7 +411,13 @@ def test_a_method_is_opened_by_whatever_a_person_calls_it(asked: str) -> None:
 @pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
 def test_a_method_with_no_room_for_all_of_it_keeps_its_formulas() -> None:
     """The words that say what each symbol is go first, then the library and the checks."""
-    first, *_ = _told("open market-beta", ("command", "study plan"))["found"]
+
+    def beside(front: int) -> dict[str, Any]:
+        """The method where the front puts so many bytes around the answer."""
+        sent = lambda body: search_docs._bytes(body) + front
+        return _told("open market-beta", ("command", "study plan"), sent=sent)["found"][0]
+
+    first = next(one for one in map(beside, range(0, 1000, 20)) if "checked" not in one)
     held = METHODS["market-beta"].formulas
     assert first["formulas"] == [{"gives": one.gives.en, "tex": one.tex} for one in held]
     assert first["needs"] and "checked" not in first
@@ -425,7 +538,7 @@ def test_an_entry_is_told_whole_where_a_front_escapes_chinese() -> None:
     assert languages == {"zh", "en"}
     forms = set()
     for name, entry in ENTRIES.items():
-        before = (("command", "strategy judge"), ("command", "study plan"))
+        before = (("command", "data ask"), ("command", "study plan"))
         told = _told("能用吗", *before, ("knowledge", name), sent=sent)
         assert sent(told) <= search_docs.ANSWER_BYTES, name
         behind = [one for one in told["found"] if "knowledge" in one]
@@ -523,6 +636,8 @@ def test_a_misspelt_path_is_judged_by_its_own_project_from_wherever_it_is_asked(
     assert host_lookup.may_open(tmp_path / "another" / "workspaces" / "live")
 
 
+STEP = "agents/open-the-workspace#start-the-host-and-keep-it"
+HOW = page_sections("agents")[STEP].words
 COST = section_at("guide/handbook/third-party-and-data#cost-and-scope", "en")
 THREE = [("command", name) for name in ("strategy judge", "data ask", "backup run")]
 
@@ -578,3 +693,30 @@ def test_what_a_sentence_names_comes_before_a_page() -> None:
     (only,) = _told(network, *THREE, pages=paged)["found"]
     assert only["address"] == network and len(only["says"]) > 2 * SAID
     assert only["rest_by_search"].startswith(f"{network} from ")
+
+
+@pytest.mark.proves("local_application.an_agents_page_stands_beside_what_does_it")
+@pytest.mark.parametrize(
+    ("over", "told"),
+    [
+        pytest.param(0.1, [None, STEP, None, COST], id="near-stands-second"),
+        pytest.param(-0.1, [None, None, None], id="far-is-not-told"),
+    ],
+)
+def test_an_agents_page_stands_right_after_the_nearest_thing(
+    over: float, told: list[str | None]
+) -> None:
+    """In a place of its own beside the three, of which a page of the documentation is one."""
+    paged = search_docs.PageSearch(_Paged(search_docs.OWN + over), (COST,), (), (STEP,))
+    near = [("command", name) for name in ("study plan", "backup run", "data show")]
+    found = _told("start the service", *near, pages=paged)["found"]
+    assert [one.get("address") for one in found] == told
+
+
+@pytest.mark.proves("local_application.an_agents_page_stands_beside_what_does_it")
+def test_an_agents_page_is_told_whole_where_it_has_room() -> None:
+    """Alone and by its name it is whole; behind a command it takes the room that is left."""
+    (alone,) = _told(f"open {STEP}", *THREE)["found"]
+    assert alone["says"] == HOW
+    paged = search_docs.PageSearch(_Paged(search_docs.OWN + 0.1), (COST,), (), (STEP,))
+    assert _told("start the service", THREE[0], pages=paged)["found"][1]["says"] == HOW

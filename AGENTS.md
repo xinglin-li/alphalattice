@@ -1,10 +1,11 @@
 # AlphaLattice: guide for your research agent
 Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
-**What you do not know of AlphaLattice, ask it:** `search_docs`, with a plain sentence in the
-person's language, the tool or `alphalattice search docs "<sentence>"`. It answers from the
-documents, the commands, the ways out of a refusal and what is known of the trade. Ask before
-you guess, read this folder's code or search the web for how AlphaLattice works.
+**What you do not know of AlphaLattice, ask it:** `search_docs`, with one plain sentence on what
+you want to do or what went wrong, the tool or `alphalattice search docs "test a strategy file
+against its list"`. The first command comes with its fields and a call that passes; a command's
+name alone gives all of it. Ask before you guess a command or a field, send a refused call
+again, read this folder's code or search the web for how AlphaLattice works.
 
 Read these files once at session start if present. Claude Code imports them.
 

@@ -1,5 +1,10 @@
 {
   "host_id": "cursor",
+  "first_request": {
+    "version": "3.29.15",
+    "guidance": "unmeasured",
+    "tools": "unmeasured"
+  },
   "title": "Cursor",
   "session_variable": "CURSOR_CONVERSATION_ID",
   "configuration": ".cursor/settings.json",

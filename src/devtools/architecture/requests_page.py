@@ -29,6 +29,9 @@ def missing(declared: Mapping[str, Any], commands: Sequence[str]) -> list[str]:
             right = [one for one in own if one and bool(_HAN.search(one)) == (language == "zh")]
             if len(set(right)) != EACH or len(own) != EACH:
                 out.append(f"{DECLARED}: `{name}` needs {EACH} sentences in {language}")
+        tasks = [one.strip() for one in said.get(name, {}).get("tasks", ("a task",))]
+        if not tasks or len({one for one in tasks if one and not _HAN.search(one)}) != len(tasks):
+            out.append(f"{DECLARED}: the tasks of `{name}` are English phrases, each once")
     families = {name.partition(" ")[0] for name in commands}
     out += [
         f"{DECLARED}: the family `{name}` needs a clause on what it does not answer"

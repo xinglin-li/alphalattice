@@ -12,20 +12,7 @@ from collections.abc import Mapping
 from typing import Any, Final
 
 from alphalattice.interface.local_application import answer_heads, answers
-from alphalattice.interface.local_application.cli_contract import command_table, join, shell
-from alphalattice.interface.local_application.cli_invocation import command_prefix
-from alphalattice.interface.local_application.cli_profile import ROOT_COMMANDS
-from alphalattice.interface.local_application.command_forms import COMMON_FIELDS
-from alphalattice.interface.local_application.questions import question_codes_for
-from alphalattice.interface.local_application.tool_lines import (
-    call_named,
-    effect_of,
-    fields_of,
-    line_of,
-    local_row,
-    names,
-    only_terminal,
-)
+from alphalattice.interface.local_application.cli_contract import command_table
 
 _SENTENCE: Final = re.compile(r"(?<=[.!?]) (?=[A-Z])")
 _CHECKED_HERE: Final = frozenset(
@@ -52,14 +39,6 @@ _BY_AN_ANSWER: Final = frozenset({"port", "resident", "no_resident"})
 _FIGURE: Final = re.compile(r"`(\w+)` \((fraction|ratio|usd|count|years)\)")
 _EVERY: Final = frozenset({"status", "error_info", "read_request", "next_requests"})
 """What any answer may hold beside its own, which no tool says of itself."""
-_ASKED_AS: Final = "question"
-_RELAYED: Final = frozenset(
-    {
-        *("person_confirmation", "person_question_code", "person_asked", "question_id"),
-        *("person_repeat", "person_said", "asked"),
-    }
-)
-"""The options by which a line relays the person's answer; a call gives them as one document."""
 
 
 def output_schema(operation: str | None) -> dict[str, Any]:
@@ -162,88 +141,3 @@ def input_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
     if not listed.get("required"):
         listed.pop("required", None)
     return listed
-
-
-def described(name: str) -> dict[str, Any] | None:
-    """One command for the call that takes it: its fields, what comes back and one example. None
-    for words that are no command."""
-    if name not in names():
-        return None
-    table = command_table()
-    operations = table["commands"].get(name, ())
-    row = local_row(name)
-    takes: dict[str, Any] = {}
-    for field, one in fields_of(name).items():
-        if field in COMMON_FIELDS:
-            continue
-        kind = (
-            "true"
-            if one.switch
-            else "list"
-            if one.many or one.repeated
-            else "document"
-            if one.document
-            else ""
-        )
-        takes[field] = {
-            **({"type": kind} if kind else {}),
-            **({"required": True} if one.required else {}),
-            **({"one_of": [*one.choices]} if one.choices else {}),
-            **({"about": one.words} if one.words else {}),
-        }
-    needed: dict[str, Any] = {field: None for field, one in fields_of(name).items() if one.required}
-    decided = any(op in table["person_only"] for op in operations)
-    person = decided or bool(row and row.asks)
-    if takes.keys() & _RELAYED:
-        codes = [code for op in operations for code in question_codes_for(op)]
-        coded = "question_id" in takes  # else it takes the words and their question alone
-        takes = {field: one for field, one in takes.items() if field not in _RELAYED}
-        takes["person_confirmation"] = _confirmation(codes, required=decided, coded=coded)
-        if decided:
-            only = codes[0] if len(codes) == 1 else None
-            asked = {"question_code": only} if codes else {_ASKED_AS: None}
-            needed["person_confirmation"] = {"words": None, **asked}
-    return {
-        "status": "FOUND",
-        "command": name,
-        "does": " Or: ".join(table["purposes"][op] for op in operations)
-        or (
-            row.purpose if row else ROOT_COMMANDS.get(name) or ROOT_COMMANDS[name.partition(" ")[0]]
-        ),
-        "leaves": effect_of(name),
-        "decides": "the person" if person else "you",
-        "takes": takes,
-        "gives": {
-            field: one.get("type", "any") for op in operations for field, one in _fields(op).items()
-        },
-        **_way(name, needed),
-    }
-
-
-def _way(name: str, needed: dict[str, Any]) -> dict[str, Any]:
-    """The call that sends a command, or why only a terminal can and the line to type there."""
-    if (why := only_terminal(name, {})) is None:
-        return {"example": call_named(name, needed)}
-    line = line_of(name, {field: f"<{field}>" for field in needed}, None)
-    return {"only_in_a_terminal": why, "next_command": join([*command_prefix(), *line], shell())}
-
-
-def _confirmation(codes: list[str], *, required: bool, coded: bool) -> dict[str, Any]:
-    """The person's answer as a call relays it, for the decisions that are theirs."""
-    issued = {
-        "question_id": "the id of the question an answer offered, where it gave one",
-        "nonce": "only for a next yes to a decision already made, as its refusal named it",
-    }
-    return {
-        "type": "document",
-        **({"required": True} if required else {}),
-        "about": "The person's own answer to the question you asked them, relayed whole. An answer "
-        "that asks them gives the call that relays it.",
-        "holds": {
-            "words": "their answer, in their own words",
-            **({"question_code": {"one_of": codes}} if codes else {}),
-            _ASKED_AS: "the one-line question as you asked it"
-            + (", in place of a code" if codes else ""),
-            **(issued if coded else {}),
-        },
-    }

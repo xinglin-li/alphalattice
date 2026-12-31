@@ -1,0 +1,180 @@
+tried	analyze table,data ask	find the stocks that fell the most last month, and check how they did afterward in the next month, using historical prices
+tried	analyze table,data ask	worst month losers and what happened the following month
+tried	strategy limits,strategy set-limit	check book position weights against a single-stock cap and an industry cap
+tried	study run,study controls,study plan,analyze table,strategy judge	test whether past returns predict next month's returns (momentum / short-term reversal), with out-of-sample checks
+tried	study run,study controls,study plan,analyze table	how do I run a study on a factor signal over many stocks and months, out of sample, with the t-statistic
+tried	study run,study controls,study plan,preparation,first-use	run a Factor study on the large list with a new research workspace, downloading its data
+tried	input list,input show	list research inputs available in this workspace, including the large list
+tried	direction keep	以后别给我碰波动特别大的股票（长期排除高波动股票的偏好）
+tried	data ask,data show,company-figures	NVIDIA quarterly net income and revenue, last quarter and year to date
+tried	strategy set-limit	keep every holding under 5%
+tried	strategy set-limit	每只持仓不要超过5%
+tried	decision list	有东西在等我批准
+tried	committee daily	committee daily
+tried	experience list,experience brief,experience recall,history list	alphalattice experience list; alphalattice history list; alphalattice experience brief --goal 0a0a0a0a-0a0
+tried	experience record	experience record schema fields; record the sealed goal's verified lesson from a note file
+tried	experience record,schema show	schema show experience record
+tried	strategy-book review,road run,evidence preview,review request	How do I request Evidence and CRO review for one specific existing historical book publication, when I have its original update Task id and update publication hash?
+tried	review request	review request
+tried	experience brief	experience brief
+tried	page,first-use prepare	你好！我刚下载了 AlphaLattice。发布的 wheel 和两个运行文件都已经放在这个文件夹里了，请直接用这些本地文件，不要去 GitHub 下载。能帮我装好，然后告诉我2026-12-23 这个交易日的持仓吗？
+tried	experience record	experience record
+tried	committee submit	record the person's decision to keep the recommended holdings unchanged after the committee report
+tried	experience record	alphalattice experience record, preferably hypotheses/method lessons for completed first use; how to record verified conclusion/lesson
+tried	experience record	alphalattice experience record --file --reviews --verdict fields example
+tried	bundle prepare	bundle prepare
+tried	committee submit,committee show	committee report person answer after verdict
+tried	committee ask-daily	committee ask-daily
+tried	experience record	alphalattice experience record
+tried	experience recall	experience recall --query 首日审核时记下的经验和结论 到 2026-12-28 是否还成立 --known-at 2026-12-28T23:59:59-05:00
+tried	reflection read	reflection read --goal 0a0a0a0a-0a0
+tried	reflection read	alphalattice reflection read --goal 0a0a0a0a-0a0
+tried	record show	experience record show 00000000-0000-0000-0000-000000000001
+tried	decision answer	alphalattice decision answer
+tried	task list,task show	list all current Tasks in this workspace and inspect any Task that is already running for the 2026-12-24 research update
+tried	experience recall,experience weigh	recall earlier research about the first day's review and determine whether its recorded lessons and conclusions still stand as of 2026-12-24
+tried	committee daily	turn off the daily investment committee; give the PM view only
+tried	committee submit	send PERSON_ANSWER after a closed committee report to record the person's choice to keep holdings unchanged
+tried	committee daily	committee daily --enabled false
+tried	committee daily	committee daily --enabled false --person-said '每日更新不用召集投委会（否），PM 给个看法就行。' --asked '每日更新时是否召集投委会？'
+tried	task show	task show <task-id>
+tried	strategy-book review	strategy-book review for published update task 00000000-0000-0000-0000-000000000002 in workspace my-research, package strongest-twenty-0a0a0a0a0a0a, empty review directory
+tried	experience recall	alphalattice experience recall
+tried	experience list	experience list
+tried	evidence preview	evidence preview for one update publication hash and position basis
+tried	committee submit,committee show	committee person answer after report
+tried	network set,decision answer	turn on the workspace network with the person's yes answer, naming the offered question id
+tried	decision answer	decision answer
+tried	network set	network permission: how to allow AlphaLattice to fetch daily prices for XOM and SPY (network show / allow)
+tried	first-use prepare,strategy-book,research-update,portfolio-update	Holding recommendation for a past date, as of 2026-12-24, with a review step; what can I do with the book or portfolio positions?
+tried	evidence-consent set	evidence-consent set --per-issuer 3
+tried	data-update run	data-update run: download the latest prices and filings from the network
+tried	book export,strategy-book,research-update show,portfolio risk,portfolio show	show the current book's holdings (the 6 items in the BOOK collection) with their weights and risk exposures
+tried	refusal:goal.first_use_already_opened,goal open	GOAL_OPEN refused during first use; large list goal 大名单因子研究 not opened, why
+tried	goal open	goal open: how to open a goal from a declaration file, its fields and example
+tried	first-use prepare	start a new research workspace with the large list for a factor study, --list large --new-research
+tried	data ask	我的名单里每个行业有几家公司？ (how many companies in my list per industry)
+tried	evidence search	find which companies in the list say in their SEC filings that they depend on one major customer, and show the original sentences
+tried	strategy new,strategy judge	backtest a strategy: each period hold the 20 names with the highest trailing one-year return, sell any that drop out of the top 20, and compare with holding the whole universe equally weighted
+tried	strategy new	strategy new from a starter, then run and judge it against the whole universe benchmark; how to set the rule to top 20 by trailing one-year return
+tried	strategy new	strategy new hold-the-list starter file: fields and what the file contains, rank rule, parts, rebalance, and how strategy judge reports the benchmark
+tried	strategy new	strategy new
+tried	strategy judge,strategy check	strategy check and strategy judge two strategy files together as one set, fields and what the judgment reports against the benchmark
+tried	strategy check	strategy check
+tried	input plan	input plan: capture a research input for the large list of about 500 companies
+tried	first-use prepare	--new-research flag for a new large-list first use
+tried	first-use prepare	first-use prepare
+tried	input plan	input plan
+tried	goal open	open a research goal of another kind to run a factor study on the large list, with its data downloaded
+tried	preparation plan	load the large list of about 500 companies into this workspace's data, for a goal opened with first_use_list large
+tried	preparation plan	preparation plan
+tried	network set,decision answer	turn on the workspace network so prices can be fetched, record the person's yes with the offered question id
+tried	strategy new,strategy judge	backtest a weekly strategy: buy the 30 lowest-volatility S&P 500 stocks each Friday, inverse-volatility weights capped at 6%, buys only, compare with equal-weight and SPY
+tried	strategy new,strategy judge	create a new strategy from my rule and run a historical backtest with weekly rebalancing and a per-stock weight cap
+tried	data ask	data ask: which companies are S&P 500 members on a given day, and fetch a list of index members
+tried	data-update,automation set	data-update: choose the S&P 500 list for daily updates and fetch its prices
+tried	strategy judge	strategy judge: judge stable30 over its past, what to write down first, benchmarks and costs
+tried	evidence-consent set	evidence-consent set: turn off the SEC filings consent so no filings are fetched
+tried	feature plan	feature plan a formula factor from its declaration
+tried	data ask,data show	data ask one SELECT over the daily prices table, list tables and columns
+tried	refusal:research_authoring.factor_evidence_outcome_mismatch,study controls,handoff preview	Why can an Alpha study not start from a Factor study whose curated factors are only directionally positive and not confirmed? What is the Alpha scientific stop?
+tried	feature plan	feature plan: plan a formula factor change from its declaration
+tried	direction keep	direction keep
+tried	network set,decision answer	turn on the workspace network with the person's yes answer to the offered question, with question id
+tried	decision answer	alphalattice decision answer fields needed to record the person's answer to a question
+tried	goal open	goal open fields
+tried	preparation plan	prepare the workspace data for the current index research profile: plan then confirm the preparation
+tried	network set	allow the workspace network access on
+kept	strategy limits,strategy set-limit	download stock and industry data for the book and check position weights: single stock max 5%, single industry max 30%
+kept	strategy-book,portfolio-update,research-update,strategy watch,strategy days,book	how do I get the current holdings of the strategy book each day
+kept	strategy new	write a strategy: each week buy the 30 most stable stocks, buy more the more stable, cap any single stock at 6%
+kept	network set	the person said yes, turn the workspace network on to fetch prices; which question id answers network.asked_prices
+kept	committee submit	committee submit: send a PM stance to the committee floor from the command line
+kept	data-update,data fetch,evidence refresh	update the data from the internet, download prices and SEC filings for the workspace
+kept	decision list	it is waiting for me to approve something
+kept	bundle submit	bundle submit
+kept	usage-reading set	Enable usage reading so the Host can finish submitting the accepted SEC Analyst bundle answer; the product reports native_bridge.lead_usage_not_observed and says the bound lead Session has no complete usage record it can read.
+kept	bundle submit,review submit,review continue,evidence submit	return the accepted Evidence Analyst answer receipt to the lead so the book review road records it; its receipt is answer_reference blake3:0a0a0a0a0a0a0a0a0a0a0a0a0a, Task 00000000-0000-0000-0000-000000000003
+kept	experience recall	alphalattice experience recall --query
+kept	experience record,schema show	Use schema show with the experience record command; what is the exact MCP call and required fields?
+kept	committee submit	record the person's decision to keep MRVL and MU positions unchanged after the committee report
+kept	committee daily	turn off the daily committee setting for this workspace
+kept	committee submit	committee PERSON_ANSWER to record the person's response to a holding reduction suggestion after the floor closed
+kept	strategy-book review,road run,evidence preview,review request	Can the Evidence/CRO review road review this specific historical published book by update publication hash blake3:0a0a0a0a0a0a0a0a0a0a0a0a0a rather than the latest publication for the same update task? I need review for entry_session 2026-12-24.
+kept	road run	road run evidence-review for update task, with an explicit historical update_publication_hash and position_basis
+kept	experience recall	experience recall
+kept	committee daily	turn off the daily committee for this workspace, keeping the daily PM view
+kept	task show,experience record	task show <task-id> and experience record
+kept	experience record	experience record input fields JSON note file reviews goal verdict example exact
+kept	experience record	experience record for a sealed Goal; what fields are required for review_note document and review_verdict?
+kept	experience recall	experience recall --query
+kept	committee show	committee show
+kept	committee daily	committee daily setting turn off
+kept	experience record	For experience record, what exact command flags or run fields provide review_subject, review_verdict, and review_note?
+kept	experience brief	experience brief --goal 0a0a0a0a-0a0
+kept	reflection read	reflection read --goal 00000000-0000-0000-0000-000000000004
+kept	reflection read	alphalattice reflection read --goal 00000000-0000-0000-0000-000000000005
+kept	experience brief	alphalattice experience brief --goal 0a0a0a0a-0a0 --budget 8000
+kept	goal show	goal show --goal 00000000-0000-0000-0000-000000000006
+kept	record show	experience record show 00000000-0000-0000-0000-000000000007
+kept	experience brief	experience brief --goal 00000000-0000-0000-0000-000000000008
+kept	record show	record show 00000000-0000-0000-0000-000000000009
+kept	decision answer,network set	relay my exact yes answer for first-use question network.daily_updates, question id 00000000-0000-0000-0000-000000000010
+kept	task list,task show	read the existing task list and show the Task from the workspace so I can resume the 2026-12-24 update without starting another run
+kept	committee submit	relay the person's decision to keep the current holdings unchanged after the committee report
+kept	record show	experience record show by id 00000000-0000-0000-0000-000000000011
+kept	strategy-book review,road run	review a date's published positions through Evidence and the CRO for a strategy package and update task
+kept	strategy-book review	strategy-book review command fields update publication hash
+kept	experience record	experience record a closed goal with a verdict and a note file
+kept	committee daily	daily committee setting
+kept	evidence show,review dossier,evidence ledger	read the published Evidence and CRO review for update task 00000000-0000-0000-0000-000000000012
+kept	evidence show	read the Evidence review state for published update 0a0a0a0a-0a0
+kept	evidence show,review dossier	read strategy package last published CRO review, with its own review date, when current review has no new Analyst bundle
+kept	decision answer	decision answer: the fields, and an example call, to record the person's yes to a network question
+kept	data ask	How many companies are in my list in each industry? Count the companies in my watchlist grouped by industry.
+kept	evidence-consent set,evidence search	agree to read SEC filings and search company filings for text about a major customer
+kept	evidence-consent set	evidence-consent set
+kept	network set	network set: allow network access, relaying the person's own words (person said)
+kept	book export,portfolio risk,portfolio show	portfolio book holdings weights and risk report for the book
+kept	first-use prepare	first use: prepare a new research workspace on the large list (new research, separate workspace)
+kept	first-use prepare,serve	open a new research workspace separate from my-research
+kept	data show,data ask	show the data views: companies, industry, lists/watchlist
+kept	evidence search	alphalattice evidence search: fields, and what it needs for a phrase across the Nasdaq-100 list
+kept	evidence-consent show	show the evidence consent: how many SEC documents per company and in all the person has allowed
+kept	evidence search	evidence search request file: which fields it takes, the phrase, the companies list, the form types and the date range
+kept	evidence search,schema show	schema show for the command evidence search
+kept	evidence search	give the evidence search command's fields and an example call
+kept	strategy judge	strategy judge
+kept	strategy judge	strategy judge: what to write for --idea, --label and --chance before judging a strategy file
+kept	first-use prepare	first-use prepare with large list and new research
+kept	data-update plan,preparation plan	data update plan to download the large list of about 500 companies from the network
+kept	preparation plan	preparation plan for the large list under my new research goal
+kept	data fetch	data fetch
+kept	preparation plan,data-update,data show,data ask	update data to include all S&P 500 constituents with daily prices, and show which columns or tables hold trailing volatility
+kept	data-update run	data-update run: fetch newer prices and the S&P 500 list for the workspace
+kept	data ask	data ask
+kept	first-use prepare	first-use prepare: prepare the S&P 500 list and its daily update for this workspace
+kept	preparation confirm,decision answer	record the person's yes to the preparation confirmation with the question code
+kept	decision answer,preparation confirm	decision answer: record the person's yes to the workspace preparation decision
+kept	decision answer	decision answer: which fields does it take, and what does a yes look like
+kept	network set	turn off the workspace network access and stop the daily data updates and SEC filing fetches
+kept	feature plan,feature controls	I want to define a custom formula factor as the ratio of two existing factors, dollar_volume_21 divided by dollar_volume_252, and test it in a factor study
+kept	feature controls	feature controls
+kept	study plan	study plan
+kept	study show,study summary	show the per-factor results of a finished factor study: the out-of-sample information coefficient or return spread for each factor
+kept	study summary	study summary
+kept	curation submit	curation submit
+kept	refusal:factor_research.proposal_cluster_concentration,curation submit	factor_research.proposal_cluster_concentration curation two factors in the same redundancy cluster
+kept	study controls	Alpha study controls: declare an Alpha study from a curated Factor study, its experiment kind and curation receipt
+kept	refusal:research_authoring.factor_evidence_outcome_mismatch	research_authoring.factor_evidence_outcome_mismatch
+kept	feature plan,schema show	schema show for the feature plan command: what fields does its document take
+kept	refusal:research_authoring.factor_evidence_outcome_mismatch,handoff preview	Alpha handoff refused: factor evidence outcome mismatch, curated factors are not confirmed by the Factor study
+kept	analyze gap	两只股票的价差拉大以后会不会收敛（配对交易、协整、均值回归）
+kept	network set	network set
+kept	analyze gap	analyze gap
+kept	refusal:local_client.workspace_unbound,serve	local_client.workspace_unbound: no workspace in this folder yet, how to open one
+kept	goal open	open a research goal with required stages ALPHA for a strategy question, with the sentence as typed
+kept	strategy new	strategy new a strategy file from a template, to edit
+kept	preparation confirm,decision answer	ask the person's confirmation for workspace preparation: the question code and words to relay
+kept	network set,decision answer	how do I relay the person's yes answer to the network question offered with a question id
+kept	decision answer	alphalattice decision answer fields and example

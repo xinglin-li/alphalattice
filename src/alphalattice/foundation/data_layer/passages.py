@@ -175,8 +175,8 @@ class Passages:
     def _nearer(self, query: str, places: range) -> dict[int, float]:
         """How much nearer in meaning each of `places` is than any passage outside them, with how
         much nearer the nearest thing said of it is than any passage or saying there; none where
-        nothing was encoded."""
-        if self._vectors is None or self._encoder is None:
+        nothing was encoded, as what words alone find is not."""
+        if self._vectors is None or self._encoder is None or places.start >= len(self._vectors):
             return {}
         asked = self._encoder.embed_query(query)
         likeness = self._vectors @ asked

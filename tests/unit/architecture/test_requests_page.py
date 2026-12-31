@@ -49,6 +49,16 @@ def _declared(**changed: Any) -> dict[str, Any]:
             "in en",
             id="twice-but-for-spaces",
         ),
+        pytest.param(
+            {"commands": dict.fromkeys(COMMANDS, SAID | {"tasks": ["ask the data"]})},
+            None,
+            id="with-its-tasks",
+        ),
+        pytest.param(
+            {"commands": dict.fromkeys(COMMANDS, SAID | {"tasks": ["ask it", "ask it "]})},
+            "the tasks of",
+            id="a-task-twice",
+        ),
         pytest.param({"families": {"serve": "It starts."}}, "family `data`", id="no-clause"),
         pytest.param(
             {"families": {"data": " ", "serve": "It starts."}}, "family `data`", id="blank-clause"

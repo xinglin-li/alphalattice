@@ -6495,6 +6495,15 @@
         "zh-CN": "此文件夹是为单个任务创建的：删除该任务时，其中的研究记录、报告和策略文件会一并删除。如需保留，请打开 {folder} 并在那里提问。"
       }
     },
+    "native_setup.mcp_overlay_launch": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["command"],
+      "words": {
+        "en": "To enable AlphaLattice’s MCP tools, start DeepSeek Harness in this project with `{command}`.",
+        "zh-CN": "若要启用 AlphaLattice 的 MCP 工具，请在此项目中用 `{command}` 启动 DeepSeek Harness。"
+      }
+    },
     "native_setup.one_agent": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

@@ -13,7 +13,14 @@ from uuid import UUID
 import pytest
 
 from alphalattice.capabilities.knowledge.methods import method_told
-from alphalattice.interface.local_application import cli, client, example_host, search_docs
+from alphalattice.interface.local_application import (
+    cli,
+    client,
+    command_cards,
+    example_host,
+    search_docs,
+    tool_lines,
+)
 from alphalattice.interface.local_application.cli_contract import command_table, flag
 from alphalattice.interface.local_application.failure_codes import LocalResearchClientError
 
@@ -766,11 +773,10 @@ def test_the_right_family_is_among_the_first_three(
     store: str, least: dict[str, int], request: pytest.FixtureRequest
 ) -> None:
     """Of a hundred sentences by a writer who saw none of those searched, ninety-five find a right
-    family among the first three, and eighty-five where no model is installed, each in 2 KB."""
+    family among the first three, and eighty-five where no model is installed, each in its room."""
     if store == "none":
         request.getfixturevalue("no_model")
         for command, pairs in RESEARCH_ROUTES.items():
-            guide = search_docs.requests()["commands"][command]["reference"]
             for pair in pairs:
                 for language, sentence in zip(("en", "zh"), pair, strict=True):
                     told = search_docs.answer(sentence, cli.needs)
@@ -779,8 +785,9 @@ def test_the_right_family_is_among_the_first_three(
                         sentence,
                         commands,
                     )
-                    assert guide["when"][language] in commands[0]["does"]
-                    assert guide["example"]["line"] in commands[0]["does"]
+                    card = command_cards.command_card(command, language=language)
+                    assert card is not None and commands[0]["does"] == card["does"]
+                    assert commands[0].get("example") == card.get("example")
 
     exam = [line.split(" | ") for line in EXAM.splitlines()]
     assert (len(exam), len(FRONT)) == (100, 4)
@@ -788,7 +795,7 @@ def test_the_right_family_is_among_the_first_three(
     for families, asked in exam:
         told = search_docs.answer(asked, cli.needs)
         ways.add(told["searched_by"])
-        assert len(json.dumps(told, ensure_ascii=False).encode()) <= 2_048
+        assert len(json.dumps(told, ensure_ascii=False).encode()) <= search_docs.ANSWER_BYTES
         assert "page" not in (told["found"] or [{}])[0], asked
         if not {*families.split()} & {entry.get("family") for entry in told["found"]}:
             missed.append(asked)
@@ -799,6 +806,47 @@ def test_the_right_family_is_among_the_first_three(
         told = search_docs.answer(asked, cli.needs)
         named = {one.get("family") for one in told["found"]} | {*told.get("more", ())}
         assert {"study", "feature"} & named, asked
+
+
+AGENTS_ASKED = Path(__file__).with_name("agents_asked.tsv")
+"""What agents put to the search while they worked: whether the ranking was `tried` on it or it was
+`kept` apart until that was done, what answers it and the sentence, word for word."""
+
+
+@pytest.mark.proves("local_application.a_task_leads_to_its_command_as_agents_say_it")
+@pytest.mark.parametrize("store", ["the run's", "none"])
+def test_what_an_agent_wrote_for_a_task_finds_its_command(
+    store: str, request: pytest.FixtureRequest
+) -> None:
+    """Of 150 sentences at least 85 in a hundred are told what does the task and 75 are told it
+    first, in the half the ranking was tried on and in the half kept apart, with the installed
+    model or by words alone. A command's bare name is answered by that command alone."""
+    if store == "none":
+        request.getfixturevalue("no_model")
+
+    def told(sentence: str) -> list[list[str]]:
+        return [
+            [row["command"].removeprefix("alphalattice ") for row in one.get("commands", ())]
+            or [f"refusal:{one['refusal']}" if "refusal" in one else next(iter(one))]
+            for one in search_docs.answer(sentence, cli.needs)["found"]
+        ]
+
+    def meets(wanted: list[str], names: list[str]) -> bool:
+        return any(f"{name} ".startswith(f"{one} ") for one in wanted for name in names)
+
+    count = dict.fromkeys(("tried", "kept"), (0, 0, 0))
+    for line in AGENTS_ASKED.read_text(encoding="utf-8").splitlines():
+        half, wants, sentence = line.split("\t")
+        found, wanted = told(sentence), wants.split(",")
+        if sentence.removeprefix("alphalattice ") in tool_lines.names():
+            assert found == [[sentence.removeprefix("alphalattice ")]]
+            continue
+        shown = any(meets(wanted, one) for one in found)
+        first = any(meets(wanted, one[:1]) for one in found[:1])
+        count[half] = tuple(map(sum, zip(count[half], (1, shown, first), strict=True)))
+    assert [whole for whole, _, _ in count.values()] == [70, 80]
+    for whole, shown, first in count.values():
+        assert shown >= 0.85 * whole and first >= 0.75 * whole, count
 
 
 @pytest.mark.proves("local_application.a_question_finds_what_is_known")
@@ -930,7 +978,7 @@ def test_a_question_about_the_product_is_told_its_page(
     for page, asked in exam:
         told = search_docs.answer(asked, cli.needs)
         ways.add(told["searched_by"])
-        assert len(json.dumps(told, ensure_ascii=False).encode()) <= 2_048
+        assert len(json.dumps(told, ensure_ascii=False).encode()) <= search_docs.ANSWER_BYTES
         at = [f"/{page}/" in one.get("address", "") for one in told["found"]]
         first += at[:1] == [True]
         if not any(at):

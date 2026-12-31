@@ -4767,12 +4767,12 @@
         "src/alphalattice/capabilities/knowledge/pages.py::page_sections"
       ],
       "definition_line": 161,
-      "key": "the language, English or Chinese",
+      "key": "the language, English or Chinese, or the agents' own pages",
       "dependency_coverage": "Exact: the documentation's pages the installation carries, read whole",
       "invalidation_rule": "none needed: the pages change with their installation, and the process with it",
-      "size_bound": "2 values a process, lru_cache maxsize 2, one a language",
+      "size_bound": "3 values a process, lru_cache maxsize 3, one a language and the agents' own",
       "bound_scope": "per process",
-      "eviction": "LRU at two",
+      "eviction": "LRU at three",
       "safe_to_drop": "Yes: read again from the installed pages",
       "location": {
         "scope": "process",

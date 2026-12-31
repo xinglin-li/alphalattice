@@ -1274,9 +1274,6 @@ def _looked_up(
     connection reads, where it has one that opens, adds its lessons."""
     from alphalattice.interface.local_application import search_docs  # lazy: the first question
 
-    words = " ".join(sentence.split()).removeprefix("alphalattice ")
-    if (one := tool_forms.described(words)) is not None:
-        return one
     with suppress(LocalResearchClientError, WorkspaceDataRootRefusal):
         at = _read_workspace(named, served=served)
         if not isinstance(at, dict):

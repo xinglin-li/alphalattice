@@ -6,7 +6,7 @@ description: Keep the person's AlphaLattice user layer (.alphalattice/user/), th
 # AlphaLattice Maintenance
 Date: 2026-10-10
 
-What you do not know of AlphaLattice, ask it: `search_docs`, with a plain sentence in the person's language, the tool or `alphalattice search docs "<sentence>"`. It answers from the documents, the commands, the ways out of a refusal and what is known of the trade. Ask before you guess, read this folder's code or search the web for how AlphaLattice works.
+What you do not know of AlphaLattice, ask it: `search_docs`, with one plain sentence on what you want to do or what went wrong, the tool or `alphalattice search docs "test a strategy file against its list"`. The first command comes with its fields and a call that passes; a command's name alone gives all of it. Ask before you guess a command or a field, send a refused call again, read this folder's code or search the web for how AlphaLattice works.
 
 The checkout ships the guide, the Skills and the cards. The person's tuning lives beside them in
 `.alphalattice/user/`, which no release contains or writes. Each shipped file reads its matching

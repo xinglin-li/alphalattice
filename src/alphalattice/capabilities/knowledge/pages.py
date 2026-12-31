@@ -1,4 +1,5 @@
-"""The documentation's pages, each section under the address a reader opens it at.
+"""The documentation's pages, each section under the address a reader opens it at, and the agents'
+own pages, each section under its name here.
 
 A page is read as it stands in the repository. A wheel carries the pages its runtime resources
 name, and those are the pages read here, so none is copied, chosen twice or older than itself.
@@ -13,7 +14,7 @@ from collections.abc import Iterator, Mapping
 from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Final, NamedTuple
+from typing import Any, Final, Literal, NamedTuple
 
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.domain_contracts.runtime_resources import (
@@ -27,6 +28,9 @@ from alphalattice.capabilities.knowledge.known import Language
 NAVIGATION: Final = "docs/site/navigation.toml"
 """The documentation's map: every page's route, and the file it is read from."""
 SITE: Final = "https://alphalattice.dev/docs/"
+AGENTS: Final = "agents/"
+"""The agents' own pages, how to do a step of the work: in `docs/agents`, on no map of the site, in
+English for a question in either language. `agents/<page>#<section>` is how a section is named."""
 SAID: Final = 600
 """How wide a passage is, and what an answer tells of a section; a Chinese character counts two."""
 NOTES_KEPT: Final = 2
@@ -56,7 +60,7 @@ _SENTENCE: Final = re.compile(r"[.!?][\"')\u201d]?(?=\s)|[\u3002\uff01\uff1f][\u
 _RULE: Final = re.compile(r"\|[ :|-]+\|$")
 """The line under a table's head."""
 _WIDE: Final = re.compile(r"[\u2e80-\u9fff\uff00-\uffef]")
-_NAMED: Final = re.compile(rf"{re.escape(SITE)}[^\s\"'<>]*(?:{_FROM}\d+)?")
+_NAMED: Final = re.compile(rf"(?:{re.escape(SITE)}|\b{AGENTS}(?=[a-z]))[^\s\"'<>]*(?:{_FROM}\d+)?")
 
 
 class Section(NamedTuple):
@@ -157,14 +161,20 @@ def _address(route: str, language: Language) -> str:
     return f"{SITE}{'zh/' * (language == 'zh')}{whole}{'/' * bool(whole)}"
 
 
-@lru_cache(maxsize=2)  # one a language
-def page_sections(language: Language) -> Mapping[str, Section]:
+@lru_cache(maxsize=3)  # one a language, and the agents' own
+def page_sections(language: Language | Literal["agents"]) -> Mapping[str, Section]:
     """Every section of the pages this installation carries in one language, by its address, in the
-    map's order."""
+    map's order; or every section of the agents' own pages, by its name."""
     root = resolve_playpen_root(Path(__file__))
     carried = json_file(root / RUNTIME_MANIFEST)["files"]
-    layout = tomllib.loads(resource_path(root, NAVIGATION).read_text(encoding="utf-8"))
     found: dict[str, Section] = {}
+    if language == "agents":
+        for file in carried:
+            if file.startswith(f"docs/{AGENTS}"):
+                text = resource_path(root, file).read_text(encoding="utf-8")
+                found |= sections_of(text, file.removeprefix("docs/").removesuffix(".md"))
+        return MappingProxyType(found)
+    layout = tomllib.loads(resource_path(root, NAVIGATION).read_text(encoding="utf-8"))
     for page in layout["pages"]:
         old = page.get("legacy", {}).get(language)
         place = f"public-source/{old}" if old else f"site/prose/{language}/{page['path']}"
@@ -174,8 +184,11 @@ def page_sections(language: Language) -> Mapping[str, Section]:
     return MappingProxyType(found)
 
 
-def _language(address: str) -> Language:
-    return "zh" if address.startswith(f"{SITE}zh/") else "en"
+def _beside(address: str) -> Mapping[str, Section]:
+    """The sections among which one of this address stands."""
+    if address.startswith(AGENTS):
+        return page_sections("agents")
+    return page_sections("zh" if address.startswith(f"{SITE}zh/") else "en")
 
 
 def section_at(place: str, language: Language) -> str:
@@ -237,7 +250,7 @@ def named(sentence: str) -> str | None:
     for one in _NAMED.findall(sentence):
         address, mark, start = one.partition(_FROM)
         address = address.rstrip(".,;:!?)")
-        held = page_sections(_language(address))
+        held = _beside(address)
         if address not in held:
             address = next((there for there in held if there.startswith(f"{address}#")), "")
         if address and int(start or 0) < len(held[address].words):
@@ -256,7 +269,7 @@ def told(name: str, *, opened: bool) -> list[dict[str, Any]]:
     figures it gives and the name that goes on from there. It is up to `SAID` wide unless the
     section was `opened` by its name."""
     address, _, start = name.partition(_FROM)
-    section, first = page_sections(_language(address))[address], int(start or 0)
+    section, first = _beside(address)[address], int(start or 0)
     words = section.words[first:]
     ((_, release),) = package_versions(("alphalattice",))
     ends = _ends(words)
@@ -275,6 +288,7 @@ def told(name: str, *, opened: bool) -> list[dict[str, Any]]:
 
 
 __all__ = [
+    "AGENTS",
     "NAVIGATION",
     "NOTES_KEPT",
     "SAID",

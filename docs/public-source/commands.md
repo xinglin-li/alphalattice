@@ -2598,7 +2598,7 @@ Prepares the planned strategy's Portfolio inputs from its Alpha and Risk studies
 
 ### strategy set-limit
 
-Sets how much one company or sector may weigh, how much may be traded in a day, or how deep a strategy may fall; a wider limit needs the person's yes.
+Sets how much one company or sector may weigh, how much may be traded in a day, or how deep a strategy may fall; a first or a wider limit needs the person's yes.
 
 Proposes a limit on every strategy's book, or that a strategy buys again after a fall: asks the person one question and does it on their yes; a narrower limit needs none.
 

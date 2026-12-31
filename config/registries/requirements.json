@@ -5801,6 +5801,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_command_is_found_by_its_name": {
+      "description": "A command's own line is answered by that command alone, and one a sentence begins with or names comes before whatever else is near.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_commands_language_reaches_the_host": {
       "description": "The language a command names reaches the Host with its request, for the pages the Host writes; a request naming none, or one the Host does not know, reads as English.",
       "owner": "alphalattice.interface.local_application",
@@ -6356,6 +6362,19 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_task_leads_to_its_command": {
+      "description": "A sentence that says what is to be done is answered first by the command that does it where that stands near; a question keeps what is known first.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_task_leads_to_its_command_as_agents_say_it": {
+      "description": "What agents wrote for a task finds the command that does it, in the half the ranking was tried on and in the half kept apart.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "lower_layer": "The search is SQLite's own full text and the installed encoder over every declared text, which no unit test may open.",
+      "seconds": 2
+    },
     "local_application.a_tasks_folder_is_told_before_it_is_used": {
       "description": "If a first use began in a folder that goes with its task and nobody said so, deleting the task would take the person's record, reports and strategy files with it.",
       "owner": "alphalattice.interface.local_application",
@@ -6452,6 +6471,12 @@
     },
     "local_application.an_agent_statement_is_bounded_before_the_host_reads_it": {
       "description": "If an empty, over-long or non-text statement reached the Host, the reading process would parse an unbounded request before the error was named.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.an_agents_page_stands_beside_what_does_it": {
+      "description": "A section of the agents' own pages that tells how to do what a sentence is about stands right after the nearest thing, in a place of its own, and never takes a command's.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -6726,6 +6751,13 @@
       "layer": "integration",
       "seconds": 20,
       "lower_layer": "One Node invocation uses the built catalog projection and Workbench reader while Python calls the terminal reader on the same rows."
+    },
+    "local_application.first_request_carries_mcp_tools_and_guidance": {
+      "description": "OpenCode gets the product guidance and five tools on its first answer request, with the boot's MCP response time and margin recorded.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The app's request and MCP wire order depend on a real native process and cannot be verified from a configuration fixture."
     },
     "local_application.first_use_carries_the_road": {
       "description": "One first-use call carries its preparation as an agent would, through the build, book, activation and the date's update, to the review road the Host started on that update, joined at its next checkpoint, asking the person's questions once.",

@@ -427,6 +427,7 @@ RULES = [
             ".github/ISSUE_TEMPLATE/feature_request.yml",
             ".github/PULL_REQUEST_TEMPLATE.md",
             "docs/public-source/**",
+            "docs/agents/**",
             "docs/site/**",
             "docs/index.md",
             "docs/generate_reference.py",
@@ -576,7 +577,7 @@ RULES = [
     {
         "rule": "PUBLIC_USER_SCRIPT",
         "kind": "PUBLIC",
-        "patterns": ["scripts/*.py", "scripts/playwright.ps1", "scripts/install/**"],
+        "patterns": ["scripts/*.py", "scripts/playwright.ps1"],
         "reason": (
             "This explicit maintained command launches, configures, builds "
             "or operates a user-selected product workspace."

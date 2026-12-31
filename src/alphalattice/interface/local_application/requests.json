@@ -40,6 +40,10 @@
     "把最新的请求按对话和目标分组列出来。",
     "最近发出去的请求有哪些？"
    ],
+   "tasks": [
+    "see which requests other agents or sessions sent lately",
+    "read the latest activity of this workspace"
+   ],
    "example": {
     "fields": {
      "limit": 20
@@ -72,6 +76,11 @@
     "等这次任务跑完或需要我的时候再告诉我。",
     "先等着，任务结束或要我拍板再说。",
     "别急，等这个活干完或者要我决定了再回来。"
+   ],
+   "tasks": [
+    "wait until a Task ends without polling",
+    "block until the goal's running work finishes or needs a decision",
+    "be woken when the job is done"
    ],
    "example": {
     "fields": {
@@ -121,6 +130,10 @@
     "摩根大通和美国银行，三年来谁更值得拿？",
     "我的策略真的比标普 500 好吗？",
     "英伟达和特斯拉，谁的波动更大？"
+   ],
+   "tasks": [
+    "compare the returns of two or more stocks, funds or an index since a date and test whether the difference is real",
+    "did A outperform B"
    ],
    "example": {
     "fields": {
@@ -175,6 +188,10 @@
     "英伟达下个月会波动多大？",
     "你上个月说的波动，估得准吗？"
    ],
+   "tasks": [
+    "give the range a stock's price may reach over the next days or months",
+    "forecast how far it may move and with what probability"
+   ],
    "example": {
     "fields": {
      "names": [
@@ -222,6 +239,10 @@
     "KO 和 PEP 的价差通常多久会缩小一半？",
     "按照原来的比例，GLD 和 IAU 的价差后来还会收敛吗？"
    ],
+   "tasks": [
+    "test whether the spread between two stocks converges again",
+    "pairs trading, cointegration and mean reversion of one pair"
+   ],
    "example": {
     "fields": {
      "pair": [
@@ -249,6 +270,10 @@
     "英伟达今年涨了多少？",
     "三个月前买一万美元微软，现在值多少？",
     "英伟达最近的波动比平时大吗？"
+   ],
+   "tasks": [
+    "one stock's returns, volatility, worst falls and growth of an amount since a date",
+    "how has a stock performed"
    ],
    "example": {
     "fields": {
@@ -300,6 +325,9 @@
     "大盘大跌的那几天，英伟达平均跌多少？",
     "苹果和大盘的走势有多一致？"
    ],
+   "tasks": [
+    "beta and correlation of a stock with the market, a sector or another stock, and whether they changed"
+   ],
    "example": {
     "fields": {
      "names": [
@@ -344,6 +372,13 @@
     "比较时哪些股票缺失了？得分最高的一组主要来自哪个行业？",
     "上个月跌得最狠的股票，在弱市也会反弹吗？",
     "这五家银行里，哪一家的走势通常领先？"
+   ],
+   "tasks": [
+    "rank or group every company of the list by a computed column and measure what happened over the following days or months",
+    "the biggest losers or gainers and their later returns",
+    "event study over the whole list",
+    "make a column from daily prices and test it against chance",
+    "does a past return, volume or volatility predict the next month across stocks"
    ],
    "example": {
     "fields": {
@@ -411,6 +446,10 @@
     "离线把那份回答的全文调出来看看。",
     "能把完整回答看一遍，再存一份副本吗？"
    ],
+   "tasks": [
+    "read a part of an answer that was saved with --output",
+    "open a section of a saved answer that was too long to show"
+   ],
    "example": {
     "fields": {
      "saved_answer": "output/answer.json",
@@ -432,6 +471,11 @@
     "以后每天自动更新这个策略。",
     "别再每天自动更新了。",
     "这个组合按一百万美元算资金，看流动性够不够。"
+   ],
+   "tasks": [
+    "turn the daily automatic update of a strategy on or off",
+    "choose which strategies update each day by themselves",
+    "say how much money a book holds"
    ],
    "example": {
     "fields": {
@@ -465,6 +509,9 @@
     "哪些策略会自己更新？",
     "今天的自动更新跑了没有？"
    ],
+   "tasks": [
+    "is the daily schedule on, and when does it run next"
+   ],
    "example": {
     "fields": {}
    }
@@ -491,6 +538,9 @@
     "把备份恢复到一个新文件夹里。",
     "数据丢了，从备份里还原到新地方。",
     "用备份把最近的数据拿回来，放到新目录。"
+   ],
+   "tasks": [
+    "bring a workspace back from a backup into a new folder"
    ]
   },
   "backup run": {
@@ -503,6 +553,9 @@
     "现在给工作区做一次备份，保留最新的几份。",
     "把重建不了的数据备份到工作区外面。",
     "做个备份，旧的删掉，留最新的。"
+   ],
+   "tasks": [
+    "make a backup copy of the workspace now"
    ]
   },
   "book draft": {
@@ -532,6 +585,9 @@
     "这组合的报告，连同对比和审查一起给我。",
     "把组合的最终报告存成文件给我。"
    ],
+   "tasks": [
+    "export the book's holdings, weights, risk and review as one report file"
+   ],
    "example": {
     "fields": {
      "update_task_id": "01a2bfb2-020",
@@ -554,6 +610,9 @@
     "把专员的材料包准备好，告诉我答案放哪。",
     "给分析师把材料包整理到它自己的文件夹里。",
     "把分析师的材料包备齐，答案文件名告诉我。"
+   ],
+   "tasks": [
+    "write the material a specialist agent reads, an Analyst, the CRO or a committee member, into its own folder with its key"
    ],
    "example": {
     "fields": {
@@ -581,6 +640,10 @@
     "把分析师的回答交上去，有问题告诉我。",
     "这份回答提交进材料包，看看合不合格。",
     "专员的答复交上去，哪里不对列出来。"
+   ],
+   "tasks": [
+    "send a specialist's finished answer file with the bundle's key",
+    "hand in the Analyst's or the CRO's answer"
    ],
    "example": {
     "fields": {
@@ -654,6 +717,9 @@
     "把今天这次更新的投委会问题拿来问问我。",
     "今天这次更新，投委会想让我定什么？",
     "把投委会的问题提给我，设置先不动。"
+   ],
+   "tasks": [
+    "ask the person whether today's committee should meet"
    ]
   },
   "committee daily": {
@@ -666,6 +732,10 @@
     "以后每次更新都开投委会。",
     "不用每天都开投委会了。",
     "后面几天的更新要不要开投委会，帮我定一下。"
+   ],
+   "tasks": [
+    "hold a committee meeting every day or stop holding it",
+    "only the PM's view from now on, no committee meeting each day"
    ]
   },
   "committee open": {
@@ -682,6 +752,9 @@
     "拿今天公布的持仓把投委会开起来。",
     "就这个日期的仓位，召开一次投委会。",
     "现在哪个投委会开着，它在看什么？"
+   ],
+   "tasks": [
+    "start the investment committee on the published positions of a date and get each member's bundle"
    ],
    "example": {
     "fields": {
@@ -708,6 +781,9 @@
     "投委会对这些持仓为什么有分歧？",
     "把我还没看的投委会发言给我看。"
    ],
+   "tasks": [
+    "read the committee's messages, stage, report and verdict"
+   ],
    "example": {
     "fields": {
      "update_task_id": "01a2bfb2-020"
@@ -732,6 +808,10 @@
     "把我的看法发给投委会。",
     "把这条意见交给投委会讨论。",
     "我的意见加到投委会的讨论里。"
+   ],
+   "tasks": [
+    "post a stance, a challenge, a reply, a ruling or the report as one member",
+    "record what the person decided after the committee's report, PERSON_ANSWER: hold the positions as they are or change them"
    ],
    "example": {
     "fields": {
@@ -771,6 +851,9 @@
     "等投委会有话要跟我说，或者回复我的意见。",
     "我在投委会里等着，有人点名再叫我。",
     "投委会回我的话了再告诉我。"
+   ],
+   "tasks": [
+    "wait as a committee member for the next message addressed to it"
    ],
    "example": {
     "fields": {
@@ -815,6 +898,9 @@
     "因子研究出来什么了，我要定哪些？",
     "把因子筛选的选项给我看看，还有要说明什么。",
     "这次研究里哪些因子能留下？"
+   ],
+   "tasks": [
+    "read a finished Factor study's evidence for each factor before choosing which to keep"
    ]
   },
   "curation submit": {
@@ -827,6 +913,9 @@
     "这些因子留下，理由是这个。",
     "把因子去留的决定记下来。",
     "选好要留的因子，理由写上。"
+   ],
+   "tasks": [
+    "choose which factors of a finished Factor study to keep or drop, with a reason for each"
    ]
   },
   "data ask": {
@@ -843,6 +932,12 @@
     "今年哪个行业表现最好？",
     "上周跌了百分之十以上的有哪些公司？",
     "每只股票某一天的收盘价和因子值是多少？"
+   ],
+   "tasks": [
+    "query prices, companies, industries, index lists or company figures with one SQL SELECT",
+    "count the companies of a list by industry",
+    "revenue, net income, earnings and other reported figures of a company by quarter or year",
+    "which companies were members of an index on a day"
    ],
    "example": {
     "fields": {
@@ -890,6 +985,9 @@
     "有只基金，还有一家刚上市的公司，你这里没有价格，能取来吗？",
     "我刚听说这三家公司，把它们过去的行情取来。"
    ],
+   "tasks": [
+    "download daily prices of named stocks, funds or ETFs that are not in the workspace yet"
+   ],
    "example": {
     "fields": {
      "companies": [
@@ -917,6 +1015,9 @@
     "这里有哪些行情和公司数据，从哪天开始？",
     "能查询哪些数据表，各有哪些列？",
     "手上的股价更新到哪一天了？"
+   ],
+   "tasks": [
+    "list the tables, views and columns that a SELECT can read, and the days they cover"
    ],
    "example": {
     "fields": {}
@@ -962,6 +1063,9 @@
     "把标普 500 十年的收盘价存成一个文件给我。",
     "把英伟达每天的价格导出成表格。",
     "我自己的脚本要用整张行情表，不只是前一千行。"
+   ],
+   "tasks": [
+    "write prices, lists or filings to a CSV or Parquet file for my own script"
    ],
    "example": {
     "fields": {
@@ -1029,6 +1133,9 @@
     "先排个数据更新的计划，别下载。",
     "现在更新的话数据会变什么？给我看计划。",
     "数据更新要动哪些，先列个计划。"
+   ],
+   "tasks": [
+    "see what a download of newer prices and filings would fetch before it runs"
    ]
   },
   "data-update run": {
@@ -1041,6 +1148,9 @@
     "按计划现在更新数据，网络该用多少用多少。",
     "把我排的数据更新跑起来。",
     "数据更新开始吧。"
+   ],
+   "tasks": [
+    "download the newest prices, lists and filings into this workspace now"
    ]
   },
   "data-update show": {
@@ -1069,6 +1179,10 @@
     "这个插件可以，批准吧。",
     "你问的那件事，我的答复是按第一个办。",
     "我现在回你的问题，同意。"
+   ],
+   "tasks": [
+    "record the person's yes or no to a question the product or an agent asked, in their own words with the question's id",
+    "relay an approval of a plugin"
    ],
    "example": {
     "fields": {
@@ -1099,6 +1213,10 @@
     "现在有哪些事在等我拍板？",
     "把所有等我回复的事列给我。",
     "还有哪些问题要我定？"
+   ],
+   "tasks": [
+    "which questions wait for the person's answer or approval, with their ids",
+    "what is pending on the person"
    ],
    "example": {
     "fields": {}
@@ -1175,6 +1293,9 @@
     "记住，我不想研究银行股。",
     "把这句话当作以后研究的要求记下来。"
    ],
+   "tasks": [
+    "remember a standing preference or rule of the person for all later research, such as companies, industries or risks to avoid"
+   ],
    "example": {
     "fields": {
      "direction_said": "<their words>"
@@ -1199,6 +1320,9 @@
     "我以前对研究提过哪些要求？",
     "把我定过的方针列出来。",
     "我说过的要求，哪些还算数？"
+   ],
+   "tasks": [
+    "read the person's standing preferences before a research starts"
    ],
    "example": {
     "fields": {}
@@ -1264,6 +1388,9 @@
     "我存了哪些 SEC 文件，最新的在前？",
     "把工作区里留着的披露文件列出来。",
     "已经下载的文件给我看看。"
+   ],
+   "tasks": [
+    "list the SEC filings already stored here"
    ],
    "example": {
     "fields": {
@@ -1333,6 +1460,9 @@
     "下载之前，先看看这个组合要收哪些证据。",
     "证据的范围和来源先预览给我，不去拿。",
     "证据这一步会覆盖哪些，先别开始。"
+   ],
+   "tasks": [
+    "what a review of a date's positions would read, by its update's publication hash and position basis, before anything is fetched"
    ]
   },
   "evidence quote": {
@@ -1349,6 +1479,10 @@
     "把搜到的财报打开，原句摘出来。",
     "这家公司的财报里写了，把它加进名单。",
     "财报里是哪一句说的？"
+   ],
+   "tasks": [
+    "open the filings that a search found and read the exact sentence",
+    "put a company on the list by a sentence of its filing"
    ],
    "example": {
     "fields": {
@@ -1398,6 +1532,10 @@
     "这几家里，谁是第一次在财报里这么说？",
     "在名单上的公司财报里搜这句话。"
    ],
+   "tasks": [
+    "search the text of many companies' 10-K, 10-Q and 8-K filings for a phrase",
+    "which companies say something in their filings"
+   ],
    "example": {
     "fields": {
      "filing_question": {
@@ -1446,6 +1584,9 @@
     "这个组合的证据和复核状态给我看。",
     "这组合的证据做到哪一步了？"
    ],
+   "tasks": [
+    "where the Evidence and CRO review of a date's positions stands, its findings and the published review"
+   ],
    "example": {
     "fields": {
      "update_task_id": "01a2bfb2-020"
@@ -1474,6 +1615,9 @@
     "允许系统去 SEC 下载披露，每家公司限这些。",
     "从 SEC 拉取的份数和大小，上限定一下。",
     "同意去 SEC 下载资料，按这个额度来。"
+   ],
+   "tasks": [
+    "allow or stop the reading of SEC filings, and set how many documents a company and a run may fetch"
    ]
   },
   "evidence-consent show": {
@@ -1486,6 +1630,9 @@
     "我允许系统从 SEC 下多少东西？",
     "SEC 下载的许可和额度给我看看。",
     "现在系统能从 SEC 拉多少数据？"
+   ],
+   "tasks": [
+    "how many filings the person has allowed to be read"
    ]
   },
   "experience about": {
@@ -1510,6 +1657,9 @@
     "动手之前，过去的经验里有哪些要先知道的？",
     "把这类工作的教训和决定给我简单讲一下。",
     "下一步要做的事，之前学到了哪些有用的？"
+   ],
+   "tasks": [
+    "what is already known for this goal, in a bounded size, before the work begins"
    ]
   },
   "experience class": {
@@ -1534,6 +1684,9 @@
     "把保存的复盘和记录下来的试验一起给我看。",
     "列一下过去的复盘、试验和写下的教训。",
     "我们存了哪些复盘和经验？"
+   ],
+   "tasks": [
+    "list the notes and lessons this workspace has kept"
    ]
   },
   "experience recall": {
@@ -1550,6 +1703,10 @@
     "帮我找找和这个问题最相关的过往经验。",
     "把跟我这句话最对口的经验调出来。",
     "在过去的经验里搜一下这个想法。"
+   ],
+   "tasks": [
+    "search earlier research, lessons and conclusions by a question",
+    "do past conclusions still hold as of a date"
    ],
    "example": {
     "fields": {
@@ -1575,6 +1732,9 @@
     "把我对那次跑完的复盘和结论记下来。",
     "这个想法我的结论记一下，过没过也写上。",
     "那次测试怎么样，我的看法和结论存起来。"
+   ],
+   "tasks": [
+    "write down the lesson, method and conclusion of a finished goal or trial from a note file, with its verdict"
    ],
    "example": {
     "fields": {
@@ -1605,6 +1765,9 @@
     "这个研究问题我们试过的都按顺序给我看。",
     "把这项研究的完整经过读一遍，每次尝试结果如何。",
     "这个问题我们都试过什么，各自怎么样了？"
+   ],
+   "tasks": [
+    "read everything tried for a goal and what each try came to"
    ],
    "example": {
     "fields": {
@@ -1671,6 +1834,9 @@
     "这份数据能写哪些公式，有什么设置？",
     "把公式语法和这个输入可改的声明给我看看。",
     "我想加一个自己的因子，再检验它有没有用。"
+   ],
+   "tasks": [
+    "what a new formula factor may be made of: base fields, operators and existing factors"
    ]
   },
   "feature deactivate": {
@@ -1700,6 +1866,9 @@
     "把我计划里的因子列出来，附上最近一次试验。",
     "现在建了哪些因子，上次测试怎样？"
    ],
+   "tasks": [
+    "which custom formula factors exist here and whether they are active"
+   ],
    "example": {
     "fields": {}
    }
@@ -1714,6 +1883,9 @@
     "按设置先规划一下因子的改动，先不建。",
     "把因子的计划写好存下来，回头再说。",
     "要加这个因子，得做哪些？先列个计划。"
+   ],
+   "tasks": [
+    "define a factor of my own by a formula, such as the ratio or difference of two factors, and add it to the inputs of a study"
    ]
   },
   "feature review": {
@@ -1766,6 +1938,11 @@
     "按我说的日期，把第一次的整套流程跑通。",
     "第一次用，帮我把数据、持仓和审查都备好。",
     "我定了个日子，那天的持仓从头给我做出来。"
+   ],
+   "tasks": [
+    "set up a new workspace or a new separate research on a chosen index list, small or large, and get its data ready up to a date's positions",
+    "start over with another list as new research",
+    "get the holdings a strategy recommends for a date, with the review after it"
    ],
    "example": {
     "fields": {
@@ -1840,6 +2017,9 @@
     "刚预览的那个底座，锁定吧。",
     "把刚才看过的底座现在封存。",
     "我看过的底座，封起来。"
+   ],
+   "tasks": [
+    "fix the chosen factors as the foundation of the model"
    ]
   },
   "foundation show": {
@@ -1880,6 +2060,9 @@
     "这个研究问题不做了，关掉并写明原因。",
     "这个想法放弃了，关掉，理由也记上。",
     "这个问题不继续了，把原因记下来。"
+   ],
+   "tasks": [
+    "close a goal that will not be finished"
    ],
    "example": {
     "fields": {
@@ -1931,6 +2114,9 @@
     "这个问题的完整研究记录存下来，我要留档。",
     "把这个问题的记录导出来，我要发给别人看。"
    ],
+   "tasks": [
+    "export the whole record of a goal as a file"
+   ],
    "example": {
     "fields": {
      "goal_id": "01a2bfb2-020"
@@ -1951,6 +2137,9 @@
     "把我的研究问题按最新的排给我看。",
     "这次对话里开过的问题列出来。",
     "我开过哪些研究问题？"
+   ],
+   "tasks": [
+    "which goals exist here, open and closed"
    ],
    "example": {
     "fields": {
@@ -1989,6 +2178,9 @@
     "这个问题我的结论记下来。",
     "把这个待验证的假设记在研究问题里。"
    ],
+   "tasks": [
+    "add a decision, a hypothesis or a conclusion to the open goal"
+   ],
    "example": {
     "fields": {
      "goal_id": "01a2bfb2-020",
@@ -2017,6 +2209,9 @@
     "就这个问题开始一项新研究。",
     "新建一个研究目标，之后的工作都记在它下面。",
     "把这个编号的研究重新打开。"
+   ],
+   "tasks": [
+    "start a new research goal from a declaration with its title, objective, criteria and stages, so work is recorded under it"
    ],
    "example": {
     "fields": {
@@ -2106,6 +2301,9 @@
     "打开这个研究问题，告诉我进展到哪了。",
     "这个问题现在怎么样，证据都核对过了吗？"
    ],
+   "tasks": [
+    "read a goal's state, criteria, references and what is still missing"
+   ],
    "example": {
     "fields": {
      "goal_id": "01a2bfb2-020"
@@ -2126,6 +2324,9 @@
     "把写好的结论交上去，有缺的告诉我。",
     "用最终文档把这个问题收尾。",
     "这个问题的完成稿提交，还缺什么列出来。"
+   ],
+   "tasks": [
+    "finish a goal: send its summary, outcome and the answer to each criterion"
    ],
    "example": {
     "fields": {
@@ -2162,6 +2363,9 @@
     "在这里继续我在另一个应用里开始的研究。",
     "接手这个问题，在这里继续做。"
    ],
+   "tasks": [
+    "continue a research that another conversation or app began"
+   ],
    "example": {
     "fields": {
      "record_id": "01a2bfb2-020"
@@ -2182,6 +2386,9 @@
     "预览一下基于这次精选决定的 Alpha 声明。",
     "下一个 Alpha 会是什么样？先别排计划。",
     "根据这个因子的选择，新 Alpha 会是什么样？"
+   ],
+   "tasks": [
+    "see the Alpha study that would follow from a curated Factor study"
    ]
   },
   "history list": {
@@ -2254,6 +2461,9 @@
     "我有哪些研究输入，各有哪些版本？",
     "把每个输入和版本列出来，读不了的标出来。",
     "数据输入都有哪些，有没有坏的？"
+   ],
+   "tasks": [
+    "list the research inputs a workspace holds, with their lists and date ranges"
    ]
   },
   "input plan": {
@@ -2266,6 +2476,9 @@
     "用本地文件规划一个新的输入版本，不联网。",
     "要做新的输入版本，得怎么做？离线先排个计划。",
     "用这台电脑上已有的东西，规划一下输入的采集。"
+   ],
+   "tasks": [
+    "capture the workspace's current data of a list as a new sealed input for studies"
    ]
   },
   "input show": {
@@ -2294,6 +2507,9 @@
     "这家公司的数据问题，就按这个选项办，同意。",
     "这个持仓的数据问题，我的选择记下来。",
     "那个数据问题的处理方式我同意。"
+   ],
+   "tasks": [
+    "settle a data problem of one company, such as a suspicious price, by choosing its option"
    ],
    "example": {
     "fields": {
@@ -2334,6 +2550,9 @@
     "现在有哪些数据问题，选项是什么？",
     "数据问题和证据、决定都列给我。",
     "这家公司的数据问题，一页一页看。"
+   ],
+   "tasks": [
+    "which data problems are open, with their evidence and options"
    ],
    "example": {
     "fields": {
@@ -2489,6 +2708,9 @@
     "我想试试自己的打分模型。",
     "建一个模型文件，打分的办法我来填。"
    ],
+   "tasks": [
+    "write an Alpha model file of my own from a starter"
+   ],
    "example": {
     "fields": {
      "model_id": "calm-ranker",
@@ -2564,6 +2786,11 @@
     "这个工作区现在可以上网了。",
     "把这个工作区的网断开。"
    ],
+   "tasks": [
+    "allow or stop internet access of this workspace",
+    "relay the person's yes to downloading prices",
+    "the network is off and must be turned on"
+   ],
    "example": {
     "fields": {
      "network_enabled": true,
@@ -2593,6 +2820,9 @@
     "现在这个工作区联网了吗？",
     "网络设置给我看看，是谁设的。"
    ],
+   "tasks": [
+    "is the internet allowed for this workspace"
+   ],
    "example": {
     "fields": {}
    }
@@ -2607,6 +2837,9 @@
     "把每个操作和它需要的内容列出来。",
     "所有操作和必填项给我看一下。",
     "一共有哪些命令，各要什么参数？"
+   ],
+   "tasks": [
+    "list every operation and command that exists"
    ]
   },
   "plugin library": {
@@ -2643,6 +2876,9 @@
     "帮我给想测的因子写一个插件骨架。",
     "新建一个因子插件，逻辑我自己写。",
     "把一个网站的行情接进来，做成新的数据源。"
+   ],
+   "tasks": [
+    "start a plugin of my own: a data source, a factor, a model or a tool"
    ]
   },
   "plugin record": {
@@ -2696,6 +2932,9 @@
     "要是再来一次 2020 年那样的大跌，会怎样？",
     "现在的持仓风险集中在几个方向？"
    ],
+   "tasks": [
+    "value at risk, stress losses, risk contributions and exposures of a book's current holdings"
+   ],
    "example": {
     "fields": {
      "task_id": "01a2bfb2-020"
@@ -2743,6 +2982,9 @@
     "把那个组合的已保存报告给我看看。",
     "这个组合最新的前向结果是什么？",
     "组合的报告按保存的样子给我看。"
+   ],
+   "tasks": [
+    "read the saved report of one exact book: holdings, weights and performance"
    ],
    "example": {
     "fields": {
@@ -2800,6 +3042,9 @@
     "把我们排好的工作区准备开始做。",
     "同意，现在就开始准备。",
     "按计划把工作区的准备启动起来。"
+   ],
+   "tasks": [
+    "start the download and preparation that was planned, with the person's yes"
    ]
   },
   "preparation plan": {
@@ -2812,6 +3057,10 @@
     "规划一下工作区第一次的准备，先别下载。",
     "把工作区准备好要做什么？先排个计划。",
     "停在半路的准备，规划一下怎么接上。"
+   ],
+   "tasks": [
+    "plan which list, dates and data a workspace gets before it downloads them",
+    "bring another index list into this workspace"
    ]
   },
   "preparation preview": {
@@ -2853,6 +3102,9 @@
     "整理一份去掉隐私的问题说明给我过目。",
     "帮我写个问题报告，先别发，我要先看。"
    ],
+   "tasks": [
+    "write a report of a fault for the developers"
+   ],
    "example": {
     "line": "alphalattice problem report --output output/report.json --sentence \"Report the RESEARCH_UPDATE_RUN problem to the developers.\""
    },
@@ -2875,6 +3127,9 @@
     "那项研究弃用吧，以后别拿它做依据。",
     "这个结果我采纳了。",
     "这个检验重做一次，把小公司去掉。"
+   ],
+   "tasks": [
+    "mark a finished research as adopted, to be redone or dropped, as the person said"
    ],
    "example": {
     "fields": {
@@ -2901,6 +3156,9 @@
     "这里最近做过什么，最新的排前面？",
     "做过的研究都列出来，结论也带上。",
     "上个月做的动量研究在哪里？"
+   ],
+   "tasks": [
+    "what has been researched here so far and what each came to"
    ],
    "example": {
     "fields": {
@@ -2953,6 +3211,9 @@
     "上次那项研究得出了什么结论？",
     "打开这条记录，告诉我接下来要做什么。",
     "这个编号的整条记录和报告给我。"
+   ],
+   "tasks": [
+    "open one earlier piece of work or experience by its id and read all of it"
    ],
    "example": {
     "fields": {
@@ -3009,6 +3270,9 @@
     "文件修好了，把被卡住的研究重新试一次。",
     "需要恢复的那个任务，恢复一下。"
    ],
+   "tasks": [
+    "go on with a Task that stopped or failed"
+   ],
    "example": {
     "fields": {
      "task_id": "01a2bfb2-020"
@@ -3034,6 +3298,9 @@
     "停下的任务里哪些还是好的，怎么重启？",
     "它为什么停的？接着做安全吗？"
    ],
+   "tasks": [
+    "what stopped a Task and how it can go on"
+   ],
    "example": {
     "fields": {
      "task_id": "01a2bfb2-020"
@@ -3054,6 +3321,9 @@
     "那个已经结束的问题，我们得出了什么结论？",
     "把那个问题收尾时写的总结读给我。",
     "那个关掉的问题的摘要给我看看。"
+   ],
+   "tasks": [
+    "read what a goal's research tried, in order, and what it taught"
    ]
   },
   "release freeze": {
@@ -3102,6 +3372,9 @@
     "给这个策略排一个研究更新计划，更新到最近一个完成的交易日。",
     "研究更新会把什么更新到最新？先排计划，别跑。",
     "把更新排到这个日期之前最近的收盘。"
+   ],
+   "tasks": [
+    "plan the new positions of a strategy after the latest close"
    ]
   },
   "research-update run": {
@@ -3118,6 +3391,9 @@
     "把策略的持仓更新到最近的收盘。",
     "现在就把今天的持仓算出来。",
     "按计划更新这个策略。"
+   ],
+   "tasks": [
+    "bring a strategy's positions up to a new date"
    ],
    "example": {
     "fields": {
@@ -3147,6 +3423,9 @@
     "策略下一个交易日持有哪些股票？",
     "明天开盘该买什么？",
     "上次更新调了哪些仓位？"
+   ],
+   "tasks": [
+    "the current holdings, weights and trades of the running strategy, and the book of its latest update"
    ],
    "example": {
     "fields": {
@@ -3216,6 +3495,9 @@
     "审查接着往下走，告诉我下一步。",
     "分析师都回了，把审查往下推一推。",
     "接着审查，有什么要我定的告诉我。"
+   ],
+   "tasks": [
+    "carry a date's review on after the Analysts or the CRO have answered"
    ],
    "example": {
     "fields": {
@@ -3345,6 +3627,9 @@
     "批准这条流程，然后跑起来。",
     "把流程开始，要我拍板时告诉我。",
     "流程一直跑，到要问我的时候停下。"
+   ],
+   "tasks": [
+    "walk a planned series of steps to its next decision, such as a first use or a review of positions"
    ]
   },
   "schema show": {
@@ -3361,6 +3646,10 @@
     "这个请求要填哪些内容，回来的答复长什么样？",
     "发之前，给我看看这类请求的格式模板。",
     "把这个操作的输入模板和返回结构给我看看。"
+   ],
+   "tasks": [
+    "which fields does a command take, with types and a template",
+    "the exact form of a request document"
    ],
    "example": {
     "fields": {
@@ -3421,6 +3710,9 @@
     "写个脚本取出行情，做一个我自己的回归。",
     "用工作区的数据跑一下这个 Python 文件。"
    ],
+   "tasks": [
+    "run my own Python file that calls the product's commands"
+   ],
    "example": {
     "fields": {
      "script_file": "output/try-widths.py"
@@ -3441,6 +3733,10 @@
     "帮我把工作台启动起来，我要在浏览器里打开。",
     "这台电脑上的研究服务现在跑起来了吗？",
     "把我这个工作区的本地服务开起来。"
+   ],
+   "tasks": [
+    "start the local server and its web page for this workspace",
+    "open the workspace in the browser"
    ],
    "example": {
     "fields": {
@@ -3463,6 +3759,9 @@
     "把这个对话绑到这个项目上，以后不用再说工作区。",
     "让这次对话默认就在这个工作区里干活。",
     "把当前聊天和这个项目连起来。"
+   ],
+   "tasks": [
+    "attach this agent session to a workspace, so its later calls go there"
    ]
   },
   "session exporters": {
@@ -3619,6 +3918,9 @@
     "现在还没有策略在跑，把这个启用。",
     "把装好的策略打开，让它每天更新。",
     "这份组合没问题，正式用它。"
+   ],
+   "tasks": [
+    "turn an installed strategy on, so it runs forward by itself every day"
    ]
   },
   "strategy build": {
@@ -3631,6 +3933,9 @@
     "用默认的研究把策略搭起来，风险那项也一起做。",
     "把这个策略需要的研究全跑完，然后装好。",
     "在大名单上训练模型，做成一个策略。"
+   ],
+   "tasks": [
+    "prepare an installed strategy's inputs, features and models for this workspace"
    ]
   },
   "strategy check": {
@@ -3647,6 +3952,9 @@
     "拿几天模拟数据测一下我的策略文件。",
     "这个策略能跑通吗？帮我检查一遍。",
     "用几天样本跑一下策略，有问题直接告诉我改哪里。"
+   ],
+   "tasks": [
+    "make sure a strategy file runs without an error before it is judged"
    ],
    "example": {
     "fields": {
@@ -3711,6 +4019,9 @@
     "这段时间里策略每天拿到的东西，存成 Parquet 文件给我。",
     "给我一个文件夹，放策略的每日数据，我自己分析。"
    ],
+   "tasks": [
+    "get the table of prices and factors that a strategy file sees each day, as files"
+   ],
    "example": {
     "fields": {
      "first_day": "2020-01-02",
@@ -3732,6 +4043,9 @@
     "把正在跑的策略停掉，历史记录保留。",
     "那个策略关掉，现在就停。",
     "停掉在跑的策略，记录别删。"
+   ],
+   "tasks": [
+    "stop a running strategy"
    ],
    "example": {
     "fields": {
@@ -3757,6 +4071,9 @@
     "把现在跑的策略换成这个。",
     "换回我以前用的那个策略。",
     "那个文件的成绩不错，改用它来跑。"
+   ],
+   "tasks": [
+    "put a judged strategy to work, so it runs forward each day"
    ],
    "example": {
     "fields": {
@@ -3798,6 +4115,11 @@
     "拿过去的数据把我的策略跑一遍，给我看成绩单。",
     "这个想法放到历史上，能跑赢整个名单吗？",
     "我写的策略到底行不行，还是碰运气？"
+   ],
+   "tasks": [
+    "test or backtest a strategy file over the past, with costs, against its list or benchmark",
+    "is my rule better than holding the whole list, or only luck",
+    "compare several versions of a rule as one set"
    ],
    "example": {
     "fields": {
@@ -3856,6 +4178,10 @@
     "现在一只股票最多能占多少？",
     "策略怎么不买了？"
    ],
+   "tasks": [
+    "which caps on position weight, sector weight and fall are in force",
+    "is any holding above the limit for one stock or one industry"
+   ],
    "example": {
     "fields": {}
    },
@@ -3878,6 +4204,10 @@
     "给我写一个新策略文件，我再填规则。",
     "我有个选股的想法，帮我做成能测的策略。",
     "用我那张表的打分，每周买前 20 名，做成策略。"
+   ],
+   "tasks": [
+    "turn a trading rule into a strategy file to backtest: which stocks to buy, how many, how often to rebalance, equal or volatility weights and a cap for each",
+    "create a momentum, low-volatility or rotation strategy from a starter"
    ],
    "example": {
     "fields": {
@@ -3958,8 +4288,8 @@
   },
   "strategy set-limit": {
    "line": {
-    "en": "Sets how much one company or sector may weigh, how much may be traded in a day, or how deep a strategy may fall; a wider limit needs the person's yes.",
-    "zh": "设定个股或行业的权重上限、单日交易上限，或允许的最大回撤；放宽上限须经用户同意。"
+    "en": "Sets how much one company or sector may weigh, how much may be traded in a day, or how deep a strategy may fall; a first or a wider limit needs the person's yes.",
+    "zh": "设定个股或行业的权重上限、单日交易上限，或允许的最大回撤；首次设定或放宽上限须经用户同意。"
    },
    "en": [
     "Never put more than 10% in one stock.",
@@ -3970,6 +4300,11 @@
     "单只股票不要超过 10%。",
     "回撤到 20% 就别再买了。",
     "让它恢复买入吧。"
+   ],
+   "tasks": [
+    "cap any one holding, stock or sector at a percentage of the portfolio",
+    "keep every position under a share of the book",
+    "stop buying after a fall"
    ],
    "example": {
     "fields": {
@@ -4008,6 +4343,9 @@
     "我的策略最近表现正常吗？",
     "上线以来的收益，和它过去的样子比怎么样？",
     "最近一直在亏，这算正常回撤吗？"
+   ],
+   "tasks": [
+    "compare a running strategy's live results with its history"
    ],
    "example": {
     "fields": {
@@ -4070,6 +4408,9 @@
     "给策略最新的持仓安排一次审查。",
     "让风控看看我的策略今天的持仓。",
     "开始审查这个策略的组合。"
+   ],
+   "tasks": [
+    "review an update's published positions with the Evidence Analysts and the CRO, by its update id or publication hash"
    ]
   },
   "strategy-book run": {
@@ -4082,6 +4423,9 @@
     "按这些设置把组合跑起来，已经跑过就直接用。",
     "现在就把策略的组合跑一遍。",
     "用我的设置跑组合。"
+   ],
+   "tasks": [
+    "compute an installed strategy's whole book over history"
    ]
   },
   "study compare": {
@@ -4132,6 +4476,9 @@
     "新研究能选哪些因子、模型和日期？",
     "新研究的选项和可改的表格给我看看。",
     "想检验股价里的一个规律，从哪里开始？"
+   ],
+   "tasks": [
+    "which factors, models, periods and settings can a Factor, Alpha or Portfolio study have, before it is declared"
    ]
   },
   "study draft": {
@@ -4173,6 +4520,9 @@
     "到目前为止跑过的研究都列一下。",
     "我做过哪些研究？"
    ],
+   "tasks": [
+    "which studies have run here"
+   ],
    "example": {
     "fields": {}
    }
@@ -4187,6 +4537,9 @@
     "上个月涨得最多的股票，后面还会涨吗？",
     "想验证这个信号能不能预测收益，先排计划。",
     "按这个设置规划一个研究，先别跑。"
+   ],
+   "tasks": [
+    "declare a Factor or Alpha study from a document, with its input, factors, periods and out-of-sample split, and check it before it runs"
    ]
   },
   "study promote": {
@@ -4215,6 +4568,10 @@
     "把留着的研究计划跑起来。",
     "跑吧，跑的时候顺便验证我的想法。",
     "计划开始跑，我的假设要一起验证。"
+   ],
+   "tasks": [
+    "test factors across many stocks and months out of sample with t statistics and information coefficients",
+    "run a Factor, Alpha or Portfolio study"
    ],
    "example": {
     "fields": {
@@ -4245,6 +4602,9 @@
     "那个研究的结果怎么样？",
     "那个保存的研究给我看看，还和代码对得上吗？"
    ],
+   "tasks": [
+    "a finished study's results for each factor: information coefficient, spread, t statistic and standing"
+   ],
    "example": {
     "fields": {
      "task_id": "01a2bfb2-020"
@@ -4261,6 +4621,9 @@
     "那次研究得出什么模型和结果？",
     "研究的主要数字给我讲一下，不用重新核对。",
     "研究的模型和指标概括一下。"
+   ],
+   "tasks": [
+    "the main numbers of a finished Alpha study"
    ]
   },
   "study verify": {
@@ -4302,6 +4665,9 @@
     "正在跑的那个任务现在停掉。",
     "我开的那个任务不做了。"
    ],
+   "tasks": [
+    "stop a running Task"
+   ],
    "example": {
     "fields": {
      "task_id": "01a2bfb2-020"
@@ -4327,6 +4693,9 @@
     "这个工作区跑过哪些任务？",
     "这次对话的任务列一下。"
    ],
+   "tasks": [
+    "which Tasks are running, queued or finished in this workspace"
+   ],
    "example": {
     "fields": {
      "history_limit": 20
@@ -4351,6 +4720,9 @@
     "那个任务跑得怎么样，有没有出问题？",
     "任务的各阶段和耗时给我看，还在跑就等一下。",
     "任务跑到哪了，失败没有？"
+   ],
+   "tasks": [
+    "the state, stage and progress of one Task by its id"
    ],
    "example": {
     "fields": {
@@ -4449,6 +4821,9 @@
     "先开一个五分钟的试用，我看看效果。",
     "开个小试用，在自己的工作区里跑一下。"
    ],
+   "tasks": [
+    "a five-minute trial of the product in its own folder"
+   ],
    "example": {
     "fields": {
      "objective": "Show me a five-minute trial."
@@ -4493,6 +4868,9 @@
     "允许系统读取这个工作区里代理对话的用量。",
     "这里别再读取代理对话的用量了。",
     "这个工作区读不读代理用量，你定一下。"
+   ],
+   "tasks": [
+    "let the Host read this session's token usage, so a specialist's answer can be accepted"
    ]
   },
   "usage-reading show": {
@@ -4522,6 +4900,9 @@
     "重新生成一条能打开工作台的新链接。",
     "我要进工作台，给我发个新的链接。"
    ],
+   "tasks": [
+    "a fresh link that opens the Workbench page in the browser"
+   ],
    "example": {
     "fields": {}
    },
@@ -4545,6 +4926,9 @@
     "把这条记录显示在对话旁边给我看。",
     "在工作台里打开这家公司的页面。"
    ],
+   "tasks": [
+    "show the person a record or a strategy on the page they have open"
+   ],
    "example": {
     "fields": {
      "record": "01a2bfb2-020"
@@ -4558,7 +4942,7 @@
   "workbench show": {
    "line": {
     "en": "Says what the person is looking at in the Workbench, for when they say \"this one\".",
-    "zh": "说明用户正在工作台上看什么，用于他们说「这个」的时候。"
+    "zh": "说明用户正在工作台上看什么，用于用户说“这个”的时候。"
    },
    "en": [
     "What do I have open on the workbench?",
@@ -4569,6 +4953,9 @@
     "我的工作台现在打开着什么？",
     "我正在看的是哪个策略？",
     "我面前打开的是哪个页面？"
+   ],
+   "tasks": [
+    "what is the person looking at on their page now"
    ],
    "example": {
     "fields": {}
@@ -4588,6 +4975,9 @@
     "给我讲讲这个工作区，接下来该做什么？",
     "我在这里能做些什么？",
     "现在整体是什么情况？"
+   ],
+   "tasks": [
+    "what does this workspace hold: its lists, data, studies, open tasks and next steps"
    ],
    "example": {
     "fields": {}
@@ -5386,6 +5776,413 @@
    "help/when-it-stops#permission": [
     "在网页上回答，还是在对话里回答？",
     "两边都回答了，以哪个为准？"
+   ]
+  }
+ },
+ "agents": {
+  "agents/convene-the-committee#open-the-committee-and-start-its-members": {
+   "en": [
+    "I am starting the morning committee for today's holdings, so I need to get each analyst into its own helper agent before anyone speaks about MRVL or MU, and I'm not sure which command opens the meeting first.",
+    "Before the person decides on today's book, several reviewers should weigh in, so each one has to run in a separate helper and I need the opening command that sets that up.",
+    "open the group meeting, one helper per member",
+    "alphalattice roundtable open helpers"
+   ],
+   "zh": [
+    "今天的持仓要先让几个代理各自开会讨论，怎么开场？",
+    "会议要怎么开，每个成员能不能各自用一个助手代理？",
+    "召开投资委员会，为 Alpha、风险和 CRO 准备材料",
+    "怎样启动委员会的各个成员，每个成员一个子代理",
+    "基金经理的立场和密钥怎样提交"
+   ]
+  },
+  "agents/convene-the-committee#the-discussion": {
+   "en": [
+    "The panel is in round two and one member has not answered, so I don't know whether to keep waiting for it, skip it this round, or let the next speaker reply to the others first.",
+    "Members keep repeating their earlier points instead of answering each other, and the speaking order got mixed up after the second round; how do I restart the turns cleanly without losing the transcript?",
+    "who speaks next after the risk officer, is there a turn limit?",
+    "alphalattice roundtable next-speaker"
+   ],
+   "zh": [
+    "第二轮有个成员一直没回应，要等还是跳过？",
+    "成员之间怎么互相回答，发言顺序是谁先谁后？",
+    "委员会讨论时，成员的发言顺序、质疑和回复",
+    "立场什么时候公开，讨论窗口多久关闭",
+    "成员没有发言或超时，是等待还是视为放弃"
+   ]
+  },
+  "agents/convene-the-committee#the-rulings-and-the-verdict": {
+   "en": [
+    "The committee reached a split on Nvidia sizing and the chair asks for a final conclusion, but the evidence from the filings is thin, so should it refuse to decide and hand the matter back to me?",
+    "For each single stock we need a verdict from the committee, and for two names the members disagree so badly that I'm not sure whether they should decline or leave the call to the person.",
+    "record a verdict per holding, decline when evidence is weak",
+    "alphalattice committee verdict decline"
+   ],
+   "zh": [
+    "这只股票的意见分歧太大，委员会该拒绝结论吗？",
+    "最终结论要怎样写，哪些留给用户自己决定？",
+    "委员会的裁决怎样写，什么情况下可以否决",
+    "带保留意见通过，还是交给用户决定",
+    "提交的发言被拒绝，怎样改正后重发"
+   ]
+  },
+  "agents/convene-the-committee#the-report-and-the-persons-decision": {
+   "en": [
+    "The committee meeting has finished and the members have stopped talking, so now the write-up needs to be completed and shown properly, and then I must record the person's decision on each holding in the product.",
+    "After the investment panel closed, I want to see the full written minutes, mark which parts are still pending, and save the person's answer about MRVL and MU as a decision entry in the records.",
+    "show the finished committee write-up and file the person's choice",
+    "alphalattice minutes show --final"
+   ],
+   "zh": [
+    "会议结束了，纪要怎么补齐并展示出来？",
+    "用户的决定要怎么登记到记录里？",
+    "导出委员会的报告，保留每个成员的原话",
+    "委员会交给用户的事项，怎样询问并转达用户的答复",
+    "首次使用的委员会结束后，怎样完成目标"
+   ]
+  },
+  "agents/run-a-strategy-forward#go-on-in-the-workspace-that-is-there": {
+   "en": [
+    "I opened a new chat in the folder where the daily strategy has been running for weeks, and I want to pick up from where it stands today without creating another book or rerunning the whole history.",
+    "This workspace already holds many days of positions from the daily run; the previous session ended without a note, so tell me what to look at first to continue with the existing run only.",
+    "continue the running daily book, nothing new created",
+    "alphalattice status resume daily"
+   ],
+   "zh": [
+    "这个文件夹的策略跑了几周了，怎么接着做？",
+    "新会话里别重新建东西，直接看现在的状态。",
+    "新会话继续使用首次使用时建立的工作区",
+    "策略已经在运行，后续问题在哪个工作区研究",
+    "已安装的策略从哪里接着做"
+   ]
+  },
+  "agents/run-a-strategy-forward#before-you-activate-a-strategy": {
+   "en": [
+    "The strategy has finished its backtest and the person may want it to run for real, so what should I read and show them first, and from which trading day is it allowed to hold positions?",
+    "Before I offer the person a live start for this daily approach, I need the readiness report, the evidence it passed, and the first date its signals may be acted on; where do those live?",
+    "readiness check before the person says go",
+    "alphalattice strategy ready show"
+   ],
+   "zh": [
+    "策略做好了，用户想上线，我先给他看什么？",
+    "从哪一天起可以真的持仓，要先确认什么？",
+    "启用策略之前要检查什么",
+    "从哪个交易日起可以按策略持仓",
+    "向用户展示策略最近一次的持仓"
+   ]
+  },
+  "agents/run-a-strategy-forward#activate-it-and-the-first-update": {
+   "en": [
+    "The person has just said yes to running this approach for real, so what do I do next to switch it on, and what does the first day's position list have to contain before anyone can read it?",
+    "They agreed to put the daily approach to work; please tell me the start steps, whether the first positions are generated automatically, and what gets recorded as the opening holdings.",
+    "after the yes, turn the strategy on and record first positions",
+    "alphalattice strategy activate"
+   ],
+   "zh": [
+    "用户同意上线了，接下来该怎么办？",
+    "第一天的持仓要怎么生成和记下来？",
+    "启用策略，并完成第一次更新",
+    "启用之后怎样审阅第一天的持仓",
+    "每日更新没有打开时，后面的日期怎样完成"
+   ]
+  },
+  "agents/run-a-strategy-forward#plan-the-positions-of-a-date-the-person-names": {
+   "en": [
+    "The person just typed what should I hold tomorrow, and I'm not sure whether that means the next trading day, whether the data for that day is final yet, or if it is far in the future.",
+    "They asked what to hold on October 9, but the market data for that date may not be final, and I can't tell whether asking for a date months ahead is allowed at all.",
+    "date request October 9 but the data may be partial",
+    "holdings for date, tomorrow?"
+   ],
+   "zh": [
+    "用户问明天该持什么，日期怎么理解？",
+    "数据还没出全，能不能先给结果？",
+    "用户指定日期，怎样计划那一天的持仓",
+    "明天的持仓什么时候可以计算",
+    "数据还没有收盘结算，这一天能不能计划"
+   ]
+  },
+  "agents/run-a-strategy-forward#report-the-positions": {
+   "en": [
+    "I have the day's position list ready and need to explain it to the person, but I'm unsure whether the committee's view or my own should be presented, and what caveats must accompany each holding.",
+    "When I tell the person the holdings for today, should I quote the analysts' opinions as if they were facts, and how do I say clearly that these are model outputs rather than advice?",
+    "how to present today's holdings and their limits",
+    "alphalattice positions explain caveat"
+   ],
+   "zh": [
+    "今天的持仓怎么讲给用户，要不要加免责说明？",
+    "这些建议是谁的观点，我该怎么说清楚？",
+    "向用户汇报持仓，说明依据和日期",
+    "持仓是研究结果，不是交易建议或下单",
+    "怎样给出基金经理的看法和修改建议"
+   ]
+  },
+  "agents/review-the-positions-of-a-date#start-the-review-and-run-its-road": {
+   "en": [
+    "The positions for the day are written, and the next step is to check each holding against its latest SEC filings, so I need the command that starts the filing check for just this one day's update.",
+    "I want every holding from yesterday's run compared with its company filings, one update at a time, and I need to know how to launch that check and which day's update it will read.",
+    "start filing check for one day's position update",
+    "alphalattice filings check update"
+   ],
+   "zh": [
+    "今天的持仓要和公司公告对一下，怎么开始？",
+    "这一天的更新需要先核对财报，命令是什么？",
+    "对某一天的持仓开始财报审阅",
+    "开始审阅的命令，材料放在哪个目录",
+    "审阅的各个步骤怎样依次运行"
+   ]
+  },
+  "agents/review-the-positions-of-a-date#what-each-checkpoint-asks": {
+   "en": [
+    "The filing check has stopped midway and shows a waiting state that wants something from me, but the printed text does not say whether I should read the documents myself, start the readers, or ask the person.",
+    "The check reports that it is waiting for input on one holding, and it lists options such as starting the risk officer or asking a question; I don't know which of these it expects me to do first.",
+    "the check is waiting, should I start the risk officer",
+    "alphalattice check waiting resume"
+   ],
+   "zh": [
+    "核对停住了，要我读文件还是启动审查？",
+    "它在等什么？问用户还是继续跑？",
+    "审阅停在一个检查点，下一步做什么",
+    "怎样把材料分给分析师和 CRO",
+    "检查点要求用户作出选择，怎样询问和转达"
+   ]
+  },
+  "agents/review-the-positions-of-a-date#a-refusal-a-correction-and-the-end": {
+   "en": [
+    "The filing check printed that a holding's update was refused and it also asks for corrected answers before it will finish, and the run now shows an ended status; I need to know what to do now.",
+    "Our check for the day returned a refusal on one company, requested fixes to two answers, and then exited; I don't know whether to rerun it, correct the answers, or report the outcome.",
+    "filing check refused one holding, status ended",
+    "alphalattice check refused rerun"
+   ],
+   "zh": [
+    "核对被拒绝了，还要改答案，现在怎么办？",
+    "检查已经结束了，结果怎么处理才对？",
+    "审阅被拒绝，或者缺少财报证据，怎样处理",
+    "分析师的回答需要更正，怎样退回",
+    "审阅结束并发布之后做什么"
+   ]
+  },
+  "agents/review-the-positions-of-a-date#go-on-with-a-review": {
+   "en": [
+    "Yesterday's position check was left half done in another session and I did not start it here, so I need to continue from the same point instead of beginning the whole filing review again from zero.",
+    "This folder has an unfinished day check started last night by a different chat, and I want to find that run and carry on with the remaining holdings without repeating the completed ones.",
+    "pick up yesterday's half-done check from the other session",
+    "alphalattice check continue yesterday"
+   ],
+   "zh": [
+    "昨天的核对还没完，换个会话怎么接着做？",
+    "别从头重来，把没做完的那部分接上。",
+    "继续上次没有完成的审阅",
+    "还没有提交的分析师回答怎样补交",
+    "财报证据的安装设置丢失，怎样恢复"
+   ]
+  },
+  "agents/open-the-workspace#which-command-to-use-and-the-installation": {
+   "en": [
+    "I'm on this machine and need to know whether to run the product from the installed wheel, uvx, or my source checkout, whether a self-check should run first, and what I may install or repair myself.",
+    "The alphalattice command is not clearly installed here, and I'm wondering whether the package from the local source or the one installed by pip is the right one, plus which fixes need the person's permission.",
+    "which alphalattice command runs here, wheel or source",
+    "alphalattice doctor self-check"
+   ],
+   "zh": [
+    "这台机器该用哪条命令，装包还是源码？",
+    "能不能直接装或修，哪些要先问用户？",
+    "在发布文件夹里安装，用哪个命令前缀",
+    "安装或修复环境前，要不要先征得用户同意",
+    "安装后运行 doctor 检查环境"
+   ]
+  },
+  "agents/open-the-workspace#start-the-host-and-keep-it": {
+   "en": [
+    "The background service that runs the long jobs stopped after a timeout, and my own shell killed it when the command ran too long, so I need to know how to bring it back up and make it stay alive.",
+    "When I checked, the local host process was either not running or had already been started by an earlier session, and I'm not sure whether to start a second one or reuse the one that is still there.",
+    "service timed out, restart it and keep it alive",
+    "alphalattice host start keep"
+   ],
+   "zh": [
+    "后台服务断了，怎么重新启动并让它一直跑？",
+    "服务好像已经在跑了，还要再开一个吗？",
+    "启动后台服务，并让它一直运行",
+    "服务已经在运行，是否需要再启动一个",
+    "服务启动超时，怎样恢复或停止"
+   ]
+  },
+  "agents/open-the-workspace#open-the-workbench-for-the-person": {
+   "en": [
+    "The product printed a link to the web page of the workbench and I need to open it for the person in the browser, but the link may have expired, so I want to know where to get a fresh one and how to open it.",
+    "After the last command the web address was cut off in the output, and I want to hand the person a working page where they can see the day's positions, so tell me how to get a new address.",
+    "give the person the page link, get a new one",
+    "alphalattice open workbench url"
+   ],
+   "zh": [
+    "网页链接打不开，怎么重新拿一个给用户？",
+    "这个页面要在哪里打开，地址怎么找？",
+    "为用户打开工作台页面",
+    "工作台的启动链接在哪里，用内置浏览器打开",
+    "工作台链接失效，怎样再取一个"
+   ]
+  },
+  "agents/open-the-workspace#the-session-its-goal-and-what-to-do-first": {
+   "en": [
+    "I came back to this chat after a restart and I'm not sure whether my session is still tied to the workspace folder and the goal, whether I must name the workspace in every command, and what I should check first.",
+    "The session says it has a goal open but I can't see which workspace it is bound to, and I want to know if I need to pass the folder each time or if the link is kept, and where to look first.",
+    "session bound to workspace and goal, what first",
+    "alphalattice session bind workspace"
+   ],
+   "zh": [
+    "回到这个会话，它还绑着工作区吗？",
+    "目标和工作区要每次都写吗，先看哪里？",
+    "会话怎样绑定工作区，目标什么时候创建",
+    "接手旧会话时先读什么",
+    "用户没有给出目标时，先做什么"
+   ]
+  },
+  "agents/the-first-use#begin-it-or-go-on-with-one": {
+   "en": [
+    "The person has just sent their first request, asking what should I hold on October 9, and I don't know how to start the very first preparation with those exact words, or whether one was already started.",
+    "This is the first time anyone has asked for positions in this new workspace, so I need to know how the preparation begins from the person's own sentence and how to tell if a run already exists.",
+    "first request from the person, start the preparation",
+    "alphalattice ask first prepare"
+   ],
+   "zh": [
+    "用户第一次提问，准备工作从哪里开始？",
+    "是不是已经有一个准备在跑了？怎么查？",
+    "第一次使用，用用户的原话开始",
+    "首次使用已经开始或已经完成，怎样继续",
+    "改用标普 500 大名单开始"
+   ]
+  },
+  "agents/the-first-use#setup-that-is-missing": {
+   "en": [
+    "The first preparation refused to start and printed that something on this machine is not set up, mentioning a search model and a helper launcher, so I need to know which installation or setup step is missing.",
+    "It stopped at the very beginning, saying the search models are absent and the helper launcher cannot be found, and I want to know what I am allowed to install and what must be asked of the person first.",
+    "preparation refused, says the search model is missing here",
+    "alphalattice setup models helper"
+   ],
+   "zh": [
+    "第一次准备被拒绝了，说模型没装好。",
+    "启动器找不到，要装哪些东西才行？",
+    "首次使用提示缺少环境或启动器",
+    "检索环境没有安装，怎样补上",
+    "安装缺少的部分，要不要先问用户"
+   ]
+  },
+  "agents/the-first-use#its-goal-and-the-date-it-is-for": {
+   "en": [
+    "The first preparation is running, but I am not sure which trading day the positions are for, since data only arrives after the close, and I must tell the person and fix the date if needed.",
+    "I opened a second shell because the first one was lost, and the preparation may still be going on; I need to know whether to continue from here and how to correct the date it is working toward.",
+    "say which day the positions are for, fix the date",
+    "alphalattice prepare date fix"
+   ],
+   "zh": [
+    "数据要收盘后才有，这次到底是哪天的持仓？",
+    "换个窗口后，准备还在跑，怎么接着看？",
+    "首次使用的日期对应哪个交易日的持仓",
+    "盘中询问下一个交易日，要等到什么时候",
+    "换一个终端，怎样接着同一个首次使用的目标"
+   ]
+  },
+  "agents/the-first-use#its-road-step-by-step": {
+   "en": [
+    "The first preparation moved through several stages and one stopped with an issue message; I also heard a version with trained models on the big index exists, so what differs?",
+    "Next to the step that failed, the output lists a stage name I don't recognize, and someone mentioned that the full build with the big index behaves differently; tell me what to do when a stage stops.",
+    "one stage stopped with an issue, and what now?",
+    "alphalattice prepare stages retry"
+   ],
+   "zh": [
+    "准备的一步停住了，要重跑还是换版本？",
+    "大索引版本和普通版本有什么不同？",
+    "首次使用一共有哪些步骤，顺序是什么",
+    "大名单的首次使用多出哪些步骤",
+    "首次使用中途停下，怎样继续"
+   ]
+  },
+  "agents/the-first-use#the-one-question-and-the-daily-update": {
+   "en": [
+    "The first preparation has come to one question for the person, asking whether it may update every day and who is allowed to read the results, and I don't know where that question is asked or how the answer gets back to it.",
+    "Before the preparation can finish it needs a yes or no from the user about daily updates and access, and I want to know whether to ask in the chat or on the page, and what to report afterwards.",
+    "the preparation asks whether to update daily, who reads",
+    "alphalattice question answer daily"
+   ],
+   "zh": [
+    "准备要问用户一个问题，在哪里问？",
+    "用户答完以后，要怎么告诉它并通知他？",
+    "首次使用要问用户的那一个问题",
+    "用户回答之后，怎样转达并继续",
+    "首次使用之后，怎样打开每日更新"
+   ]
+  },
+  "agents/stop-and-finish#stop-and-read-a-task-again": {
+   "en": [
+    "The person told me to stop, and the chat was interrupted while jobs were still running in the background, so I need to know which jobs are still alive and how to stop them safely without losing their results.",
+    "I closed the tool window by mistake while a background run was going, and now I want to see that job again, check whether it is still running, and find its progress without starting it over.",
+    "stop the jobs, the chat was cut off mid-run",
+    "alphalattice tasks list running"
+   ],
+   "zh": [
+    "用户说停下，后台还在跑，怎么办？",
+    "窗口关了，任务找不回来，怎么看进度？",
+    "停止正在运行的任务",
+    "窗口关闭后，怎样重新查看任务的进度",
+    "放弃一个目标，并写明原因"
+   ]
+  },
+  "agents/stop-and-finish#finish-a-goal-and-its-report": {
+   "en": [
+    "The research is finished and I need to close the goal with its report, but the report generation failed the first time, so I want to repair it, record what was learned, and give the person the link.",
+    "Everything is done on this strategy run and the person is waiting for the summary; I still have to finish the report, save the lessons from this round into the experience record, and send them a link.",
+    "close the goal with its report, fix a failed one",
+    "alphalattice goal close report"
+   ],
+   "zh": [
+    "研究做完了，报告怎么收尾并给用户链接？",
+    "报告生成失败了，怎么修好再结束？",
+    "完成目标，并提交最终报告",
+    "目标的完成条件怎样填写",
+    "报告出错，怎样修复后重新导出"
+   ]
+  },
+  "agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it": {
+   "en": [
+    "The command printed a very long answer and part of it was cut off in my view, so I need to ask for a shorter or full form of the output and save it into a file where I can read the whole thing later.",
+    "The table from the last check was truncated in the middle, and I want the same result in a plain text or json form saved to a file in this workspace so I can read every row.",
+    "output got cut, save it as json to a file",
+    "alphalattice show --format json save"
+   ],
+   "zh": [
+    "输出太长被截断了，怎么存到文件里？",
+    "能不能给我完整的版本，写到一个文件里？",
+    "答案太长，怎样只看摘要",
+    "怎样把完整的答案保存到文件",
+    "答案省略了哪些部分，在哪里看"
+   ]
+  },
+  "agents/work-with-specialists#call-a-specialist-or-do-its-part": {
+   "en": [
+    "I want to hand the factor analysis over to a specialist helper and then continue with the portfolio step, but I'm not sure what brief to give it, how its answer comes back to me, or what to do if no helper can start.",
+    "The data checks should be done by a separate helper for the risk side, and I need to know what information it needs from me, where its finished result is stored, and whether I can do the job myself if it fails.",
+    "send the analyst work to a helper and get it back",
+    "alphalattice helper delegate analyst"
+   ],
+   "zh": [
+    "这部分交给专门的助手，要给它什么内容？",
+    "助手启动不了，我自己做可以吗？",
+    "调用数据、因子、Alpha、风险或组合的专家",
+    "交给子代理的任务要写明哪些内容",
+    "没有子代理时，怎样自己完成专家的部分"
+   ]
+  },
+  "agents/change-the-checkout#where-a-change-goes": {
+   "en": [
+    "The person wants a factor of their own added to the product, so I need to know which folder the new file belongs in, which place in the source tree has to change, and how to check the tree after I sync it.",
+    "I'm adding a custom model to this checkout, and I'm not sure whether my code goes in the plugins folder or into the core source, and what check I must run after syncing so nothing else breaks.",
+    "where does my own factor file go in source",
+    "alphalattice factor add plugin"
+   ],
+   "zh": [
+    "用户想加自己的因子，文件放在哪里？",
+    "同步源码后，怎么检查目录有没有问题？",
+    "修改产品源码时，改动应该放在哪个文件",
+    "策略和模型写在工作区，运行时和特征内核在源码检出里改",
+    "同步源码检出后，怎样检查安装是否完好"
    ]
   }
  },

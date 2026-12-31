@@ -1,5 +1,9 @@
 {
   "host_id": "agent",
+  "first_request": {
+    "guidance": "unmeasured",
+    "tools": "unmeasured"
+  },
   "title": "agent",
   "session_variable": "ALPHALATTICE_AGENT_SESSION",
   "configuration": ".agents/settings.json",

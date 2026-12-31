@@ -652,7 +652,51 @@ def agent_app_status(language: Language) -> str:
         result = ", ".join(levels[level] for level in verified["levels"]) if verified else unchecked
         date = verified["date"] if verified else "—"
         table.append(f"| {app['title']} | {host} | {result} | {date} |")
-    return "\n".join(table)
+    profiles = ROOT / "src/alphalattice/control/product_host/plugins/agent_apps"
+    first = [
+        (app["title"], json.loads((profiles / f"{key}.json").read_bytes())["first_request"])
+        for key, app in rows.items()
+        if (profiles / f"{key}.json").is_file()
+    ]
+    first += [
+        (app["title"], app["first_request"]) for app in rows.values() if "first_request" in app
+    ]
+    return "\n".join([*table, "", agent_app_first_request(language, first)])
+
+
+def agent_app_first_request(language: Language, apps: list[tuple[str, dict[str, str]]]) -> str:
+    """Show the recorded first-request routes, including the app launch option when needed."""
+    if language == "en":
+        section = "### First request after setup"
+        columns = ["App", "Version", "Where to ask", "MCP tools"]
+        routes = {
+            "automatic": "In the first request",
+            "absent": "Absent from the recorded request",
+            "explicit": "From the project patch",
+            "release_boot": "From the release boot",
+            "project": "From the project guide",
+            "underlying": "From the app Orca launches",
+            "unmeasured": "Unmeasured",
+        }
+    else:
+        section = "### 安装后的首个请求"
+        columns = ["应用", "版本", "查询指引", "MCP 工具"]
+        routes = {
+            "automatic": "随首个请求提供",
+            "absent": "录制的请求未包含",
+            "explicit": "从项目配置补丁载入",
+            "release_boot": "从发布启动程序提供",
+            "project": "从项目指南载入",
+            "underlying": "由 Orca 启动的应用提供",
+            "unmeasured": "未测量",
+        }
+    rendered = []
+    for title, request in apps:
+        tools = routes[request["tools"]]
+        if overlay := request.get("overlay"):
+            tools += f" ({chr(96)}dsh --patch {overlay}{chr(96)})"
+        rendered.append([title, request.get("version", "—"), routes[request["guidance"]], tools])
+    return section + "\n\n" + grid(columns, rendered)
 
 
 def reference_pages(layout: dict[str, Any], kind: str, known: set[str]) -> dict[str, str]:

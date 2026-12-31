@@ -69,13 +69,29 @@ When you know what you want and not its command, say it:
 alphalattice search docs "how much could I lose with these positions"
 ```
 
-The answer names at most three things, the nearest first: a section of this documentation, a family
-of commands with its nearest ones in full, the way out of a refusal, or an entry of knowledge. Each command says what it needs,
-whether it changes anything and who decides it, and each family says what it does not answer and
-where that goes instead. English and Chinese both work, and so does a refusal's code. In a
-workspace whose Host already serves, up to two of its own lessons come with it, each marked
-verified or unverified. Beside an entry of knowledge they are the ones about the same subject, and
-one that a later piece of work bore out is told before the entry.
+The answer names at most three things, the nearest first:
+
+- a family of commands;
+- a section of this documentation;
+- the way out of a refusal;
+- an entry of knowledge.
+
+The first command comes with the fields it needs and a call that passes, the others in one line
+each. Every command says whether it changes anything and who decides it. A family says what it does
+not answer and where that goes instead. A section written for agents, on how to do the step you ask
+about, stands right after the nearest thing.
+
+English and Chinese both work, and so does a refusal's code. In a workspace whose Host already
+serves, up to two of its own lessons come with it, each marked verified or unverified. Beside an
+entry of knowledge they are the ones about the same subject, and one that a later piece of work bore
+out is told before the entry.
+
+A command's own name is answered with that command alone: every field it takes, an example, who
+decides it and what comes next.
+
+```powershell
+alphalattice search docs "strategy judge"
+```
 
 A question about AlphaLattice itself, such as "is my data sent anywhere", finds the section that
 answers it, in the language you ask in. The pages come with the installed version, so it needs no
@@ -231,7 +247,7 @@ The server offers every app the same fifteen tools:
 
 | Tool | Use it |
 | --- | --- |
-| `search_docs` | To ask anything about AlphaLattice, find the command for a wish or the way out of a refusal. A command's own words give its fields, what comes back and an example call |
+| `search_docs` | To ask anything about AlphaLattice, find the command for a wish or the way out of a refusal. A command's own words give its fields, who decides it and an example call |
 | `read`, `run` | For any command, by its words and its fields: `read` what reads, `run` what starts, records, changes or exports |
 | `wait_task` | To wait for a Task, or to take a step of several requests that an answer gives |
 | `look`, `compare`, `relate`, `foretell` | For a question about companies and books |

@@ -43,6 +43,7 @@ Save this as `my-agent.json`, the file's name being the app's id:
   "title": "My Agent",
   "session_variable": "MY_AGENT_SESSION_ID",
   "configuration": ".my-agent/settings.json",
+  "first_request": {"guidance": "unmeasured", "tools": "unmeasured"},
   "follow": "on My Agent, run this command in the foreground with --max-wait 90 and act on its printed answer; at its cap, run the continuation it prints"
 }
 ```
@@ -54,6 +55,10 @@ Save this as `my-agent.json`, the file's name being the app's id:
 | `session_variable` | The environment variable that holds the session's id. |
 | `configuration` | The app's settings file inside the project. Setup leaves its mark in that file's folder. For an app that declares `setup`, `toml` or `server`, it also writes its own entries into that file and keeps every other setting. |
 | `follow` | How this app waits for long work, in one sentence the agent reads with each wait. Name the longest a command may run there, and set `--max-wait` below it. The work goes on when a wait ends. |
+
+The first request entry records how the model gets the guide and tool definitions, and the
+app version used to check them. Use `unmeasured` when there is no recording. If the app
+needs a project patch to load the tools, give its path.
 
 Without `start_member`, the one agent does each specialist's part itself. Step 4 below is the first
 use that shows the whole run, from the question to the reviewed report.

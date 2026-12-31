@@ -100,12 +100,15 @@ def test_an_app_is_added_by_the_one_file_its_page_shows(
     """The least file on the page for app authors makes one more app and sets up a folder, whose
     session reads the guide, the Skill and every role there and writes no settings file."""
     page = PAGE.read_text(encoding="utf-8")
-    assert {name for name in HostProfile.model_fields if f"`{name}`" not in page} == {
-        "schema_version"
-    }
     least = page.split("```json\n")[1].split("```")[0]
     declared = json.loads(least)
+    other_fields = HostProfile.model_fields.keys() - declared.keys()
+    assert {name for name in other_fields if f"`{name}`" not in page} == {"schema_version"}
     assert HostProfile.model_validate(declared).behavior == AGENT_HOSTS["agent"].behavior
+    without_route = {key: value for key, value in declared.items() if key != "first_request"}
+    assert app_file_problems("my-agent", json.dumps(without_route).encode(), ())[0]["field"] == (
+        "first_request"
+    )
     declared["behavior"] = {
         "mcp_client_prefixes": ["fixture app"],
         "noninteractive_mcp_hints": True,

@@ -1,5 +1,6 @@
 """The doctor names a library only where no locked package brings it."""
 
+import json
 import sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -116,3 +117,46 @@ def test_a_guidance_write_keeps_an_edit_after_admission(tmp_path, monkeypatch, w
     assert refused.value.field == "guidance"
     assert card.read_bytes() == personal
     assert sorted(tmp_path.iterdir()) == [card]
+
+
+@pytest.mark.proves("local_application.setup_publishes_each_app_card_whole")
+def test_deepseek_mcp_overlay_keeps_the_persons_profile(tmp_path, monkeypatch):
+    """Only setup's dedicated project patch receives the installed MCP command."""
+    profile = HostProfile.model_validate(
+        {
+            "host_id": "deepseek-harness",
+            "title": "DeepSeek Harness",
+            "session_variable": "DSH_SESSION_ID",
+            "configuration": ".dsh/settings.json",
+            "follow": "Wait.",
+            "first_request": {
+                "guidance": "project",
+                "tools": "explicit",
+                "overlay": ".dsh/alphalattice-mcp.patch.yml",
+            },
+        }
+    )
+    monkeypatch.setattr(setup, "ROOT", tmp_path)
+    monkeypatch.setattr(setup.project_layout, "own_launch", lambda: ("our-launcher", "serve"))
+    personal = tmp_path / ".dsh/cordis.patch.yml"
+    personal.parent.mkdir()
+    personal.write_bytes(b"# My own profile\n[]\n")
+
+    planned = setup._project_mcp_overlay(profile)
+    setup._write_guidance(planned)
+    setup._write_guidance(setup._project_mcp_overlay(profile))
+    overlay = tmp_path / ".dsh/alphalattice-mcp.patch.yml"
+    entry = json.loads(overlay.read_bytes())[0]["insert"][0]
+    assert entry["config"] == {
+        "transport": "stdio",
+        "serverName": "alphalattice",
+        "command": "our-launcher",
+        "args": ["serve-mcp"],
+        "startupTimeoutMs": 30000,
+    }
+    assert personal.read_bytes() == b"# My own profile\n[]\n"
+
+    overlay.write_bytes(b"# I replaced the project patch\n[]\n")
+    with pytest.raises(setup._ConfigurationDiffers):
+        setup._project_mcp_overlay(profile)
+    assert overlay.read_bytes() == b"# I replaced the project patch\n[]\n"

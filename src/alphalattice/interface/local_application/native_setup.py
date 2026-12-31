@@ -1308,6 +1308,34 @@ def _own_server(profile: HostProfile) -> dict[Path, tuple[bytes, bytes | None]]:
     return {path: (text.encode("utf-8"), previous)}
 
 
+def _project_mcp_overlay(profile: HostProfile) -> dict[Path, tuple[bytes, bytes | None]]:
+    """Show the installed server as an explicit project patch, owned by setup."""
+    relative = profile.first_request.overlay
+    if relative is None:
+        return {}
+    command, *args = _server_launch()
+    patch = [
+        {
+            "insert": [
+                {
+                    "id": "mcp-alphalattice",
+                    "name": "@deepseek-ai/dsh-mcp-client",
+                    "config": {
+                        "transport": "stdio",
+                        "serverName": _SERVER_ID,
+                        "command": command,
+                        "args": args,
+                        "startupTimeoutMs": 30000,
+                    },
+                }
+            ]
+        }
+    ]
+    data = (json.dumps(patch, indent=2, ensure_ascii=False) + "\n").encode()
+    path, written, before = _guidance_document(relative, profile, None, data, (), False)
+    return {path: (written, before)}
+
+
 def _guidance_still_admitted(path: Path, previous: bytes) -> None:
     try:
         if path.read_bytes() == previous:
@@ -1434,7 +1462,7 @@ def _install_declarations(
             _guidance_document(name, profile, None, card, (), True) for name, card in made.items()
         )
         cards = {path: (data, before) for path, data, before in planned}
-        _write_guidance(cards | _own_server(profile))
+        _write_guidance(cards | _own_server(profile) | (servers or {}))
         return
     shipped = shipped_guidance(host, generated, generic=generic)
     documents: dict[Path, tuple[bytes, bytes | None]] = {}
@@ -2551,6 +2579,7 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
     check_app(AGENT_APPS / f"{host}.json")
     servers = {}
     profile = native_profile(host)
+    overlay = _project_mcp_overlay(profile)
     if generated and generated["servers"] and profile.toml is None and profile.server is None:
         launch = _server_launch()
         for name in generated["servers"]:
@@ -2614,7 +2643,7 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
             if steps[0]["who_decides"] == "AGENT" and steps[0]["commands"]:
                 result["next_command"] = steps[0]["commands"][0]
     else:
-        _install_declarations(host, generated, generic=app != host, servers=servers)
+        _install_declarations(host, generated, generic=app != host, servers=servers | overlay)
         removed = strip_product_hooks(ROOT, host)
         _configuration(host, require_roles=app == host)
         if app == host:
@@ -2654,6 +2683,9 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
             ),
             "continue_here": continuation,
         }
+        if (relative := profile.first_request.overlay) is not None:
+            command = join(["dsh", "--patch", relative], profile.shell)
+            result["detail"] = worded("native_setup.mcp_overlay_launch", slots={"command": command})
         if (folder := goes_with_its_task(workspace or ROOT)) is not None:
             result["continue_here"]["disclosure"] += f" {folder['en']}"
     return result

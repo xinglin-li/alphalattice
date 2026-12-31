@@ -192,6 +192,11 @@
         "real_first_use",
         "host_survived_close"
       ]
+    },
+    "first_request": {
+      "version": "1.4.323",
+      "guidance": "underlying",
+      "tools": "underlying"
     }
   },
   "pi": {

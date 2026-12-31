@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tomllib
 from pathlib import Path
 
@@ -48,6 +49,21 @@ def test_a_page_that_joins_the_site_is_searched_or_left_out() -> None:
             old = page.get("legacy", {}).get(language)
             place = f"public-source/{old}" if old else f"site/prose/{language}/{page['path']}"
             assert (f"docs/{place}" in carried) != (page["path"] in LEFT_OUT), place
+
+
+@pytest.mark.proves("local_application.every_page_is_searched_or_left_out_by_name")
+def test_every_section_of_an_agents_page_is_carried_and_asked_for() -> None:
+    """The wheel's list holds each page of `docs/agents`, and each of its sections has what an
+    agent asks of it in both languages, its links leading to files that stand."""
+    carried = json.loads((ROOT / RUNTIME_MANIFEST).read_text(encoding="utf-8"))["files"].keys()
+    held = {page.relative_to(ROOT).as_posix(): page for page in ROOT.glob("docs/agents/*.md")}
+    assert held.keys() == {file for file in carried if file.startswith("docs/agents/")}
+    asked = json.loads((ROOT / REQUESTS_RESOURCE).read_text(encoding="utf-8"))["agents"]
+    assert asked.keys() == pages.page_sections("agents").keys()
+    assert all(said["en"] and said["zh"] for said in asked.values())
+    for page in held.values():
+        for target in re.findall(r"\]\(([^)#]+)", page.read_text(encoding="utf-8")):
+            assert (page.parent / target).resolve().is_file(), (page.name, target)
 
 
 @pytest.mark.proves("local_application.every_page_is_searched_or_left_out_by_name")

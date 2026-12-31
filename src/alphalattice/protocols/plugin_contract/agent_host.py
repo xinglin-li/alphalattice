@@ -385,6 +385,15 @@ OUR_SERVER = "alphalattice"
 """The name our server has in an app's settings, as its tools' names begin there."""
 
 
+class FirstRequest(DomainModel):
+    """Measured guidance and product tool delivery at the first agent request."""
+
+    guidance: Literal["project", "unmeasured"]
+    tools: Literal["automatic", "explicit", "release_boot", "absent", "unmeasured"]
+    version: ShortString | None = None
+    overlay: RelativePath | None = None
+
+
 class HostProfile(DomainModel):
     """Read-only declaration of the host file layout and static projection.
 
@@ -398,6 +407,7 @@ class HostProfile(DomainModel):
     session_variable: VariableName
     follow: Annotated[str, Field(min_length=1, max_length=600)]
     configuration: RelativePath
+    first_request: FirstRequest
     start_member: Annotated[ShortString, AfterValidator(_names_the_role)] | None = None
     serve: Annotated[str, Field(min_length=1, max_length=600)] | None = None
     shell: Literal["posix", "powershell"] = "posix"
@@ -573,6 +583,8 @@ def app_file_problems(name: str, body: bytes, others: Iterable[AgentHost]) -> li
         return [_field_problem(item) for item in error.errors(include_url=False)]
     bootstrap = AgentHost(**{field: getattr(app, field) for field in AgentHost._fields})
     problems = app_declaration_problems(name, bootstrap, others)
+    if (app.first_request.tools == "explicit") != (app.first_request.overlay is not None):
+        problems.append(("first_request.overlay", "names the project patch for explicit tools"))
     if app.role_tools is not None:
         if app.roles == CARD_FOLDER:
             problem = "names the folder where the app reads the cards of its own form"
@@ -600,6 +612,7 @@ def _field_problem(item: ErrorDetails) -> dict[str, str]:
     given, known, problem = str(item["input"]), [], item["msg"]
     if item["type"] == "extra_forbidden":
         models = (
+            FirstRequest,
             HostSetupRules,
             HostTelemetry,
             TomlSetup,

@@ -30,10 +30,10 @@
 "count": 2,
 "description": "BM25's own smoothing of how rare a word is, the form SQLite's full text ranks by, kept positive for a word most passages hold."
 },
-"src/alphalattice/capabilities/knowledge/pages.py::maxsize::2": {
+"src/alphalattice/capabilities/knowledge/pages.py::maxsize::3": {
 "class": "LIMIT",
 "count": 1,
-"description": "One set of sections for each language the documentation is written in."
+"description": "One set of sections for each language the documentation is written in, and one for the agents' own pages."
 },
 "src/alphalattice/foundation/market_data_ops/sources/h10_rates.py::_MAX_BYTES::1000000": {
 "class": "EXECUTION",

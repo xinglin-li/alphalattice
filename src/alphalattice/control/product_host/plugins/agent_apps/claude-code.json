@@ -1,5 +1,10 @@
 {
   "host_id": "claude-code",
+  "first_request": {
+    "version": "2.1.358",
+    "guidance": "project",
+    "tools": "absent"
+  },
   "title": "Claude Code",
   "provider": "anthropic",
   "producer_id": "claude-code-native",
