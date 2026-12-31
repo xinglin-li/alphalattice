@@ -1,0 +1,164 @@
+{
+ "name": {
+  "en": "Look for a pattern in the market",
+  "zh": "观察一个市场规律"
+ },
+ "asks": {
+  "en": [
+   "Do last month's biggest losers bounce back? Look at the history.",
+   "Do stocks fall after they report earnings?",
+   "Is September really a bad month for stocks?"
+  ],
+  "zh": [
+   "上个月跌幅最大的股票，接下来会反弹吗？用历史数据看看。",
+   "公布财报之后，股票通常会跌吗？",
+   "九月的股市真的更差吗？"
+  ]
+ },
+ "gives": {
+  "en": "What came after, group by group, over which days, and whether chance would explain it.",
+  "zh": "各组之后的收益、观察的日期，以及能否用随机波动解释。"
+ },
+ "steps": {
+  "a": {
+   "kind": "get",
+   "says": {
+    "en": "Get the list's price history",
+    "zh": "获取股票池历史行情"
+   },
+   "option": "list-history",
+   "commands": [
+    "data show"
+   ]
+  },
+  "r": {
+   "kind": "compute",
+   "says": {
+    "en": "Group by last month's return",
+    "zh": "按上月涨跌幅分组"
+   },
+   "option": "sort-and-filter",
+   "commands": [
+    "analyze table"
+   ]
+  },
+  "c": {
+   "kind": "compute",
+   "says": {
+    "en": "Work out each group's next month",
+    "zh": "计算各组次月收益率"
+   },
+   "option": "return-and-risk",
+   "commands": [
+    "analyze table"
+   ]
+  },
+  "t": {
+   "kind": "compare",
+   "says": {
+    "en": "Compare the groups' average returns",
+    "zh": "比较各组平均收益率"
+   },
+   "option": "performance",
+   "commands": [
+    "analyze table"
+   ]
+  },
+  "s": {
+   "kind": "compare",
+   "says": {
+    "en": "Is there a clear pattern?",
+    "zh": "规律是否明显"
+   },
+   "option": "performance",
+   "gate": true,
+   "commands": [
+    "analyze table"
+   ]
+  },
+  "q": {
+   "kind": "rule",
+   "says": {
+    "en": "Change the groups or the period",
+    "zh": "调整分组或观察期"
+   },
+   "option": "selection",
+   "commands": []
+  },
+  "d": {
+   "kind": "report",
+   "says": {
+    "en": "Give the groups' results and the period",
+    "zh": "列出分组结果与观察期"
+   },
+   "option": "report-page",
+   "commands": []
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "r"
+  },
+  {
+   "from": "r",
+   "to": "c"
+  },
+  {
+   "from": "c",
+   "to": "t"
+  },
+  {
+   "from": "t",
+   "to": "s"
+  },
+  {
+   "from": "s",
+   "to": "q",
+   "when": {
+    "en": "Not clear",
+    "zh": "不明显"
+   }
+  },
+  {
+   "from": "q",
+   "to": "r"
+  },
+  {
+   "from": "s",
+   "to": "d",
+   "when": {
+    "en": "Clear",
+    "zh": "明显"
+   }
+  },
+  {
+   "from": "s",
+   "to": "d",
+   "when": {
+    "en": "No need to go on",
+    "zh": "无需再试"
+   }
+  },
+  {
+   "from": "d",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "The saved table's name, and how many groupings were tried.",
+  "zh": "保存的表名，以及尝试过的分组次数。"
+ },
+ "edges": [
+  "seen-days"
+ ],
+ "walked": {
+  "right": 0,
+  "of": 1,
+  "day": "2026-12-28"
+ }
+}

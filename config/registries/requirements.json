@@ -781,6 +781,12 @@
       "lower_layer": "The mutations use the source census with real files and its loaded writer inventory.",
       "seconds": 1
     },
+    "architecture.a_task_graph_can_be_read": {
+      "description": "If two lines of a task's graph crossed or a word stood on another, a person could not tell which way the work goes.",
+      "owner": "devtools.architecture",
+      "layer": "contract",
+      "seconds": 3
+    },
     "architecture.a_tools_folder_is_whole_or_refused": {
       "description": "If a tool stood without its sentences, its words, its knowledge or a kind it takes, an agent would be offered a command nothing explains, and the next tool would be copied from it.",
       "owner": "devtools.architecture",
@@ -5718,6 +5724,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "knowledge.a_task_is_told_by_steps_that_lead_to_an_answer": {
+      "description": "If a task named a command that is not there or a step that leads nowhere, an agent that follows it would stop halfway.",
+      "owner": "alphalattice.capabilities.knowledge",
+      "layer": "unit",
+      "seconds": 1
+    },
     "knowledge.an_entry_stands_on_a_source_that_was_opened": {
       "description": "If an entry named no source, or a figure stood in two entries, a wrong number would be believed and could not be traced or corrected in one place.",
       "owner": "alphalattice.capabilities.knowledge",
@@ -6377,6 +6389,12 @@
     },
     "local_application.a_tasks_folder_is_told_before_it_is_used": {
       "description": "If a first use began in a folder that goes with its task and nobody said so, deleting the task would take the person's record, reports and strategy files with it.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_tasks_name_gives_all_its_steps": {
+      "description": "If a task had to be put together from its commands one by one, an agent would search again for each step and miss some.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1

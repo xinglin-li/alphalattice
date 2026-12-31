@@ -86,9 +86,15 @@ def _published(*, as_of: date, qualified: bool) -> SimpleNamespace:
     )
 
 
-def test_population_refusal_does_not_become_an_empty_diagnoser_retry(tmp_path):
+def test_population_refusal_does_not_become_an_empty_diagnoser_retry(tmp_path, monkeypatch):
     from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
-    from alphalattice.control.data_platform.maintenance.contracts import MaintenanceStatus
+    from alphalattice.control.data_platform.maintenance.contracts import (
+        MaintenancePhase,
+        MaintenanceStatus,
+        MaintenanceTrigger,
+        WorkspaceMaintenanceRequest,
+        workspace_maintenance_data_policy_hash,
+    )
     from alphalattice.foundation.feature_engine.inputs.gateway import (
         FeatureInputAssessment,
         FeatureInputGatewayResult,
@@ -97,34 +103,48 @@ def test_population_refusal_does_not_become_an_empty_diagnoser_retry(tmp_path):
     )
 
     owner = _coordinator(MarketDataRepository(tmp_path), acquisition_manifest())
-    result = FeatureInputGatewayResult(
-        assessment=FeatureInputAssessment.DEFERRED,
-        decisions=(),
-        failure_reasons=("PANEL_SECTOR_BELOW_MINIMUM",),
-    )
     policy = FeatureInputPolicy()
-    owner.feature_input = SimpleNamespace(gateway=SimpleNamespace(policy=policy))
-    impact = PanelImpactProjection(
-        sector_distribution={"Technology": 4, "Health Care": 5},
-        panel_coverage=1.0,
-        available_factor_count=30,
-        lineage_compatible=True,
+    sectors = {listing.listing_id: "Technology" for listing in owner.manifest.listings}
+    sector_state = SimpleNamespace(
+        sector_by_listing_id=sectors,
+        sector_distribution={"Technology": len(sectors)},
+        sector_observed_at=NOW,
     )
-    assert impact.blocking_reasons(policy) == result.failure_reasons
-    governance = SimpleNamespace(result=result, sector_source=None, panel_impact=impact)
-    assert owner._handle_governance_result(
-        governance,
-        maintenance_id=None,
-        request=None,
-        observed_at=NOW,
-        observed_workers=4,
-    ) == (MaintenanceStatus.BLOCKED, None, "feature_input.panel_sector_below_minimum")
-    cause = owner._governance_sector_cause(governance, "feature_input.panel_sector_below_minimum")
+
+    def assess(*, panel_impact: PanelImpactProjection, **_evidence):
+        return FeatureInputGatewayResult(
+            assessment=FeatureInputAssessment.DEFERRED,
+            decisions=(),
+            failure_reasons=panel_impact.blocking_reasons(policy),
+        )
+
+    owner.feature_input = SimpleNamespace(
+        gateway=SimpleNamespace(policy=policy), assess_and_record=assess
+    )
+    owner.feature_foundation.sector_activation = SimpleNamespace(bind_to_manifest=lambda _: None)
+    monkeypatch.setattr(owner.feature_state, "current_sector_state", lambda _: sector_state)
+    request = WorkspaceMaintenanceRequest.create(
+        market_profile_id=PROFILE,
+        target_market_session=T0,
+        knowledge_cutoff_at=NOW,
+        trigger=MaintenanceTrigger.USER_REQUEST,
+        membership_revision=owner.manifest.revision_sha256,
+        data_policy_hash=workspace_maintenance_data_policy_hash(),
+        feature_policy_hash=policy.policy_hash,
+    )
+
+    outcome = owner.run(request, observed_at=NOW)
+
+    assert outcome.phase is MaintenancePhase.QUALITY
+    assert outcome.status is MaintenanceStatus.BLOCKED
+    assert outcome.retry_after_at is None
+    assert outcome.failure_code == "feature_input.panel_sector_below_minimum"
+    cause = outcome.failure_cause
     assert cause is not None
     assert cause["unit"] == "Technology"
-    assert cause["row_count"] == 4
+    assert cause["row_count"] == len(sectors)
     words = message_entries()["feature_input.panel_sector_shortfall"]["words"]["en"]
-    assert cause["detail"] == words.format(sector="Technology", count=4, minimum=5)
+    assert cause["detail"] == words.format(sector="Technology", count=len(sectors), minimum=5)
 
 
 def test_bound_manifests_journal_only_real_membership_changes_after_the_bootstrap(

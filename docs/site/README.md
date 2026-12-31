@@ -30,6 +30,17 @@ Read every page at a phone's widths. A word outside its box is refused by its pa
 node docs/boxes.cjs <output>/site
 ```
 
+`guide/tasks.md` is made from the tasks' files in
+`src/alphalattice/foundation/resources/shapes`. After a change to a task's steps, roads or words,
+place its graph again; a graph with a crossing is refused by its name. After a release, keep what it
+held, so that the next page says what changed.
+
+```console
+npm ci --prefix third_party/dagre
+node docs/shapes.cjs test-a-strategy
+python docs/task_page.py --hold 0.3.4
+```
+
 `functions.yml` names each function's page, commands, code, test and version. The build refuses a function
 of the overview without a row, and a row whose page, code, test or version is gone.
 

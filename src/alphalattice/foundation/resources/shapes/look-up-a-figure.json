@@ -1,0 +1,126 @@
+{
+ "name": {
+  "en": "Look up one figure",
+  "zh": "查询单项数据"
+ },
+ "asks": {
+  "en": [
+   "How much did Nvidia earn last quarter?",
+   "What was Costco's revenue last year?",
+   "When did Apple last pay a dividend, and how much?"
+  ],
+  "zh": [
+   "英伟达上个季度赚了多少钱？",
+   "好市多去年的营收是多少？",
+   "苹果上一次分红是什么时候，分了多少？"
+  ]
+ },
+ "gives": {
+  "en": "The figure, the period it covers and where it comes from.",
+  "zh": "数值、对应的报告期和来源。"
+ },
+ "steps": {
+  "a": {
+   "kind": "identify",
+   "says": {
+    "en": "Confirm the company and its symbol",
+    "zh": "确认公司名称与代码"
+   },
+   "option": "name-or-symbol",
+   "commands": [
+    "analyze look"
+   ]
+  },
+  "b": {
+   "kind": "get",
+   "says": {
+    "en": "Look up last quarter's net income",
+    "zh": "查询上一财季的净利润"
+   },
+   "option": "us-reported-figures",
+   "commands": [
+    "data ask"
+   ]
+  },
+  "g": {
+   "kind": "get",
+   "says": {
+    "en": "Is the figure there?",
+    "zh": "是否取得所需数据"
+   },
+   "option": "us-reported-figures",
+   "gate": true,
+   "commands": [
+    "data ask"
+   ]
+  },
+  "c": {
+   "kind": "report",
+   "says": {
+    "en": "Give the figure, its period and source",
+    "zh": "列出数值、报告期与来源"
+   },
+   "option": "text",
+   "commands": []
+  },
+  "x": {
+   "kind": "report",
+   "says": {
+    "en": "Say what is missing",
+    "zh": "说明缺失的数据"
+   },
+   "option": "text",
+   "commands": []
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "b"
+  },
+  {
+   "from": "b",
+   "to": "g"
+  },
+  {
+   "from": "g",
+   "to": "c",
+   "when": {
+    "en": "Yes",
+    "zh": "是"
+   }
+  },
+  {
+   "from": "g",
+   "to": "x",
+   "when": {
+    "en": "No",
+    "zh": "否"
+   }
+  },
+  {
+   "from": "c",
+   "to": "out"
+  },
+  {
+   "from": "x",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "The company's symbol, and the period the question means.",
+  "zh": "公司的代码，以及问题所指的报告期。"
+ },
+ "edges": [
+  "known-then"
+ ],
+ "walked": {
+  "right": 1,
+  "of": 3,
+  "day": "2026-12-28"
+ }
+}

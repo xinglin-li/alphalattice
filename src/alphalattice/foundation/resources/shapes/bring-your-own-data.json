@@ -1,0 +1,149 @@
+{
+ "name": {
+  "en": "Bring in your own data",
+  "zh": "接入自己的数据"
+ },
+ "asks": {
+  "en": [
+   "I have a file of prices on my computer. Connect it.",
+   "Can it use the data I pay for?",
+   "Add my own list of companies' figures."
+  ],
+  "zh": [
+   "我电脑上有一份价格文件，帮我接进来。",
+   "能用我自己付费的数据吗？",
+   "把我整理的公司数据接进来。"
+  ]
+ },
+ "gives": {
+  "en": "A checked plugin that reads your data, waiting for you to turn it on.",
+  "zh": "一个通过检查、可读取你的数据的插件，等待你启用。"
+ },
+ "steps": {
+  "a": {
+   "kind": "plugin",
+   "says": {
+    "en": "Describe the data's format and fields",
+    "zh": "说明数据格式与字段"
+   },
+   "option": "source-plugin",
+   "commands": [
+    "plugin new"
+   ]
+  },
+  "b": {
+   "kind": "plugin",
+   "says": {
+    "en": "Write a plugin that reads it",
+    "zh": "编写数据接入插件"
+   },
+   "option": "source-plugin",
+   "commands": [
+    "plugin new"
+   ]
+  },
+  "c": {
+   "kind": "plugin",
+   "says": {
+    "en": "Check it on a sample, offline",
+    "zh": "用样本离线检查"
+   },
+   "option": "offline-check",
+   "commands": [
+    "plugin verify"
+   ]
+  },
+  "g": {
+   "kind": "plugin",
+   "says": {
+    "en": "Did the check pass?",
+    "zh": "检查是否通过"
+   },
+   "option": "offline-check",
+   "gate": true,
+   "commands": [
+    "plugin verify"
+   ]
+  },
+  "y": {
+   "kind": "confirm",
+   "says": {
+    "en": "Turn the plugin on?",
+    "zh": "是否启用插件"
+   },
+   "option": "start-plugin",
+   "gate": true,
+   "commands": []
+  },
+  "u": {
+   "kind": "get",
+   "says": {
+    "en": "Get data from the new source",
+    "zh": "从新数据源获取数据"
+   },
+   "option": "us-daily-prices",
+   "commands": [
+    "data ask"
+   ]
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "b"
+  },
+  {
+   "from": "b",
+   "to": "c"
+  },
+  {
+   "from": "c",
+   "to": "g"
+  },
+  {
+   "from": "g",
+   "to": "b",
+   "when": {
+    "en": "Failed; fix it",
+    "zh": "未通过，修改"
+   }
+  },
+  {
+   "from": "g",
+   "to": "y",
+   "when": {
+    "en": "Passed",
+    "zh": "通过"
+   }
+  },
+  {
+   "from": "y",
+   "to": "u",
+   "when": {
+    "en": "Turn on",
+    "zh": "启用"
+   }
+  },
+  {
+   "from": "y",
+   "to": "out",
+   "when": {
+    "en": "Not now",
+    "zh": "暂不启用"
+   }
+  },
+  {
+   "from": "u",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "The plugin's folder, and the fingerprint its check gives.",
+  "zh": "插件所在文件夹，以及检查给出的指纹。"
+ },
+ "edges": []
+}

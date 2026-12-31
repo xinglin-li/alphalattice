@@ -1,0 +1,718 @@
+{
+ "order": [
+  "a-whole-research",
+  "look-up-a-figure",
+  "work-out-a-figure",
+  "compare-two-stocks",
+  "read-company-filings",
+  "look-for-a-pattern",
+  "test-a-factor",
+  "test-a-strategy",
+  "test-many-versions",
+  "improve-a-strategy",
+  "get-first-positions",
+  "set-a-limit",
+  "run-a-strategy",
+  "find-the-risk",
+  "go-on-with-research",
+  "keep-a-wish",
+  "bring-your-own-data",
+  "not-here-yet"
+ ],
+ "way": {
+  "en": "A question like this was answered so. Another way is as good; nothing checks that this one was taken.",
+  "zh": "类似的问题曾这样完成。也可以采用其他做法，不会检查是否按此执行。"
+ },
+ "kinds": {
+  "identify": {
+   "name": {
+    "en": "Identify",
+    "zh": "标的识别"
+   },
+   "does": {
+    "en": "Find the company, fund or index that is meant, from its name or its symbol",
+    "zh": "根据名称或代码确认研究标的"
+   },
+   "commands": [
+    "analyze look"
+   ],
+   "options": {
+    "name-or-symbol": {
+     "name": {
+      "en": "Company names and stock symbols",
+      "zh": "公司名称与股票代码"
+     },
+     "function": "ask-performance"
+    },
+    "funds-and-indexes": {
+     "name": {
+      "en": "Funds and indexes",
+      "zh": "基金与指数"
+     },
+     "function": "ask-performance"
+    },
+    "other-markets": {
+     "name": {
+      "en": "Hong Kong, Japan, UK and mainland China stocks",
+      "zh": "港股、日股、英股与 A 股"
+     },
+     "planned": "0.3.4"
+    },
+    "other-assets": {
+     "name": {
+      "en": "Cryptocurrencies, futures and exchange rates",
+      "zh": "加密货币、期货与汇率"
+     },
+     "planned": "0.3.4"
+    }
+   }
+  },
+  "get": {
+   "name": {
+    "en": "Get data",
+    "zh": "数据获取"
+   },
+   "does": {
+    "en": "Get the prices, reported figures and filing texts a question needs",
+    "zh": "获取研究所需的行情、财务数据与公告原文"
+   },
+   "commands": [
+    "data ask",
+    "data fetch",
+    "data show",
+    "data take",
+    "evidence search",
+    "evidence quote",
+    "evidence documents",
+    "evidence show"
+   ],
+   "options": {
+    "us-daily-prices": {
+     "name": {
+      "en": "Daily prices of US stocks",
+      "zh": "美股每日行情"
+     },
+     "function": "ask-performance"
+    },
+    "list-history": {
+     "name": {
+      "en": "Years of daily prices for a whole list",
+      "zh": "股票池多年历史行情"
+     },
+     "function": "ask-sql"
+    },
+    "us-reported-figures": {
+     "name": {
+      "en": "Reported figures of US companies",
+      "zh": "美国公司财务数据"
+     },
+     "function": "ask-figures"
+    },
+    "us-filing-texts": {
+     "name": {
+      "en": "The text of US companies' filings",
+      "zh": "美国公司公告原文"
+     },
+     "function": "ask-filings"
+    },
+    "other-market-prices": {
+     "name": {
+      "en": "Prices for Hong Kong, Japan, the UK and mainland China",
+      "zh": "港股、日股、英股与 A 股行情"
+     },
+     "planned": "0.3.4"
+    },
+    "other-asset-prices": {
+     "name": {
+      "en": "Prices of cryptocurrencies, futures and exchange rates",
+      "zh": "加密货币、期货与汇率数据"
+     },
+     "planned": "0.3.4"
+    },
+    "macro": {
+     "name": {
+      "en": "Interest rates, inflation and employment",
+      "zh": "利率、物价与就业数据"
+     },
+     "planned": "0.3.5",
+     "note": {
+      "en": "Built; planned for 0.3.5",
+      "zh": "已完成，计划于 0.3.5 发布"
+     }
+    },
+    "holders-and-shorts": {
+     "name": {
+      "en": "Fund holdings and short interest",
+      "zh": "基金持仓与空头持仓占比"
+     },
+     "planned": "0.3.5",
+     "note": {
+      "en": "In progress; planned for 0.3.5",
+      "zh": "开发中，计划于 0.3.5 发布"
+     }
+    },
+    "own-holdings": {
+     "name": {
+      "en": "Your own holdings",
+      "zh": "本人持仓数据"
+     },
+     "planned": "0.3.5"
+    },
+    "other-reported-figures": {
+     "name": {
+      "en": "Reported figures of companies outside the US",
+      "zh": "美国以外公司的财务数据"
+     },
+     "planned": "0.3.6"
+    },
+    "news-and-estimates": {
+     "name": {
+      "en": "News and analysts' estimates",
+      "zh": "新闻与分析师预期"
+     },
+     "planned": "0.3.5"
+    },
+    "intraday": {
+     "name": {
+      "en": "Prices within the day",
+      "zh": "分钟级盘中行情"
+     },
+     "planned": "0.4"
+    }
+   }
+  },
+  "compute": {
+   "name": {
+    "en": "Compute",
+    "zh": "指标计算"
+   },
+   "does": {
+    "en": "Work out a figure, and filter or sort by it",
+    "zh": "计算研究指标，按指定条件筛选和排序"
+   },
+   "commands": [
+    "analyze look",
+    "analyze table",
+    "data ask",
+    "script run"
+   ],
+   "options": {
+    "return-and-risk": {
+     "name": {
+      "en": "Return, volatility and deepest fall",
+      "zh": "收益率、波动率与最大回撤"
+     },
+     "function": "ask-performance"
+    },
+    "sort-and-filter": {
+     "name": {
+      "en": "Sorting, filtering and counting",
+      "zh": "排序、筛选与计数"
+     },
+     "function": "research-table"
+    },
+    "ratios": {
+     "name": {
+      "en": "Financial ratios and growth",
+      "zh": "财务比率与增长率"
+     },
+     "function": "ask-figures"
+    },
+    "factor-values": {
+     "name": {
+      "en": "Factor values",
+      "zh": "因子值"
+     },
+     "planned": "0.3.4"
+    },
+    "indicators": {
+     "name": {
+      "en": "Technical indicators",
+      "zh": "技术指标"
+     },
+     "planned": "",
+     "note": {
+      "en": "Can be used inside a strategy, and not yet asked for directly",
+      "zh": "可在策略中使用，暂不支持直接查询"
+     }
+    }
+   }
+  },
+  "compare": {
+   "name": {
+    "en": "Compare",
+    "zh": "比较分析"
+   },
+   "does": {
+    "en": "Judge differences, links and risks between what is studied",
+    "zh": "分析研究对象之间的差异、关联与风险"
+   },
+   "commands": [
+    "analyze compare",
+    "analyze relate",
+    "analyze gap",
+    "analyze foretell",
+    "portfolio risk",
+    "study compare"
+   ],
+   "options": {
+    "performance": {
+     "name": {
+      "en": "Which did better, and whether the difference is significant",
+      "zh": "表现比较与差异显著性"
+     },
+     "function": "ask-compare"
+    },
+    "correlation": {
+     "name": {
+      "en": "What moves together",
+      "zh": "相关性分析"
+     },
+     "function": "ask-relate"
+    },
+    "gap": {
+     "name": {
+      "en": "Whether a gap between two prices closes",
+      "zh": "差距收敛分析"
+     },
+     "function": "ask-gap"
+    },
+    "range": {
+     "name": {
+      "en": "How far a price may move",
+      "zh": "波动率预测"
+     },
+     "function": "ask-range"
+    },
+    "first-day-risk": {
+     "name": {
+      "en": "Risk of positions on their first day",
+      "zh": "首日持仓风险分析"
+     },
+     "planned": "0.3.4"
+    },
+    "loss": {
+     "name": {
+      "en": "Why a loss happened",
+      "zh": "亏损原因分析"
+     },
+     "planned": "0.3.6"
+    },
+    "book-risk": {
+     "name": {
+      "en": "Risk of a published portfolio",
+      "zh": "已有组合的风险分析"
+     },
+     "function": "risk-analysis"
+    }
+   }
+  },
+  "rule": {
+   "name": {
+    "en": "Set a rule",
+    "zh": "规则设定"
+   },
+   "does": {
+    "en": "Write down what to hold, how much of it, and the limits on it",
+    "zh": "定义选股、权重与风险控制规则"
+   },
+   "commands": [
+    "strategy new",
+    "model new",
+    "model check",
+    "model list",
+    "model show",
+    "feature list",
+    "strategy limits",
+    "strategy set-limit"
+   ],
+   "options": {
+    "selection": {
+     "name": {
+      "en": "Which stocks to hold and how much of each",
+      "zh": "选股规则与持仓权重"
+     },
+     "function": "extend-strategy"
+    },
+    "own-factor": {
+     "name": {
+      "en": "Factors and models of your own",
+      "zh": "自定义因子与模型"
+     },
+     "function": "extend-factor"
+    },
+    "limits": {
+     "name": {
+      "en": "Limits on one company or one sector",
+      "zh": "个股与行业持仓上限"
+     },
+     "function": "risk-limits"
+    },
+    "stop-loss": {
+     "name": {
+      "en": "Selling at a stop loss",
+      "zh": "止损卖出"
+     },
+     "planned": "",
+     "note": {
+      "en": "Not scheduled; buying does stop after a fall past your limit",
+      "zh": "暂未排期；回撤超过上限后暂停买入已支持"
+     }
+    },
+    "short": {
+     "name": {
+      "en": "Short selling",
+      "zh": "空头策略"
+     },
+     "planned": "0.4"
+    }
+   }
+  },
+  "test": {
+   "name": {
+    "en": "Test",
+    "zh": "检验"
+   },
+   "does": {
+    "en": "Test a strategy or a factor on past data, and count every try",
+    "zh": "检验策略与因子的历史表现，记录尝试次数"
+   },
+   "commands": [
+    "strategy check",
+    "strategy judge",
+    "strategy reproduce",
+    "study run",
+    "study show",
+    "study list"
+   ],
+   "options": {
+    "backtest": {
+     "name": {
+      "en": "Backtest with trading costs",
+      "zh": "计入成本的历史回测"
+     },
+     "function": "research-strategy"
+    },
+    "held-out": {
+     "name": {
+      "en": "Test on days that were held out",
+      "zh": "样本外检验"
+     },
+     "function": "research-factors"
+    },
+    "tries": {
+     "name": {
+      "en": "Significance corrected for the number of tries",
+      "zh": "尝试次数与显著性校正"
+     },
+     "function": "research-strategy"
+    },
+    "factor-test": {
+     "name": {
+      "en": "Factor tests",
+      "zh": "因子检验"
+     },
+     "function": "research-factors"
+    },
+    "hong-kong-rules": {
+     "name": {
+      "en": "Hong Kong trading rules",
+      "zh": "港股交易规则"
+     },
+     "planned": "0.3.4"
+    }
+   }
+  },
+  "run": {
+   "name": {
+    "en": "Run",
+    "zh": "策略运行"
+   },
+   "does": {
+    "en": "Put a strategy to work, update its positions each trading day, and review them",
+    "zh": "启用策略，按交易日更新持仓并复核"
+   },
+   "commands": [
+    "first-use prepare",
+    "strategy deploy",
+    "strategy watch",
+    "strategy days",
+    "strategy deactivate",
+    "automation set",
+    "automation show",
+    "research-update run",
+    "research-update show",
+    "portfolio show",
+    "bundle prepare",
+    "bundle submit",
+    "review continue",
+    "committee open",
+    "committee submit",
+    "committee wait",
+    "committee show"
+   ],
+   "options": {
+    "daily-update": {
+     "name": {
+      "en": "Positions updated each trading day",
+      "zh": "按交易日更新持仓"
+     },
+     "function": "daily-update"
+    },
+    "review": {
+     "name": {
+      "en": "A review that gives an opinion and changes no position",
+      "zh": "复核（出具意见，不改变持仓）"
+     },
+     "function": "daily-review"
+    },
+    "account": {
+     "name": {
+      "en": "A separate simulated account",
+      "zh": "独立模拟账户"
+     },
+     "planned": "0.3.5"
+    },
+    "notice": {
+     "name": {
+      "en": "A message sent to you",
+      "zh": "主动通知"
+     },
+     "planned": "",
+     "note": {
+      "en": "Not scheduled",
+      "zh": "暂未排期"
+     }
+    },
+    "ledger": {
+     "name": {
+      "en": "A simulated ledger for each strategy",
+      "zh": "策略模拟账本"
+     },
+     "function": "daily-own"
+    }
+   }
+  },
+  "record": {
+   "name": {
+    "en": "Record",
+    "zh": "研究记录"
+   },
+   "does": {
+    "en": "Keep the question, the results and the lessons, so work can go on in another app",
+    "zh": "保存研究问题、结果与经验，支持在其他已接入的应用中继续研究"
+   },
+   "commands": [
+    "record list",
+    "record show",
+    "record judge",
+    "goal open",
+    "goal take",
+    "goal show",
+    "goal list",
+    "goal note",
+    "goal abandon",
+    "goal export",
+    "direction keep",
+    "direction list",
+    "direction take-back",
+    "experience record",
+    "experience recall",
+    "experience research",
+    "experience sql"
+   ],
+   "options": {
+    "past-research": {
+     "name": {
+      "en": "Past research and its conclusions",
+      "zh": "既有研究与结论"
+     },
+     "function": "record-log"
+    },
+    "go-on": {
+     "name": {
+      "en": "Going on with earlier research",
+      "zh": "继续已有研究"
+     },
+     "function": "record-handover"
+    },
+    "wishes": {
+     "name": {
+      "en": "Your standing requirements for research",
+      "zh": "长期研究要求"
+     },
+     "function": "record-lessons"
+    },
+    "lessons": {
+     "name": {
+      "en": "Lessons learned",
+      "zh": "研究经验"
+     },
+     "function": "record-lessons"
+    }
+   }
+  },
+  "confirm": {
+   "name": {
+    "en": "Your approval",
+    "zh": "本人确认"
+   },
+   "does": {
+    "en": "Ask you before anything that is yours to decide",
+    "zh": "在需要本人授权的操作前取得确认"
+   },
+   "commands": [
+    "decision list",
+    "decision answer",
+    "decision wait"
+   ],
+   "options": {
+    "start-strategy": {
+     "name": {
+      "en": "Putting a strategy to work",
+      "zh": "启用策略"
+     },
+     "function": "daily-own"
+    },
+    "raise-limit": {
+     "name": {
+      "en": "Setting a first limit, or raising one",
+      "zh": "新增或调高持仓上限"
+     },
+     "function": "risk-limits"
+    },
+    "spend-or-send": {
+     "name": {
+      "en": "Spending money, using a key, or sending anything out",
+      "zh": "费用支出、密钥使用与对外发送"
+     },
+     "function": "daily-first"
+    },
+    "start-plugin": {
+     "name": {
+      "en": "Turning a plugin on, by its line in your settings and a restart",
+      "zh": "启用插件（写入配置并重新启动）"
+     },
+     "function": "extend-data"
+    }
+   }
+  },
+  "report": {
+   "name": {
+    "en": "Report",
+    "zh": "成果输出"
+   },
+   "does": {
+    "en": "Give the conclusion, the result of the tests, and what they rest on",
+    "zh": "呈现研究结论、检验结果与依据"
+   },
+   "commands": [
+    "goal submit",
+    "book export",
+    "answer show"
+   ],
+   "options": {
+    "text": {
+     "name": {
+      "en": "An answer in words",
+      "zh": "文字说明"
+     },
+     "function": "ask-performance"
+    },
+    "report-page": {
+     "name": {
+      "en": "A report with charts",
+      "zh": "研究报告与图表"
+     },
+     "function": "record-log"
+    }
+   }
+  },
+  "plugin": {
+   "name": {
+    "en": "Write a plugin",
+    "zh": "插件开发"
+   },
+   "does": {
+    "en": "Write and check a plugin for a data source, a factor or a strategy",
+    "zh": "编写并检查数据源、因子或策略的接入插件"
+   },
+   "commands": [
+    "plugin new",
+    "plugin verify"
+   ],
+   "options": {
+    "source-plugin": {
+     "name": {
+      "en": "A plugin for a data source",
+      "zh": "数据源插件"
+     },
+     "function": "extend-data"
+    },
+    "factor-plugin": {
+     "name": {
+      "en": "A plugin for a factor or a strategy",
+      "zh": "因子与策略插件"
+     },
+     "function": "extend-factor"
+    },
+    "offline-check": {
+     "name": {
+      "en": "A check on a sample, offline",
+      "zh": "离线样本检查"
+     },
+     "function": "extend-data"
+    }
+   }
+  }
+ },
+ "beside": {
+  "settings": [
+   "network show",
+   "network set"
+  ],
+  "follow": [
+   "activity recent",
+   "activity wait",
+   "task list",
+   "task show",
+   "task cancel",
+   "schema show"
+  ],
+  "workspace": [
+   "serve",
+   "workspace show",
+   "demo",
+   "tryout run",
+   "workbench open",
+   "workbench link",
+   "workbench show"
+  ],
+  "upkeep": [
+   "recovery run",
+   "recovery show",
+   "issue list",
+   "issue confirm",
+   "issue reopen",
+   "problem report"
+  ]
+ },
+ "edges": {
+  "yes-first": {
+   "en": "No strategy goes to work without your approval of its exact terms.",
+   "zh": "策略的启用须经本人确认其具体条款。"
+  },
+  "seen-days": {
+   "en": "Held-out days that have been looked at are never called unseen again.",
+   "zh": "已查看过的样本外日期，不再视为未见过的数据。"
+  },
+  "every-try": {
+   "en": "Every version tried is counted, and the threshold rises with the count.",
+   "zh": "每个检验过的版本都计入尝试次数，显著性临界值随之提高。"
+  },
+  "known-then": {
+   "en": "No figure is used before the day it became public.",
+   "zh": "任何数据在公开之日以前都不会被使用。"
+  }
+ }
+}

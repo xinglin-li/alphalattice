@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from contextlib import suppress
 from itertools import batched
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import numpy as np
 import pytest
 
 from alphalattice.capabilities.knowledge.methods import method_told
+from alphalattice.foundation.data_layer.passages import Passages
 from alphalattice.interface.local_application import (
     cli,
     client,
@@ -735,6 +738,19 @@ def no_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ALPHALATTICE_MODEL_STORE", str(tmp_path / "models"))
 
 
+class _Meaning:
+    """An encoder to which a text means the kinds its words are of."""
+
+    kinds = ("cheap inexpensive bargain", "calm quiet still", "cap limit")
+
+    def embed_query(self, text: str) -> np.ndarray:
+        words = set(re.findall(r"[a-z]+", text))
+        return np.array([len(words & set(kind.split())) + 0.01 for kind in self.kinds])
+
+    def embed_passages(self, texts: Sequence[str]) -> np.ndarray:
+        return np.array([self.embed_query(one) for one in texts]).reshape(-1, len(self.kinds))
+
+
 RESEARCH_ROUTES = {
     "analyze table": [
         ("Which stocks fell out of this comparison?", "比较时哪些股票缺失了\uff1f"),
@@ -776,6 +792,13 @@ def test_the_right_family_is_among_the_first_three(
     family among the first three, and eighty-five where no model is installed, each in its room."""
     if store == "none":
         request.getfixturevalue("no_model")
+        # Pages, then tasks: each part of what is said is near by its own meaning, no word shared.
+        said = [["cheap."], ["calm."], ["a cap."], ["still."], ["a bargain."]]
+        meant = Passages(["prices"], _Meaning()).beside(said, ["read alone"], ["other"])
+        for asked, page, task in (("inexpensive a", 1, 5), ("quiet a", 2, 4)):
+            for places, found in ((range(1, 3), page), (range(3, 6), task)):
+                near = meant._nearer(asked, places)
+                assert max(near, key=near.__getitem__) == found
         for command, pairs in RESEARCH_ROUTES.items():
             for pair in pairs:
                 for language, sentence in zip(("en", "zh"), pair, strict=True):

@@ -1,0 +1,173 @@
+{
+ "name": {
+  "en": "Compare two stocks",
+  "zh": "比较两只股票"
+ },
+ "asks": {
+  "en": [
+   "Has JPMorgan really done better than Bank of America?",
+   "Coca-Cola or Pepsi: which has done better over ten years?",
+   "Did Nvidia beat the S&P 500 this year, or was it luck?"
+  ],
+  "zh": [
+   "摩根大通真的比美国银行涨得好吗？",
+   "可口可乐和百事可乐，过去十年哪只表现更好？",
+   "英伟达今年跑赢标普 500，是真的强还是碰巧？"
+  ]
+ },
+ "gives": {
+  "en": "Which did better, by how much, and whether the difference could be chance.",
+  "zh": "哪一只表现更好、相差多少，以及差异是否显著。"
+ },
+ "steps": {
+  "a": {
+   "kind": "identify",
+   "says": {
+    "en": "Confirm both symbols",
+    "zh": "确认两只股票的代码"
+   },
+   "option": "name-or-symbol",
+   "commands": [
+    "analyze look"
+   ]
+  },
+  "b": {
+   "kind": "get",
+   "says": {
+    "en": "Get the first one's prices",
+    "zh": "获取第一只的行情"
+   },
+   "option": "us-daily-prices",
+   "commands": [
+    "data fetch"
+   ]
+  },
+  "b2": {
+   "kind": "get",
+   "says": {
+    "en": "Get the second one's prices",
+    "zh": "获取第二只的行情"
+   },
+   "option": "us-daily-prices",
+   "commands": [
+    "data fetch"
+   ]
+  },
+  "c": {
+   "kind": "compute",
+   "says": {
+    "en": "Work out returns on shared trading days",
+    "zh": "按共同交易日计算收益率"
+   },
+   "option": "return-and-risk",
+   "commands": [
+    "analyze compare"
+   ]
+  },
+  "t": {
+   "kind": "compare",
+   "says": {
+    "en": "Test the difference in returns",
+    "zh": "检验收益率差异"
+   },
+   "option": "performance",
+   "commands": [
+    "analyze compare"
+   ]
+  },
+  "s": {
+   "kind": "compare",
+   "says": {
+    "en": "Is the difference significant?",
+    "zh": "差异是否显著"
+   },
+   "option": "performance",
+   "gate": true,
+   "commands": [
+    "analyze compare"
+   ]
+  },
+  "d": {
+   "kind": "report",
+   "says": {
+    "en": "Give its size and direction",
+    "zh": "列出差异幅度与方向"
+   },
+   "option": "text",
+   "commands": []
+  },
+  "e": {
+   "kind": "report",
+   "says": {
+    "en": "Say it is not significant",
+    "zh": "说明差异不显著"
+   },
+   "option": "text",
+   "commands": []
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "b"
+  },
+  {
+   "from": "a",
+   "to": "b2"
+  },
+  {
+   "from": "b",
+   "to": "c"
+  },
+  {
+   "from": "b2",
+   "to": "c"
+  },
+  {
+   "from": "c",
+   "to": "t"
+  },
+  {
+   "from": "t",
+   "to": "s"
+  },
+  {
+   "from": "s",
+   "to": "d",
+   "when": {
+    "en": "Significant",
+    "zh": "显著"
+   }
+  },
+  {
+   "from": "s",
+   "to": "e",
+   "when": {
+    "en": "Not significant",
+    "zh": "不显著"
+   }
+  },
+  {
+   "from": "d",
+   "to": "out"
+  },
+  {
+   "from": "e",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "Both symbols and one span of days for the two.",
+  "zh": "两只股票的代码，以及同一段日期。"
+ },
+ "edges": [],
+ "walked": {
+  "right": 1,
+  "of": 3,
+  "day": "2026-12-28"
+ }
+}

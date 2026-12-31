@@ -1,0 +1,154 @@
+{
+ "name": {
+  "en": "Read company filings",
+  "zh": "查阅公司公告"
+ },
+ "asks": {
+  "en": [
+   "Which companies on my list say they depend on one large customer? Show me their words.",
+   "Who mentioned a labor shortage in their annual reports?",
+   "What does Nvidia's latest filing say about export limits?"
+  ],
+  "zh": [
+   "我名单里有哪些公司说自己依赖一个大客户？给我看原话。",
+   "哪些公司在年报里提到人手短缺？",
+   "英伟达最新的公告里是怎么说出口限制的？"
+  ]
+ },
+ "gives": {
+  "en": "The companies, the sentence each one filed, and the filing it stands in.",
+  "zh": "相关公司、公告原句，以及所在的公告。"
+ },
+ "steps": {
+  "a": {
+   "kind": "get",
+   "says": {
+    "en": "Search the filings",
+    "zh": "检索相关公告"
+   },
+   "option": "us-filing-texts",
+   "commands": [
+    "evidence search"
+   ]
+  },
+  "g": {
+   "kind": "get",
+   "says": {
+    "en": "Any filings found?",
+    "zh": "有无相关公告"
+   },
+   "option": "us-filing-texts",
+   "gate": true,
+   "commands": [
+    "evidence search"
+   ]
+  },
+  "b": {
+   "kind": "get",
+   "says": {
+    "en": "Read the text of the filings",
+    "zh": "查阅公告原文"
+   },
+   "option": "us-filing-texts",
+   "commands": [
+    "evidence quote"
+   ]
+  },
+  "s": {
+   "kind": "get",
+   "says": {
+    "en": "Is the evidence enough?",
+    "zh": "证据是否充分"
+   },
+   "option": "us-filing-texts",
+   "gate": true,
+   "commands": [
+    "evidence quote"
+   ]
+  },
+  "d": {
+   "kind": "report",
+   "says": {
+    "en": "List companies, quotes and sources",
+    "zh": "列出公司、原文与出处"
+   },
+   "option": "text",
+   "commands": []
+  },
+  "x": {
+   "kind": "report",
+   "says": {
+    "en": "Say that none were found",
+    "zh": "说明未检索到相关公告"
+   },
+   "option": "text",
+   "commands": []
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "g"
+  },
+  {
+   "from": "g",
+   "to": "b",
+   "when": {
+    "en": "Found",
+    "zh": "有"
+   }
+  },
+  {
+   "from": "g",
+   "to": "x",
+   "when": {
+    "en": "None",
+    "zh": "无"
+   }
+  },
+  {
+   "from": "b",
+   "to": "s"
+  },
+  {
+   "from": "s",
+   "to": "a",
+   "when": {
+    "en": "Try other words",
+    "zh": "更换检索词"
+   }
+  },
+  {
+   "from": "s",
+   "to": "d",
+   "when": {
+    "en": "Enough",
+    "zh": "充分"
+   }
+  },
+  {
+   "from": "d",
+   "to": "out"
+  },
+  {
+   "from": "x",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "The citation of each passage, which `evidence quote` reads; a sentence without one is not reported.",
+  "zh": "每段原文的引用编号，供 `evidence quote` 查阅；没有引用编号的内容不写入结论。"
+ },
+ "edges": [
+  "known-then"
+ ],
+ "walked": {
+  "right": 1,
+  "of": 1,
+  "day": "2026-12-28"
+ }
+}

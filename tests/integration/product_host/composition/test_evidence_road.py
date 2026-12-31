@@ -907,8 +907,18 @@ def test_an_approved_road_walks_to_the_analysts_with_each_task_admitted_once(
     assert admitted == [_BOOK, _PREPARATION]
     service.session.operations.observer.drain_wakes()
     assert freed, "a Task's start reaches the roads the queue refused"
-    # Version 3 had already sealed bundles, folders and the old dispatch words.
     road_id = answer["road_id"]
+    for vendor, launcher in (("codex", "spawn_agent("), ("claude-code", "Agent(")):
+        token = REQUEST_PROVENANCE.set(RequestProvenance(vendor, "lead-thread"))
+        try:
+            reply = _run(service, wait_seconds=1, road_id=road_id)
+        finally:
+            REQUEST_PROVENANCE.reset(token)
+        assert reply["next_action"] == "DISPATCH_ANALYSTS"
+        assert str(reply.get("next_command") or "").startswith(launcher), vendor
+        assert "next_command" not in reply["checkpoint"]
+
+    # Version 3 had already sealed bundles, folders and the old dispatch words.
     ledger = service.session.operations.roads.ledger
     first = _place(service, "analysts", "analyst-u99")
     legacy = {

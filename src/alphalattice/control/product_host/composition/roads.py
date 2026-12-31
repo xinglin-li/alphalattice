@@ -2507,11 +2507,18 @@ def _checkpoint_offer(checkpoint: dict[str, Any]) -> dict[str, Any]:
     """Lift the step the checkpoint recorded so it leads the answer, and before its detail what
     the step says of its subject (`says_first`)."""
     said = " ".join(filter(None, (checkpoint.get("says_first"), checkpoint.get("detail"))))
-    return {
+    offer = {
         key: value
         for key in ("next_action", "detail", "next_requests")
         if (value := said if key == "detail" else checkpoint.get(key))
     }
+    if (
+        offer.get("next_action") == "DISPATCH_ANALYSTS"
+        and (requester := REQUEST_PROVENANCE.get()) is not None
+        and (invocation := analyst_dispatch_invocation(requester.vendor))
+    ):
+        offer["next_command"] = invocation
+    return offer
 
 
 def _answer(

@@ -37,6 +37,7 @@ from alphalattice.capabilities.knowledge.known import (
     known_entries,
 )
 from alphalattice.capabilities.knowledge.methods import Method, method_told, method_words, methods
+from alphalattice.capabilities.knowledge.shapes import shapes, shelf
 from alphalattice.interface.local_application import tool_lines
 from alphalattice.interface.local_application.cli_contract import (
     command_table,
@@ -70,6 +71,10 @@ REACH: Final = 0.0
 searched: a reader takes in all three, and a wish with a command of its own leaves pages behind."""
 OWN: Final = 0.0
 """How near a section of the agents' own pages is to be told beside the three."""
+TASK: Final = 0.5
+"""How near a sentence is to what people say who want a task done before the task is told with the
+answer: of the sentences agents wrote, eight were nearer with the model and nine by words alone, and
+the task was the right one for eight and for seven."""
 LESSONS: Final = 2
 """How many of the workspace's own lessons an answer adds."""
 LESSON_SECONDS: Final = 5.0
@@ -236,13 +241,15 @@ def passages(
 
 class PageSearch(NamedTuple):
     """The pages of one language beside what else is searched: an index over every passage of the
-    search, then what people ask of a section, then what agents ask of one of their own pages, then
-    the pages' own words, and the section each of those leads to."""
+    search, then what people ask of a section, then what they say who want a task done, then what
+    agents ask of one of their own pages, then the pages' own words, and the section or the task
+    each of those leads to."""
 
     index: Any
     asked: tuple[str, ...]
     read: tuple[str, ...]
     agents: tuple[str, ...] = ()
+    tasks: tuple[str, ...] = ()
 
 
 class RefusalWords(NamedTuple):
@@ -336,13 +343,18 @@ def _paged(store: Path, installed: bool, needs: Needs, language: Language) -> Pa
         for name, one in pages.page_sections("agents").items()
     }
     others = [one for words in requests()["commands"].values() for one in words[language]]
+    done = {
+        name: (f"{getattr(one.name, language)}.", *getattr(one.asks, language))
+        for name, one in shapes().items()
+    }
     read = {
         pages.name_of(one, start): f"{section.page}. {'. '.join(section.headings)}. {words}"
         for one, section in sections.items()
         for start, words in pages.pieces(section.words)
     }
-    index = held.index.beside(list(said.values()), [*own.values(), *read.values()], others)
-    return PageSearch(index, tuple(said), tuple(read), tuple(own))
+    told = [*said.values(), *done.values()]
+    index = held.index.beside(told, [*own.values(), *read.values()], others)
+    return PageSearch(index, tuple(said), tuple(read), tuple(own), tuple(done))
 
 
 def _search(needs: Needs, language: Language) -> Search:
@@ -362,9 +374,9 @@ def _near_pages(sentence: str, held: Search) -> tuple[tuple[Target, float] | Non
         return None, None
     from alphalattice.foundation.data_layer.passages import alone  # lazy: the first question
 
-    index, asked, read, agents = held.pages
+    index, asked, read, agents, tasks = held.pages
     first = len(held.passages)
-    own = first + len(asked)
+    own = first + len(asked) + len(tasks)
     words = own + len(agents)
     shares = index.shares(sentence)
     step = index.nearest(sentence, range(own, words), shares) if agents else None
@@ -372,11 +384,78 @@ def _near_pages(sentence: str, held: Search) -> tuple[tuple[Target, float] | Non
     only = alone(shares, range(words, words + len(read)))
     if only is not None and only[1] > LEADS:
         return (("page", read[only[0] - words]), only[1]), how
-    near = index.nearest(sentence, range(first, own), shares)
+    near = index.nearest(sentence, range(first, first + len(asked)), shares)
     if near is None:
         return None, how
     ours = OF_US if _US.search(sentence) else 0.0
     return (("page", asked[near[0] - first]), near[1] + ours), how
+
+
+def _near_task(sentence: str, held: Search) -> tuple[str, float] | None:
+    """The task a person's sentence is nearest to, and how near."""
+    if held.pages is None or not held.pages.tasks:
+        return None
+    index, asked, tasks = held.pages.index, held.pages.asked, held.pages.tasks
+    first = len(held.passages) + len(asked)
+    near = index.nearest(sentence, range(first, first + len(tasks)), index.shares(sentence))
+    return None if near is None else (tasks[near[0] - first], near[1])
+
+
+def _task_told(name: str, language: Language) -> dict[str, Any]:
+    """A task whole: each step with its commands and where it leads, what is handed on, the rules
+    it meets and what can be done in place of what is not here."""
+
+    def say(words: Any) -> str:
+        said: str = getattr(words, language)
+        return said
+
+    shape, shared = shapes()[name], shelf()
+    steps: dict[str, dict[str, Any]] = {}
+    for key, step in shape.steps.items():
+        roads = [
+            (f"{say(road.when)}: " if road.when else "") + road.end
+            for road in shape.roads
+            if road.start == key
+        ]
+        option = shared.kinds[step.kind].options[step.option]
+        planned = None if option.planned is None else say(option.note or option.name)
+        steps[key] = {
+            "do": say(step.says),
+            **({"commands": list(step.commands)} if step.commands else {}),
+            **({"task": step.opens} if step.opens else {}),
+            **({"not_here_yet": planned} if planned else {}),
+            "then": "; ".join(roads),
+        }
+    instead = [
+        {"asked": say(shared.kinds[kind].options[key].name), "do": say(one.do)}
+        for one in shape.instead
+        for kind, _, key in (one.option.partition("/"),)
+    ]
+    return {
+        "task": name,
+        "gives": say(shape.gives),
+        "how": say(shared.way),
+        "steps": steps,
+        "carry_on": say(shape.carries),
+        **({"holds": [say(shared.edges[one]) for one in shape.edges]} if shape.edges else {}),
+        **({"instead": instead} if instead else {}),
+    }
+
+
+def _page_told(sections: Sequence[str], sent: Callable[[dict[str, Any]], int]) -> dict[str, Any]:
+    """An agents' page asked by its name: its sections in their order, as many as one answer holds,
+    and the names of the others."""
+    found: list[dict[str, Any]] = []
+    for at, name in enumerate(sections, 1):
+        left = {"more": list(sections[at:])} if sections[at:] else {}
+        for form in pages.told(name, opened=True):
+            body = {"status": "FOUND", "found": [*found, form], **left}
+            if sent(body) <= ANSWER_BYTES:
+                found.append(form)
+                break
+        else:
+            return {"status": "FOUND", "found": found, "more": list(sections[at - 1 :])}
+    return {"status": "FOUND", "found": found}
 
 
 def _fields_named(sentence: str) -> dict[str, list[tuple[str, MethodUse]]]:
@@ -784,6 +863,11 @@ def answer(
 ) -> dict[str, Any]:
     """What the product has for one sentence, with what the workspace learned about it; `sent`
     measures an answer in the form its front sends it."""
+    named = "-".join(_SPOKEN.findall(sentence.lower()))
+    if named in shapes():
+        return {"status": "FOUND", "found": [_task_told(named, _language(sentence))]}
+    if own := [one for one in pages.page_sections("agents") if one.startswith(f"agents/{named}#")]:
+        return _page_told(own, sent)
     held = _search(needs, _language(sentence))
     if (one := _own_line(sentence, held)) is not None:
         return one
@@ -815,10 +899,11 @@ def told(
     commands, a refusal's way out, an entry of knowledge or a method's record, a
     section of a page, or that it is not offered. A word of the glossary whose meaning is asked is
     explained before them (`word`). A field of an answer that more than one method works out is told
-    with each of them, its command and when (`worked_out_by`). The first command it holds comes with
-    its card, the others with their line (`_carded`). What the workspace itself learned has room
-    after the nearest, before the others (`_beside`). Each has its name in `more` until it has its
-    place."""
+    with each of them, its command and when (`worked_out_by`). Where the sentence asks for a task,
+    the answer says what to ask for all its steps (`all_its_steps`). The first command it holds
+    comes with its card, the others with their line (`_carded`). What the workspace itself learned
+    has room after the nearest, before the others (`_beside`). Each has its name in `more` until it
+    has its place."""
     order = ranked(sentence, held)
     language = _language(sentence)
     things = list(dict.fromkeys(_thing(one) for one in order))
@@ -934,6 +1019,10 @@ def told(
             kept.popitem()
             placing()
 
+    task = _near_task(sentence, held)
+    if task is not None and task[1] > TASK:
+        more.append(task[0])
+        place(task[0], all_its_steps=f"search docs {task[0]}")
     for name, thing in zip(names[:1], things, strict=False):
         before_the_page(name, partial(place_thing, name, thing, primary=True))
     for lesson in own:

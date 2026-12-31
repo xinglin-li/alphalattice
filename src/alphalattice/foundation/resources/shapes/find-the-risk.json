@@ -1,0 +1,209 @@
+{
+ "name": {
+  "en": "Find the risk in your positions",
+  "zh": "分析持仓风险"
+ },
+ "asks": {
+  "en": [
+   "Where is the main risk in what I hold now?",
+   "How much could this portfolio lose in a crash like 2020?",
+   "Am I too heavy in technology?"
+  ],
+  "zh": [
+   "我现在的持仓，风险主要在哪里？",
+   "如果再来一次 2020 年那样的下跌，这份组合会亏多少？",
+   "我的科技股是不是太多了？"
+  ]
+ },
+ "gives": {
+  "en": "What carries the risk, how much could be lost, and what the companies filed about it.",
+  "zh": "风险的主要来源、可能的损失，以及相关公司的公告。"
+ },
+ "steps": {
+  "a": {
+   "kind": "get",
+   "says": {
+    "en": "Read your holdings",
+    "zh": "读取本人持仓"
+   },
+   "option": "own-holdings",
+   "commands": []
+  },
+  "g": {
+   "kind": "get",
+   "says": {
+    "en": "Can they be read?",
+    "zh": "能否获取持仓"
+   },
+   "option": "own-holdings",
+   "gate": true,
+   "commands": []
+  },
+  "b": {
+   "kind": "get",
+   "says": {
+    "en": "Get the price history of the stocks held",
+    "zh": "获取持仓股票的历史行情"
+   },
+   "option": "us-daily-prices",
+   "commands": [
+    "data fetch"
+   ]
+  },
+  "r": {
+   "kind": "compute",
+   "says": {
+    "en": "Work out each stock's share of the risk",
+    "zh": "计算个股风险贡献"
+   },
+   "option": "return-and-risk",
+   "commands": [
+    "portfolio risk"
+   ]
+  },
+  "e": {
+   "kind": "compare",
+   "says": {
+    "en": "See where the risk is concentrated",
+    "zh": "分析持仓风险集中度"
+   },
+   "option": "first-day-risk",
+   "commands": [
+    "portfolio risk"
+   ]
+  },
+  "c": {
+   "kind": "get",
+   "says": {
+    "en": "Search recent filings",
+    "zh": "检索近期相关公告"
+   },
+   "option": "us-filing-texts",
+   "commands": [
+    "evidence search"
+   ],
+   "opens": "read-company-filings"
+  },
+  "s": {
+   "kind": "get",
+   "says": {
+    "en": "Any filings found?",
+    "zh": "有无相关公告"
+   },
+   "option": "us-filing-texts",
+   "gate": true,
+   "commands": [
+    "evidence search"
+   ]
+  },
+  "q": {
+   "kind": "get",
+   "says": {
+    "en": "Check the text of the filings",
+    "zh": "核对公告原文"
+   },
+   "option": "us-filing-texts",
+   "commands": [
+    "evidence quote"
+   ]
+  },
+  "d": {
+   "kind": "report",
+   "says": {
+    "en": "Give the main risks and the evidence",
+    "zh": "列出主要风险与分析依据"
+   },
+   "option": "report-page",
+   "commands": []
+  },
+  "x": {
+   "kind": "report",
+   "says": {
+    "en": "Say that the holdings cannot be read",
+    "zh": "说明持仓数据不可用"
+   },
+   "option": "text",
+   "commands": []
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "g"
+  },
+  {
+   "from": "g",
+   "to": "b",
+   "when": {
+    "en": "Yes",
+    "zh": "能"
+   }
+  },
+  {
+   "from": "g",
+   "to": "x",
+   "when": {
+    "en": "No",
+    "zh": "不能"
+   }
+  },
+  {
+   "from": "b",
+   "to": "r"
+  },
+  {
+   "from": "r",
+   "to": "e"
+  },
+  {
+   "from": "e",
+   "to": "c"
+  },
+  {
+   "from": "c",
+   "to": "s"
+  },
+  {
+   "from": "s",
+   "to": "q",
+   "when": {
+    "en": "Found",
+    "zh": "有"
+   }
+  },
+  {
+   "from": "s",
+   "to": "d",
+   "when": {
+    "en": "None",
+    "zh": "无"
+   }
+  },
+  {
+   "from": "q",
+   "to": "d"
+  },
+  {
+   "from": "d",
+   "to": "out"
+  },
+  {
+   "from": "x",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "The portfolio's date and the id of the update it came from.",
+  "zh": "组合的日期，以及对应的更新编号。"
+ },
+ "edges": [],
+ "walked": {
+  "right": 0,
+  "of": 1,
+  "day": "2026-12-28"
+ }
+}

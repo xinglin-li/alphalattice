@@ -1,0 +1,244 @@
+{
+ "name": {
+  "en": "Test a strategy",
+  "zh": "检验一个策略"
+ },
+ "asks": {
+  "en": [
+   "Does buying last year's 20 biggest winners, and selling them once they leave the top 20, beat holding the whole list equally?",
+   "I read about a strategy that buys on a golden cross. Does it work?",
+   "Would holding the 30 calmest stocks have beaten the index?"
+  ],
+  "zh": [
+   "买过去一年涨得最多的 20 只，跌出前 20 就卖，比整份名单平均持有强吗？",
+   "我看到一个均线金叉买入的策略，真的有用吗？",
+   "持有波动最小的 30 只股票，能跑赢指数吗？"
+  ]
+ },
+ "gives": {
+  "en": "A verdict against holding the whole list after costs, with the number of tries it took.",
+  "zh": "计入成本后与持有整个股票池的对照结论，以及尝试次数。"
+ },
+ "steps": {
+  "a": {
+   "kind": "rule",
+   "says": {
+    "en": "Write the strategy file",
+    "zh": "编写策略文件"
+   },
+   "option": "selection",
+   "commands": [
+    "strategy new"
+   ]
+  },
+  "b": {
+   "kind": "test",
+   "says": {
+    "en": "Check it on made-up days",
+    "zh": "用模拟交易日校验"
+   },
+   "option": "backtest",
+   "commands": [
+    "strategy check"
+   ]
+  },
+  "g": {
+   "kind": "test",
+   "says": {
+    "en": "Did the check pass?",
+    "zh": "校验是否通过"
+   },
+   "option": "backtest",
+   "gate": true,
+   "commands": [
+    "strategy check"
+   ]
+  },
+  "c": {
+   "kind": "test",
+   "says": {
+    "en": "Backtest it with trading costs",
+    "zh": "计入成本的历史回测"
+   },
+   "option": "backtest",
+   "commands": [
+    "strategy judge"
+   ]
+  },
+  "p": {
+   "kind": "compare",
+   "says": {
+    "en": "Compare with holding the whole list",
+    "zh": "对比持有整个股票池"
+   },
+   "option": "performance",
+   "commands": [
+    "strategy judge"
+   ]
+  },
+  "m": {
+   "kind": "test",
+   "says": {
+    "en": "Correct for the number of tries",
+    "zh": "按尝试次数校正显著性"
+   },
+   "option": "tries",
+   "commands": [
+    "strategy judge"
+   ]
+  },
+  "s": {
+   "kind": "test",
+   "says": {
+    "en": "Did the strategy pass?",
+    "zh": "策略是否通过检验"
+   },
+   "option": "backtest",
+   "gate": true,
+   "commands": [
+    "strategy judge"
+   ]
+  },
+  "w": {
+   "kind": "test",
+   "says": {
+    "en": "Find out why it failed",
+    "zh": "分析未通过的原因"
+   },
+   "option": "backtest",
+   "commands": [
+    "strategy judge"
+   ]
+  },
+  "q": {
+   "kind": "test",
+   "says": {
+    "en": "Go on improving?",
+    "zh": "是否继续改进"
+   },
+   "option": "tries",
+   "gate": true,
+   "commands": []
+  },
+  "k": {
+   "kind": "record",
+   "says": {
+    "en": "Record the result and the lessons",
+    "zh": "记录检验结果与经验"
+   },
+   "option": "lessons",
+   "commands": [
+    "experience record"
+   ]
+  },
+  "d": {
+   "kind": "report",
+   "says": {
+    "en": "Give the verdict, the comparison and the tries",
+    "zh": "列出结论、对照与尝试次数"
+   },
+   "option": "text",
+   "commands": []
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "b"
+  },
+  {
+   "from": "b",
+   "to": "g"
+  },
+  {
+   "from": "g",
+   "to": "a",
+   "when": {
+    "en": "Fix and retry",
+    "zh": "修正后重试"
+   }
+  },
+  {
+   "from": "g",
+   "to": "c",
+   "when": {
+    "en": "Passed",
+    "zh": "通过"
+   }
+  },
+  {
+   "from": "c",
+   "to": "p"
+  },
+  {
+   "from": "p",
+   "to": "m"
+  },
+  {
+   "from": "m",
+   "to": "s"
+  },
+  {
+   "from": "s",
+   "to": "k",
+   "when": {
+    "en": "Passed",
+    "zh": "通过"
+   }
+  },
+  {
+   "from": "s",
+   "to": "w",
+   "when": {
+    "en": "Failed",
+    "zh": "未通过"
+   }
+  },
+  {
+   "from": "w",
+   "to": "q"
+  },
+  {
+   "from": "q",
+   "to": "a",
+   "when": {
+    "en": "Improve; counts as a try",
+    "zh": "改进，计一次尝试"
+   }
+  },
+  {
+   "from": "q",
+   "to": "k",
+   "when": {
+    "en": "Stop improving",
+    "zh": "停止改进"
+   }
+  },
+  {
+   "from": "k",
+   "to": "d"
+  },
+  {
+   "from": "d",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "The strategy file's name, the idea in one sentence, and the chance given to it before the test.",
+  "zh": "策略文件名、一句话说明的思路，以及检验前估计的成功概率。"
+ },
+ "edges": [
+  "seen-days",
+  "every-try",
+  "known-then"
+ ],
+ "walked": {
+  "right": 2,
+  "of": 2,
+  "day": "2026-12-28"
+ }
+}

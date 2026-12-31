@@ -1,0 +1,168 @@
+{
+ "name": {
+  "en": "Improve a strategy",
+  "zh": "改进一个策略"
+ },
+ "asks": {
+  "en": [
+   "That strategy trades too much. Change it and try again.",
+   "Can you make its worst fall smaller?",
+   "Keep the idea, but hold fewer names."
+  ],
+  "zh": [
+   "刚才那个策略换手太高，改改再试。",
+   "能不能把最大回撤降下来？",
+   "思路不变，少持有几只试试。"
+  ]
+ },
+ "gives": {
+  "en": "The version worth keeping, what was changed, and whether the change is real.",
+  "zh": "保留的版本、改动内容，以及改进是否显著。"
+ },
+ "steps": {
+  "a": {
+   "kind": "record",
+   "says": {
+    "en": "Read the strategy and its last test",
+    "zh": "查阅原策略与检验结果"
+   },
+   "option": "past-research",
+   "commands": [
+    "record show"
+   ]
+  },
+  "w": {
+   "kind": "test",
+   "says": {
+    "en": "Find what could be better",
+    "zh": "分析可改进之处"
+   },
+   "option": "backtest",
+   "commands": [
+    "strategy judge"
+   ]
+  },
+  "b": {
+   "kind": "rule",
+   "says": {
+    "en": "Change one rule only",
+    "zh": "仅调整一项规则"
+   },
+   "option": "selection",
+   "commands": [
+    "strategy new"
+   ]
+  },
+  "t": {
+   "kind": "test",
+   "says": {
+    "en": "Test the old and the new together",
+    "zh": "一并检验新旧策略"
+   },
+   "option": "tries",
+   "commands": [
+    "strategy judge"
+   ],
+   "opens": "test-a-strategy"
+  },
+  "c": {
+   "kind": "compare",
+   "says": {
+    "en": "Compare return, turnover and fall",
+    "zh": "比较收益、换手率与回撤"
+   },
+   "option": "performance",
+   "commands": [
+    "strategy judge"
+   ]
+  },
+  "k": {
+   "kind": "record",
+   "says": {
+    "en": "Record the change and its result",
+    "zh": "记录改动与检验结果"
+   },
+   "option": "lessons",
+   "commands": [
+    "experience record"
+   ]
+  },
+  "q": {
+   "kind": "compare",
+   "says": {
+    "en": "Go on improving?",
+    "zh": "是否继续改进"
+   },
+   "option": "performance",
+   "gate": true,
+   "commands": []
+  },
+  "d": {
+   "kind": "report",
+   "says": {
+    "en": "Give the version kept, and why",
+    "zh": "列出保留的版本与依据"
+   },
+   "option": "report-page",
+   "commands": []
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "w"
+  },
+  {
+   "from": "w",
+   "to": "b"
+  },
+  {
+   "from": "b",
+   "to": "t"
+  },
+  {
+   "from": "t",
+   "to": "c"
+  },
+  {
+   "from": "c",
+   "to": "k"
+  },
+  {
+   "from": "k",
+   "to": "q"
+  },
+  {
+   "from": "q",
+   "to": "w",
+   "when": {
+    "en": "Go on",
+    "zh": "继续"
+   }
+  },
+  {
+   "from": "q",
+   "to": "d",
+   "when": {
+    "en": "Stop",
+    "zh": "停止"
+   }
+  },
+  {
+   "from": "d",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "The id of the try it starts from, so the change is counted with it.",
+  "zh": "原检验的编号，使改动计入同一系列的尝试。"
+ },
+ "edges": [
+  "seen-days",
+  "every-try"
+ ]
+}

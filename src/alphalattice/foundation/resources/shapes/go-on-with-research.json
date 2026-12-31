@@ -1,0 +1,201 @@
+{
+ "name": {
+  "en": "Go on with earlier research",
+  "zh": "继续已有研究"
+ },
+ "asks": {
+  "en": [
+   "Pick up yesterday's research where it stopped.",
+   "What did we find out about momentum last week?",
+   "Test last month's strategy again with the new days."
+  ],
+  "zh": [
+   "接着昨天的研究往下做。",
+   "上周关于动量的研究得出了什么结论？",
+   "用新增的交易日，把上个月的策略再检验一遍。"
+  ]
+ },
+ "gives": {
+  "en": "What stands, what was tried and learned, and what is still open.",
+  "zh": "现有结论、历次尝试与经验，以及待研究的问题。"
+ },
+ "steps": {
+  "a": {
+   "kind": "record",
+   "says": {
+    "en": "Find the earlier research",
+    "zh": "查找既有研究记录"
+   },
+   "option": "past-research",
+   "commands": [
+    "record list"
+   ]
+  },
+  "g": {
+   "kind": "record",
+   "says": {
+    "en": "Is there a record of it?",
+    "zh": "有无对应记录"
+   },
+   "option": "past-research",
+   "gate": true,
+   "commands": [
+    "record list"
+   ]
+  },
+  "b": {
+   "kind": "record",
+   "says": {
+    "en": "Read the question and past results",
+    "zh": "查阅研究问题与历次结果"
+   },
+   "option": "go-on",
+   "commands": [
+    "goal take",
+    "record show"
+   ]
+  },
+  "k": {
+   "kind": "record",
+   "says": {
+    "en": "Check the tries and the lessons",
+    "zh": "核对尝试次数与研究经验"
+   },
+   "option": "lessons",
+   "commands": [
+    "experience recall"
+   ]
+  },
+  "s": {
+   "kind": "record",
+   "says": {
+    "en": "Is a new test needed?",
+    "zh": "是否需要重新检验"
+   },
+   "option": "go-on",
+   "gate": true,
+   "commands": []
+  },
+  "c": {
+   "kind": "test",
+   "says": {
+    "en": "Test again on the same terms",
+    "zh": "按原口径重新检验策略"
+   },
+   "option": "backtest",
+   "commands": [
+    "strategy judge",
+    "strategy reproduce"
+   ],
+   "opens": "test-a-strategy"
+  },
+  "d": {
+   "kind": "report",
+   "says": {
+    "en": "Say what stands and what is open",
+    "zh": "说明现有结论与待研究问题"
+   },
+   "option": "text",
+   "commands": []
+  },
+  "n": {
+   "kind": "record",
+   "says": {
+    "en": "Record this session's result",
+    "zh": "记录本次研究结果"
+   },
+   "option": "lessons",
+   "commands": [
+    "experience record"
+   ]
+  },
+  "x": {
+   "kind": "report",
+   "says": {
+    "en": "Say that no record was found",
+    "zh": "说明未找到对应记录"
+   },
+   "option": "text",
+   "commands": []
+  }
+ },
+ "roads": [
+  {
+   "from": "in",
+   "to": "a"
+  },
+  {
+   "from": "a",
+   "to": "g"
+  },
+  {
+   "from": "g",
+   "to": "b",
+   "when": {
+    "en": "Found",
+    "zh": "有"
+   }
+  },
+  {
+   "from": "g",
+   "to": "x",
+   "when": {
+    "en": "None",
+    "zh": "无"
+   }
+  },
+  {
+   "from": "b",
+   "to": "k"
+  },
+  {
+   "from": "k",
+   "to": "s"
+  },
+  {
+   "from": "s",
+   "to": "c",
+   "when": {
+    "en": "Yes",
+    "zh": "是"
+   }
+  },
+  {
+   "from": "s",
+   "to": "d",
+   "when": {
+    "en": "No",
+    "zh": "否"
+   }
+  },
+  {
+   "from": "c",
+   "to": "d"
+  },
+  {
+   "from": "d",
+   "to": "n"
+  },
+  {
+   "from": "n",
+   "to": "out"
+  },
+  {
+   "from": "x",
+   "to": "out"
+  }
+ ],
+ "carries": {
+  "en": "The goal's id, the number of tries so far, and the days already looked at.",
+  "zh": "研究编号、已有的尝试次数，以及已查看过的日期。"
+ },
+ "edges": [
+  "seen-days",
+  "every-try"
+ ],
+ "walked": {
+  "right": 0,
+  "of": 1,
+  "day": "2026-12-28"
+ }
+}

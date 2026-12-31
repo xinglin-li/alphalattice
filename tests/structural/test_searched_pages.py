@@ -20,6 +20,7 @@ TEST_SCOPE = "whole-tree"
 ROOT = Path(__file__).resolve().parents[2]
 LEFT_OUT = {
     "guide/strategy-lead.md": "the methods' records say it",
+    "guide/tasks.md": "a task's name gives all its steps",
     "guide/spanning.md": "the methods' records say it",
     "methods/notation.md": "a table made from the methods' records",
     "methods/glossary.md": "a word asked about is explained from the glossary itself",

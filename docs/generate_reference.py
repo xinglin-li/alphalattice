@@ -19,7 +19,8 @@ from urllib.parse import urlsplit, urlunsplit
 import numpy as np
 import yaml
 from drawing import drawn
-from verify_reference import explained, functions, glyphs, inventory, read_example
+from task_page import Page
+from verify_reference import explained, functions, glyphs, inventory, read_example, releases
 
 from alphalattice.capabilities.knowledge.known import known_sources
 from alphalattice.capabilities.knowledge.methods import (
@@ -679,12 +680,12 @@ def agent_app_first_request(language: Language, apps: list[tuple[str, dict[str, 
             "unmeasured": "Unmeasured",
         }
     else:
-        section = "### 安装后的首个请求"
+        section = "### 安装后的首个请求 {#first-request-after-setup}"
         columns = ["应用", "版本", "查询指引", "MCP 工具"]
         routes = {
             "automatic": "随首个请求提供",
             "absent": "录制的请求未包含",
-            "explicit": "从项目配置补丁载入",
+            "explicit": "从附加的项目配置载入",
             "release_boot": "从发布启动程序提供",
             "project": "从项目指南载入",
             "underlying": "由 Orca 启动的应用提供",
@@ -1011,6 +1012,11 @@ def prepare(
                 told = words_told(language, route, records)
                 content = content.replace("<!-- glossary -->", told)
             content = functions_told(content, route, works, language)
+            plain = content
+            if "<!-- tasks -->" in content:
+                told = Page(language, works, *releases(ROOT))
+                content = content.replace("<!-- tasks -->", told.html(records.__getitem__))
+                plain = plain.replace("<!-- tasks -->", told.plain())
             title, description = metadata["title"], metadata.get("description", "")
             if route in titles:
                 raise ValueError(f"{route}: repeated navigation entry")
@@ -1020,7 +1026,7 @@ def prepare(
             write(stage / "input" / language / route, f"---\n{front}---\n\n{content}")
             write(
                 stage / "markdown" / PREFIXES[language] / route,
-                markdown_download(content, description),
+                markdown_download(plain, description),
             )
             index.append(f"- [{title}]({site}{PREFIXES[language]}{route})")
         assets = SITE / "prose" / language / "assets"

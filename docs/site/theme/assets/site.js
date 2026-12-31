@@ -134,3 +134,7 @@ $$('.shotbox video').forEach(video => {
     if (!stopped) video.play().catch(() => {});
   }, {threshold: .25}).observe(video);
 });
+/* A step of a task that is pressed shows its words under the graph; without this they stand below it as a list. */
+const tasks=$('.tasks');if(tasks){tasks.classList.add('pressing');const to=id=>{const one=document.getElementById(id);if(one?.classList.contains('task')){one.open=true;one.scrollIntoView({behavior:'smooth'});return true}};
+tasks.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a)return;const id=decodeURIComponent(a.getAttribute('href').slice(1));if(to(id)){e.preventDefault();history.replaceState(null,'','#'+id);return}const said=document.getElementById(id);if(!a.classList.contains('step')||!said)return;e.preventDefault();const task=a.closest('.task'),box=task.querySelector('.pressed'),on=a.classList.contains('on');task.querySelectorAll('.step.on').forEach(o=>o.classList.remove('on'));box.hidden=on;if(on)return;a.classList.add('on');box.innerHTML=said.innerHTML;box.append(document.querySelector('#kind-'+said.dataset.kind+' .offers').cloneNode(true));const opens=box.querySelector('.opens');if(opens)box.append(opens.closest('p'));box.scrollIntoView({block:'nearest',behavior:'smooth'})});
+if(location.hash)to(decodeURIComponent(location.hash.slice(1)))}

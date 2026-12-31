@@ -137,6 +137,17 @@ def explained(records: Mapping[str, Any], shared: list[dict[str, str]]) -> None:
         raise ValueError("\n".join(faults))
 
 
+def releases(root: Path) -> tuple[str, str]:
+    """The newest release the notes tell, and the one that follows it."""
+    told = (root / "docs/public-source/release-notes.md").read_text("utf-8")
+    newest = max(
+        (one for one in re.findall(r"^## (\d[\d.]*)", told, re.M)),
+        key=lambda one: tuple(map(int, one.split("."))),
+    )
+    major, minor, patch, *_ = newest.split(".")
+    return newest, f"{major}.{minor}.{int(patch) + 1}"
+
+
 def functions(root: Path) -> dict[str, dict[str, str]]:
     """Each function of the overview page: its page, code and test, which stand, and its version, a
     released one or the next."""

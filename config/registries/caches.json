@@ -4860,6 +4860,44 @@
       },
       "description": "Holds each method's record by its id, as the package ships them."
     },
+    "src/alphalattice/capabilities/knowledge/shapes.py::shapes::task-files": {
+      "owner": "alphalattice.capabilities.knowledge",
+      "defined_by": [
+        "src/alphalattice/capabilities/knowledge/shapes.py::shapes"
+      ],
+      "definition_line": 125,
+      "key": "No argument: the package's own tasks",
+      "dependency_coverage": "The JSON files of the tasks, read from the installed package",
+      "invalidation_rule": "A new process reads the files again",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process exit",
+      "safe_to_drop": "Yes. The next call reads the package's files again.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory shapes in its module"
+      },
+      "description": "Holds each task a person can bring, with its steps and roads, as the package ships them."
+    },
+    "src/alphalattice/capabilities/knowledge/shapes.py::shelf::task-kinds": {
+      "owner": "alphalattice.capabilities.knowledge",
+      "defined_by": [
+        "src/alphalattice/capabilities/knowledge/shapes.py::shelf"
+      ],
+      "definition_line": 119,
+      "key": "No argument: what the package's tasks share",
+      "dependency_coverage": "The JSON file of the kinds of step, read from the installed package",
+      "invalidation_rule": "A new process reads the files again",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process exit",
+      "safe_to_drop": "Yes. The next call reads the package's files again.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory shelf in its module"
+      },
+      "description": "Holds the tasks' order, the kinds of step with their options, and the rules the tasks meet."
+    },
     "src/alphalattice/control/product_host/storage/backup.py::WorkspaceBackups._capture.way_out::one-backups-ways-out": {
       "owner": "alphalattice.control.product_host.storage",
       "defined_by": [

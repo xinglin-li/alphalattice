@@ -51,7 +51,7 @@ alphalattice --workspace <workspace> serve --no-browser --detach
 请先阅读拒绝原因，并按所给出的步骤处理。如问题仍然存在，可生成一份问题报告：
 
 ```text
-alphalattice problem report --output <workspace>/output/report.json
+alphalattice --workspace <workspace> problem report --output "<workspace>/output/report.json"
 ```
 
 该命令仅写入本机文件。分享前请完整检查报告内容，然后[在 GitHub 提交 issue](https://github.com/xinglin-li/alphalattice/issues)，写明所用命令、预期结果与拒绝信息，并附上报告。智能体在发送任何内容之前均会征得同意。报告包含的内容见[问题报告说明（英文）](https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/operating.md#report-a-problem)。

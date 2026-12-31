@@ -85,6 +85,7 @@ Thumbs.db
 .claude/alphalattice-project.local.json
 
 # Installed product browser dependencies and private browser evidence
+/third_party/dagre/node_modules
 /third_party/playwright/node_modules
 /third_party/playwright/.browsers
 /third_party/code-analysis/node_modules/

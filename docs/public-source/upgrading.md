@@ -58,7 +58,7 @@ Read its explanation and follow its next step. If the problem remains, write a r
 file in your workspace:
 
 ```text
-alphalattice problem report --output <workspace>/output/report.json
+alphalattice --workspace <workspace> problem report --output "<workspace>/output/report.json"
 ```
 
 Review the whole report before you share it, then [open an issue on GitHub](https://github.com/xinglin-li/alphalattice/issues)

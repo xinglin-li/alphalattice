@@ -173,19 +173,21 @@ class Passages:
         return {place: part / whole for place, part in held.items()}
 
     def _nearer(self, query: str, places: range) -> dict[int, float]:
-        """How much nearer in meaning each of `places` is than any passage outside them, with how
-        much nearer the nearest thing said of it is than any passage or saying there; none where
-        nothing was encoded, as what words alone find is not."""
+        """How much nearer in meaning each of `places`, things something is said of, is than any
+        passage before those things, with how much nearer the nearest thing said of it is than any
+        passage or other saying there; none where nothing was encoded, as what words alone find is
+        not."""
         if self._vectors is None or self._encoder is None or places.start >= len(self._vectors):
             return {}
         asked = self._encoder.embed_query(query)
         likeness = self._vectors @ asked
-        outside = np.delete(likeness, slice(places.start, places.stop)).max()
         *own, others = (sayings @ asked for sayings in self._said)
+        first = len(likeness) - len(own)  # what is said of things stands after the passages
+        outside = likeness[:first].max()
         other = max(outside, others.max(initial=-1.0))
         return {
-            place: float(likeness[place] - outside + one.max() - other)
-            for place, one in zip(places, own, strict=True)
+            place: float(likeness[place] - outside + own[place - first].max() - other)
+            for place in places
         }
 
 

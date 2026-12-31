@@ -29,6 +29,7 @@ UNBOUND = ("refusal", "local_client.workspace_unbound")
 COMMANDS, CLAUSES = search_docs.commands(needs), search_docs.requests()["families"]
 WAY_OUT = refusal_words(EXPIRED[1])["next_action"]
 REFUSALS = search_docs.refusal_words_said()
+TASKS = search_docs.shapes()
 """The installed declarations, read once as the module loads: no case reads a file."""
 ENTRIES, SOURCES, SHIPPED = known_entries(), known_sources(), tuple(factor_formulas())
 METHODS, USED = methods(), method_uses()
@@ -720,3 +721,38 @@ def test_an_agents_page_is_told_whole_where_it_has_room() -> None:
     assert alone["says"] == HOW
     paged = search_docs.PageSearch(_Paged(search_docs.OWN + 0.1), (COST,), (), (STEP,))
     assert _told("start the service", THREE[0], pages=paged)["found"][1]["says"] == HOW
+
+
+@pytest.mark.proves("local_application.a_tasks_name_gives_all_its_steps")
+def test_a_tasks_name_gives_all_its_steps_in_the_room_of_one_answer() -> None:
+    """Each task, asked by its name, with or without its hyphens, is told whole within one answer:
+    each step with its commands and where it leads."""
+    for name, shape in TASKS.items():
+        for asked in (name, name.replace("-", " ").capitalize()):
+            answer = search_docs.answer(asked, dict)
+            (told,) = answer["found"]
+            assert told["task"] == name and told["steps"].keys() == shape.steps.keys()
+            assert search_docs._bytes(answer) <= search_docs.ANSWER_BYTES, name
+        for key, step in shape.steps.items():
+            assert told["steps"][key].get("commands", []) == list(step.commands), (name, key)
+
+
+@pytest.mark.proves("local_application.a_tasks_name_gives_all_its_steps")
+def test_a_sentence_near_a_task_says_what_to_ask_for_its_steps() -> None:
+    near = search_docs.TASK + 0.1
+    for over, said in ((near, "search docs test-a-strategy"), (search_docs.TASK, None)):
+        paged = search_docs.PageSearch(_Paged(over), (COST,), (), (), ("test-a-strategy",))
+        told = _told("does this rule work?", ("command", "strategy judge"), pages=paged)
+        assert told.get("all_its_steps") == said
+
+
+@pytest.mark.proves("local_application.a_tasks_name_gives_all_its_steps")
+def test_a_page_of_the_agents_opens_by_its_name() -> None:
+    """The guide names each page alone: its name gives its sections in their order, whole where one
+    answer holds them, and names the ones left."""
+    held = list(search_docs.pages.page_sections("agents"))
+    for page in dict.fromkeys(one.partition("#")[0].removeprefix("agents/") for one in held):
+        answer = search_docs.answer(page, dict)
+        own = [one for one in held if one.startswith(f"agents/{page}#")]
+        assert answer["found"] and answer.get("more", []) == own[len(answer["found"]) :], page
+        assert search_docs._bytes(answer) <= search_docs.ANSWER_BYTES, page

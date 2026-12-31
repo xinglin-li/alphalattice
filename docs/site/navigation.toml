@@ -224,6 +224,11 @@ group = "start"
 kind = "prose"
 
 [[pages]]
+path = "guide/tasks.md"
+group = "start"
+kind = "prose"
+
+[[pages]]
 path = "guide/index-fund.md"
 group = "start"
 kind = "prose"

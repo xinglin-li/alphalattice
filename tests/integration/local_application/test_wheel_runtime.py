@@ -1214,8 +1214,7 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     assert "its `FIRST_USE` Goal is complete" in daily_road
     assert "its strategy runs forward" in daily_road
     owner = ".agents/skills/alphalattice-research/references/operating.md"
-    for name in ("AGENTS.md", "README.md"):
-        assert f"({owner})" in (ROOT / name).read_text(encoding="utf-8")
+    assert f"({owner})" in shared.decode("utf-8")
     guide = (ROOT / owner).read_text(encoding="utf-8")
     assert guide.index("uv sync --locked") < guide.index("wheel")
     assert "function alphalattice" not in guide
