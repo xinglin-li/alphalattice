@@ -1189,13 +1189,14 @@ class WorkspacePreparationApplication:
             self._stored_plan(recovery)
             if (refused := self.replan_refusal(recovery)) is not None:
                 raise ValueError(refused)
-        named = (
-            self._stored_plan(recovery).named
-            if recovery is not None
-            else None
-            if list_names is None
-            else read_list(f"names: {list_names}")
-        )
+        named = None
+        if recovery is not None:  # the plan it retained; names sent beside it are not read
+            named = self._stored_plan(recovery).named
+        elif list_names is not None:
+            try:
+                named = read_list(f"names: {list_names}")
+            except ValueError as error:  # too few, one that is no ticker, or of two markets
+                raise ValueError("workspace_preparation.named_market_missing") from error
         venue = None if named is None else named.venue
         if named is not None:
             if venue is None:

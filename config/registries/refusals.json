@@ -10802,6 +10802,15 @@
 "local_client.workspace_binding_unverified": {"owner": "local_client", "category": "FAILED_PRECONDITION", "classification_note": "The session's binding could not be read, or belongs to another project, so the workspace it means is not known."},
 "local_client.workspace_one_of_two": {"owner": "local_client", "category": "FAILED_PRECONDITION", "classification_note": "A change named no workspace, and the one this server served is not the one the project records."},
 "local_client.workspace_replaced": {"owner": "local_client", "category": "FAILED_PRECONDITION", "classification_note": "A change named no workspace, and the folder this server served holds another workspace by now."},
+"data.provider_fetch_failed": {"owner": "data", "category": "UNAVAILABLE"},
+"local_application.network_access_human_only": {"owner": "local_application", "category": "PERMISSION_DENIED"},
+"data.price_action_sentinel_quarantine": {"owner": "data", "category": "FAILED_PRECONDITION"},
+"data.provider_schema_drift": {"owner": "data", "category": "UNAVAILABLE"},
+"data.unexplained_raw_move": {"owner": "data", "category": "FAILED_PRECONDITION"},
+"experience.fact_unresolved": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT"},
+"factor_research.review_input_not_derivable": {"owner": "factor_research", "category": "FAILED_PRECONDITION"},
+"feature_input.option_requires_data_owner_action": {"owner": "feature_input", "category": "FAILED_PRECONDITION"},
+"research_experiment.input_not_admitted": {"owner": "research_experiment", "category": "NOT_FOUND"},
 "local_client.workspace_unbound": {
 "owner": "local_client",
 "category": "FAILED_PRECONDITION"
@@ -20013,6 +20022,13 @@
 "category": "ABORTED",
 "classification_note": "The Task changed before its replacement was admitted. Read its current state before submitting again."
 },
+"HOST_STOP_REQUESTED": {"owner": "task_control", "kind": "notice", "classification_note": "The Host was stopped; the Task holds what it verified and is taken up again. A stop, never an error of a read."},
+"TASK_WRITER_INTERRUPTED": {"owner": "task_control", "kind": "notice", "classification_note": "The Task holds what it verified and waits for its recovery. A stop, never an error of a read."},
+"TASK_EXECUTION_INTERRUPTED": {"owner": "task_control", "kind": "notice", "classification_note": "The Task holds what it verified and waits for its recovery. A stop, never an error of a read."},
+"TASK_CANCELLED_BEFORE_START": {"owner": "task_control", "kind": "notice", "classification_note": "The Task was cancelled and does not go on; the same work is a new Task. A stop, never an error of a read."},
+"TASK_CANCELLED_AT_SAFE_CHECKPOINT": {"owner": "task_control", "kind": "notice", "classification_note": "The Task was cancelled and does not go on; the same work is a new Task. A stop, never an error of a read."},
+"TASK_CANCELLED_AFTER_WRITER_STOPPED": {"owner": "task_control", "kind": "notice", "classification_note": "The Task was cancelled and does not go on; the same work is a new Task. A stop, never an error of a read."},
+"TASK_STAGE_DID_NOT_COMPLETE": {"owner": "task_control", "kind": "notice", "classification_note": "A stage named no reason; the Task's own read holds what stands. A stop, never an error of a read."},
 "TASK_SUPERSEDED": {
 "owner": "task_control",
 "category": "FAILED_PRECONDITION",
@@ -21225,6 +21241,13 @@
 ],
 "classification": {
 "notices": {
+"HOST_STOP_REQUESTED": {"owner": "task_control", "reason": "A Task's stop, told by the Task's own read; never an error of that read."},
+"TASK_WRITER_INTERRUPTED": {"owner": "task_control", "reason": "A Task's stop, told by the Task's own read; never an error of that read."},
+"TASK_EXECUTION_INTERRUPTED": {"owner": "task_control", "reason": "A Task's stop, told by the Task's own read; never an error of that read."},
+"TASK_CANCELLED_BEFORE_START": {"owner": "task_control", "reason": "A Task's stop, told by the Task's own read; never an error of that read."},
+"TASK_CANCELLED_AT_SAFE_CHECKPOINT": {"owner": "task_control", "reason": "A Task's stop, told by the Task's own read; never an error of that read."},
+"TASK_CANCELLED_AFTER_WRITER_STOPPED": {"owner": "task_control", "reason": "A Task's stop, told by the Task's own read; never an error of that read."},
+"TASK_STAGE_DID_NOT_COMPLETE": {"owner": "task_control", "reason": "A Task's stop, told by the Task's own read; never an error of that read."},
 "native_bridge.bound_in_workspace": {
 "owner": "native_bridge",
 "reason": "Successful automatic binding is disclosed as a notice. It is not an error and must never be projected as error_info."

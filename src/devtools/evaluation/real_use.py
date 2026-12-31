@@ -26,6 +26,7 @@ from uuid import UUID
 
 import yaml
 
+from devtools.evaluation.address_fence import claude_hooks
 from devtools.evaluation.host_resource import host_tree_members
 from devtools.evaluation.real_use_report import task_lines as task_lines
 from devtools.evaluation.real_use_report import write_files
@@ -310,9 +311,17 @@ def own_home(env: Mapping[str, str]) -> dict[str, str]:
     """The environment with the home its local data folder sits in, the leg's own. Codex hands
     the release's MCP boot only the home and PATH, so the Host it starts looks for its launcher
     in the home's .local/bin: the leg's holds none, and its routes name the release's on PATH,
-    never a stale one in the person's own home (1215-T1-1)."""
-    home = str(Path(env[LOCAL_DATA]).parents[1])
-    return {**env, "HOME": home} | ({"USERPROFILE": home} if os.name == "nt" else {})
+    never a stale one in the person's own home (1215-T1-1). Claude Code is still signed in from
+    the person's own configuration, which is named where it reads no home. The home stands from
+    the start: where `cd ~` fails, an agent looks for the person's."""
+    home = Path(env[LOCAL_DATA]).parents[1]
+    home.mkdir(parents=True, exist_ok=True)
+    signed_in = env.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")
+    own = {"HOME": str(home), "CLAUDE_CONFIG_DIR": signed_in}
+    if os.name == "nt":
+        own |= {"USERPROFILE": str(home), "HOMEDRIVE": home.drive}
+        own |= {"HOMEPATH": str(home).removeprefix(home.drive)}
+    return {**env, **own}
 
 
 def unconfined(env: Mapping[str, str], journey: Path, persons: Iterable[Path]) -> list[str]:
@@ -660,6 +669,25 @@ def journey_data_roots(journey: Path, errors: list[str]) -> set[Path]:
     return roots
 
 
+def guards(home: Path | str | None, environment: Mapping[str, str]) -> dict[str, Any]:
+    """The settings every examinee of Claude Code is given: no writes into the home the person's
+    app is signed in from, nor its plugin and config commands; no call with an e-mail address in
+    it (`address_fence`); and, in a home of its own, a place there for what it remembers."""
+    persons = Path.home() / ".claude"
+    place = Path(home or persons).as_posix()
+    deny = [f"Edit({place}/**)", f"Write({place}/**)", "Edit(~/.claude/**)", "Write(~/.claude/**)"]
+    deny += [
+        f"{tool}(claude {verb}:*)"
+        for tool in ("Bash", "PowerShell")
+        for verb in ("plugin", "plugins", "config")
+    ]
+    given: dict[str, Any] = {"permissions": {"deny": deny}, "hooks": claude_hooks()}
+    own = environment.get("HOME")
+    if own and Path(own).resolve() != Path.home().resolve():
+        given["autoMemoryDirectory"] = str(Path(own) / "memory")
+    return given
+
+
 def claude_flags(
     journey: Path,
     home: Path | str | None,
@@ -670,7 +698,7 @@ def claude_flags(
     """The agent CLI's flags beside its launch: only the project's and local settings load, the
     candidate plugin loads from beside the folder, and only its pinned MCP server is loaded, named
     by a file: its start command alone nearly fills the longest command line Windows takes.
-    Writes into the CLI's own home and its plugin and config commands are denied."""
+    What it may not do is `guards`'."""
     folder = release_folder(journey)
     configure_capture(dict(environment or {}), journey, admitted=False, person=folder)
     for name in ("settings.json", "settings.local.json"):
@@ -690,14 +718,8 @@ def claude_flags(
     servers = journey / "mcp-servers.json"
     declared = {"mcpServers": {CLAUDE_MCP_SERVER: manifest["mcpServers"]["alphalattice"]}}
     servers.write_text(json.dumps(declared), encoding="utf-8")
-    place = Path(home or Path.home() / ".claude").as_posix()
-    deny = [f"Edit({place}/**)", f"Write({place}/**)", "Edit(~/.claude/**)", "Write(~/.claude/**)"]
-    deny += [
-        f"{tool}(claude {verb}:*)"
-        for tool in ("Bash", "PowerShell")
-        for verb in ("plugin", "plugins", "config")
-    ]
-    permissions: dict[str, Any] = {"permissions": {"deny": deny}}
+    permissions = guards(home, environment or {})
+    deny = permissions["permissions"]["deny"]
     restricted = []
     if research:
         deny.extend(("Bash", "PowerShell", "WebFetch", "WebSearch", "Agent"))

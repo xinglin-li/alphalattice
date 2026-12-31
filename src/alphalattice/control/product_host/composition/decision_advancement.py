@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from itertools import chain, dropwhile
 from pathlib import Path
 from sys import getsizeof
@@ -165,6 +165,7 @@ from alphalattice.foundation.causal_outcomes.execution.readers import (
 from alphalattice.foundation.data_layer.history_alpha_scores import ScoreStagePublication
 from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.foundation.data_layer.owner_limits import OwnerLimits
+from alphalattice.foundation.feature_engine.storage.repositories import read_sector_exclusions
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
@@ -2547,6 +2548,7 @@ class DecisionAdvancementApplication:
             history = self.updates.history(plan.checkpoint_hash)
             products = []
             day_input, open_book = self._day_inputs(plan, running, source)
+            sector_exclusions = self._sector_exclusions(plan, task)
             days = list(plan.decision_sessions)
             if not days or days[-1] < plan.target:
                 days.append(plan.target)
@@ -2560,6 +2562,12 @@ class DecisionAdvancementApplication:
                     if orphan is not None:
                         held = self._commit(plan, key, (orphan.content_hash,), source)
                 if held is None:
+                    excluded = (
+                        sector_exclusions
+                        if day == plan.data_plan.request.target_market_session
+                        else {}
+                    )
+                    do_not_trade = frozenset(excluded)
                     raw = local_qa_prefix(
                         market_snapshot,
                         through=day,
@@ -2575,6 +2583,7 @@ class DecisionAdvancementApplication:
                             observed=prefix,
                             previous_checkpoint=self.updates.prior_checkpoint(previous, running),
                             open_selected_book=open_book,
+                            do_not_trade=do_not_trade,
                         )
                     prepared = day_input(day, previous, line, prefix)
                     dp = PortfolioUpdatePlan.create(
@@ -2609,6 +2618,7 @@ class DecisionAdvancementApplication:
                             plan_hash=dp.plan_hash,
                             published_at=self.clock(),
                             line=line,
+                            do_not_trade=do_not_trade,
                             rules=day_rules(
                                 MarketDataRepository(self.session.workspace),
                                 Bound(plan.limits, plan.opened_again),
@@ -2632,6 +2642,7 @@ class DecisionAdvancementApplication:
                                 running,
                                 (value,),
                                 stands=old_answer(running, chain((value,), reversed(history))),
+                                sector_exclusions=excluded,
                             )
                         )
                     value = PortfolioUpdatePublication.create(
@@ -2679,6 +2690,38 @@ class DecisionAdvancementApplication:
                 )
             return self._commit(plan, stage, tuple(v.content_hash for v in branch), source)
         raise ValueError("research_update.stage_unknown")
+
+    def _sector_exclusions(self, plan: DecisionAdvancementPlan, task: TaskRecord) -> dict[str, str]:
+        """Read the dated admission of the Sector reduction this update's data stage committed."""
+        products = self._need(plan, STAGES[1]).products
+        if products == (plan.data_plan.before.content_hash,):
+            return {}
+        receipt = self.data._receipt(plan.data_plan.content_hash)
+        if receipt is None or products != (receipt.content_hash,):
+            raise ValueError("research_update.input_readback_evidence_invalid")
+        bound = next(
+            (
+                bind
+                for bind in reversed(self.data._registry().working_binds(receipt.cycle_id))
+                if bind.owner_task == str(task.task_id)
+                and bind.authority == "sector_partial_exclusion"
+            ),
+            None,
+        )
+        if bound is None:
+            return {}
+        market = MarketDataRepository(self.session.workspace)
+        excluded: dict[str, str] = read_sector_exclusions(
+            market,
+            result_revision=bound.manifest_revision,
+            session=receipt.target_session,
+            recorded_at=bound.recorded_at.replace(tzinfo=UTC),
+        )
+        if bound.manifest_revision == receipt.after.manifest_revision:
+            return excluded
+        final = market.load_universe_manifest_revision(receipt.after.manifest_revision)
+        admitted = {item.listing_id for item in final.listings}
+        return {listing: name for listing, name in excluded.items() if listing not in admitted}
 
     def _day_inputs(
         self, plan: DecisionAdvancementPlan, running: RunningBook, source: str

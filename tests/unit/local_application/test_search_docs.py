@@ -37,6 +37,7 @@ UNBOUND = ("refusal", "local_client.workspace_unbound")
 COMMANDS, CLAUSES = search_docs.commands(needs), search_docs.requests()["families"]
 WAY_OUT = refusal_words(EXPIRED[1])["next_action"]
 REFUSALS = search_docs.refusal_words_said()
+REGISTERED = runtime_json("config/registries/refusals.json")["entries"]
 REFUSAL_CODES = tuple(runtime_json(REFUSAL_WORDS_RESOURCE))
 TASKS = search_docs.shapes()
 """The installed declarations, read once as the module loads: no case reads a file."""
@@ -302,6 +303,8 @@ def test_a_refusal_leads_by_its_code_and_else_has_the_place_of_its_words(
         pytest.param(
             "local_client.review_answers_missing:pkg-one", ("last_review",), id="with-its-subject"
         ),
+        pytest.param("research_update.task_kind_invalid", ("tasks", "plan"), id="a-wrong-task"),
+        pytest.param("TASK_CANCELLED_AFTER_WRITER_STOPPED", ("tasks",), id="a-tasks-own-stop"),
     ],
 )
 def test_a_code_is_answered_by_whoever_raises_it(code: str, onward: tuple[str, ...]) -> None:

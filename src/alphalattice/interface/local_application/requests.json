@@ -7742,7 +7742,7 @@
     {
      "asks": "How did a price move day by day, which companies fit, or what else do the market's prices, lists and filings say?",
      "route": "`alphalattice data ask \"SELECT day, since, close, total_return FROM price WHERE symbol = 'AAPL' ORDER BY day DESC LIMIT 21\"`",
-     "note": "One SELECT answers it from the prices, companies, index lists and filings here. Read `alphalattice data show` once first: it lists each view, a line for every column, its span and questions already put to it. `total_return` holds dividends, `close` does not. The return starts at the previous observed bar's day in `since`. What a source of the person's own brought stands in `source_price` and `source_value`. Say the days the answer covers and repeat its `notes`. A refusal says what to change. Prices alone are no advice and no test of a strategy."
+     "note": "One SELECT answers it from the prices, companies, index lists and filings here. Read `alphalattice data show` once first: it lists each view, a line for every column, its span and questions already put to it. `total_return` is that day's alone, dividends in: multiply (1 + it) over the days for a span. `close` holds none. What a source of the person's own brought stands in `source_price` and `source_value`. Say the days the answer covers and repeat its `notes`. A refusal says what to change. Prices alone are no advice and no test of a strategy."
     },
     {
      "asks": "What is a stock's momentum, beta or other factor value now, which stocks have the highest, or what does my own factor read for each?",

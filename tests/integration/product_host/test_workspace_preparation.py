@@ -2594,7 +2594,8 @@ def test_cancelled_preparation_reuses_captured_scope_without_new_discovery(
         resumed = registry.task(UUID(confirmation["task_id"]))
         assert registry.recovery_links(task.task_id)[-1].successor_task_id == resumed.task_id
         with pytest.raises(ValueError, match=r"workspace_preparation\.resume_scope_changed"):
-            retry.plan(recovery_task_id=task.task_id)
+            # The retained plan's own list is taken: names sent beside a recovery are not read.
+            retry.plan(recovery_task_id=task.task_id, list_names="no ticker")
         assert resumed.task_id != task.task_id
         live.dispatcher.drain_for_tests()
         assert registry.task(resumed.task_id).lifecycle.value == terminal

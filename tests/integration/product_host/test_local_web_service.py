@@ -69,6 +69,7 @@ from alphalattice.interface.local_application.cli_contract import (
     join,
     refusal_words,
     shell,
+    worded_refusal,
 )
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.portfolio_research import (
@@ -2317,7 +2318,8 @@ def test_human_and_agent_share_plan_task_status_report_and_freeze(
     assert status == 400
     browser_refusal = json.loads(body)
     agent_refusal = _agent(live, PortfolioResearchAgentRequest(operation="PLAN", spec=spec))
-    assert agent_refusal == browser_refusal
+    as_it_leaves = worded_refusal(agent_refusal, workspace=live.workspace)
+    assert as_it_leaves["detail"] and as_it_leaves.items() <= browser_refusal.items()
     assert "TOP_K_OUTSIDE_ADMITTED_RANGE" in agent_refusal["refused"]
     assert _agent(live, PortfolioResearchAgentRequest(operation="TASKS")) == before
 

@@ -726,10 +726,11 @@ def _entry(
     if kind == "refusal":
         words = refusal_told(name)
         ways = {way: command(asks) for way, asks in words.get("next_requests", {}).items()}
+        ways |= words.get("next_commands", {})
         return {
             "refusal": name,
             "says": words["detail"],
-            "way_out": words["next_action"],
+            **({"way_out": words["next_action"]} if "next_action" in words else {}),
             **({"next_commands": ways} if ways else {}),
         }
     if kind == "source":

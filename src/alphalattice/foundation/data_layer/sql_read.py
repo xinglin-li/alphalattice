@@ -65,6 +65,12 @@ _BROUGHT: Final[dict[int, list[source_tables.KeptRows]]] = {}
 """The files of the person's own sources that the session of this process holds."""
 NO_MARKET: Final = "no prices stand here yet; prepare the market's data first, then ask again"
 """What a question to the market is told before any was prepared."""
+ONE_DAYS: Final = (
+    "`total_return` is that day's return, dividends in, as a fraction. For a span, multiply"
+    " (1 + it) over the days."
+)
+"""What an answer that gives the column as it stands says: by its name alone it was read as the
+return of the whole span."""
 _MISSING: Final = re.compile(
     r'(?:Referenced column|column named|Referenced table) "([^"]+)"|Function with name "?(\w+)"?'
 )
@@ -125,8 +131,19 @@ def answer(
         "types": types,
         "rows": table,
         "truncated": len(found) > rows,
-        "notes": _notes(con, tree, named, waits) + _not_here(con, tree, named),
+        "notes": [
+            *([ONE_DAYS] if _gives_a_days_return(columns, tree, named) else ()),
+            *_notes(con, tree, named, waits),
+            *_not_here(con, tree, named),
+        ],
     }
+
+
+def _gives_a_days_return(
+    columns: Iterable[str], tree: dict[str, Any], named: Iterable[str]
+) -> bool:
+    """Whether an answer gives `price`'s own `total_return`, and nothing the statement calls so."""
+    return "total_return" in map(str.lower, columns) and "total_return" in _lines(tree, named)
 
 
 def take(

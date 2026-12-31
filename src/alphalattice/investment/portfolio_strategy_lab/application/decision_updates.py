@@ -1543,6 +1543,7 @@ def make_proposal(
     open_selected_book: ForwardBookProvider | None = None,
     closes: Mapping[str, tuple[date, float]] | None = None,
     rules: DayRules | None = None,
+    do_not_trade: frozenset[str] = frozenset(),
 ) -> PortfolioConditionalProposal:
     """Estimate a conditional formation proposal using explicit observed close marks.
 
@@ -1558,6 +1559,7 @@ def make_proposal(
         observed: QA market observations through this formation on the checkpoint axis.
         closes: The formation's last closes where its caller has read them; read here otherwise.
         rules: The owner's limits for this day; None where none is set.
+        do_not_trade: Listings set aside for this session whose positions are carried.
 
     Returns:
         Sealed conditional proposal with open reference, close estimate and estimated target
@@ -1580,7 +1582,7 @@ def make_proposal(
     if point is None:
         raise ValueError("portfolio_update.schedule_missing")
     bars = {(v.session_date, v.listing_id): v for v in observed.bars}
-    eligible = _decision_eligible_listings(prepared)
+    eligible = _decision_eligible_listings(prepared) - do_not_trade
     closes = _last_closes(observed, day) if closes is None else closes
     marks = []
     for index, listing in enumerate(checkpoint.ordered_listing_ids):
@@ -1622,22 +1624,25 @@ def make_proposal(
         decision_mode="REBALANCE",
     )
     target = estimate.target_weights
-    priced = np.array([v not in closes for v in checkpoint.ordered_listing_ids], dtype=np.bool_)
+    available = np.array(
+        [v not in closes and v not in do_not_trade for v in checkpoint.ordered_listing_ids],
+        dtype=np.bool_,
+    )
     limited: DayLimits | None = None
     if rules is not None:
         axis = checkpoint.ordered_listing_ids
         kept = _held_to_limits(
-            rules, provider, axis=axis, asked=target, held=close, available=priced
+            rules, provider, axis=axis, asked=target, held=close, available=available
         )
         limited = day_limits(rules, kept, axis=axis, held=close, asked=target)
         estimate, target = replace(estimate, target_weights=kept.target), kept.target
-    if bool(np.any(close[~priced] > 0) or np.any(target[~priced] > 0)):
-        # The estimate is what the book would hold: no order is made without a price.
+    if bool(np.any(close[~available] > 0) or np.any(target[~available] > 0)):
+        # The estimate carries positions that cannot trade in this session.
         target = execute_portfolio_entry(
             decision=estimate,
             pretrade_weights=close,
             pretrade_cash=cash,
-            execution_available=priced,
+            execution_available=available,
         )[0]
     return PortfolioConditionalProposal.create(
         checkpoint_hash=checkpoint.content_hash,
@@ -1681,6 +1686,7 @@ def settle_entry(
     observed: LocalQAMarketSnapshot,
     open_selected_book: ForwardBookProvider | None = None,
     leaving: Mapping[str, date] | None = None,
+    do_not_trade: frozenset[str] = frozenset(),
 ) -> PortfolioObservedSettlement:
     """Settle a conditional proposal using observed QA entry prices and eligibility.
 
@@ -1692,6 +1698,7 @@ def settle_entry(
         checkpoint: Exact policy/component and listing authority.
         proposal: Issued conditional proposal and carry state.
         observed: Market observations covering the declared entry session.
+        do_not_trade: Listings set aside for this entry session whose positions are carried.
 
     Returns:
         Entry-settled book/sleeves, actual turnover/missed count and registered 5/10 bps-per-side
@@ -1730,7 +1737,11 @@ def settle_entry(
     )
     eligible = _decision_eligible_listings(proposal.input)
     for index, row in enumerate(rows):
-        if row["entry_status"] == ExecutionSessionStatus.NO_OFFICIAL_OPEN or untraded[index]:
+        if (
+            row["entry_status"] == ExecutionSessionStatus.NO_OFFICIAL_OPEN
+            or untraded[index]
+            or checkpoint.ordered_listing_ids[index] in do_not_trade
+        ):
             continue  # no order is made in it: a holding stays, and nothing new is bought
         if (
             checkpoint.ordered_listing_ids[index] in eligible
@@ -1742,7 +1753,11 @@ def settle_entry(
             if row["entry_status"] == "ELIGIBILITY_UNKNOWN":
                 raise ValueError("portfolio_update.entry_status_unknown")
     available: np.ndarray[tuple[int], np.dtype[np.bool_]] = np.asarray(
-        [row["entry_status"] in eligible_statuses for row in rows], dtype=np.bool_
+        [
+            row["entry_status"] in eligible_statuses and listing not in do_not_trade
+            for listing, row in zip(checkpoint.ordered_listing_ids, rows, strict=True)
+        ],
+        dtype=np.bool_,
     )
     asked, limited = decision, None
     if proposal.limits is not None:
@@ -1787,6 +1802,7 @@ def settle_entry(
     session = proposal.schedule.entry_session
     if leaving is None:
         leaving = _leaving(observed, _last_closes(observed, session), session)
+    leaving = {listing: day for listing, day in leaving.items() if listing not in do_not_trade}
     if leaving:
         # The next formation projects its sleeves onto this book, so it leaves them there too.
         stays = np.array([v not in leaving for v in checkpoint.ordered_listing_ids], dtype=np.bool_)
@@ -1907,6 +1923,7 @@ def line_at_close(
     observed: LocalQAMarketSnapshot,
     previous_checkpoint: RunningBook | None = None,
     open_selected_book: ForwardBookProvider | None = None,
+    do_not_trade: frozenset[str] = frozenset(),
 ) -> LineAtClose:
     """Settle what the last update left to be observed by the close `observed` ends with.
 
@@ -1936,13 +1953,21 @@ def line_at_close(
         active = None
     if pending is not None and pending.schedule.entry_session <= observed.through:
         session = pending.schedule.entry_session
-        leaving = _leaving(prior_market, _last_closes(prior_market, session), session)
+        frozen = do_not_trade if session == observed.through else frozenset()
+        leaving = {
+            listing: day
+            for listing, day in _leaving(
+                prior_market, _last_closes(prior_market, session), session
+            ).items()
+            if listing not in frozen
+        }
         active = settle_entry(
             checkpoint=prior_checkpoint,
             proposal=pending,
             observed=prior_market,
             open_selected_book=open_selected_book,
             leaving=leaving,
+            do_not_trade=frozen,
         )
         events.append(active)
         left = _left_holdings(active, prior_checkpoint.ordered_listing_ids, leaving)
@@ -2009,12 +2034,14 @@ def advance_decision_state(
     provisional_session: date | None = None,
     line: LineAtClose | None = None,
     rules: DayRules | None = None,
+    do_not_trade: frozenset[str] = frozenset(),
 ) -> PortfolioUpdatePublication:
     """Evaluate one observed prefix, then optionally issue the next close proposal.
 
     `provisional_session` is the last session when its source had not settled some bar of it.
     `line` is what `line_at_close` gave for this prefix, where its caller has it; worked out here
     otherwise. `rules` is what the owner's limits are for a day decided here.
+    `do_not_trade` carries the positions set aside for this session.
     """
     book, pending, active, events, left = line or line_at_close(
         checkpoint=checkpoint,
@@ -2022,6 +2049,7 @@ def advance_decision_state(
         observed=observed,
         previous_checkpoint=previous_checkpoint,
         open_selected_book=open_selected_book,
+        do_not_trade=do_not_trade,
     )
     closes = _last_closes(observed, observed.through)
     if prepared is not None:
@@ -2035,6 +2063,7 @@ def advance_decision_state(
             open_selected_book=open_selected_book,
             closes=closes,
             rules=rules,
+            do_not_trade=do_not_trade,
         )
     if not events and prepared is None and source_revision is None:
         raise ValueError("portfolio_update.no_new_observations")

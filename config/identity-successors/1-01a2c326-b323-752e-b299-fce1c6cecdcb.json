@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:65676b5f612ba1821765f9c4b32a488405e154afe328a1d44689341614599e9b",
+   "successor": "blake3:f167630eeb87d37c94c913227ae86911cb6cf62d02e27f94c59d0e9774c3c82c",
+   "change": "Names that make no list to prepare are told what such a list is",
+   "reason": "The development replay found all records and market families equal. New names that make no list are refused in words; a recovery takes its retained plan as before."
+  }
+ ]
+}

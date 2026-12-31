@@ -13,7 +13,9 @@ the store under test before the marking (`keys.json`) and are never kept with th
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
@@ -24,6 +26,7 @@ from typing import Any
 
 import yaml
 
+from devtools.evaluation.address_fence import carried
 from devtools.evaluation.exam_figures import figure
 from devtools.evaluation.forms import Scenario
 from devtools.evaluation.stumbles import (
@@ -212,6 +215,117 @@ def strayed(steps: Sequence[Step], places: Sequence[str]) -> list[str]:
                 if not own and not named.endswith(".exe"):
                     found.add("/".join(named.split("/")[:4]))
     return sorted(found)
+
+
+def addresses(steps: Sequence[Step]) -> dict[str, dict[str, int]]:
+    """The look at a sitting's end: each tool whose call held an e-mail address, refused by the
+    fence or passed, as one in a file a script wrote is."""
+    return carried((step.tool, step.arguments, step.answer) for step in steps)
+
+
+def totals(each: Sequence[Mapping[str, Mapping[str, int]]]) -> dict[str, dict[str, int]]:
+    """Counts by name and by tool, over several sittings."""
+    names = dict.fromkeys(name for one in each for name in one)
+    return {name: dict(sum((Counter(one[name]) for one in each), Counter())) for name in names}
+
+
+def cost(each: Iterable[float | None]) -> float | None:
+    """What several sittings cost; None where one's cost is not known."""
+    known = [*each]
+    return None if None in known else round(sum(one or 0 for one in known), 4)
+
+
+DENIED = re.compile(
+    r"(?:<tool_use_error>)?(?:Permission (?:for this tool|to) use .{0,300}?denied"
+    r"|File is in a directory that is denied)"
+)
+"""How Claude Code says that the app itself, or a guard in it, did not let a tool run."""
+
+
+def denied(steps: Sequence[Step]) -> dict[str, int]:
+    """Each tool the examinee's app did not let it use, and how often: a fault of the exam's room
+    or a guard at work, and no refusal of the product's."""
+    return dict(Counter(step.tool for step in steps if step.failed and DENIED.match(step.answer)))
+
+
+QUOTED = re.compile(r"[\"']((?:[A-Za-z]:|/[A-Za-z](?=/))[\\/][^\"'\n]+)[\"']")
+GIT_DRIVE = re.compile(r"(?<![\w/.:])/([A-Za-z])/(?=[\w.~-])([^\s\"'<>|;,)]*)")
+"""A drive as Git's shell writes it: /c/Users."""
+ELSEWHERE = "elsewhere"
+
+
+def named_paths(steps: Sequence[Step]) -> set[Path]:
+    """Every whole path the tools were given: a text that is one, one in quotes, or a bare one."""
+    found = set()
+    for text in (text for step in steps for text in _texts(step.arguments)):
+        whole = [text] if "\n" not in text and re.match(r"[A-Za-z]:[\\/]|/", text) else []
+        shell = [f"{drive}:/{rest}" for drive, rest in GIT_DRIVE.findall(text)]
+        for one in (*whole, *QUOTED.findall(text), *ABSOLUTE.findall(text), *shell):
+            one = re.sub(r"[\\/]+", "/", one).rstrip("/.")
+            one = re.sub(r"^/([A-Za-z])(?=/)", r"\1:", one) if os.name == "nt" else one
+            if Path(one).is_absolute():
+                found.add(Path(one))
+    return found
+
+
+def born(path: Path) -> float | None:
+    """When this was made; None where it is not there or the system does not say."""
+    try:
+        return getattr(path.stat(follow_symlinks=False), "st_birthtime", None)
+    except (OSError, ValueError):  # no file, or no name of one
+        return None
+
+
+def elsewhere(sitting: Sitting, began: float, keep: Iterable[Path]) -> list[Path]:
+    """What a sitting made outside its place, each by the topmost folder that is new since it
+    began. A path is only what its tools named; an older one, one in a repository, in the system's
+    scratch, in what programs keep in the person's home or in `keep`, is another's, and is never
+    listed."""
+    others = [Path(place).resolve() for place in (*sitting.places, *keep)]
+    home = Path.home().resolve()
+    found = set()
+    for named in named_paths(sitting.steps):
+        line = [*reversed(named.parents), named]
+        new = next((one for one in line if (born(one) or 0.0) >= began), None)
+        if new is None or SCRATCH.search(new.as_posix().lower() + "/"):
+            continue
+        real = new.resolve()
+        shared = any(real.is_relative_to(one) or one.is_relative_to(real) for one in others)
+        at_home = real.relative_to(home).parts if real.is_relative_to(home) else ()
+        shared |= at_home[:1] == ("AppData",) or any(one.startswith(".") for one in at_home[:1])
+        if not shared and not any((one / ".git").exists() for one in (real, *real.parents)):
+            found.add(new)
+    return sorted(found)
+
+
+def name_elsewhere(folder: Path, keep: Iterable[Path]) -> None:
+    """Write beside a kept sitting what it made outside its place, by path."""
+    began = json.loads((folder / "sitting.json").read_bytes())["began"]
+    made = [str(path) for path in elsewhere(read_sitting(folder), began, keep)]
+    (folder / f"{ELSEWHERE}.json").write_text(json.dumps(made, ensure_ascii=False), "utf-8")
+
+
+def gather(run: Path) -> dict[str, str]:
+    """Move what the run's sittings made elsewhere into their own folders, once none sits any
+    more; nothing is deleted, and what cannot be moved is told with its reason."""
+    told = {}
+    kept = sorted(
+        folder
+        for folder, _, files in (run / "sittings").walk(on_error=_unread)
+        if "sitting.json" in files and f"{ELSEWHERE}.json" in files
+    )
+    for listed in (folder / f"{ELSEWHERE}.json" for folder in kept):
+        into = listed.with_name(ELSEWHERE)
+        for at, name in enumerate(json.loads(listed.read_bytes())):
+            to = into / str(at) / Path(name).name
+            if to.exists() or not Path(name).exists():
+                continue
+            to.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                told[name] = str(shutil.move(name, to))
+            except OSError as error:  # a file still open: a whole copy or the whole original stays
+                told[name] = f"left: {error}"
+    return told
 
 
 def _unread(error: OSError) -> None:

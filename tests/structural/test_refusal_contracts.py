@@ -1,8 +1,11 @@
 """Source contracts and whole owner refusal sentences."""
 
 import ast
+import json
 import re
 from pathlib import Path
+
+import pytest
 
 from tests.structural.refusal_support import door_words, refusal_codes
 
@@ -43,6 +46,71 @@ def test_every_refusal_the_client_raises_has_its_own_words() -> None:
             finally:
                 cli_contract.ANSWER_LANGUAGE.reset(token)
         assert details[0] != details[1], code
+
+
+@pytest.mark.proves("local_application.no_exit_gives_a_bare_code")
+def test_no_exit_gives_a_code_without_words() -> None:
+    """A code no owner words is told by its category wherever it leaves: what holds, what to do
+    and the line that keeps a report, in the reader's language."""
+
+    from alphalattice.interface.local_application import cli_contract, mcp_stdio
+
+    registry = cli_contract.runtime_json("config/registries/refusals.json")
+    of_each = {row.get("category"): code for code, row in registry["entries"].items()}
+    said: dict[str, list[str]] = {category: [] for category in registry["categories"]}
+    for lang in ("en", "zh"):
+        token = cli_contract.ANSWER_LANGUAGE.set(lang)
+        try:
+            for category, details in said.items():
+                told = cli_contract.told_by_category(of_each[category])
+                assert told["next_action"] and told["next_requests"], category
+                assert "problem report" in told["next_commands"]["report"]
+                details.append(told["detail"])
+        finally:
+            cli_contract.ANSWER_LANGUAGE.reset(token)
+    assert len({words for details in said.values() for words in details}) == 2 * len(said)
+
+    bare = "experience.recall_models_missing"
+    assert not cli_contract.refusal_words(bare)
+    told = cli_contract.refusal_told(bare)
+    host = cli_contract.worded_refusal({"status": "REFUSED", "failure_code": bare})
+    tool = mcp_stdio._tool_result(mcp_stdio._OwnerReply({"failure_code": bare}), None)
+    for answer in (host, tool.structured_content):
+        assert (answer["detail"], answer["next_action"]) == (told["detail"], told["next_action"])
+
+
+def _open_values(value: object, offered: bool = False) -> list[str]:
+    """The strings that leave a value open, `<so>`, in the requests `value` offers."""
+    if isinstance(value, str):
+        return [value] if offered and re.search(r"<[^<>]+>", value) else []
+    if isinstance(value, dict):
+        parts = [(one, offered or key == "next_requests") for key, one in value.items()]
+    else:
+        parts = [(one, offered) for one in value] if isinstance(value, list) else []
+    return [found for one, asked in parts for found in _open_values(one, asked)]
+
+
+@pytest.mark.proves("local_application.an_offered_request_runs_as_it_is_printed")
+def test_an_offered_request_leaves_no_value_open() -> None:
+    """A value that is the reader's to give is told in words, with the form's command: a request
+    offered with the place left open would be refused as it stands."""
+
+    from alphalattice.control.product_host.composition.plain_refusals import explain
+
+    assert _open_values({"next_requests": {"plan": {"table_names": "<tickers>"}}}) == ["<tickers>"]
+    application = SCRIPT.parents[1] / "src/alphalattice/interface/local_application"
+    for name in ("refusal_words", "answers", "command-examples", "command-document-examples"):
+        table = json.loads((application / f"{name}.json").read_text(encoding="utf-8"))
+        assert not _open_values(table, "examples" in name), name
+    told = 0
+    for code in refusal_codes()["all"]:
+        try:
+            words = explain(code)
+        except (KeyError, TypeError, ValueError):  # it is told with its subject alone
+            continue
+        told += "next_requests" in words
+        assert not _open_values(words), code
+    assert told
 
 
 def test_every_task_stop_sentence_fits_its_bound_and_reads_whole() -> None:

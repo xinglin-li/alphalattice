@@ -659,6 +659,16 @@ def test_unheld_ineligible_coverage_needs_no_price_but_held_exposure_still_does(
     quiet = quoted((axis[sold], stopped))
     assert quiet.entry.weights[sold] == expected.pretrade_weights[sold] > 0
     assert quiet.entry.weights[chosen] == 0
+    excluded = frozenset((axis[sold], stopped))
+    held = make_proposal(**kwargs, observed=full_close, do_not_trade=excluded)
+    assert held.estimated_weights[sold] == held.close_weights[sold] > 0
+    assert held.estimated_weights[chosen] == 0
+
+    kept = settle_entry(
+        checkpoint=n.checkpoint, proposal=full, observed=full_entry, do_not_trade=excluded
+    )
+    assert kept.entry.weights[sold] == kept.pretrade_weights[sold] > 0
+    assert kept.entry.weights[chosen] == 0
     assert quiet.missed_executions == expected.missed_executions + 2
     for names, fault in ((axis[sold], {"open": 0.0}), (axis, {})):  # unread, or nobody at all
         with pytest.raises(ValueError, match="held_return_missing"):

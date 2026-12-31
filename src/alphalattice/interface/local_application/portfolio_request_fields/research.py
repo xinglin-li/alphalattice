@@ -93,10 +93,10 @@ class RequestFields(RequestFieldModel):
     """How many experiences a recall returns, 1 to 20; 5 when absent."""
     experience_statement: str | None = Field(default=None, min_length=1, max_length=8192)
     """One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume,
-    dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day,
-    last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value, until) and
-    `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol, day,
-    known_since, a column a factor) and more."""
+    dividend, total_return: that day's), `company` (symbol, former_symbols, name, sector,
+    first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value,
+    until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol,
+    day, a column a factor) and more."""
     companies: tuple[Ticker, ...] | None = Field(default=None, min_length=1, max_length=20)
     """One to 20 companies or funds, each by its symbol, or by its name once the SEC's file of
     companies is here."""

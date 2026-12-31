@@ -102,6 +102,7 @@ from alphalattice.interface.local_application.cli_contract import (
     refusal_words,
     refused,
     request_provenance,
+    told_by_category,
     with_binding_notice,
     worded,
 )
@@ -1180,15 +1181,10 @@ class LocalWebApplication:
             if door.module is not None:
                 body["family_module"] = door.module
         # A raised refusal carries its code's words and way on, as a returned one does (OP4).
-        words = refusal_words(reason)
-        if next_action is not None or words:
-            body.update(
-                status="REFUSED",
-                failure_code=reason,
-                **({"detail": words["detail"]} if words else {}),
-                **({"next_requests": words["next_requests"]} if words.get("next_requests") else {}),
-                next_action=next_action or words["next_action"],
-            )
+        words = refusal_words(reason) or told_by_category(reason, workspace=self.workspace)
+        ways = {key: words[key] for key in ("next_requests", "next_commands") if words.get(key)}
+        body.update(status="REFUSED", failure_code=reason, detail=words["detail"], **ways)
+        body["next_action"] = next_action or words["next_action"]
         if reason == "local_application.dispatcher_closed" and self.workspace is not None:
             try:
                 prefix = command_prefix()

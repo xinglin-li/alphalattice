@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ValidationError
 
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
+from alphalattice.control.task_control.upgrade import LEDGER_REBUILT_DETAIL
 from alphalattice.foundation.factor_research.experiments.authoring import (
     FACTOR_HORIZONS,
     INSTALLED_REDUNDANCY_POLICIES,
@@ -569,6 +570,8 @@ def explain(
             **({"selected_task_kind": kind} if kind else {}),
             "next_requests": {"studies": {"operation": "EXPERIMENTS"}},
         }
+    if base == "task_control.ledger_rebuilt":
+        return {"detail": LEDGER_REBUILT_DETAIL, "next_action": "PLAN_THE_WORK_AGAIN"}
     if base == "evidence_review.replan_book_selection_required":
         return {
             **refusal_words(code),

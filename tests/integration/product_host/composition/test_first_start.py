@@ -491,6 +491,14 @@ def test_a_new_workspace_read_before_its_first_data_starts_again(
         for operation in ("WORKSPACE_PREPARE_READBACK", "WORKSPACE_PREPARE_PLAN"):
             prepared = json.dumps(client.request({"operation": operation}))
             assert "PREVIEW_EXISTING_DATA_REUSE" not in prepared, prepared
+        # Too few names, no ticker and two markets: each is told what a list to prepare is.
+        two_markets = ", ".join(["NVDA", *(f"{n:04d}.HK" for n in range(1, 31))])
+        for names in ("0700.HK, 0005.HK", "Coca-Cola", two_markets):
+            asked = {"operation": "WORKSPACE_PREPARE_PLAN", "table_names": names}
+            answer = client.request(asked)
+            assert answer["failure_code"] == "workspace_preparation.named_market_missing", names
+            assert not answer.get("next_requests"), "the same names are refused again"
+            assert answer["next_commands"]["form"].endswith("schema show WORKSPACE_PREPARE_PLAN")
         for operation in ("DATA_ISSUES", "PENDING_DECISIONS"):  # nothing waits, and it says so
             assert client.request({"operation": operation}).get("status") != "REFUSED", operation
     finally:

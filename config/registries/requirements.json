@@ -4779,6 +4779,12 @@
       "lower_layer": "The gate entry uses its process owner and writes a persisted summary. The test supplies controlled release and Host owners and starts no process.",
       "seconds": 5
     },
+    "evaluation.no_examinees_call_carries_an_address_out": {
+      "description": "If an examinee's shell, web or product call could hold an e-mail address, the person's own, known to it from its sign-in, would leave this computer.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.one_leg_serves_every_native_gate": {
       "description": "A finished native leg runs the upgrade axis over its own recorded grades without changing its state, takes the scenario's settled date, and names a scenario person's stop.",
       "owner": "devtools.evaluation",
@@ -4955,6 +4961,13 @@
       "layer": "unit",
       "seconds": 1,
       "retired": "2026-12-23: the paid wording loop, its forks and their receipts were removed."
+    },
+    "evaluation.the_address_fence_answers_as_an_app_starts_it": {
+      "description": "If the fence's program could not start, or read no call, and the app let the call through, an address would leave with every check green.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 3,
+      "lower_layer": "The refusal is what a started process prints through the system's own shell; no test in memory holds that shell's reading of the line."
     },
     "evaluation.the_exams_questions_are_whole": {
       "description": "If a question named no known tool, or the half that examines a version changed with a new question, two versions' marks could not be compared.",
@@ -6174,6 +6187,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_page_of_help_reaches_its_reader": {
+      "description": "If help were written in the machine's own code page, a pipe's reader would see wrong characters, and Chinese help would fail before a word.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_pass_says_its_limits": {
       "description": "A review reads as a bare pass only when its route passes and no filing that exists went unread, the same word in the report and on every page.",
       "owner": "alphalattice.interface.local_application",
@@ -6657,6 +6676,12 @@
       "seconds": 20,
       "lower_layer": "The id is issued by a served Host's decision store when it offers the question, and the relay is checked against the agent session's binding; a unit test has neither."
     },
+    "local_application.an_offered_request_runs_as_it_is_printed": {
+      "description": "If a refusal offered a request with a value left open, an agent that sends it as printed would meet the same refusal again.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "contract",
+      "seconds": 5
+    },
     "local_application.an_open_page_says_what_it_shows": {
       "description": "If what an open page says were kept beyond its form and its time, an agent would be told a typed search, a page long closed or an id nobody has.",
       "owner": "alphalattice.interface.local_application",
@@ -6989,6 +7014,12 @@
       "layer": "integration",
       "lower_layer": "What a client asks for shows only where its whole line runs through main up to the Host's request.",
       "seconds": 20
+    },
+    "local_application.no_exit_gives_a_bare_code": {
+      "description": "If a refusal whose code has no words left the Host, the connection or the search as it is, the agent would read a name and nothing to do.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "contract",
+      "seconds": 1
     },
     "local_application.no_return_of_a_strategy_stands_alone": {
       "description": "Beside a strategy's figures stand whether it was judged and the days they were measured on, and a backtest of less than a year tells what it came to and no yearly figure.",

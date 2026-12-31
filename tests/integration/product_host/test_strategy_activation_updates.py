@@ -219,6 +219,9 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
         assert published["data"]["lifecycle"] == "SUCCEEDED", seen
         assert bound()[1:] == ["sector_partial_exclusion"], seen
         assert published["data"]["task_id"] == task, seen
+        report = live.operations.research_updates.readback(UUID(task))["html"]
+        assert isinstance(report, str), seen
+        assert report.count("DVS was left out because its sector was unavailable.") == 1
 
 
 @pytest.mark.proves("data_platform.a_research_update_audits_a_restated_price_itself")

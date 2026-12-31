@@ -73,6 +73,7 @@ from .cli_contract import (
     refusal_words,
     shell,
     terminal_serve_command,
+    told_by_category,
     tool_name,
     worded,
 )
@@ -1176,6 +1177,8 @@ def _tool_result(
     code = refusal_code(answer)
     if code:
         words = refusal_words(code)
+        if not (words or answer.get("detail") or answer.get("message")):
+            words = told_by_category(code)
         answer = {**words, **error_projection(answer), **answer, "failure_code": code}
     answer = tool_lines.turned(answer, reply.door)
     if reply.went is not None:

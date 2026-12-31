@@ -254,7 +254,10 @@ def record_experience(request: PortfolioResearchOperationRequest, caller: str) -
             "fields": [["review_note", error.key]],
         }
     except (DataError, ValueError) as error:  # the note's or the history's own code
-        return refused(public_failure(error, "experience.history_unavailable"))
+        answer = refused(public_failure(error, "experience.history_unavailable"))
+        if isinstance(error, DataError) and error.failure.code == "experience.fact_unresolved":
+            answer["detail"] = f"{answer['detail']} Here {error.failure.message}."
+        return answer
     usage = {
         "input_tokens": held.get("gen_ai.usage.input_tokens"),
         "output_tokens": held.get("gen_ai.usage.output_tokens"),

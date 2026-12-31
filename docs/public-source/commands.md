@@ -178,7 +178,7 @@ Answers a question put to the prices, companies, lists and filings kept here, wr
 Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a statement it refuses is told what to change.
 
 - Required `<id>`.
-  - `<id>` — One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value, until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol, day, known_since, a column a factor) and more.
+  - `<id>` — One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return: that day's), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value, until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol, day, a column a factor) and more.
 
 - `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
@@ -287,13 +287,13 @@ Writes a whole table of prices, companies, lists or filings to one CSV file, or 
 - Optional `<id>`, `--as`.
 - `--fields`, `--first-day`, `--last-day`. Use these only with company names or a list.
 - `<statement>`, `--names`, `--list`. Supply exactly one input: a SELECT, company names, or a list.
-  - `<id>` — One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value, until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol, day, known_since, a column a factor) and more.
+  - `<id>` — One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return: that day's), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value, until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol, day, a column a factor) and more.
   - `--first-day` — The span's first day, as YYYY-MM-DD.
   - `--last-day` — The span's last day, as YYYY-MM-DD; for a strategy's days, at the latest a year before the last session held.
   - `--fields` — The table's columns, with commas between, of `price` and `company` as `data show` lists them; every number of a day when absent.
   - `--as` — `csv`, which any Python and any spreadsheet opens, when absent; or `parquet`. one of csv, parquet
   - `--list` — The companies of the table by their index list as it is today: SP500, NASDAQ100, DJIA.
-  - `--names` — The companies of the table, with commas between: symbols, or names as `data show` spells them (`NVDA, Coca-Cola`).
+  - `--names` — The companies, with commas between: for a table, symbols, or names as `data show` spells them (`NVDA, Coca-Cola`); for a preparation, 30 tickers or more of one other market (`0700.HK`).
 
 - `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.

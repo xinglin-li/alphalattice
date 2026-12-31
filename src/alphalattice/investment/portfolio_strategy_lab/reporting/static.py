@@ -141,9 +141,11 @@ def render_decision_update(
     history: tuple[PortfolioUpdatePublication, ...],
     *,
     stands: OldAnswer | None = None,
+    sector_exclusions: Mapping[str, str] | None = None,
 ) -> str:
     """Render already-computed QA values, independently of models or network. `stands` is what a
-    strategy file's book stands on while its file gives no answer."""
+    strategy file's book stands on while its file gives no answer. `sector_exclusions`
+    names the listings that the day's data update set aside."""
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
         portfolio_update_positions,
     )
@@ -217,6 +219,19 @@ def render_decision_update(
         if proposal
         else "OBSERVED_RESEARCH_ENTRY_WEIGHTS"
     )
+    held = {
+        listing
+        for listing, weight in zip(
+            checkpoint.ordered_listing_ids, current.book.weights, strict=True
+        )
+        if weight > HELD_WEIGHT_EPSILON
+    }
+    exclusions = "".join(
+        f"<p>{html.escape(name)} was left out because its sector was unavailable."
+        + (" Its position was carried forward." if listing in held else "")
+        + "</p>"
+        for listing, name in sorted((sector_exclusions or {}).items(), key=lambda item: item[1])
+    )
     return (
         '<!doctype html><html lang="en"><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -235,6 +250,7 @@ def render_decision_update(
         "PIT, delisting and capacity authority remain incomplete.</p>"
         + _revision_words(current)
         + _late_split_words(current)
+        + exclusions
         + tables
         + "<h2>As-issued history and observed settlement</h2>"
         '<div class="scroll"><table><thead><tr><th>Decision</th><th>Phase</th>'

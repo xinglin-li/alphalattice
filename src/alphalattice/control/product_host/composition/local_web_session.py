@@ -735,21 +735,26 @@ class LocalPortfolioWebSession:
             binding = self.workspace_manifest.evidence_review
             assert binding is not None
             self.review_authority = self._workspace_authority(binding)
-        if self.upgrade is None:
-            from ..upgrades.store_move import owed  # lazy: each start, before it composes
+        if self.upgrade is not None:
+            return self._compose()
+        from ..upgrades.store_move import owed  # lazy: each start, before it composes
 
-            WorkspaceApplicationSession.take_in_restored(self.workspace)
+        restored = WorkspaceApplicationSession.take_in_restored(self.workspace)
+        try:
             first = owed(data_root(), held(), self.workspace)
-            if first is not None:
-                self.first_start = first
-                restricted = self._upgrade_web()
-                self.web = LocalWebService(application=restricted, port=self.port)
-                url = self.web.start()
-                self._publish_connection(restricted, url)
-                if first.state == "RUNNING":  # acknowledged when it started: it resumes
-                    self._upgrade_in_background()
-                return url
-        return self._compose()
+            if first is None:
+                return self._compose(restored)
+        finally:
+            if restored is not None and self.session is None:
+                restored.writer_lease.close()
+        self.first_start = first
+        restricted = self._upgrade_web()
+        self.web = LocalWebService(application=restricted, port=self.port)
+        url = self.web.start()
+        self._publish_connection(restricted, url)
+        if first.state == "RUNNING":  # acknowledged when it started: it resumes
+            self._upgrade_in_background()
+        return url
 
     def _owed(self) -> Any:
         """The upgrade the restricted Host shows: one run may be followed by another."""
@@ -881,7 +886,7 @@ class LocalPortfolioWebSession:
             self.plugins = PluginRegistry(self.workspace)
         return self.plugins
 
-    def _compose(self) -> str:
+    def _compose(self, restored: WorkspaceApplicationSession.RestoredOpening | None = None) -> str:
         from .native_usage_reader import attach_native_usage  # lazy: full Host only
         from .operation_route_families import host_door  # lazy: full Host only
         from .portfolio_research_operations import (  # lazy: full Host only
@@ -893,7 +898,7 @@ class LocalPortfolioWebSession:
         assert instance is not None
         plugins = self._plugin_registry()
         session = WorkspaceApplicationSession.acquire(
-            self.workspace, self.upgrade, host_instance=instance
+            self.workspace, self.upgrade, host_instance=instance, restored=restored
         ).__enter__()
         self.session = session
         # The one holder of the workspace manifest every application reads; the operations

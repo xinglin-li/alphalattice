@@ -646,6 +646,9 @@ def refusal_words(
         words["next_requests"] = {
             name: dict(request) for name, request in found["next_requests"].items()
         }
+    if "form" in found:  # a value is the reader's to give: the command that shows its form
+        said = command_prefix() if workspace is None else entry(workspace)
+        words["next_commands"] = {"form": join([*said, "schema", "show", found["form"]], shell())}
     if base == "task_control.queue_full":
         words["next_requests"] = {"capacity": {"operation": "CPU_BUDGET_SHOW"}}
     if base in NETWORK_ACCESS_REFUSALS:
@@ -688,6 +691,46 @@ def refusal_words(
         if workspace is not None or access.decided_by != "DEFAULT":
             words["network_access"] = decision
     return words
+
+
+_HELD: Final = {"workspace": {"operation": "WORKSPACE_SHOW"}, "tasks": {"operation": "TASKS"}}
+_BY_CATEGORY: Final[Mapping[str, tuple[str, dict[str, dict[str, str]]]]] = {
+    "INVALID_ARGUMENT": (
+        "CORRECT_THE_REQUEST_BY_ITS_FORM",
+        {"form": {"operation": "OPERATION_LIST"}},
+    ),
+    "FAILED_PRECONDITION": ("FINISH_WHAT_IS_MISSING_THEN_SEND_AGAIN", _HELD),
+    "NOT_FOUND": ("NAME_WHAT_THE_WORKSPACE_HOLDS", _HELD),
+    "ALREADY_EXISTS": ("GO_ON_FROM_THE_ONE_THAT_STANDS", _HELD),
+    "PERMISSION_DENIED": ("ASK_THE_PERSON_WHERE_THEIR_YES_IS_MISSING", _HELD),
+    "UNAVAILABLE": ("WAIT_THEN_SEND_AGAIN", _HELD),
+    "RESOURCE_EXHAUSTED": (
+        "WAIT_FOR_THE_WORK_THAT_RUNS_THEN_SEND_AGAIN",
+        {"tasks": _HELD["tasks"], "capacity": {"operation": "CPU_BUDGET_SHOW"}},
+    ),
+    "ABORTED": ("READ_HOW_THINGS_STAND_THEN_SEND_AGAIN", _HELD),
+    "CANCELLED": ("SEND_THE_REQUEST_AGAIN_TO_BEGIN_ANEW", _HELD),
+    "DEADLINE_EXCEEDED": ("READ_THE_TASKS_BEFORE_SENDING_AGAIN", _HELD),
+    "INTERNAL": ("KEEP_THE_REPORT_AND_TELL_THE_PERSON", _HELD),
+}
+
+
+def told_by_category(code: str, *, workspace: Path | None = None) -> dict[str, Any]:
+    """What a refusal says whose code no owner words: by the category the registry gives it, what
+    it left as it was, what to do, and the line that keeps a report of it for us. A code the
+    registry does not know is a failure of ours; a refused disposition is a step not taken."""
+    entries = runtime_json("config/registries/refusals.json")["entries"]
+    unknown = "INTERNAL" if "." in code else "FAILED_PRECONDITION"
+    category = entries.get(code.partition(":")[0], {}).get("category", unknown)
+    action, requests = _BY_CATEGORY[category]
+    prefix = command_prefix() if workspace is None else entry(workspace)
+    report = [*prefix, "problem", "report", "--output", "output/problem-report.json"]
+    return {
+        "detail": str(worded(f"protocol.refusal.{category.lower()}")),
+        "next_action": action,
+        "next_requests": {name: dict(request) for name, request in requests.items()},
+        "next_commands": {"report": join(report, shell())},
+    }
 
 
 def refusal_code(body: Mapping[str, Any]) -> str | None:
@@ -797,7 +840,8 @@ def worded_refusal(
 ) -> dict[str, Any]:
     """A refusal as it leaves the Host, with words and a way on (OP4).
 
-    Its owner's words and way on, and, where the owner gave none, its code's own.
+    Its owner's words and way on, and, where the owner gave none, its code's own, else its
+    category's (`told_by_category`): no refusal leaves as a bare code.
 
     Args:
         body: The owner's answer.
@@ -851,6 +895,8 @@ def worded_refusal(
     # An owner that words a refusal under `message` (a bundle's, a contract's located fields)
     # has worded it: the envelope shows `detail`, so its words are that.
     said = body.get("message") if isinstance(body.get("message"), str) else None
+    if not (words or body.get("detail") or said):
+        words = told_by_category(code, workspace=workspace)
     detail = body.get("detail") or said or words.get("detail")
     missing = {
         **({} if body.get("detail") or not detail else {"detail": detail}),
@@ -860,7 +906,8 @@ def worded_refusal(
             else {"next_action": words["next_action"]}
         ),
     }
-    return {**_onward(code, words), **body, **missing, **error_projection(body)}
+    kept = {"next_commands": words["next_commands"]} if "next_commands" in words else {}
+    return {**_onward(code, words), **kept, **body, **missing, **error_projection(body)}
 
 
 def _refusal_body_problem(body: dict[str, Any], *, label: str) -> str | None:
@@ -1645,10 +1692,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "CORRECT_THE_DOCUMENT_WHERE_READING_STOPPED",
-            "The document does not read as YAML or JSON; reading stopped at the line and "
-            "column named. Read the offered schema and correct its syntax there "
-            "(in YAML, quote a value holding a colon "
-            "followed by a space) and send it again.",
+            "local_client.document_unreadable",
         ),
     ),
     (
@@ -2034,19 +2078,26 @@ def client_refusal(code: str) -> ClientRefusal:
 def refusal_told(code: str) -> dict[str, Any]:
     """What an agent is told by a refusal of this code, with what stands after its colon: the words,
     the next action and the requests that go on, by the owner of the refusal itself, the Host's
-    (`worded_refusal`) or the command line's own (`client_failure`); empty where neither has it."""
+    (`worded_refusal`) or the command line's own (`client_failure`), else its category's
+    (`told_by_category`); empty for what is no code of ours."""
     base = code.partition(":")[0]
     told: dict[str, Any]
     if words := refusal_words(code):
         told = words | _onward(code, words)
     else:  # some are named with a subject alone
         own = [one for one in (code, base, f"{base}:") if client_refusal(one) is not _OTHER]
-        if not own:
+        if own:
+            refusal, known = client_failure(own[0], {}, None, 0, answered=False)
+            told = {**known, "detail": refusal.detail, "next_action": refusal.next_action}
+        elif "category" not in runtime_json("config/registries/refusals.json")["entries"].get(
+            base, {}
+        ):
             return {}
-        refusal, known = client_failure(own[0], {}, None, 0, answered=False)
-        told = {**known, "detail": refusal.detail, "next_action": refusal.next_action}
+        else:
+            told = told_by_category(code)
     asks = {way: request for way, request in (told.get("next_requests") or {}).items() if request}
-    kept: dict[str, Any] = {key: told[key] for key in ("detail", "next_action") if key in told}
+    says = ("detail", "next_action", "next_commands")
+    kept: dict[str, Any] = {key: told[key] for key in says if key in told}
     return {**kept, **({"next_requests": asks} if asks else {})}
 
 

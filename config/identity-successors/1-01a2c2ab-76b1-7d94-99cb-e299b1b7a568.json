@@ -1,0 +1,48 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:ade978b910b28b8ca0fd800003c9236f7581e0dd75b844402014e92203e51dae",
+   "successor": "blake3:ff049be10cf1ee22017df1421ca092785d3ae97169d1a39d9d3ae7012df4f298",
+   "change": "Carry the restored store and name the Daily sector exclusion",
+   "reason": "The exact development replay found every listing family and record equal. The Host retains its restored opening and the Daily report names the day's excluded listings."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:eb9eb7c849d7d4a79ece490e87e339f46fd4439b805bcfe376386965bf2f8b33",
+   "successor": "blake3:093918143e5fdf0d5ddbf25cf3aacf04954b64d9dbc2e324a3375cb99f952562",
+   "change": "Carry the restored store and name the Daily sector exclusion",
+   "reason": "The exact development replay found every listing family and record equal. The Host retains its restored opening and the Daily report names the day's excluded listings."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:6c9eb7f9fe6979c5b1b20f4e9e86a880026b59d88b9a5829f97ede47ec2b28af",
+   "successor": "blake3:69b1567eb7d32966572702cade4a18b9768756dd46912a0d446076012dd7ec7d",
+   "change": "Carry the restored store and name the Daily sector exclusion",
+   "reason": "The exact development replay found every listing family and record equal. The Host retains its restored opening and the Daily report names the day's excluded listings."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:e7946b33cc58ecffb0df8fb331e8e370c18b1dc87879c74b24b1081c899077bd",
+   "successor": "blake3:17704384c6f4cc99d2ec79df3bd4fbd462070a220b0de8172460aef117755b2a",
+   "change": "Carry the restored store and name the Daily sector exclusion",
+   "reason": "The exact development replay found every listing family and record equal. The Host retains its restored opening and the Daily report names the day's excluded listings."
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:5c397203b613093e6c19fe597c850e2dabb67bf739c7a8a77e9ebdf16d50eded",
+   "successor": "blake3:f3c9143f763b69bb17e00fdca47db17199b53bd597c9c2449ca253ba2bb73d9f",
+   "change": "Carry the restored store and name the Daily sector exclusion",
+   "reason": "The exact development replay found every listing family and record equal. The Host retains its restored opening and the Daily report names the day's excluded listings."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:a4f91f5936291e80140f8dd0fd2b0ac02adbcb311bb2218a9740075f819c9c37",
+   "successor": "blake3:ce52eea8b1847b11ae55a6a0fc4b3e2d66f0c4b489c226892c450012c3a7c792",
+   "change": "Carry the restored store and name the Daily sector exclusion",
+   "reason": "The exact development replay found every listing family and record equal. The Host retains its restored opening and the Daily report names the day's excluded listings."
+  }
+ ]
+}

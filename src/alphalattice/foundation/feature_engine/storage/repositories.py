@@ -1970,7 +1970,12 @@ class PanelStateRepository(WorkspaceRepository):
         }
 
     def _lineage_admissions(
-        self, *, candidate_revision: str, result_revision: str, as_of_session: date
+        self,
+        *,
+        candidate_revision: str | None,
+        result_revision: str,
+        as_of_session: date,
+        recorded_at: datetime | None = None,
     ) -> list[tuple[str, dict[str, object]]]:
         """Read the verified admissions deriving ``result_revision`` at a session.
 
@@ -1983,6 +1988,8 @@ class PanelStateRepository(WorkspaceRepository):
             candidate_revision=candidate_revision,
             market_session=as_of_session.isoformat(),
         ):
+            if recorded_at is not None and one.created_us != _us(recorded_at):
+                continue
             payload = json.loads(one.document)
             actual = payload.pop("admission_hash")
             if actual != one.admission_hash or _canonical_hash(payload) != one.admission_hash:
@@ -2938,9 +2945,34 @@ class PanelStateRepository(WorkspaceRepository):
         return dict(sorted(projections.items()))
 
 
+def read_sector_exclusions(
+    market: MarketDataRepository, *, result_revision: str, session: date, recorded_at: datetime
+) -> dict[str, str]:
+    """Name the listings set aside by the dated Sector admission a cycle made active."""
+    panels = PanelStateRepository(market.database, market_data=market)
+    names = {}
+    for _, payload in panels._lineage_admissions(
+        candidate_revision=None,
+        result_revision=result_revision,
+        as_of_session=session,
+        recorded_at=recorded_at,
+    ):
+        if payload.get("evidence_scope") != "SECTOR_ONLY":
+            continue
+        parent = market.load_universe_manifest_revision(str(payload["candidate_manifest_revision"]))
+        excluded = cast("list[str]", payload["quarantined_listing_ids"])
+        names.update(
+            (listing.listing_id, listing.provider_symbol)
+            for listing in parent.listings
+            if listing.listing_id in excluded
+        )
+    return names
+
+
 __all__ = [
     "FeatureSourceInputs",
     "FeatureStateRepository",
     "PanelStateRepository",
     "projected_feature_rows",
+    "read_sector_exclusions",
 ]

@@ -1429,6 +1429,9 @@ def test_an_agent_statement_is_one_select_answered_with_no_file_network_or_path(
         where = f"FROM price WHERE symbol = '{symbol}' AND day = '{day}'"
         answered = reader.read("sql", statement=f"SELECT dividend, total_return {where}")
         assert answered["rows"] == [[dividend, total_return]]
+        assert answered["notes"] == [sql_read.ONE_DAYS]
+        own = reader.read("sql", statement=f"SELECT sum(total_return) AS total_return {where}")
+        assert own["notes"] == [], "the statement's own column by that name is not the day's"
         assert "since" in reader.read("surface")["market"]["price"]["columns"]
         dated = reader.read("sql", statement=f"SELECT since {where}")
         assert dated["rows"] == [[since]]

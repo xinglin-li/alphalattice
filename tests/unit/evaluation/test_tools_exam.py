@@ -1,7 +1,9 @@
 """What the tools' exam reads in one sitting: the figure, the tool taken and what went wrong."""
 
 import json
+import os
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 import yaml
@@ -294,3 +296,70 @@ def test_each_recorded_sitting_is_marked_by_what_is_wrong_with_it_and_kept_with_
     unsat = exam.run_exam(tmp_path, "0.3.0", exam=asked, only=["t03"], hosts=["codex"])
     assert (list(unsat["not_sat"]), unsat["questions"]) == (["t03-codex"], {})
     assert "exam.not_sat" in unsat["not_sat"]["t03-codex"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="A drive's paths are Windows'")
+@pytest.mark.proves("evaluation.an_exam_names_the_tool_taken_and_what_went_wrong")
+@pytest.mark.parametrize(
+    "said, path",
+    [
+        ("mkdir C:/old/work && cd C:/old/work", "C:/old/work"),
+        (r"python -c \"open('C:\\\\old\\\\a.csv')\"", "C:/old/a.csv"),
+        ('cd "D:/One Desk/work"; ls', "D:/One Desk/work"),
+        ("mkdir -p /c/old/work/", "C:/old/work"),
+        (r"D:\\One Desk\\one file.py", "D:/One Desk/one file.py"),
+    ],
+    ids=["bare", "escaped", "a-space-in-quotes", "as-gits-shell-writes-it", "a-tools-own-argument"],
+)
+def test_a_path_a_tool_was_given_is_read_whole(said, path):
+    assert Path(path) in exam.named_paths([_ran(said)])
+    assert exam.named_paths([_ran("curl https://a.com/c/d; sed s/a/b/ x.txt")]) == set()
+
+
+@pytest.mark.proves("evaluation.an_exam_names_the_tool_taken_and_what_went_wrong")
+def test_what_a_sitting_made_elsewhere_is_named_and_moved_and_nothing_of_anothers(
+    tmp_path, monkeypatch
+):
+    home, run = tmp_path / "home", tmp_path / "run"
+    folder = run / "sittings/codex/bench/7"
+    new = home / "new-work"
+    others = [
+        home / "old/a.csv",  # there before the sitting
+        home / ".app/new-state.json",  # a program's own
+        tmp_path / "tree/new-part/b.py",  # in a repository
+        tmp_path / "data/new-day/c.db",  # the person's data
+        tmp_path / "place/new-answer.txt",  # its own place
+    ]
+    for path in (new / "deep/run.py", *others):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("kept", "utf-8")
+    (tmp_path / "tree/.git").mkdir()
+    folder.mkdir(parents=True)
+    (folder / "sitting.json").write_text(json.dumps({"began": 5.0}), "utf-8")
+
+    def born(path):
+        made = any(one.startswith("new-") for one in path.relative_to(path.anchor).parts)
+        return (9.0 if made else 1.0) if path.exists() else None
+
+    steps = [
+        Step(0, 1, "lead", "s", "c", None, "Write", {"file_path": str(path)}, "{}")
+        for path in (new / "deep/run.py", *others, home / "new-gone.txt")
+    ]
+    kept = exam.Sitting("codex", 9, "", tuple(steps), places=(str(tmp_path / "place"),))
+    monkeypatch.setattr(exam, "read_sitting", lambda _folder: kept)
+    monkeypatch.setattr(exam, "born", born)
+    monkeypatch.setattr(exam, "SCRATCH", exam.re.compile("(?!)"))  # these folders may stand in it
+    monkeypatch.setattr(Path, "home", lambda: home)
+
+    exam.name_elsewhere(folder, [tmp_path / "data"])
+    assert json.loads((folder / "elsewhere.json").read_bytes()) == [str(new)]
+    moved = folder / "elsewhere/0/new-work"
+    assert exam.gather(run) == {str(new): str(moved)}
+    assert (moved / "deep/run.py").read_text("utf-8") == "kept" and not new.exists()
+    assert all(path.is_file() for path in others)
+    assert exam.gather(run) == {}  # told once, and moved once
+
+    new.mkdir()
+    (folder / "elsewhere.json").write_text(json.dumps([str(new), str(others[0])]), "utf-8")
+    monkeypatch.setattr(exam.shutil, "move", lambda *_: (_ for _ in ()).throw(OSError("in use")))
+    assert exam.gather(run) == {str(others[0]): "left: in use"}  # what stands is never written over

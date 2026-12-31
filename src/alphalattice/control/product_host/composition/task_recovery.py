@@ -83,6 +83,7 @@ from alphalattice.control.task_control.registry import (
 )
 from alphalattice.control.task_control.runner import TaskHeartbeatReadout, task_last_seen
 from alphalattice.interface.local_application.cli_contract import refusal_words
+from alphalattice.interface.local_application.cli_contract import worded as in_words
 from alphalattice.interface.local_application.failure_codes import (
     FAILURE_DETAIL_WITHHELD,
     safe_failure_code,
@@ -396,20 +397,14 @@ def stop_detail(task_kind: str, code: str, source: str) -> str:
     """A bounded, user-safe explanation of one recorded stop code.
 
     Task Control's own codes and this Host's worker codes are explained here; every other
-    code by its owners' words whatever the Task kind (`_owner_words`). Anything else is
-    stated as what it is: the owner's typed code, with no retry implied. A code without
-    installed words stays in the code field; it is never substituted for the person's
-    explanation.
+    code by its owners' words whatever the Task kind (`_owner_words`), else by what holds for
+    every Task a check stopped. The code stays in its own field; it is never substituted for the
+    person's explanation.
     """
     if code == "task_control.child_start_failed":
         return refusal_words(code)["detail"]
     if code == "task_control.ledger_rebuilt":
         return LEDGER_REBUILT_DETAIL
-    if code == "TASK_WRITER_INTERRUPTED":
-        return (
-            "The writer stopped before the Task could record its next checkpoint. Stages "
-            "already verified are kept; review the recovery view before resuming this Task."
-        )
     if code.startswith("TASK_RECOVERY_EVIDENCE_INVALID:"):
         return (
             "A previously verified stage's evidence could not be verified during recovery, "
@@ -418,30 +413,12 @@ def stop_detail(task_kind: str, code: str, source: str) -> str:
         )
     if code == "HOST_STOP_REQUESTED":
         return filled("host.stop.recovery_detail", {}, locale="en")
-    if code == "TASK_EXECUTION_INTERRUPTED":
-        return (
-            "The worker stopped before the current stage was verified. Verified stages and "
-            "their artifacts are kept; resuming this same Task re-verifies them from their "
-            "evidence and runs only the unverified stage again."
-        )
-    if code == "TASK_CANCELLED_BEFORE_START":
-        return "Cancelled before any stage ran. Nothing was computed or published."
-    if code in {"TASK_CANCELLED_AT_SAFE_CHECKPOINT", "TASK_CANCELLED_AFTER_WRITER_STOPPED"}:
-        return (
-            "The cancellation was acknowledged at a safe checkpoint. Stages verified before "
-            "it are kept as recorded; the Task will not continue."
-        )
     if code.startswith("TASK_STAGE_RAISED:"):
         return (
             "This stage raised the same unnamed error on three attempts in a row (its type and "
             "message are beside the code), so it was stopped rather than resumed again. Stages "
             "verified before it are kept. Once its cause is fixed, RECOVER with this version, "
             "as the recovery view offers it, reopens the same Task and runs the stage again."
-        )
-    if code == "TASK_STAGE_DID_NOT_COMPLETE":
-        return (
-            "A stage ended without completing and without a typed reason; its owner stopped "
-            "the Task there. Nothing was retried."
         )
     if code in {"task_control.recovery_version_stale", "task_control.start_version_stale"}:
         return (
@@ -483,11 +460,7 @@ def stop_detail(task_kind: str, code: str, source: str) -> str:
         return worded[:STOP_WORDS_BOUND]
     if task_kind in _DATA_KINDS:
         return maintenance_failure_detail(code)[:STOP_WORDS_BOUND]
-    return (
-        "The Task stopped at a governed boundary whose reason has no installed explanation. "
-        "Nothing was retried, and its verified stages are kept as recorded. Read its recovery "
-        "view for the actions its owner permits."
-    )[:STOP_WORDS_BOUND]
+    return str(in_words("protocol.refusal.of_a_task"))[:STOP_WORDS_BOUND]
 
 
 _STOPPED = frozenset(

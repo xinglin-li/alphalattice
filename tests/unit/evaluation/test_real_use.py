@@ -608,6 +608,28 @@ def test_a_day_reads_its_published_review_from_the_one_ledger_its_run_holds(
     assert read == ([] if data_root.startswith("..") else [data])
 
 
+def test_an_agents_home_is_its_own_and_its_sign_in_the_persons(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "person")
+    home = tmp_path / "leg/home"
+    env = real.own_home({real.LOCAL_DATA: str(home / "AppData/Local"), "KEPT": "yes"})
+    assert (env["HOME"], env["KEPT"], home.is_dir()) == (str(home), "yes", True)
+    assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "person/.claude")
+    if os.name == "nt":
+        assert env["USERPROFILE"] == env["HOMEDRIVE"] + env["HOMEPATH"] == str(home)
+    assert real.own_home(env | {"CLAUDE_CONFIG_DIR": "named"})["CLAUDE_CONFIG_DIR"] == "named"
+
+
+def test_an_examinee_is_fenced_and_remembers_in_a_home_of_its_own(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "person")
+    given = real.guards(None, {"HOME": str(tmp_path / "leg/home")})
+    persons = (tmp_path / "person/.claude").as_posix()
+    assert f"Write({persons}/**)" in given["permissions"]["deny"]
+    assert given["hooks"] == real.claude_hooks()
+    assert given["autoMemoryDirectory"] == str(tmp_path / "leg/home/memory")
+    for home in ({}, {"HOME": str(tmp_path / "person")}):  # what is the person's is not named
+        assert "autoMemoryDirectory" not in real.guards(None, home)
+
+
 def test_the_agents_flags_deny_writes_into_its_own_home_and_load_the_candidate_plugin(tmp_path):
     """requirement: the agent CLI loads only project and local settings and the candidate plugin,
     with its server named by a file, and is denied writes into its own home and its plugin and
@@ -626,6 +648,7 @@ def test_the_agents_flags_deny_writes_into_its_own_home_and_load_the_candidate_p
         "--plugin-dir",
         str(tmp_path / "journey" / "plugin-candidate"),
     ]
+    assert json.loads(flags[5])["hooks"] == real.claude_hooks()
     deny = json.loads(flags[5])["permissions"]["deny"]
     assert f"Write({home.as_posix()}/**)" in deny and "Bash(claude config:*)" in deny
     declared = json.loads(Path(flags[flags.index("--mcp-config") + 1]).read_bytes())

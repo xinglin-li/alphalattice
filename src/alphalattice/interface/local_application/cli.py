@@ -200,7 +200,13 @@ def _value(field: str, text: str) -> object:
         try:
             return json.loads(text)
         except ValueError as error:
-            raise LocalResearchClientError("local_client.document_unreadable") from error
+            failure = LocalResearchClientError("local_client.document_unreadable")
+            failure.document_location = {
+                "field": field,
+                "column": getattr(error, "colno", 1),
+                "expected": "JSON as the shell hands it on, or @<file> with the document in it",
+            }
+            raise failure from error
     if "integer" in kinds:
         try:
             return int(text)
@@ -255,6 +261,10 @@ class _Help(argparse.HelpFormatter):
         return f"{line} {said.removeprefix(_purpose_of(name)).lstrip('. ')}"
 
 
+_PLAIN: Final = str.maketrans({"\u2014": "-", "\u2019": "'"})
+"""English help in ASCII: a pipe on Windows may be read in a code page that has neither."""
+
+
 class _Parser(argparse.ArgumentParser):
     """Report parsing failures as INVALID_INPUT with exit status 1.
 
@@ -280,11 +290,8 @@ class _Parser(argparse.ArgumentParser):
         )
 
         guide = help_lines(name, language)
-        return (
-            rendered
-            if not (conditions or guide)
-            else "\n".join((rendered, *conditions, *guide, ""))
-        )
+        page = "\n".join((rendered, *conditions, *guide, "")) if conditions or guide else rendered
+        return page.translate(_PLAIN) if language == "en" else page
 
     def parse_args(self, args: Any = None, namespace: Any = None) -> Any:
         if (line := _PARSER_LINE.get()) is not None and line[2]:
@@ -322,7 +329,12 @@ class _Parser(argparse.ArgumentParser):
         return value
 
     def _print_message(self, message: str, file: Any = None) -> None:
-        super()._print_message(message, cli_invocation.stream(file, error=True))
+        output = cli_invocation.stream(file, error=True)
+        if output is cli_invocation.stream():
+            cli_invocation.utf8_answer_output()  # a page of help is written as an answer is
+        if message and (code := output.encoding):
+            message = message.encode(code, "backslashreplace").decode(code)
+        super()._print_message(message, output)
 
     def error(self, message: str) -> Any:
         if (line := _PARSER_LINE.get()) is not None and line[2]:

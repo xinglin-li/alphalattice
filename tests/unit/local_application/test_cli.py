@@ -3,18 +3,50 @@
 import json
 from contextlib import redirect_stdout
 from contextvars import copy_context
-from io import StringIO
+from io import BytesIO, StringIO, TextIOWrapper
 from typing import Literal
 
 import pytest
 
 from alphalattice.interface.local_application import cli_contract, cli_invocation
-from alphalattice.interface.local_application.cli import command_parser
+from alphalattice.interface.local_application.cli import command_parser, main
 from alphalattice.interface.local_application.cli_contract import REFUSAL_SAID
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/cli.py"
 TYPED = "my-own-words"
 PARSER = command_parser()
+
+
+@pytest.mark.proves("local_application.a_page_of_help_reaches_its_reader")
+@pytest.mark.parametrize(
+    ("language", "reader", "read_as", "holds"),
+    [
+        pytest.param("en", "ascii", "ascii", "Example - ", id="english-is-plain"),
+        pytest.param("zh", "utf-8", "utf-8", "\u793a\u4f8b", id="chinese-whole"),
+        pytest.param("zh", "ascii", "cp1252", "\\u793a\\u4f8b", id="chinese-written-out"),
+    ],
+)
+def test_a_page_of_help_reaches_its_reader(
+    language: Literal["en", "zh"],
+    reader: Literal["ascii", "utf-8"],
+    read_as: str,
+    holds: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Through a pipe whose encoding has no Chinese, the line's own language is read whole and
+    never fails: as UTF-8 where its reader takes that, else written out."""
+    monkeypatch.setattr(cli_invocation, "pipe_answer_encoding", lambda: reader)
+    pipe = TextIOWrapper(BytesIO(), encoding="cp1252")
+    line = ["--lang", language, "task", "list", "--help"]
+
+    def page() -> None:
+        with pytest.raises(SystemExit, match=r"^0$"):
+            main(line, serve=lambda _: 0)
+
+    with redirect_stdout(pipe):
+        copy_context().run(page)
+        pipe.flush()
+    assert holds in pipe.buffer.getvalue().decode(read_as)
 
 
 def _said(line: list[str]) -> list[str]:

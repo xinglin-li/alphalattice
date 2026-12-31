@@ -198,7 +198,9 @@ def _listed(names: list[str]) -> str:
 
 _ENTRY: Final[dict[str, Any]] = {
     "line": "One row a share and trading day with the value of each factor this workspace works"
-    " out, its own included. The answer says whose the values are and which days have none.",
+    " out, its own included. A name's number is the trading days it is measured over. A price's"
+    " volatility such as `vol_21` is stated for a year, and it and a return are fractions: 0.01 is"
+    " 1%. The answer says whose the values are and which days have none.",
     "columns": {
         "symbol": "The symbol the share trades under today, or last did, as in `price`.",
         "day": "The trading day the values are of, worked out from prices up to its close.",

@@ -1325,7 +1325,7 @@ def _check_book_support_refusal(live, monkeypatch):
     assert worded["next_requests"]["portfolio_draft"]["task_id"] == "a-1"
     assert stop_detail("research_experiment", code, "TASK_CONTROL") == explain(code)["detail"]
     unworded = stop_detail("research_experiment", "an_owner.code_without_words", "TASK_CONTROL")
-    assert unworded.startswith("The Task stopped at a governed boundary")
+    assert "Nothing was retried" in unworded and "recovery view" in unworded
     left_open = stop_detail("workspace_preparation", "host.resource_left_open", "TASK_CONTROL")
     assert "never your data's" in left_open and "resume this Task" in left_open
     host = live.operations
