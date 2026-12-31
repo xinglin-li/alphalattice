@@ -53,6 +53,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 )
 from alphalattice.capabilities.domain_contracts.project_layout import (
     DATA_ROOT_OPTION,
+    RESEARCH_WORKSPACE_MANIFEST_NAME,
     DataRootInvalid,
     WorkspaceDataRootRefusal,
     absolute_data_root,
@@ -71,6 +72,7 @@ from alphalattice.interface.local_application.cli_contract import (
     GIVEN_AGAIN,
     LINE_AGAIN,
     PERSON_WORDS,
+    READ_HERE,
     READ_VIEW,
     REFUSAL_SAID,
     SAID_FIELDS,
@@ -144,11 +146,14 @@ from alphalattice.interface.local_application.failure_codes import (
 from alphalattice.interface.local_application.host_lookup import (
     failure_with_hosts,
     may_open,
+    standing_workspaces,
     workspace_absence_recovery,
+    workspaces_here,
 )
 from alphalattice.interface.local_application.read_views import summary_display
-from alphalattice.interface.local_application.request_offers import STAND_IN
+from alphalattice.interface.local_application.request_offers import STAND_IN, typed
 from alphalattice.interface.local_application.thin_cli import (
+    CONTACT_TIMEOUT,
     DEFAULT_HTTP_WAIT_SECONDS,
     OPENING,
     WORKSPACE_OPTION,
@@ -2375,6 +2380,7 @@ def main(
     scope = call_span.CALL.set(None)
     workbench, words = WORKBENCH_OFFER.set({}), PERSON_WORDS.set({})
     opening = OPENING.set(None)
+    here = READ_HERE.set(None)
     said: list[str] = []
     refusal = REFUSAL_SAID.set(said)
     code = 1  # what Python exits with when the line raises
@@ -2408,6 +2414,7 @@ def main(
         WORKBENCH_OFFER.reset(workbench)
         PERSON_WORDS.reset(words)
         OPENING.reset(opening)
+        READ_HERE.reset(here)
 
 
 _HELPERS: Final = frozenset({"bundle submit", "committee submit", "session bind", "session unbind"})
@@ -2560,20 +2567,26 @@ def _command_line(
                     or (selected == ("strategy", "check") and _is_a_table(args.plugin_name))
                 )
                 opens = named is not None and asks and may_open(named)
-                args.workspace, bound, chosen_by = _workspace(
-                    named,
-                    directory,
-                    args.request_timeout,
-                    creates_workspace=(
-                        opens
-                        or recovering_backup
-                        or args.noun == "serve"
-                        or selected == ("first-use", "prepare")
-                    ),
-                    defer_bundle_check=selected == ("review", "continue")
-                    or "AGENT_ANSWER_SUBMIT" in operations,
-                    review_bundle="AGENT_BUNDLE_PREPARE" in operations,
-                )
+                try:
+                    if args.noun != "serve":
+                        _one_meant(named)
+                    args.workspace, bound, chosen_by = _workspace(
+                        named,
+                        directory,
+                        args.request_timeout,
+                        creates_workspace=(
+                            opens
+                            or recovering_backup
+                            or args.noun == "serve"
+                            or selected == ("first-use", "prepare")
+                        ),
+                        defer_bundle_check=selected == ("review", "continue")
+                        or "AGENT_ANSWER_SUBMIT" in operations,
+                        review_bundle="AGENT_BUNDLE_PREPARE" in operations,
+                    )
+                except LocalResearchClientError as error:
+                    args.workspace, bound, chosen_by = _here(error, form), None, "FOLDER"
+                    READ_HERE.set(args.workspace)
                 if opens:
                     OPENING.set(Opening(Path(args.workspace).resolve()))
         except LocalResearchClientError as error:
@@ -2777,6 +2790,35 @@ def _workspace(
     if unverified is not None:
         raise LocalResearchClientError(f"local_client.workspace_binding_unverified:{unverified}")
     raise LocalResearchClientError("local_client.workspace_unbound")
+
+
+def _here(error: LocalResearchClientError, form: str) -> Path:
+    """The workspace that stands where a line that names none was typed, for a question or any
+    other line that only reads. Every other line, and one that could mean several, is refused as
+    it was, with what stands there."""
+    unnamed = ("local_client.workspace_unbound", "local_client.workspace_binding_unverified")
+    if error.workspaces_here or str(error).partition(":")[0] not in unnamed:
+        raise error
+    from alphalattice.interface.local_application import tool_lines  # lazy: a line naming none
+
+    note_loaded(tool_lines.__name__)
+    standing = workspaces_here(cli_invocation.cwd())
+    reads = form.startswith("analyze ") or tool_lines.effect_of(form) == "reads"
+    if reads and len(standing) == 1:
+        return standing[0]
+    error.workspaces_here = standing
+    raise error
+
+
+def _one_meant(named: Path | None) -> None:
+    """Refuse a folder that is no workspace and holds several, with what stands in it; one that
+    holds a single one names that one before a line comes here (`entry.meant_workspace`)."""
+    if named is None or not named.is_dir() or (named / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file():
+        return
+    if len(standing := standing_workspaces(named)) > 1:
+        error = LocalResearchClientError("local_client.workspace_unbound")
+        error.workspaces_here = standing
+        raise error
 
 
 def _owns_reopened_bundle(directory: Path, selected: Path, origin: Path) -> bool:
@@ -3090,13 +3132,16 @@ def _refused(
     elif workspace is not None and code == "local_client.service_not_running":
         refusal, recovery = failure_with_hosts(code, {}, None, 0, False, workspace)
         detail = refusal.detail
+    elif workspace is not None and code == CONTACT_TIMEOUT:
+        if again := LINE_AGAIN.get()():
+            recovery["next_command"] = again
     elif workspace is not None and refusal.outcome == "NO_HOST":
         detail = host_checked(detail, workspace)
-    if line and code == "local_client.workspace_unbound":
-        again = join([*command_prefix(), "--workspace", "<dir>", *line], shell(), native=True)
-        detail += " " + str(worded("This line with its workspace named: {subject}.")).replace(
-            "{subject}", f"`{again}`"
-        )
+    standing = getattr(error, "workspaces_here", None)
+    if line and standing is not None:
+        said, commands = _what_stands(standing, line)
+        in_session = agent_session(cli_invocation.environment()) is not None
+        detail = f"{detail} {said}" if in_session else said
     if context:
         detail += " " + str(
             worded("Selected workspace: {subject}; requested workspace: {subject}.")
@@ -3139,6 +3184,36 @@ def _refused(
         )
     )
     return EXIT_CODES[refusal.outcome]
+
+
+def _what_stands(
+    standing: Sequence[Path], line: Sequence[str]
+) -> tuple[str, dict[str, str] | None]:
+    """What a line that named no workspace is told of its folder, and the same line for each
+    workspace that stands there; where none does, what makes one."""
+    asked: list[str] = []
+    for item in line:  # without the folder it named, which is none of them
+        if asked[-1:] == [WORKSPACE_OPTION]:
+            asked.pop()
+        elif not item.startswith(f"{WORKSPACE_OPTION}="):
+            asked.append(item)
+
+    def named(workspace: Path | str) -> str:
+        return typed([*command_prefix(), WORKSPACE_OPTION, str(workspace), *asked])
+
+    if not standing:
+        makes = typed([*command_prefix(), "serve"])
+        here = cli_invocation.cwd().resolve()
+        said = str(worded("cli.none_stands_here")).format(folder=here, serve=makes)
+        again = str(worded("This line with its workspace named: {subject}."))
+        return f"{said} {again.replace('{subject}', f'`{named("<dir>")}`')}", None
+    if len(standing) == 1:
+        (one,) = standing
+        said = str(worded("cli.one_stands_here")).format(workspace=one, line=named(one))
+    else:
+        listed = ", ".join(map(str, standing))
+        said = str(worded("cli.several_stand_here")).format(workspaces=listed)
+    return said, {one.name: named(one) for one in standing}
 
 
 def refuse_host_contact(

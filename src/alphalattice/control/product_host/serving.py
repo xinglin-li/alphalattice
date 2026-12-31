@@ -64,9 +64,7 @@ from alphalattice.interface.local_application.cli_contract import (
     agent_provenance_headers,
     agent_session,
     client_refusal,
-    join,
     refusal_words,
-    shell,
     terminal_restore_command,
     terminal_serve_command,
     worded,
@@ -79,6 +77,7 @@ from alphalattice.interface.local_application.failure_codes import (
 )
 from alphalattice.interface.local_application.host_lookup import link_command, serving_answer
 from alphalattice.interface.local_application.message_catalog import filled
+from alphalattice.interface.local_application.request_offers import typed
 from alphalattice.interface.local_application.thin_cli import (
     DETACHED_BREAKAWAY_DENIED,
     FIRST_USE_NOTICE,
@@ -660,7 +659,16 @@ def _ready(reader: int, seconds: float) -> bytes | None:
 def stop_command(workspace: Path) -> str:
     """The stop line's command, as the person launched this one (`command_prefix`): their own
     launch and data root, then this workspace's `host stop`."""
-    return join([*command_prefix(), "--workspace", str(workspace), "host", "stop"], shell())
+    return typed([*command_prefix(), "--workspace", str(workspace), "host", "stop"])
+
+
+def person_step(workspace: Path, *, made: bool) -> str:
+    """What a person's own start says: the folder it made or found, and a question to ask from a
+    second terminal, whichever folder that one opens in."""
+    here = str(worded("host.workspace_made" if made else "host.workspace_stood"))
+    line = [*command_prefix(), "--workspace", str(workspace), "analyze", "look", "AAPL"]
+    ask = str(worded("host.try_a_question")).format(line=typed(line))
+    return f"{here.format(workspace=workspace)}\n{ask}"
 
 
 def workbench_step(environ: Mapping[str, str]) -> str | None:
@@ -709,8 +717,10 @@ def _served(
         f"`{stop_command(workspace)}` stops it. Log: {log_path}{idle}",
         flush=True,
     )
-    step = workbench_step(process_config().public) if arguments.no_browser else None
-    if step:
+    step = workbench_step(process_config().public)
+    if step is None:
+        print(person_step(workspace, made=arguments.made), flush=True)
+    elif arguments.no_browser:
         print(step, flush=True)
     return HostStartOutcome.READY
 
@@ -1205,6 +1215,8 @@ def main(
         "command line's.",
     )
     arguments = parser.parse_args(argv)
+    manifest = arguments.workspace / RESEARCH_WORKSPACE_MANIFEST_NAME
+    arguments.made = not manifest.is_file()  # by this start, which says so
     if arguments.lang is not None:
         ANSWER_LANGUAGE.set(arguments.lang)
     configured = configured_residency()
@@ -1396,6 +1408,8 @@ def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
             ),
             flush=True,
         )
+        if not handed and not tied and workbench_step(process_config().public) is None:
+            print(person_step(arguments.workspace.resolve(), made=arguments.made), flush=True)
         held = spawn.held_memory()
         if held is not None and held["unproved"]:  # the start says what its budget does
             print(str(worded("host.memory_observed")).format(reason=held["unproved"]), flush=True)

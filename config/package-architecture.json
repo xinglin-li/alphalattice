@@ -868,6 +868,7 @@
     "alphalattice.control.product_host.composition.daily_portfolio_sizing": "Load the selected Portfolio sizing owner when decision advancement is first composed.",
     "alphalattice.control.product_host.composition.data_operations": "Dispatch only requests that read or prepare workspace data.",
     "alphalattice.control.product_host.composition.decision_advancement": "Read or run decision-advancement Tasks and their saved stages.",
+    "alphalattice.interface.local_application.host_lookup": "Look into a named folder that is no workspace for the one that stands in it.",
     "alphalattice.control.product_host.composition.entry": "Load the shared workspace binder after the MCP entry has reserved protocol stdout.",
     "alphalattice.control.product_host.composition.tryout_journey": "Load the trial policy when the validated Goal kind selects it.",
     "alphalattice.control.product_host.composition.tryout_ranking": "Load the illustrative ranking only for a tryout Goal or when its saved result is reviewed.",

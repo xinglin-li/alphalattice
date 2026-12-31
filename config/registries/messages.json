@@ -906,6 +906,24 @@
         "zh-CN": "此工作区的首次使用尚未结束。再次发送回答中的命令即可继续已接受的工作。"
       }
     },
+    "local_client.host_contact_timeout": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Contact with the Host timed out before this command was sent. Send the same command again.",
+        "zh-CN": "命令发送前，连接 Host 的等待已超时。请重新发送同一条命令。"
+      }
+    },
+    "local_client.host_check_silent": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The Host missed both the request deadline and a follow-up check. It may be busy or stuck. If it still does not answer, restart it through its launcher, then send the offered command to read or resume the same work.",
+        "zh-CN": "Host 未在请求期限内回答，随后也未响应检查。它可能正忙或已卡住。如果仍无响应，请通过原启动器重启，再发送给出的命令来读取或继续同一项工作。"
+      }
+    },
     "local_client.host_silent": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -7801,6 +7819,9 @@
         "zh-CN": "关闭这个会话或这个应用时，AlphaLattice 会随之停止，因为这个应用不允许它启动的程序在关闭后继续运行。之后在这里的任何会话中提问，都会重新启动它。每日更新也只在它工作期间进行。"
       }
     },
+    "host.workspace_made": {"by_id": true, "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": ["workspace"], "words": {"en": "Workspace: {workspace}, made just now.", "zh-CN": "工作区：{workspace}，刚刚新建。"}},
+    "host.workspace_stood": {"by_id": true, "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": ["workspace"], "words": {"en": "Workspace: {workspace}.", "zh-CN": "工作区：{workspace}。"}},
+    "host.try_a_question": {"by_id": true, "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": ["line"], "words": {"en": "To ask from a second terminal: {line}", "zh-CN": "可在另一个终端中提问：{line}"}},
     "host.idle": {
       "owner": "alphalattice.control.product_host",
       "kind": "MESSAGE",
@@ -8054,6 +8075,10 @@
         "zh-CN": "这里还没有选定公司名单；按公司名提问不需要名单。没有每日更新，也没有待办事项。当用户想要持仓，或想让策略每天运行时，再开始首次使用，届时会选定名单。"
       }
     },
+    "cli.read_here": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["workspace"], "words": {"en": "Asked of the workspace that stands here, {workspace}.", "zh-CN": "使用的是此处的工作区 {workspace}。"}},
+    "cli.none_stands_here": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["folder", "serve"], "words": {"en": "No research workspace stands in {folder}, nor in a folder above it, so nothing was sent. `{serve}` makes one in the folder where it is typed.", "zh-CN": "{folder} 及其上级文件夹中都没有研究工作区，因此没有发送任何内容。`{serve}` 会在运行它的文件夹中新建一个。"}},
+    "cli.one_stands_here": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["workspace", "line"], "words": {"en": "This command may change something and names no workspace, so nothing was sent. The one that stands here is {workspace}: `{line}`.", "zh-CN": "这条命令可能会改动内容，却没有指定工作区，因此没有发送任何内容。这里的工作区是 {workspace}：`{line}`。"}},
+    "cli.several_stand_here": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["workspaces"], "words": {"en": "Several research workspaces stand here and this line names none of them, so nothing was sent: {workspaces}. `next_commands` holds the same line for each.", "zh-CN": "这里有多个研究工作区，而这条命令没有指定其中任何一个，因此没有发送任何内容：{workspaces}。`next_commands` 中列出了针对每个工作区的同一条命令。"}},
     "cli.workspace_opened": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

@@ -351,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from alphalattice.interface.local_application import thin_cli  # lazy: version needs no client
 
-    line = serve_defaults(line)
+    line = serve_defaults(meant_workspace(line))
     example = thin_cli.opens_example(line)
     if not example:
         thin_cli.name_the_folders_session()
@@ -382,6 +382,27 @@ def _workspace_near(here: Path) -> bool:
     return (here / RESEARCH_WORKSPACE_RECORD).is_file() or any(
         (folder / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file() for folder in named if folder != own
     )
+
+
+def meant_workspace(line: list[str]) -> list[str]:
+    """`--workspace <folder>`, where the folder is no workspace and one alone stands in it, names
+    that one; any other line is the line as typed."""
+    for at, item in enumerate(line):
+        option, equals, value = item.partition("=")
+        if option != "--workspace" or (not equals and at + 1 == len(line)):
+            continue
+        folder = Path(value if equals else line[at + 1])
+        if not folder.is_dir() or (folder / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file():
+            return line
+        from alphalattice.interface.local_application.host_lookup import (  # lazy: a folder named
+            standing_workspaces,
+        )
+
+        standing = standing_workspaces(folder)
+        if len(standing) != 1:
+            return line
+        return [*line[:at], option, str(standing[0]), *line[at + (1 if equals else 2) :]]
+    return line
 
 
 def serve_defaults(line: list[str]) -> list[str]:

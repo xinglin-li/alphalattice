@@ -71,7 +71,7 @@ curl -LsSf https://alphalattice.dev/install.sh | sh
 alphalattice serve
 ```
 
-该命令在此文件夹中创建两个子文件夹：`alphalattice-workspace` 保存研究，`alphalattice-data` 保存数据，并在浏览器中打开工作台。
+该命令在此文件夹中创建两个子文件夹：`alphalattice-workspace` 保存研究，`alphalattice-data` 保存数据，并在浏览器中打开工作台。它会说明所用的工作区，并给出一条可在另一个终端中运行的提问命令。在同一文件夹中提问时，无需指定工作区：命令会使用此处的工作区，并在回答中注明。
 
 **系统要求**
 

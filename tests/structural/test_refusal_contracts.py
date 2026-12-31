@@ -185,6 +185,13 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
         ("control/product_host/composition/entry.py", "serve_defaults"): (
             "bare `serve` in an empty folder names the workspace it makes there"
         ),
+        ("control/product_host/composition/entry.py", "meant_workspace"): (
+            "a folder named that is no workspace means the one that stands in it"
+        ),
+        ("control/product_host/serving.py", "person_step"): (
+            "the question a person's own start gives for a second terminal, whose folder it "
+            "cannot know"
+        ),
         ("control/product_host/composition/evidence_authority_setup.py", "<module>"): (
             "its words: the launcher receives only --workspace"
         ),
@@ -229,9 +236,6 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
         ("interface/local_application/mcp_stdio.py", "run"): "the stdio launcher's own option",
         ("interface/local_application/cli.py", "_repair"): (
             "a malformed --workspace's repair, the unexpected case"
-        ),
-        ("interface/local_application/cli.py", "_refused"): (
-            "a line that named no workspace, offered back with one named"
         ),
         ("interface/local_application/cli_contract.py", "<module>"): (
             "the unbound refusals' way on and the binding's words"

@@ -76,6 +76,11 @@ STRICT_READERS = {
         "StrategyActivation",
         "standing _newest_book",
     ),
+    # A first-use activation continues a held-file stop only from complete authority.
+    COMPOSITION + "strategy_activation_task.py": (
+        "StrategyActivationCommand",
+        "_blocked_first_use",
+    ),
     # The newest Task of a work behind the person's, and of the example's judge, say what is next.
     COMPOSITION + "behind_task.py": ("", "BehindCommand.task"),
     COMPOSITION + "years_behind_task.py": ("", "YearsBehind._judged"),

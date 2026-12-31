@@ -132,6 +132,7 @@ installation kind, which the Host's words for that caller name."""
 MAXIMUM_REQUEST_BODY_BYTES: Final = 128 * 1024
 DEFAULT_HTTP_WAIT_SECONDS: Final = 120.0
 DELIVERY_LOST: Final = "local_client.connection_lost_task_may_still_run"
+CONTACT_TIMEOUT: Final = "local_client.host_contact_timeout"
 TREE_MEMORY_LIMIT: Final = "spawn.tree_memory_limit"
 HOST_ABORTED: Final = "spawn.host_aborted"
 HOST_RESIDENT_INVALID: Final = "local_web.host_resident_invalid"
@@ -827,6 +828,8 @@ def _connect(record: Mapping[str, str], timeout: float) -> http.client.HTTPConne
         exchange.connect()
     except OSError as error:
         exchange.close()
+        if isinstance(error, TimeoutError):
+            raise
         if sys.platform == "win32" and getattr(error, "winerror", None) == 10013:
             sessions = agent_session_values(process_config().public)
             if failure := windows_shell_app(sessions).behavior.windows_loopback_failure:
@@ -1111,7 +1114,7 @@ def _root_contact(
                 continue
             remaining = deadline - monotonic()
             if remaining <= 0:
-                return HostContact("REFUSED", failure_code="local_client.connection_unreadable")
+                return HostContact("REFUSED", failure_code=CONTACT_TIMEOUT)
             if (exchange := _connect(record, remaining)) is not None:
                 found.append((path, record, exchange))
         if len(found) == 1:
@@ -1139,6 +1142,8 @@ def _root_contact(
             if found
             else HostContact("ABSENT")
         )
+    except TimeoutError:
+        return HostContact("REFUSED", failure_code=CONTACT_TIMEOUT)
     finally:
         for _, _, exchange in found:
             exchange.close()
@@ -1164,6 +1169,9 @@ def _confirmed(
         response = exchange.getresponse()
         if response.status == 200 and json.loads(response.read()) == {"cli": "local"}:
             return True
+    except TimeoutError:
+        exchange.close()
+        raise
     except (OSError, ValueError, http.client.HTTPException):
         pass
     exchange.close()
@@ -1256,7 +1264,9 @@ def _wait_for_handover(
         holder = _root_contact(root, workspace, left, departing=departing)
         if holder.status in {"SERVING", "OCCUPIED"}:
             return holder
-        if holder.status == "REFUSED" and monotonic() < deadline:
+        if holder.failure_code == CONTACT_TIMEOUT or (
+            holder.status == "REFUSED" and monotonic() < deadline
+        ):
             return holder
         return None
 
@@ -1282,6 +1292,7 @@ HostContactFailure = Literal[
     "local_client.connection_not_local",
     "local_client.connection_path_escapes_workspace",
     "local_client.connection_unreadable",
+    "local_client.host_contact_timeout",
     "local_client.host_handover_pending",
     "local_client.service_not_running",
     "local_client.workspace_mismatch",
@@ -1424,16 +1435,14 @@ def connect_current_host(
 
         named = _observe_named(path, workspace, timeout)
         found = named.serving
-        if mode == "discover":
-            return named if found is None else _discover_host(*found)
-        if mode == "late":
+        if mode in {"discover", "late"}:
             if found is None:
                 return named
             record, exchange = found
-            exchange.close()
-            if host_ended(workspace, instance=record["instance"]) is not None:
+            if mode == "late" and host_ended(workspace, instance=record["instance"]) is not None:
+                exchange.close()
                 return HostContact("ABSENT", record)
-            return HostContact("SERVING", record)
+            return _discover_host(record, exchange)
         may_start = mode in {"retire", "start"} and configured_residency() is not None
         may_retire = may_start and not leaving_hosts()
         pending = named.record
@@ -1479,6 +1488,8 @@ def connect_current_host(
         return named
     except (DataRootInvalid, HostStartRefusal):
         raise
+    except TimeoutError:
+        return HostContact("REFUSED", failure_code=CONTACT_TIMEOUT)
     except (KeyError, OSError, TypeError, ValueError, http.client.HTTPException) as error:
         match str(error):
             case (

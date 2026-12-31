@@ -83,8 +83,10 @@ alphalattice serve
 
 Open a new terminal, make a new empty folder, go into it and run that command there. It makes two
 folders beside each other: `alphalattice-workspace`, where your research goes, and
-`alphalattice-data`, its data. It opens the Workbench in your browser. Ask your agent, or type your
-questions, in the same folder.
+`alphalattice-data`, its data. It opens the Workbench in your browser, says which workspace it
+serves, and prints a question to try in a second terminal. Ask your agent, or type your questions,
+in the same folder: a question that names no workspace goes to the one that stands there, and its
+answer says which.
 
 **What your computer needs**
 

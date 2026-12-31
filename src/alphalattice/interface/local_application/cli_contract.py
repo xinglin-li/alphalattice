@@ -19,7 +19,7 @@ import itertools
 import json
 import os
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -75,6 +75,7 @@ from alphalattice.interface.local_application.thin_cli import (
     CLIENT_HEADER as CLIENT_HEADER,
 )
 from alphalattice.interface.local_application.thin_cli import (
+    CONTACT_TIMEOUT,
     DELIVERY_LOST,
     HOST_ABORTED,
     HOST_RESIDENT_INVALID,
@@ -453,7 +454,7 @@ BOUND_WORKSPACE: ContextVar[Path | None] = ContextVar("alphalattice_bound_worksp
 it is bound to none. Set by `cli.main`; a printed command for this workspace leaves
 `--workspace` out (`entry`), since the session's next command finds it the same way."""
 
-type WorkspaceSource = Literal["OPTION", "BINDING", "BUNDLE", "TRYOUT"]
+type WorkspaceSource = Literal["OPTION", "BINDING", "BUNDLE", "TRYOUT", "FOLDER"]
 
 
 WORKSPACE_PURPOSE_HEADER: Final = "X-Alphalattice-Workspace-Purpose"
@@ -461,7 +462,10 @@ WORKSPACE_PURPOSE_HEADER: Final = "X-Alphalattice-Workspace-Purpose"
 WORKSPACE_FROM: ContextVar[WorkspaceSource] = ContextVar(
     "alphalattice_workspace_from", default="OPTION"
 )
-"""How the command chose its workspace, as the answer's `context` records."""
+"""How the command chose its workspace, as the answer's `context` records; `FOLDER` where the line
+named none and the one that stands where it was typed was read."""
+READ_HERE: ContextVar[Path | None] = ContextVar("alphalattice_read_here", default=None)
+"""The workspace such a line was answered from, which its answer says once."""
 
 WORKBENCH_LINK_PATH: Final = "/api/client/workbench/link"
 SCRIPT_PATH: Final = "/api/client/script"
@@ -1518,6 +1522,10 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ),
     ),
     (
+        CONTACT_TIMEOUT,
+        ClientRefusal("NO_ANSWER", "SEND_THE_SAME_REQUEST_AGAIN", CONTACT_TIMEOUT),
+    ),
+    (
         "local_client.host_handover_pending",
         ClientRefusal(
             "REFUSED",
@@ -2456,6 +2464,13 @@ def client_failure(
         package = code.partition(":")[2]
         last = {"history_kind": "CRO_REVIEW", "history_limit": 1, "strategy_package_id": package}
         known = {"next_requests": {"last_review": {"operation": "RESEARCH_HISTORY", **last}}}
+    elif code == CONTACT_TIMEOUT:
+        known = {
+            "transport_reason": "HTTP_WAIT_EXPIRED",
+            "request_timeout_seconds": request_timeout,
+        }
+        if again := LINE_AGAIN.get()():
+            known["next_command"] = again
     elif code == ROAD_WAIT_EXPIRED:
         known = {
             "wait_status": "MAX_WAIT_REACHED",
@@ -2531,6 +2546,14 @@ def _workspace_opened() -> dict[str, Any]:
     folder = str(opening.workspace)
     said = str(worded("cli.workspace_opened")).format(workspace=folder)
     return {"workspace_opened": {"workspace": folder, "detail": said}}
+
+
+def _read_here() -> dict[str, Any]:
+    """Which workspace a line that named none was answered from."""
+    workspace = READ_HERE.get()
+    if workspace is None:
+        return {}
+    return {"read_here": str(worded("cli.read_here")).format(workspace=workspace)}
 
 
 def envelope(
@@ -2610,7 +2633,8 @@ def envelope(
         extra=extra
         | ({"workbench": offer} if (offer := WORKBENCH_OFFER.get()) else {})
         | ({"person_review": told} if (told := PERSON_WORDS.get()) else {})
-        | _workspace_opened(),
+        | _workspace_opened()
+        | _read_here(),
     )
     if (said := REFUSAL_SAID.get()) is not None:
         code = str(answer["failure_code"] or refusal_code(owner) or answer["status"])
@@ -3079,6 +3103,8 @@ class LocalResearchClientError(ValueError):
     """The available sibling paths when a saved answer lacks the requested section."""
     binding_context: dict[str, Any] | None = None
     workspace_absence: WorkspaceAbsence | None = None
+    workspaces_here: Sequence[Path] | None = None
+    """The research workspaces that stand where a line that names none was typed."""
     occupied_host: OccupiedHost | None = None
     next_commands: list[str] | None = None
     transport_request: dict[str, Any] | None = None

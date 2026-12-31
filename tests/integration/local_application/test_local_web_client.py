@@ -1307,6 +1307,7 @@ _INFLIGHT_HOST_CASES = {
                 "incomplete_body",
                 "timeout_body",
                 "timeout_open",
+                "timeout_frozen",
                 "timeout_gone",
                 "body_deadline",
                 "reply",
@@ -1336,7 +1337,12 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
         return
     from alphalattice.interface.local_application.call_span import CALL_PATH
     from alphalattice.interface.local_application.cli import main
-    from alphalattice.interface.local_application.thin_cli import OPERATIONS_PATH
+    from alphalattice.interface.local_application.thin_cli import (
+        CLIENT_HEADER,
+        INSTANCE_HEADER,
+        OPERATIONS_PATH,
+        WORKSPACE_HEADER,
+    )
 
     if fault == "body_deadline":
         _check_loopback_body_deadline(monkeypatch)
@@ -1350,11 +1356,16 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     class InterruptedResponse:
         status = 200
 
+        def __init__(self, probe=False):
+            self.probe = probe
+
         def getheader(self, _name):
             return None
 
         def read(self):
-            if fault == "timeout_body":
+            if self.probe and fault != "timeout_frozen":
+                return b'{"status":"ANSWERED"}'
+            if self.probe or fault == "timeout_body":
                 raise TimeoutError("private transport detail must not be printed")
             raise http.client.IncompleteRead(b"", 100)
 
@@ -1374,11 +1385,20 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
         def request(self, method, path, **kwargs):
             self.path = path
             requests.append((path, self.timeout))
-            if fault in {"timeout_open", "timeout_gone"}:
+            if self.timeout == 3.0:
+                assert json.loads(kwargs["body"]) == {
+                    "operation": "OPERATION_LIST",
+                    "schema_operation": "WORKSPACE_SHOW",
+                }
+                assert all(
+                    kwargs["headers"][key]
+                    for key in (CLIENT_HEADER, INSTANCE_HEADER, WORKSPACE_HEADER)
+                )
+            elif fault in {"timeout_open", "timeout_frozen", "timeout_gone"}:
                 raise TimeoutError("private transport detail must not be printed")
 
         def getresponse(self):
-            return InterruptedResponse()
+            return InterruptedResponse(probe=self.timeout == 3.0)
 
         def close(self):
             if self.path is not None:
@@ -1393,10 +1413,11 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     )
     body = json.loads(capsys.readouterr().out)
     # A late answer asks once whether the Host is still up, and sends the work no second time.
-    late = fault in {"timeout_body", "timeout_open"}
+    late = fault in {"timeout_body", "timeout_open", "timeout_frozen"}
     assert code == (5 if late else 4)
     expected_requests = [(OPERATIONS_PATH, 120.0)]
     if late:
+        expected_requests.append((OPERATIONS_PATH, 3.0))  # only a passive, authenticated check
         expected_requests.append((CALL_PATH, 2.0))  # finish the invocation's span, never the work
     assert requests == expected_requests
     assert closed == [path for path, _ in expected_requests]
@@ -1410,6 +1431,9 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     assert body["operation_outcome"] == "UNKNOWN"
     assert body["next_requests"]["read"]["operation"] == body["operation"]  # the same read
     assert body["next_action"] == "SEND_THE_SAME_READ_AGAIN" and "Task" not in body["detail"]
+    if fault == "timeout_frozen":
+        assert "stuck" in body["detail"] and "restart it through its launcher" in body["detail"]
+        assert "Host is running" not in body["detail"]
     from alphalattice.interface.local_application.cli_contract import client_failure
 
     # Answered, then lost while following: the read was answered, so its Task words stand.

@@ -10683,6 +10683,11 @@
 "owner": "local_client",
 "category": "FAILED_PRECONDITION"
 },
+"local_client.host_contact_timeout": {
+"owner": "local_client",
+"category": "DEADLINE_EXCEEDED",
+"classification_note": "A bounded contact with the Host's published endpoint timed out before dispatch."
+},
 "local_client.host_handover_pending": {
 "owner": "local_client",
 "category": "DEADLINE_EXCEEDED",

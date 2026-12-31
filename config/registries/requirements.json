@@ -6254,6 +6254,12 @@
       "seconds": 2,
       "lower_layer": "The printed line joins the shell's own arguments and input with the client's refusal; no unit owns both."
     },
+    "local_application.a_line_that_reads_finds_the_workspace_that_stands_there": {
+      "description": "If a question typed beside its workspace were refused, every newcomer's first line in a terminal would fail; if one of several were chosen, it would be answered from the wrong one.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_lone_agent_does_every_members_part": {
       "description": "An app that starts no helpers would be told to start some and stop there; its one agent is asked for, told and reported as doing each member's part itself.",
       "owner": "alphalattice.interface.local_application",
@@ -6671,6 +6677,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
+    },
+    "local_application.a_terminals_line_goes_where_its_folder_says": {
+      "description": "If a change went to a workspace nobody named, or an answer hid which one it came from, a person could not trust what they typed.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The command line's whole road, its parser and its answer, is what decides it, and a unit may not open the client."
     },
     "local_application.a_tight_first_use_answer_keeps_its_next_command": {
       "description": "If an answer short of room cut the person's questions or its next command, a first use would ask half a question or end with nothing to send.",
@@ -10058,6 +10071,13 @@
       "layer": "integration",
       "seconds": 20,
       "lower_layer": "What a Host imports and starts before its first answer is seen only in a cold Host process serving a real request, through the work census's rows."
+    },
+    "product_host.a_first_use_activation_continues_its_held_file_stop": {
+      "description": "A held-file activation stop names its successful retry only when the same first use repeats the same deployment.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The admission writes canonical recovery links in the workspace Task store and the Host projects those links after the worker finishes."
     },
     "product_host.a_first_use_briefs_its_date_beside_its_book": {
       "description": "If a first use's road did not brief the published date beside the book and read it again when the carry fails, its Analysts would run a second round or reuse unread carries.",

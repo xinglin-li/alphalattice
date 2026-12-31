@@ -157,6 +157,25 @@ def join(parts: list[str], quoting: str, *, native: bool = False) -> str:
     return " ".join(shlex.quote(str(part)) for part in parts)
 
 
+_ANY_SHELL_WORD: Final = re.compile(r"[\w.:/=,@+-]+")
+_ANY_SHELL_QUOTED: Final = re.compile(r"(?!.*\\\\)[^\"`$%!\r\n]*[^\"`$%!\r\n\\]")
+
+
+def typed(parts: list[str]) -> str:
+    """One line for a person's own terminal. On Windows nothing says whether that is PowerShell,
+    cmd or Git Bash, and all three read a plain word and a double-quoted one alike; a line with a
+    part that one of them would expand, or whose program needs quotes, is `join`'s for the
+    `shell`."""
+    words = [part if _ANY_SHELL_WORD.fullmatch(part) else f'"{part}"' for part in parts]
+    alike = all(
+        word == part or _ANY_SHELL_QUOTED.fullmatch(part)
+        for word, part in zip(words, parts, strict=True)
+    )
+    if os.name != "nt" or not alike or words[0] != parts[0]:
+        return join(parts, shell(), native=True)
+    return " ".join(words)
+
+
 _POWERSHELL_WORD: Final = re.compile(r"'((?:[^'\u2018-\u201b]|(['\u2018-\u201b])\2)*)'|(\S+)")
 
 

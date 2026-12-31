@@ -2354,6 +2354,54 @@ def test_data_history_stops_have_installed_words_and_preserve_the_owners_way(
         cli_contract.ANSWER_LANGUAGE.reset(token)
 
 
+@pytest.mark.proves("local_application.a_terminals_line_goes_where_its_folder_says")
+def test_a_line_that_names_no_workspace_goes_to_the_one_that_stands_there(
+    tmp_path: Path, monkeypatch: Any, capsys: Any, fake_host: Any
+) -> None:
+    """A question and any reading line go there and say so once; a change is refused and names it;
+    several are named, each with the line to type; and where none stands, what makes one."""
+    from alphalattice.interface.local_application import cli
+
+    for name in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
+        monkeypatch.delenv(name, raising=False)
+    project = tmp_path.resolve() / "first folder"
+    mine, older = project / "alphalattice-workspace", project / "workspaces" / "older"
+
+    def typed(*line: str) -> dict[str, Any]:
+        cli.main([*line], serve=lambda _: 99)
+        return json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+
+    mine.mkdir(parents=True)
+    monkeypatch.chdir(project)
+    none = typed("task", "list")
+    assert none["failure_code"] == "local_client.workspace_unbound" and not fake_host.workspaces
+    assert str(project) in none["detail"] and "alphalattice" in none["detail"]
+    assert " serve`" in none["detail"]
+    (mine / "research-workspace.json").write_text("{}", encoding="utf-8")
+    for folder, line in ((project, ("task", "list")), (mine, ("analyze", "look", "KO"))):
+        monkeypatch.chdir(folder)
+        read = typed(*line)
+        assert fake_host.workspaces.pop() == mine
+        assert (read["context"]["workspace_from"], str(mine) in read["read_here"]) == (
+            "FOLDER",
+            True,
+        )
+    assert "read_here" not in typed("--workspace", str(mine), "task", "list")
+    fake_host.workspaces.clear()
+    changed = typed("goal", "open")
+    assert changed["failure_code"] == "local_client.workspace_unbound"
+    assert str(mine) in changed["detail"] and [*changed["next_commands"]] == [mine.name]
+    older.mkdir(parents=True)
+    (older / "research-workspace.json").write_text("{}", encoding="utf-8")
+    monkeypatch.chdir(project)
+    for line in (("task", "list"), ("--workspace", ".", "task", "list")):
+        several = typed(*line)
+        assert [*several["next_commands"]] == [mine.name, older.name]
+        for one, again in zip((mine, older), several["next_commands"].values(), strict=True):
+            assert str(one) in again and again.endswith(" task list") and " . " not in again
+    assert not fake_host.workspaces
+
+
 def test_the_global_options_are_read_anywhere_on_the_line(
     tmp_path: Path, monkeypatch: Any, capsys: Any, fake_host: Any
 ) -> None:

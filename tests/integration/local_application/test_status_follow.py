@@ -4460,19 +4460,60 @@ def test_a_line_the_host_ran_whole_goes_again_when_its_answer_is_late(
     assert answer["outcome"] == "NO_ANSWER" and answer["next_command"].endswith(" study list")
 
 
+def _check_a_contact_deadline(tmp_path, monkeypatch, capsys):
+    """A valid saved endpoint that times out never comes back as an unreadable file."""
+    from alphalattice.interface.local_application import cli, thin_cli
+
+    class SlowListener:
+        def connect(self):
+            raise TimeoutError("fixture contact deadline")
+
+        def close(self):
+            pass
+
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    endpoint = thin_cli.endpoint_path(tmp_path, tmp_path)
+    endpoint.parent.mkdir(parents=True)
+    endpoint.write_text(
+        json.dumps(
+            {
+                "workspace": str(tmp_path),
+                "workspace_id": "fixture",
+                "url": "http://127.0.0.1:8765",
+                "instance": "test-instance-identity",
+                "token": "x" * 32,
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(thin_cli, "loopback_connection", lambda *_: SlowListener())
+    contact = thin_cli.connect_current_host(tmp_path, 20, mode="start", root=tmp_path)
+    line = ["--workspace", str(tmp_path), "--request-timeout", "20", "first-use", "prepare"]
+    assert cli.refuse_host_contact(line, contact, tmp_path) == 5
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["outcome"] == "NO_ANSWER"
+    assert answer["failure_code"] == "local_client.host_contact_timeout"
+    assert answer["next_command"].endswith("--request-timeout 20 first-use prepare")
+    assert "serve --no-browser" not in answer["detail"]
+
+
 @pytest.mark.proves("local_application.a_line_no_host_took_is_printed_again")
 @pytest.mark.parametrize(
     ("line", "given"),
     [
         (["--goal", "g", "task", "show", "t"], None),
         (["goal", "open", "--file", "-"], '{"title": "A retry", "objective": "Open this goal."}'),
+        (None, None),
     ],
-    ids=["read", "with-its-input"],
+    ids=["read", "with-its-input", "contact-timeout"],
 )
 def test_a_line_no_host_took_is_printed_to_send_again_beside_the_start(
     tmp_path: Path, monkeypatch, capsys, line, given
 ) -> None:
-    """Nothing was sent, so the start and then the same line, with its input, are the way on."""
+    """The answer offers the unsent command again, with a start only for an absent Host."""
+    if line is None:
+        _check_a_contact_deadline(tmp_path, monkeypatch, capsys)
+        return
 
     def absent(*_: Any, **__: Any) -> None:
         raise client_module.LocalResearchClientError("local_client.service_not_running")

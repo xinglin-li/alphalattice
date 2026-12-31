@@ -27,6 +27,7 @@ from alphalattice.control.task_control.contracts import (
     TaskExecution,
     TaskExecutionCompatibility,
     TaskInputEnvelope,
+    TaskLifecycle,
     TaskRecord,
     TaskReplan,
     WorkItemDefinition,
@@ -70,6 +71,23 @@ _VERIFIER_ID = tagged_blake3(identity_blake3(canonical_json(_VERIFIERS).encode()
 _CONTRACT_ID = tagged_blake3(
     identity_blake3(canonical_json({STRATEGY_ACTIVATION_TASK_KIND: 1}).encode())
 )
+
+
+def _same_first_use_activation(old: dict[str, Any], new: dict[str, Any]) -> bool:
+    """A renewed first-use request can change session and time while keeping the same terms."""
+    old_sender, new_sender = old.get("provenance"), new["provenance"]
+    if not isinstance(old_sender, dict) or any(
+        old_sender.get(key) != new_sender[key] for key in ("goal_id", "delegation")
+    ):
+        return False
+    if any(old.get(key) != new[key] for key in ("book_task_id", "bundle_directory")):
+        return False
+    previous, proposed = old.get("deployment"), new.get("deployment")
+    if not isinstance(previous, dict) or not isinstance(proposed, dict):
+        return previous is None and proposed is None
+    return {k: v for k, v in previous.items() if k != "approved_at"} == {
+        k: v for k, v in proposed.items() if k != "approved_at"
+    }
 
 
 class _ActivationHost(_Host, Protocol):
@@ -150,8 +168,14 @@ class StrategyActivationCommand:
                 for i, stage in enumerate(_STAGES)
             ),
         )
+        stopped, request = self._blocked_first_use(envelope)
         admission = self.session.task_control_registry.admit(
-            input_envelope=envelope, goal=goal, plan=plan, observed_at=now
+            input_envelope=envelope,
+            goal=goal,
+            plan=plan,
+            observed_at=now,
+            continues=stopped,
+            admission_request=request,
         )
         record = admission.record
         return CommandAdmission(
@@ -159,6 +183,44 @@ class StrategyActivationCommand:
             lifecycle=record.lifecycle.value,
             joined=admission.duplicate_active,
         )
+
+    def _blocked_first_use(
+        self, envelope: TaskInputEnvelope
+    ) -> tuple[tuple[TaskRecord, ...], dict[str, Any] | None]:
+        """Link the same first use's held-file stop to its new, independently admitted Task."""
+        given = self.provenance
+        if given is None or given.goal_id is None or given.delegation is None:
+            return (), None
+        registry = self.session.task_control_registry
+        stopped = tuple(
+            task
+            for task in registry.tasks()
+            if task.task_kind == self.task_kind
+            and task.lifecycle is TaskLifecycle.BLOCKED
+            and task.failure_code == "catalog.replace_blocked"
+            and _same_first_use_activation(task.input.payload, envelope.payload)
+        )
+        if not stopped:
+            return (), None
+        continued = {
+            (link.source_task_id, link.source_record_hash)
+            for link in registry.recovery_links()
+            if link.successor_task_id is not None
+        }
+        unlinked = tuple(
+            task for task in stopped if (task.task_id, task.record_hash) not in continued
+        )
+        request: dict[str, Any]
+        if self.deployment is None:
+            request = {"operation": "STRATEGY_ACTIVATE_RUN", "task_id": str(self.book_task_id)}
+        else:
+            request = {
+                "operation": "STRATEGY_DEPLOY",
+                "strategy_name": cast("dict[str, Any]", self.deployment["terms"])["strategy"],
+            }
+        if self.bundle_directory is not None:
+            request["bundle_directory"] = self.bundle_directory
+        return unlinked, request
 
     def execute(self, task_id: UUID, *, expected_task_hash: str | None = None) -> None:
         """Dispatch or recover the Task through the workspace's existing runner."""

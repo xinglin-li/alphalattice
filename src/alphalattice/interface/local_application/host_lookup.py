@@ -29,6 +29,7 @@ from alphalattice.interface.local_application.cli_contract import (
 )
 from alphalattice.interface.local_application.failure_codes import WorkspaceAbsence
 from alphalattice.interface.local_application.thin_cli import (
+    CONTACT_TIMEOUT,
     DELIVERY_LOST,
     HostContact,
     connect_current_host,
@@ -203,6 +204,22 @@ def standing_workspaces(project: Path) -> list[Path]:
     ]
 
 
+def workspaces_here(folder: Path) -> list[Path]:
+    """The research workspaces a line typed in a folder may mean when it names none: the folder
+    itself or the nearest above it that is one, else those that stand in it. A folder that cannot
+    be read has none."""
+    try:
+        here = folder.resolve()
+        if here.name == RESEARCH_WORKSPACE_RECORD.parent.name:
+            here = here.parent  # the project's own record, whose file goes by a manifest's name
+        for one in (here, *here.parents):
+            if (one / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file() and holds_its_manifest(one):
+                return [one]
+        return standing_workspaces(here)
+    except OSError:
+        return []
+
+
 def holds_its_manifest(folder: Path) -> bool:
     """Whether no link leads to the folder or to its manifest, which says where its data is; one
     that is not made yet is reached by none."""
@@ -324,11 +341,14 @@ def failure_with_hosts(
         code == DELIVERY_LOST
         and isinstance(cause, TimeoutError)
         and ((keyed := refusal.next_action == RESEND_KEYED) or "next_requests" in facts)
-        and connect_current_host(workspace, LATE_HOST_PROBE_SECONDS, mode="late").status
-        == "SERVING"
     ):
-        # The Host is up and still at work: its answer is late, and nothing needs a start. A keyed
-        # submission keeps its own words, which send it again as it is.
-        late = refusal.detail if keyed else str(worded("local_client.answer_late"))
-        refusal = ClientRefusal("NO_ANSWER", refusal.next_action, late)
+        contact = connect_current_host(workspace, LATE_HOST_PROBE_SECONDS, mode="late")
+        if contact.status == "SERVING" or contact.failure_code == CONTACT_TIMEOUT:
+            words = (
+                "local_client.answer_late"
+                if contact.status == "SERVING"
+                else "local_client.host_check_silent"
+            )
+            detail = refusal.detail if keyed else str(worded(words))
+            refusal = ClientRefusal("NO_ANSWER", refusal.next_action, detail)
     return refusal, facts

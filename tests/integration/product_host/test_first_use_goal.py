@@ -2089,6 +2089,90 @@ def test_a_delegated_activation_runs_forward_without_the_history_review(
         ).fetchall() == [("activation", "STRATEGY_ACTIVATE_RUN", "approve", 1)]
 
 
+@pytest.mark.proves("product_host.a_first_use_activation_continues_its_held_file_stop")
+def test_a_first_use_activation_continues_its_held_file_stop(live, monkeypatch):
+    """A different deployment leaves the stop open, and the same deployment settles it."""
+    from tests.portfolio_strategy_lab.host_requests import _activation_result
+
+    held = True
+
+    def activate(_host, _agreed, _revision):
+        if held:
+            return {"status": "REFUSED", "failure_code": "catalog.replace_blocked"}
+        return {"status": "ACTIVATED", "strategy_package_id": "book"}
+
+    monkeypatch.setattr(
+        live.operations,
+        "activations",
+        SimpleNamespace(
+            started=lambda *_: None,
+            manifest=lambda: SimpleNamespace(decision_updates=()),
+        ),
+    )
+    monkeypatch.setattr(
+        "alphalattice.control.product_host.composition.strategy_file_start.start_example", activate
+    )
+    monkeypatch.setattr(
+        "alphalattice.control.product_host.composition.strategy_activation_task.first_update",
+        lambda *_: {},
+    )
+    goal = str(UUID(int=7))
+    delegation = f"first-use-goal:{goal}"
+
+    def send(session, version, at, goal_id=goal):
+        scope = REQUEST_PROVENANCE.set(
+            RequestProvenance(
+                session=session, goal_id=goal_id, delegation=f"first-use-goal:{goal_id}"
+            )
+        )
+        try:
+            return _activation_result(
+                live,
+                lambda _: live.operations.admit_activation(
+                    None,
+                    None,
+                    {
+                        "terms": {
+                            "strategy": "example",
+                            "version": version,
+                            "file": {"list_revision": "fixture-list"},
+                        },
+                        "approved_at": at,
+                        "replaced": [],
+                        "relayed": None,
+                        "delegation": delegation,
+                    },
+                ),
+            )
+        finally:
+            REQUEST_PROVENANCE.reset(scope)
+
+    stopped = send("before", "version-1", "2026-01-01T01:00:00Z")
+    assert stopped["lifecycle"] == "BLOCKED"
+    assert stopped["failure_code"] == "catalog.replace_blocked"
+    source = UUID(stopped["task_id"])
+    read = Request(operation="TASK_RECOVERY", task_id=source)
+    registry = live.session.task_control_registry
+    assert live.operations.execute(read, caller="HUMAN")["attention"]["resolution"] == "STOPPED"
+
+    held = False
+    send("after", "version-2", "2026-01-01T01:01:00Z")
+    send("after", "version-1", "2026-01-01T01:01:01Z", goal_id=str(UUID(int=8)))
+    assert not registry.recovery_links(source)
+    succeeded = send("after", "version-1", "2026-01-01T01:01:02Z")
+    successor = succeeded["task_id"]
+    assert succeeded["lifecycle"] == "SUCCEEDED", succeeded
+    [link] = registry.recovery_links(source)
+    assert str(link.successor_task_id) == successor
+    assert link.source_record_hash == registry.task(source).record_hash
+    assert link.admission_request == {"operation": "STRATEGY_DEPLOY", "strategy_name": "example"}
+    attention = live.operations.execute(read, caller="HUMAN")["attention"]
+    assert (attention["resolution"], attention["successor_task_id"]) == (
+        "SUCCESSOR_SUCCEEDED",
+        successor,
+    )
+
+
 def test_an_activation_admits_the_first_uses_dated_update_in_the_same_act(tmp_path: Path) -> None:
     """Activation admits the first-use date's update and wakes the lead under its Goal."""
 

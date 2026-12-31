@@ -548,6 +548,23 @@ def test_other_lines_are_left_alone(
 
 
 @pytest.mark.proves("product_host.serve_alone_makes_its_own_two_folders")
+@pytest.mark.parametrize("given", [["--workspace", "."], ["--workspace=."]], ids=["word", "equals"])
+def test_a_folder_named_is_the_one_workspace_in_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, given: list[str]
+) -> None:
+    folder = _in(tmp_path / "project", monkeypatch).resolve()
+    for line in ([*given, "serve"], ["record", "list", *given]):
+        assert entry.meant_workspace(line) == line
+    mine = folder / "alphalattice-workspace"
+    for one, meant in ((mine, str(mine)), (folder / "second", "."), (folder, ".")):
+        one.mkdir(exist_ok=True)
+        (one / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text("{}", encoding="utf-8")
+        said = entry.meant_workspace(["record", *given, "list"])
+        assert said in (["record", "--workspace", meant, "list"], ["record", *given, "list"])
+        assert (str(mine) in said) is (one == mine)
+
+
+@pytest.mark.proves("product_host.serve_alone_makes_its_own_two_folders")
 @pytest.mark.parametrize("name", ["alphalattice-workspace", "alphalattice-data"])
 def test_a_link_out_of_the_folder_is_never_chosen_for_the_person(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, declared: list[object], name: str

@@ -970,7 +970,9 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
 
         observe_starts(monkeypatch, lambda *a, **k: pytest.fail("output spawned"))
         data = BytesIO()
-        args = SimpleNamespace(workspace=tmp_path, no_browser=True, no_resident=True, pid=1)
+        args = SimpleNamespace(
+            workspace=tmp_path, no_browser=True, no_resident=True, made=True, pid=1
+        )
         launch = "Portfolio Research workspace: http://127.0.0.1:1/launch?key=k#follow=latest"
         token = web_launcher.ANSWER_LANGUAGE.set("zh")
         try:
@@ -1254,7 +1256,7 @@ def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
             monkeypatch.setattr(web_launcher, "connect_current_host", not_serving)
         # A late loser waits out most of the window before it ends with its lease line.
         lost = _Heard(log, "workspace_runtime.writer_already_owned\n", 0.6 * (end == "late"))
-        arguments = SimpleNamespace(workspace=tmp_path, port=0, no_browser=True)
+        arguments = SimpleNamespace(workspace=tmp_path, port=0, no_browser=True, made=False)
         served = web_launcher._heard_from(arguments, lost, reader, log, "k")
         out = capsys.readouterr().out
         assert served == (0 if end == "observed" else 2), out
