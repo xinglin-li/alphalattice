@@ -2439,6 +2439,8 @@ Object.assign(CODE_LINES, {
 /* A code whose words live in the product's message catalog (config/registries/messages.json, their one home):
  * its words in the reader's language, through t(). */
 const catalogWord = (code) => (typeof MESSAGE_WORDS === 'object' && typeof code === 'string' && Object.hasOwn(MESSAGE_WORDS, code) ? code : '');
+/* What one of the product's own factors measures, in the reader's words; none for a factor it did not name. */
+const factorSays = (factor) => { const code = catalogWord('workbench.page.factor_says_' + factor); return code ? t(code) : ''; };
 const explainCode = (message) => { const s = String(message || ''); const code = Object.keys(CODE_LINES).find((k) => s.includes(k)); const listed = catalogWord(s.match(/^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+/)?.[0]); return code ? t(CODE_LINES[code]) : listed ? t(listed) : ''; };
 /* LABELS from labels.json owns installed titles and their Chinese form; ids stay in code cell tips/copy. */
 const labelOf = (id) => (typeof LABELS !== 'undefined' && id !== null && id !== undefined && Object.prototype.hasOwnProperty.call(LABELS, String(id)) ? LABELS[String(id)] : null);

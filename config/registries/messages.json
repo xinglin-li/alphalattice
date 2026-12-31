@@ -4939,12 +4939,12 @@
         "n"
       ],
       "words": {
-        "en": "Highest daily return of {n} days",
-        "zh-CN": "{n} 日内最高单日收益"
+        "en": "Highest daily log return of {n} days",
+        "zh-CN": "{n} 日内最高单日对数收益"
       },
       "one": {
         "by": "n",
-        "en": "Highest daily return of {n} day"
+        "en": "Highest daily log return of {n} day"
       }
     },
     "workbench.page.factor_how_min": {
@@ -4954,12 +4954,12 @@
         "n"
       ],
       "words": {
-        "en": "Lowest daily return of {n} days",
-        "zh-CN": "{n} 日内最低单日收益"
+        "en": "Lowest daily log return of {n} days",
+        "zh-CN": "{n} 日内最低单日对数收益"
       },
       "one": {
         "by": "n",
-        "en": "Lowest daily return of {n} day"
+        "en": "Lowest daily log return of {n} day"
       }
     },
     "workbench.page.factor_how_mom": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "Sum of daily log returns from {n} to 21 days ago", "zh-CN": "{n} 日前至 21 日前的日对数收益之和"}},
@@ -5024,7 +5024,7 @@
         "en": "Correlation of the daily return with the change in log volume, {n} day"
       }
     },
-    "workbench.page.factor_how_residual_mom": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "Residuals of a {n}-day regression on the market, summed over the 231 days before the last 21", "zh-CN": "{n} 日收益对市场回归，剔除最近 21 日后此前 231 日残差之和"}},
+    "workbench.page.factor_how_residual_mom": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "Residuals of a {n}-day regression on the market, summed over the 231 days before the last 21; all {n} sum to zero, so this is minus the first 21", "zh-CN": "{n} 日收益对市场回归，剔除最近 21 日后此前 231 日残差之和；全部 {n} 个残差之和为零，故等于最早 21 日残差之和的相反数"}},
     "workbench.page.factor_how_return_autocorr": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -5094,12 +5094,12 @@
         "n"
       ],
       "words": {
-        "en": "Mean of the five highest daily returns of {n} days",
-        "zh-CN": "{n} 日内最高五个单日收益的均值"
+        "en": "Mean of the five highest daily log returns of {n} days",
+        "zh-CN": "{n} 日内最高五个单日对数收益的均值"
       },
       "one": {
         "by": "n",
-        "en": "Mean of the five highest daily returns of {n} day"
+        "en": "Mean of the five highest daily log returns of {n} day"
       }
     },
     "workbench.page.factor_how_trend_r2": {
@@ -5341,7 +5341,7 @@
     "workbench.page.factor_name_parkinson_vol_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Parkinson volatility (1 month)", "zh-CN": "Parkinson 波动率（一个月）"}},
     "workbench.page.factor_name_price_to_ma_200": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Distance from the 200-day average", "zh-CN": "距 200 日均线"}},
     "workbench.page.factor_name_price_volume_corr_63": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Price and volume correlation (3 months)", "zh-CN": "量价相关性（一季）"}},
-    "workbench.page.factor_name_residual_mom_252_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Residual momentum (1 year)", "zh-CN": "残差动量（一年）"}},
+    "workbench.page.factor_name_residual_mom_252_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Residual momentum", "zh-CN": "残差动量"}},
     "workbench.page.factor_name_return_autocorr_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Return autocorrelation (1 month)", "zh-CN": "收益自相关（一个月）"}},
     "workbench.page.factor_name_rev_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Reversal (1 month)", "zh-CN": "反转（一个月）"}},
     "workbench.page.factor_name_rev_5": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Reversal (1 week)", "zh-CN": "反转（一周）"}},
@@ -5385,26 +5385,26 @@
     "workbench.page.factor_says_ma_gap_50_200": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Gap between the 50-day and 200-day averages.", "zh-CN": "50 日均线相对 200 日均线的偏离。"}},
     "workbench.page.factor_says_market_corr_252": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Correlation with market returns, past year.", "zh-CN": "过去一年，个股与市场收益的相关性。"}},
     "workbench.page.factor_says_market_corr_63": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Correlation with market returns, past three months.", "zh-CN": "过去一季，个股与市场收益的相关性。"}},
-    "workbench.page.factor_says_max_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Largest daily gain, past month.", "zh-CN": "过去一个月的最大单日涨幅。"}},
-    "workbench.page.factor_says_min_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Largest daily loss, past month.", "zh-CN": "过去一个月的最大单日跌幅。"}},
-    "workbench.page.factor_says_mom_126_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Six-month return, excluding the latest month.", "zh-CN": "过去半年的收益，剔除最近一个月。"}},
-    "workbench.page.factor_says_mom_252_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "One-year return, excluding the latest month.", "zh-CN": "过去一年的收益，剔除最近一个月。"}},
+    "workbench.page.factor_says_max_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Highest daily return of the past month, as a logarithm: 0.262 is a rise of 30%.", "zh-CN": "过去一个月最高的单日收益，取对数：0.262 即上涨 30%。"}},
+    "workbench.page.factor_says_min_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Lowest daily return of the past month, as a logarithm: −0.357 is a fall of 30%.", "zh-CN": "过去一个月最低的单日收益，取对数：−0.357 即下跌 30%。"}},
+    "workbench.page.factor_says_mom_126_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Six-month return, excluding the latest month, as a logarithm: 0.262 is a rise of 30%.", "zh-CN": "过去半年的收益，剔除最近一个月，取对数：0.262 即上涨 30%。"}},
+    "workbench.page.factor_says_mom_252_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "One-year return, excluding the latest month, as a logarithm: 0.262 is a rise of 30%.", "zh-CN": "过去一年的收益，剔除最近一个月，取对数：0.262 即上涨 30%。"}},
     "workbench.page.factor_says_momentum_consistency_252": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Share of days moving in the direction of the full year.", "zh-CN": "过去一年，日收益方向与全年方向一致的比例。"}},
     "workbench.page.factor_says_obv_slope_63": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Trend of cumulative up-day less down-day volume, past three months.", "zh-CN": "过去一季，上涨日与下跌日累计成交量之差的趋势。"}},
     "workbench.page.factor_says_parkinson_vol_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Volatility estimated from daily highs and lows, past month.", "zh-CN": "过去一个月，由每日最高价与最低价估算的波动率。"}},
     "workbench.page.factor_says_price_to_ma_200": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Price relative to its 200-day average.", "zh-CN": "现价相对 200 日均线的偏离。"}},
     "workbench.page.factor_says_price_volume_corr_63": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Correlation between price moves and volume, past three months.", "zh-CN": "过去一季，价格变动与成交量的相关性。"}},
-    "workbench.page.factor_says_residual_mom_252_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "One-year return net of the market, excluding the latest month.", "zh-CN": "剔除市场影响后过去一年的收益，不含最近一个月。"}},
+    "workbench.page.factor_says_residual_mom_252_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Not the year's return: one month's, net of the market, that ended a year ago, sign reversed.", "zh-CN": "并非全年收益：只是一年前截止的那一个月剔除市场影响后的收益，取相反数。"}},
     "workbench.page.factor_says_return_autocorr_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Correlation of returns on consecutive days, past month.", "zh-CN": "过去一个月，相邻两日收益的相关性。"}},
-    "workbench.page.factor_says_rev_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "One-month loss; higher for larger losses.", "zh-CN": "过去一个月的跌幅；跌幅越大，数值越高。"}},
-    "workbench.page.factor_says_rev_5": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "One-week loss; higher for larger losses.", "zh-CN": "过去一周的跌幅；跌幅越大，数值越高。"}},
-    "workbench.page.factor_says_rev_63": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Three-month loss; higher for larger losses.", "zh-CN": "过去一季的跌幅；跌幅越大，数值越高。"}},
+    "workbench.page.factor_says_rev_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "One-month return as a logarithm, sign reversed: 0.357 is a fall of 30%.", "zh-CN": "过去一个月的收益，取对数后变号：0.357 即下跌 30%。"}},
+    "workbench.page.factor_says_rev_5": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "One-week return as a logarithm, sign reversed: 0.357 is a fall of 30%.", "zh-CN": "过去一周的收益，取对数后变号：0.357 即下跌 30%。"}},
+    "workbench.page.factor_says_rev_63": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Three-month return as a logarithm, sign reversed: 0.357 is a fall of 30%.", "zh-CN": "过去一季的收益，取对数后变号：0.357 即下跌 30%。"}},
     "workbench.page.factor_says_rogers_satchell_vol_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Volatility estimated from the four daily prices, excluding drift, past month.", "zh-CN": "过去一个月，由每日四个价格估算的波动率，不计单边趋势。"}},
-    "workbench.page.factor_says_seasonality_12m": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Return in the same month a year ago.", "zh-CN": "去年同月的收益。"}},
+    "workbench.page.factor_says_seasonality_12m": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Return in the same month a year ago, as a logarithm: 0.262 is a rise of 30%.", "zh-CN": "去年同月的收益，取对数：0.262 即上涨 30%。"}},
     "workbench.page.factor_says_skew_252": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Skewness of daily returns, past year.", "zh-CN": "过去一年日收益的偏度。"}},
     "workbench.page.factor_says_skew_63": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Skewness of daily returns, past three months.", "zh-CN": "过去一季日收益的偏度。"}},
     "workbench.page.factor_says_stoch_k_14": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Position of the close within its 14-day range.", "zh-CN": "收盘价在过去 14 日最高与最低价之间的位置。"}},
-    "workbench.page.factor_says_top5_return_mean_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Average gain of the five best days, past month.", "zh-CN": "过去一个月，涨幅最高五日的平均涨幅。"}},
+    "workbench.page.factor_says_top5_return_mean_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Mean of the five highest daily log returns, past month.", "zh-CN": "过去一个月最高五个单日对数收益的均值。"}},
     "workbench.page.factor_says_trend_r2_252": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Fit of the price path to a straight line, either direction, past year.", "zh-CN": "过去一年，价格走势与直线的拟合程度，不分方向。"}},
     "workbench.page.factor_says_vol_21": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Annualized volatility of daily returns, past month.", "zh-CN": "过去一个月日收益的波动率，年化。"}},
     "workbench.page.factor_says_vol_252": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Volatility of daily returns, past year.", "zh-CN": "过去一年日收益的波动率。"}},

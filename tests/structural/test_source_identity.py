@@ -640,6 +640,16 @@ def _written(path: Path, text: str) -> None:
     os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
 
 
+def _past_its_tick(path: Path) -> None:
+    """The clock leaves the tick of this file's last change, so that the next change shows."""
+    from alphalattice.kernel.identity.file_facts import file_stamp
+
+    clock = path.with_suffix(".clock")
+    clock.touch()
+    while file_stamp(clock)[-1] <= file_stamp(path)[-1]:
+        os.utime(clock)
+
+
 def _replaced_whole(path: Path) -> None:
     beside = path.with_suffix(".next")
     shutil.copy2(path, beside)
@@ -768,6 +778,7 @@ def test_an_installed_file_linked_while_it_is_checked_is_still_the_one_installed
 
     def checked(stream):
         found = checksum(stream) if moment == "after its checksum" else None
+        _past_its_tick(launcher)
         try:
             moved.extend([changes.pop(0)(launcher)] if changes else [])
         except PermissionError:  # Windows lets no one replace a file that is open

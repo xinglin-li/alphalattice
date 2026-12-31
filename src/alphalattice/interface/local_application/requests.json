@@ -8196,8 +8196,8 @@
     },
     {
      "asks": "What is a stock's momentum, beta or other factor value now, which stocks have the highest, or what does my own factor read for each?",
-     "route": "`alphalattice data ask \"SELECT symbol, day, mom_252_21 FROM factor WHERE day = (SELECT max(day) FROM factor) ORDER BY mom_252_21 DESC NULLS LAST LIMIT 10\"`",
-     "note": "`factor` has a row for each share and day and a column for each factor of this workspace, the person's own included; `alphalattice data show` lists them, each with its formula. Join it to `price` by `symbol` and `day`. Repeat its `notes`: whose the values are, which days have none and when the newest were told. A factor with no value yet is refused by name. The last year stands in it, so a strategy chosen on it has seen the year that judges it: say so. A high value is no advice."
+     "route": "`alphalattice data ask \"SELECT symbol, day, mom_252_21, exp(mom_252_21) - 1 AS rise FROM factor WHERE day = (SELECT max(day) FROM factor) ORDER BY mom_252_21 DESC NULLS LAST LIMIT 10\"`",
+     "note": "`factor` has a row for each share and day and a column for each factor of this workspace, the person's own included; `alphalattice data show` lists them, each with its formula and what its number is: momentum is a logarithm, so tell the person `rise`, and set a limit on it. Join it to `price` by `symbol` and `day`. Repeat its `notes`: whose the values are, which days have none and when the newest were told. A factor with no value yet is refused by name. The last year stands in it, so a strategy chosen on it has seen the year that judges it: say so. A high value is no advice."
     },
     {
      "asks": "What are the prices of a company that is in none of my lists, such as a new listing or a fund?",

@@ -48,8 +48,10 @@ The first version holds the 20 companies that rose most over the past year, not 
 | 4 | Monthly tranches | Rebalances in 21 parts, about a month for a full round |
 | 5 | 2.5% cap per stock | Halves the most one company may take |
 | 6 | Six-month momentum | Ranks by the six-month rise |
-| 7 | Residual momentum | Takes the market's moves out before ranking |
+| 7 | Residual momentum | Was meant to take the market's moves out before ranking; see below |
 | 8 | Consistent momentum | Ranks by how steadily a company rose |
+
+Version 7 did not test what its name says. The factor it ranked by measures one month alone, the one that ended a year ago, net of the market and with the sign reversed. We found this after the study was finished, so its result stands as one of the eight tries and says nothing about momentum net of the market.
 
 The agent writes each version as one Python file. Open any of them, or ask the agent to explain it line by line.
 

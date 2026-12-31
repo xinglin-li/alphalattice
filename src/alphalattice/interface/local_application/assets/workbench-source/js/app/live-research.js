@@ -889,7 +889,7 @@ const LiveResearch = (() => {
     const definitions=input ? (input.columns || []).map(entry=>html`<section>
       <h4 class="mono">${entry.factor_id}</h4>
       <p class="caption">${t(status[entry.definition_status] || entry.definition_status)}</p>
-      ${entry.current_definition ? html`<p class="mono">${entry.current_definition.formula}</p>${kv([[t('Required source fields'),entry.current_definition.required_fields.join(', ')],
+      ${entry.current_definition ? html`${factorSays(entry.factor_id) ? html`<p>${factorSays(entry.factor_id)}</p>` : ''}<p class="mono">${entry.current_definition.formula}</p>${kv([[t('Required source fields'),entry.current_definition.required_fields.join(', ')],
         [t('Window / lag (sessions)'),`${entry.current_definition.window_sessions} / ${entry.current_definition.lag_sessions}`]])}` : ''}
     </section>`) : [];
     const scopes=input ? html`${kv([

@@ -105,7 +105,7 @@ const LiveFactors = (() => {
   /* What it measures and how, and where it comes from. */
   function about(one) {
     const {paper: own, person, origin} = from(one);
-    return held([[say('measures'), worded(one) && say('says_' + one.factor)], [say('how'), worked(one)], [say('source'), own ? paper(own) : person || origin && say('origin_' + origin)]]);
+    return held([[say('measures'), factorSays(one.factor)], [say('how'), worked(one)], [say('source'), own ? paper(own) : person || origin && say('origin_' + origin)]]);
   }
   /* What is known of its limits, in the words of the entry that covers it, each with its papers; and what a published one earns
    * afterwards. */

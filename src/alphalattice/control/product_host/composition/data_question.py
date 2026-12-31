@@ -113,7 +113,7 @@ from alphalattice.interface.local_application.cli_contract import (
     worded,
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
-from alphalattice.interface.local_application.message_catalog import factor_named
+from alphalattice.interface.local_application.message_catalog import factor_formula, factor_named
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
@@ -294,7 +294,9 @@ def _factors(workspace: Path, by_us: int | None) -> Factors:
         MarketDataRepository(workspace).path, FeatureCatalogLayer.over(catalog)
     )
     lines = {
-        one.factor_id: f"{factor_named(one.factor_id)} Formula: {one.formula}"
+        one.factor_id: (
+            f"{factor_named(one.factor_id)} Formula: {factor_formula(one.factor_id, one.formula)}"
+        )
         for one in catalog.factors
     }
     own = frozenset(one.factor_id for one in activated_feature_specs(workspace))

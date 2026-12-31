@@ -31,8 +31,8 @@
   "zh": "两者以相同股票和日期检验，除均值外，还应对比好年份与差年份的差距。"
  },
  "fails": {
-  "en": "The residual comes from a fitted model. With a short history it is mostly error.",
-  "zh": "残差来自拟合模型，历史较短时以误差为主。"
+  "en": "The residual comes from a fitted model. With a short history it is mostly error. The factor `residual_mom_252_21` is not this measure: it sums residuals inside the year they were fitted on, where they cancel, and leaves the month that ended a year ago with its sign reversed.",
+  "zh": "残差来自拟合模型，历史较短时以误差为主。因子 `residual_mom_252_21` 并不是这一指标：它在拟合所用的同一年内对残差求和，残差相互抵消，剩下的只是一年前截止的那一个月，且符号相反。"
  },
  "against": {
   "en": "The comparison is adjusted for risk. The plain return may be no larger.",

@@ -66,6 +66,32 @@ def factor_named(factor: str) -> str:
     return ": ".join(catalog_words()[key]["en"] for key in keys if key in catalog_words()) or factor
 
 
+_RISE: Final = "0.262 is a rise of 30%, and exp(value) - 1 gives the return"
+_REVERSED: Final = "-0.262 is a rise of 30%, and exp(-value) - 1 gives the return"
+_READ_AS: Final[Mapping[str, str]] = {
+    **dict.fromkeys(("mom_126_21", "mom_252_21", "seasonality_12m"), _RISE),
+    **dict.fromkeys(("max_21", "min_21"), f"of log returns: {_RISE}"),
+    "top5_return_mean_21": "of log returns, whose mean is not the mean of the five gains",
+    **dict.fromkeys(("rev_5", "rev_21", "rev_63"), _REVERSED),
+    "residual_mom_252_21": (
+        "all 252 sum to zero, so this is minus the residuals of the first 21, the month that ended"
+        " a year ago, and no measure of the year since"
+    ),
+}
+"""The installed factors whose words alone mislead about their number, a logarithm of prices or
+not the year it is named for, and how that number is read."""
+
+
+def factor_formula(factor: str, formula: str) -> str:
+    """How a factor is worked out, for whoever reads its number: its specification's text, and what
+    the number is where that text alone misleads. The text of the two momentum factors calls it the
+    ratio less one, and is part of their identity, so the true one stands here alone."""
+    if (number := _READ_AS.get(factor)) is None:
+        return formula
+    ratio = formula.removesuffix(" minus one")
+    return f"{formula if ratio == formula else f'logarithm of ({ratio})'}: {number}"
+
+
 def filled(
     words: str, slots: Mapping[str, object], *, locale: Literal["en", "zh-CN"] | None = None
 ) -> str:

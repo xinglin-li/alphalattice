@@ -533,10 +533,14 @@ def test_every_door_asks_the_factors_of_its_own_workspace(
     statement = "SELECT symbol, day, mom_252_21 FROM factor ORDER BY day"
 
     shown = cast(Any, data_question.read_surface(host))["market"]["factor"]
-    assert shown["rows"] == 2 and "Formula:" in shown["columns"]["mom_252_21"]
+    assert shown["rows"] == 2 and "Formula: logarithm of (" in shown["columns"]["mom_252_21"]
     asked = SimpleNamespace(operation="DATA_ASK", sql=statement)
     answer = cast(Any, data_question.read_sql(cast(Any, asked), host))
     assert answer["rows"] == [[*key, 0.25] for key in keys]
+    asked.sql = "SELECT exp(mom_252_21) - 1 AS rise FROM factor LIMIT 1"
+    assert cast(Any, data_question.read_sql(cast(Any, asked), host))["rows"] == [
+        [pytest.approx(0.284, abs=1e-3)]
+    ]
     assert "the machine's values, which its workspaces share" in answer["notes"][0]
     taken = _take(host, sql=statement)
     assert taken["rows"] == 2 and answer["notes"][0] in taken["notes"]

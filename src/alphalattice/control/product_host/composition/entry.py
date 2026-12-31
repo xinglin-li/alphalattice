@@ -149,6 +149,7 @@ def _own_file(
         FeatureCatalog,
     )
     from alphalattice.interface.local_application.message_catalog import (  # lazy: as above
+        factor_formula,
         factor_named,
     )
 
@@ -170,7 +171,8 @@ def _own_file(
         }
     factors = {
         each.factor_id: (
-            f"{factor_named(each.factor_id)} Formula: {each.formula} "
+            f"{factor_named(each.factor_id)} "
+            f"Formula: {factor_formula(each.factor_id, each.formula)} "
             f"Return convention: {each.return_convention}"
         )
         for each in FeatureCatalog.load().factors
