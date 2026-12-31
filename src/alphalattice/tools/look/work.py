@@ -12,7 +12,8 @@ from typing import Any, Final
 import numpy as np
 from numpy.typing import NDArray
 
-from alphalattice.capabilities.quant.level_paths import swing_and_fall
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import TRADING_SESSIONS_PER_YEAR
+from alphalattice.capabilities.quant.level_paths import YEAR_OF_SESSIONS, swing_and_fall
 from alphalattice.protocols.plugin_contract.readers import (
     BookNow,
     Course,
@@ -31,7 +32,7 @@ from alphalattice.protocols.plugin_contract.tool import (
 
 type Array = NDArray[np.float64]
 
-YEAR: Final = 252
+YEAR: Final = YEAR_OF_SESSIONS
 """The sessions counted where no day is named; and those a swing and its deepest fall are taken
 over, as an opened company's page does."""
 TRADED: Final = 20
@@ -281,7 +282,7 @@ def _relative_volatility(
     history: dict[str, Any] = {"complete": usable, "omitted": count - 1 - usable, "needed": MONTHS}
     if not complete[-1]:
         return {}, history | {"reason": "RECENT_MISSING_PRICE"}
-    swings = np.std(windows[complete], axis=-1, ddof=1) * sqrt(YEAR)
+    swings = np.std(windows[complete], axis=-1, ddof=1) * sqrt(TRADING_SESSIONS_PER_YEAR)
     recent = float(swings[-1])
     found = {
         "volatility_21_sessions": Figure(recent, days[-MONTH - 1].item(), days[-1].item(), MONTH)
@@ -407,8 +408,8 @@ def _sentence(
         return say(key + (same if "swing" in words else ""), **words)
 
     parts = [
-        said(say("index") if one.name == "SPY" else one.title, one.figures, "return")
-        for one in told
+        said(say("index") if of.kind == "INDEX" else one.title, one.figures, "return")
+        for of, one in zip(own, told, strict=True)
     ]
     beside = next((one.figures for one in told if "index_return" in one.figures), None)
     if beside is not None:

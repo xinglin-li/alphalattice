@@ -13,15 +13,14 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 
-from alphalattice.capabilities.quant.level_paths import swing_and_fall
+from alphalattice.capabilities.quant.level_paths import YEAR_OF_SESSIONS, swing_and_fall
 from alphalattice.control.product_host.composition.day_facts import (
     index_listing,
     listing_prices,
     worth_at_opens,
 )
 
-YEAR: Final = 252
-"""The sessions of a year."""
+YEAR: Final = YEAR_OF_SESSIONS
 BACK: Final = {"month": 21, "quarter": 63, "year": YEAR}
 """How many sessions each span a company is compared over is."""
 _TRADED: Final = 20

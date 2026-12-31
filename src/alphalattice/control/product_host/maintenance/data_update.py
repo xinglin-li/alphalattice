@@ -13,7 +13,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import duckdb
 
-from alphalattice.capabilities.data.calendar import next_us_session
+from alphalattice.capabilities.data.market_days import session_after
 from alphalattice.capabilities.domain_contracts.bounded_memo import FULL_PROOF, BoundedMemo
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
@@ -93,6 +93,7 @@ from alphalattice.control.task_control.contracts import (
     TaskReplan,
     WorkItemDefinition,
 )
+from alphalattice.control.task_control.file_list import OWN_LIST
 from alphalattice.control.task_control.registry import (
     DuckDbTaskControlRegistry,
     resolve_task_control_database,
@@ -120,7 +121,10 @@ from alphalattice.foundation.factor_research.publication.artifacts import (
     FactorResearchArtifactStore,
 )
 from alphalattice.foundation.feature_engine.contracts import panel_as_of_listing_identity
-from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
+from alphalattice.foundation.feature_engine.producers.reference_data import (
+    SPY_REFERENCE_ID,
+    MarketReference,
+)
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
@@ -152,6 +156,8 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     ManifestTransitionRecord,
     MarketDataRepository,
 )
+from alphalattice.foundation.market_data_ops.storage.listing_markets import own_market
+from alphalattice.foundation.market_data_ops.storage.world import market_of
 from alphalattice.foundation.research_foundation.contracts import (
     PreResearchDeskSafeProjection,
     ResearchFoundationBinding,
@@ -159,6 +165,7 @@ from alphalattice.foundation.research_foundation.contracts import (
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.kernel import storage
+from alphalattice.markets import market as market_named
 
 PROFILE = (
     resolve_playpen_root(Path(__file__)) / "config/market-profiles/us-current-index-research.yaml"
@@ -377,10 +384,10 @@ def _readiness_inputs(
     reference's revision and covered range (the readiness gate's check), and, as the status reads
     them, the Feature input gateway and its unresolved incidents. A SPY refresh writes the
     reference before the Panel is rebuilt, and an incident moves no other revision."""
-    reference = FeatureStateRepository(market.database, market_data=market).market_reference("SPY")
+    reference = FeatureStateRepository(market.database, market_data=market).market_reference()
     return (
         None if reference is None else str(reference["revision_hash"]),
-        market.market_reference_raw_range("SPY"),
+        market.market_reference_raw_range(SPY_REFERENCE_ID),
         panels.feature_input_quality_disclosure(result_manifest_revision=revision).get(
             "gateway_qualified"
         )
@@ -596,13 +603,14 @@ def _admitted_inputs(
     ):
         raise ValueError("workspace_data_update.manifest_mismatch")
     profile = manifest.profile
+    of = market_named(market_of(profile.calendar_id))
+    source = of.sources.get(profile.provider)
     if (
-        profile.market,
-        profile.currency,
-        profile.provider,
-        profile.calendar_id,
-        profile.daily_price_basis,
-    ) != ("US", "USD", "yfinance", "XNYS_XNAS", "split_adjusted"):
+        source is None
+        or of.reach != "held"
+        or (profile.market, profile.currency, profile.calendar_id, profile.daily_price_basis)
+        != ("US", of.currency, "_".join(of.mics), source.prices)
+    ):
         raise ValueError("workspace_data_update.profile_not_admitted")
     panels = PanelStateRepository(market.database, market_data=market)
     snapshot = panels.feature_panel_snapshot_for_active(binding.market_profile_id)
@@ -960,7 +968,7 @@ class WorkspaceDataUpdateApplication:
         return (
             FeatureStateRepository(market.database, market_data=market).verified_market_reference(
                 MarketReference.spy(manifest).manifest,
-                reference_id="SPY",
+                reference_id=SPY_REFERENCE_ID,
                 requested_as_of=plan.request.target_market_session,
             )
             is not None
@@ -1113,6 +1121,7 @@ class WorkspaceDataUpdateApplication:
             left it for the next. None for a change the person approved themself.
         """
         registry, notes, named = self._registry(), [], set[str]()
+        of = own_market(OWN_LIST)
         for one in registry.index_taken(session, sold):
             # What is sold for leaving left in the newest change that names it.
             gone = [ticker for ticker in one.left if ticker in sold and ticker not in named]
@@ -1120,7 +1129,7 @@ class WorkspaceDataUpdateApplication:
             under, own = one.under, one.session == session
             if under is None or under.yes_at is None:
                 continue
-            if own or gone or next_us_session(one.session) == session:
+            if own or gone or session_after(of, one.session) == session:
                 notes.append(
                     {
                         "state": "TAKEN" if own else "APPLIED",

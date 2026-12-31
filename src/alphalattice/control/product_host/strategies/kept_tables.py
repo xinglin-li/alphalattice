@@ -21,12 +21,13 @@ from typing import Any, Final
 import numpy as np
 from numpy.typing import NDArray
 
-from alphalattice.capabilities.data.calendar import exchange_calendar
+from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition import strategy_documents
 from alphalattice.control.task_control import strategy_rule
 from alphalattice.control.task_control.authored_file import kept_beside, refusal_words
 from alphalattice.control.task_control.file_exam import write_new
+from alphalattice.control.task_control.file_list import OWN_LIST
 from alphalattice.control.task_control.strategy_file import (
     MOST_READ,
     STRATEGY,
@@ -50,6 +51,7 @@ from alphalattice.foundation.feature_engine.runtime.strategy_tables import (
     companies,
     spelled,
 )
+from alphalattice.foundation.market_data_ops.storage.listing_markets import list_market
 from alphalattice.protocols.plugin_contract.readers import NotHeld, TableColumn
 
 LET_GO: Final = "strategy.table_let_go"
@@ -399,8 +401,8 @@ def _days(
 def _sessions(held: Sequence[KeptRows], through: date) -> NDArray[np.datetime64]:
     """The exchange's sessions from the first row of some tables through a day."""
     first = min((rows.days.min().item() for rows in held if len(rows.days)), default=through)
-    found = exchange_calendar("XNYS").sessions_in_range(min(first, through), through)
-    return np.asarray(found, dtype="datetime64[D]")
+    of = list_market(ledger()[1], OWN_LIST)
+    return market_days.sessions(of, min(first, through), through)
 
 
 def _last(rows: KeptRows) -> date:

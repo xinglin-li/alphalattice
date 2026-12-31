@@ -1679,6 +1679,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data.a_market_counts_its_own_days": {
+      "description": "If a market's days were counted by New York's calendar or zone, a week that begins on a Sunday would lose its first day and a price would stand under another day's date.",
+      "owner": "alphalattice.capabilities.data",
+      "layer": "integration",
+      "lower_layer": "The sessions and their hours are read from the calendars package itself, which a unit test may not load.",
+      "seconds": 3
+    },
     "data_layer.a_backup_copy_excludes_collection": {
       "description": "A collection waits while a backup copies the data root and decides no body until the copy ends.",
       "lower_layer": "The lock is the one backup_data_root holds; the log is a fake that keeps what the collector does.",
@@ -6927,6 +6934,12 @@
       "seconds": 20,
       "retired": "2026-11-27: a split reported late continues the issued prefix rebased by its ratio, proved by market_data_ops.a_late_split_through_the_wire_continues_the_issued_prefix"
     },
+    "market_data_ops.a_list_is_of_the_market_its_calendar_names": {
+      "description": "If a list were laid on a market its calendar does not name, every session, close and yearly measure read for it would be another exchange's.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
     "market_data_ops.a_list_names_its_indexes_and_its_small_sectors": {
       "description": "If the Nasdaq-100 were asked of three indexes, read back under another list's rule or refused for its small sectors, a first use on it would become the large list or never start.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -6946,6 +6959,13 @@
       "layer": "integration",
       "seconds": 8,
       "lower_layer": "Its proof is one onboarding run taken up again over the real store, which no unit test of one function holds."
+    },
+    "market_data_ops.a_listing_is_of_the_market_the_store_has_it_in": {
+      "description": "If a listing were taken for New York's without asking, a share of another exchange would be laid on the wrong days, and two exchanges on one calendar.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "lower_layer": "The listing, its market and its closes are rows of a real store, read by the reading views.",
+      "seconds": 5
     },
     "market_data_ops.a_long_absence_asks_before_it_is_fetched": {
       "description": "If a few months away needed an approval the daily update would stop for nothing, and if years were fetched unasked it would spend the provider's limit without the person's word.",
@@ -7430,6 +7450,18 @@
       "lower_layer": "World's reads, the Host's publish and the workspace's journal need a real catalog, log and workspace database.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "integration",
+      "seconds": 10
+    },
+    "markets.a_market_is_what_its_file_says": {
+      "description": "If a market's file broke its form unseen, or an exchange nobody declared were read as New York, a price would be shown in the wrong money, on the wrong day or by the wrong rule.",
+      "owner": "alphalattice.markets",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "markets.no_code_names_what_a_markets_file_says": {
+      "description": "If code named a calendar, a zone, a fund or a yearly scale beside a market's file, the next market would be a file and a search through the code.",
+      "owner": "alphalattice.markets",
+      "layer": "contract",
       "seconds": 10
     },
     "observation_runtime.a_page_that_does_not_advance_is_named": {

@@ -11,16 +11,16 @@ from typing import Any, Final
 import numpy as np
 from numpy.typing import NDArray
 
+from alphalattice.capabilities.quant.level_paths import YEAR_OF_SESSIONS
 from alphalattice.capabilities.validation.slopes import slopes_over_time
 from alphalattice.protocols.plugin_contract.readers import Course, NotHeld, Together, together
 from alphalattice.protocols.plugin_contract.tool import Figure, Lack, Say, Subject, Told
 
 type Array = NDArray[np.float64]
 
-INDEX: Final = "SPY"
 GIVEN: Final = 3
 """How many things may be named beside the first."""
-YEAR: Final = 252
+YEAR: Final = YEAR_OF_SESSIONS
 LATELY: Final = 63
 """The sessions a slope lately is taken over, against the `YEAR` before them."""
 WORST: Final = 20
@@ -47,7 +47,8 @@ def answer(
         since: The day to count from, at its close; the last 252 sessions where left out.
     """
     asked, *found = {one.name: one for one in courses(names, every=True, beside=True)}.values()
-    ours = {INDEX: 0, f"sector:{asked.sector}": 1}
+    index = next((one.name for one in (asked, *found) if one.kind == "INDEX"), None)
+    ours = {index: 0, f"sector:{asked.sector}": 1}
     found.sort(key=lambda one: ours.get(one.name, len(ours)))  # the others keep their order
     given = [one.name for one in found if one.name not in ours]
     if len(given) > GIVEN:
@@ -60,7 +61,7 @@ def answer(
     lacks: list[Lack] = []
     subjects = _related(asked, others, every, days, lacks)
     return Told(
-        sentence=_sentence(subjects, days, say),
+        sentence=_sentence(subjects, index, days, say),
         basis="OPEN_TO_OPEN" if days.opens else "CLOSE_TO_CLOSE",
         subjects=subjects,
         lacks=lacks,
@@ -169,10 +170,10 @@ def _give_or_take(one: Figure) -> dict[str, str]:
     return {"value": f"{one.value:.2f}", "error": f"{one.error or 0.0:.2f}"}
 
 
-def _sentence(told: Sequence[Subject], days: Together, say: Say) -> str:
+def _sentence(told: Sequence[Subject], index: str | None, days: Together, say: Say) -> str:
     """What each explains in turn, then the first one's slope, its worst days and the change."""
     asked, *others = (
-        replace(one, title=say("index")) if one.name == INDEX else one for one in told
+        replace(one, title=say("index")) if one.name == index else one for one in told
     )
     first = others[0]
     parts = [say("explains", title=first.title, share=_percent(first.figures["adds"].value))]

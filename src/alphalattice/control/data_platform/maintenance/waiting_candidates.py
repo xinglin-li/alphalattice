@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from alphalattice.capabilities.data.calendar import next_us_session_day_start
+from alphalattice.capabilities.data.market_days import next_day_starts
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.foundation.feature_engine.contracts import TemporalKnowledgeBoundary
 from alphalattice.foundation.feature_engine.inputs.contracts import ListingQuarantine
@@ -35,6 +35,8 @@ from alphalattice.foundation.market_data_ops.sources.price_integrity import REFU
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     CurrentUniverseMaintenanceListing,
 )
+from alphalattice.foundation.market_data_ops.storage.world import market_of
+from alphalattice.markets import market as market_named
 
 from .contracts import WorkspaceMaintenanceRequest
 
@@ -224,7 +226,7 @@ def still_set_aside(
         tuple(sorted(waiting)), through=request.target_market_session
     )
     quarantines = []
-    recheck = next_us_session_day_start(observed_at)
+    recheck = next_day_starts(market_named(market_of(working.profile.calendar_id)), observed_at)
     for listing_id, row in sorted(waiting.items()):
         held = standing.get(listing_id)
         # A refused price is judged below, as a member's is: another row takes no old decision on.

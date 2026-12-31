@@ -729,7 +729,7 @@ def test_a_first_use_is_a_day_of_its_strategy(
     moments = {"entry_open_us": opens, "holding_end_open_us": closes}
     formed = date(2026, 12, 24)
     record_book(bench.log, bench.workspace, **named, formation_session=formed, **moments)
-    monkeypatch.setattr(record, "next_us_session", None)  # the log holds the day: no calendar
+    monkeypatch.setattr(record, "market_days", None)  # the log holds the day: no calendar
 
     rows = [*listed(bench).values(), cast(Any, record.show(bench.host, first))]
 

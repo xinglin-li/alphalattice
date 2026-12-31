@@ -26,7 +26,7 @@ from uuid import UUID
 import numpy as np
 import numpy.typing as npt
 
-from alphalattice.capabilities.data.calendar import exchange_calendar
+from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.waits import CEILING
 from alphalattice.capabilities.portfolio_backtesting.execution import drift_holdings
@@ -60,6 +60,7 @@ from alphalattice.control.product_host.composition.portfolio_result_context impo
 from alphalattice.control.product_host.data_preparation.left_out import listed
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.listing_markets import listing_market
 from alphalattice.interface.local_application.company_page import (
     Company,
     Market,
@@ -658,9 +659,9 @@ def _replay(ledger: PortfolioLedgerStore, result: str, through: date) -> dict[da
     execution = ledger.load_execution(ledger.load_result(result).execution_ledger_hash)
     chosen_on = execution.formation_sessions
     reopened = chosen_on[-1] + timedelta(days=10)  # past the longest the exchanges stay closed
-    sessions = exchange_calendar("XNYS").sessions_in_range(chosen_on[0], reopened)
-    entered = dict(pairwise(session.date() for session in sessions))
     shape, listings = execution.executed_weights_shape, execution.ordered_listing_ids
+    sessions = market_days.sessions(listing_market(listings), chosen_on[0], reopened)
+    entered: dict[date, date] = dict(pairwise(sessions.tolist()))
 
     def lane(category: str, digest: str) -> Floats:
         payload = ledger.load_lane(category=category, content_hash=digest)

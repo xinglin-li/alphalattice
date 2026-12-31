@@ -337,6 +337,8 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
         "content_hash": "blake3:" + "0" * 64,
         "fault": "a fixture fault",
         "problems": (),
+        "app": "a-fixture-app",
+        "addition": "{}",
     }
     for parameter in signature.parameters.values():
         if parameter.name == "self" or parameter.kind in (

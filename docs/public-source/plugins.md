@@ -374,8 +374,9 @@ network share is not read; elsewhere a folder you have joined counts as this com
 
 “My prices are in my own database. Can you read them for me?”
 
-A SQLite file, a PostgreSQL database or a MySQL database can supply prices or a series. Use one
-declaration per kind of row. For example, put this in the source section of a data plugin manifest.
+A database source runs one declared, read-only SELECT against SQLite, PostgreSQL or MySQL.
+It records prices or series rows through the usual data source workflow. Use one declaration
+per kind of row. For example, put this in the source section of a data plugin manifest.
 
 ~~~json
 {
@@ -545,6 +546,24 @@ strategy reads any of them.
 | `task_control.source_row_not_asked` | Return only the names and days in `ask`. |
 | `task_control.source_rows_invalid` | Return each row with every column it must have, once a name and day, and correct what it says is wrong. |
 | `task_control.source_file_unread` | Name in `file` a CSV that stands here, by its whole path. |
+| `task_control.source_database_file` | Give `database.file` the full path to a readable local SQLite file. |
+| `task_control.source_database_format` | Point the declaration to a valid, standalone SQLite database. |
+| `task_control.source_database_snapshot` | Close the writer, or give the source a standalone copy made with `VACUUM INTO`. |
+| `task_control.source_database_copy_limit` | Export the required tables to a SQLite file no larger than 4 GiB. |
+| `task_control.source_database_parameters` | Use only `$names`, `$first_day` and `$last_day` as bind parameters. |
+| `task_control.source_database_whole` | Bind names or dates. Declare `"whole": true` if you intend to read the whole table. |
+| `task_control.source_database_statement` | Give `database.select` one valid `SELECT` statement. |
+| `task_control.source_database_surface` | Query tables in the `source` catalog using ordinary SELECT expressions and conversions. |
+| `task_control.source_database_password` | Check the database login in the Host key environment variable. |
+| `task_control.source_database_tls` | Check that the server presents a trusted certificate for the declared hostname. |
+| `task_control.source_database_table` | Check the schema and table in the declared database. |
+| `task_control.source_database_column` | Give each selected column an unambiguous name and match it in the `columns` map. |
+| `task_control.source_database_types` | Convert the result columns to dates, numbers or text in the SELECT. |
+| `task_control.source_database_naive` | Return the existing business date with `CAST(clock AS DATE)`, or assign the timestamp its actual zone with `AT TIME ZONE`. |
+| `task_control.source_database_day_zone` | Declare the series' `zone` or return a `DATE` from the SELECT. |
+| `task_control.source_database_secret_result` | Exclude results that contain the login credential, including any column aliases containing it. |
+| `task_control.source_database_limit` | Request fewer names or days. If the refusal names an oversized column, shorten or omit it. |
+| `task_control.source_database_read` | Check the declared database and SELECT, then retry the read. |
 | `task_control.source_market_unknown` | Give `market.calendar` a code the package has. |
 | `plugin_verify.source_empty` | Name something the provider holds in `sample.json`, then record again. |
 | `plugin_verify.changed_form_accepted` | Read what must be there by its name, never with a default. |

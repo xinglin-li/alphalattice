@@ -9,6 +9,13 @@ JOIN log.definition_lineage n ON n.definition_id = p.provider_id AND n.family = 
 WHERE NOT p.retracted
   AND NOT EXISTS (SELECT 1 FROM lake.world.superseded s WHERE s.table_id = world_table_id('provider_symbol') AND s.version_id = p.version_id);
 
+-- What the file of each market here says of it, by the exchange's newest name: declared_market is written from
+-- alphalattice.markets. The table is read once, since each mention of it is a scan to plan.
+CREATE VIEW market_named AS
+SELECT r.market_id, d.market, d.zone, d.of_the_unnamed FROM (
+  SELECT market_id, arg_max(mic, known_asof) AS mic FROM lake.world.market WHERE NOT retracted GROUP BY market_id
+) r JOIN declared_market d ON d.mic = r.mic;
+
 -- The days a listing has prices on. Where two providers hold some, the one in use is the one that named the listing last,
 -- as a strategy's judge takes it.
 CREATE VIEW market_extent AS
@@ -143,10 +150,11 @@ WITH piece AS MATERIALIZED (SELECT * FROM market_piece
   SELECT symbol, share, min(first_day) AS first_day, max(last_day) AS last_day, flatten(list(tickers)) AS tickers FROM piece GROUP BY ALL
 )
 SELECT m.symbol, f.former_symbols, l.issuer_name AS name, c.sector, m.first_day, m.last_day,
-       CAST(timezone('America/New_York', greatest(l.known_asof, c.known_asof)) AS DATE) AS known_since FROM share m
-JOIN (SELECT r.listing_id, r.issuer_name, r.known_asof FROM lake.world.listing r WHERE NOT r.retracted
+       CAST(timezone(z.zone, greatest(l.known_asof, c.known_asof)) AS DATE) AS known_since FROM share m
+JOIN (SELECT r.listing_id, r.market_id, r.issuer_name, r.known_asof FROM lake.world.listing r WHERE NOT r.retracted
       AND NOT EXISTS (SELECT 1 FROM lake.world.superseded s WHERE s.table_id = world_table_id('listing') AND s.version_id = r.version_id)) l
   ON l.listing_id = m.share
+LEFT JOIN market_named z ON z.market_id = l.market_id
 LEFT JOIN market_sector c ON c.listing_id = m.share
 LEFT JOIN (SELECT symbol, string_agg(DISTINCT named, ', ' ORDER BY named) AS former_symbols FROM (
              SELECT o.symbol, p.symbol AS named FROM market_alias p JOIN share o ON o.share = p.listing_id WHERE NOT starts_with(p.symbol, 'filing/')
@@ -158,10 +166,13 @@ CREATE VIEW member AS
 SELECT substr(r.list, 12) AS list, m.symbol, r.valid_from AS since, r.valid_to AS until FROM market_member r
 JOIN market_share m ON m.listing_id = r.listing_id WHERE starts_with(r.list, 'index-list/');
 
--- Each session here with the moment it closed, a half day's own: the first one at or after a moment is the first at whose
--- close that moment's news was public.
+-- Each market's sessions with the moment each closed, a half day's own: the first one at or after a moment is the first at
+-- whose close that moment's news was public. The exchanges of one file share its sessions, whichever of them brought one.
+-- Those of the market that a listing naming none is of stand once more under no market_id.
 CREATE VIEW market_close AS
-SELECT r.session_date, max(r.close_utc) AS closed_at FROM lake.world.session r
+SELECT unnest(any_value(n.sharing)) AS market_id, r.session_date, max(r.close_utc) AS closed_at FROM lake.world.session r
+JOIN (SELECT market_id, market, list(market_id) OVER (PARTITION BY market) || if(of_the_unnamed, [NULL::UUID], []) AS sharing
+      FROM market_named) n ON n.market_id = r.market_id
 WHERE NOT r.retracted AND r.close_utc IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM lake.world.superseded s WHERE s.table_id = world_table_id('session') AND s.version_id = r.version_id)
-GROUP BY ALL;
+GROUP BY n.market, r.session_date;

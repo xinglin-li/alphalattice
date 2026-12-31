@@ -14,7 +14,7 @@ import numpy as np
 import pyarrow as pa
 from pydantic import TypeAdapter
 
-from alphalattice.capabilities.data.calendar import next_us_session_day_start
+from alphalattice.capabilities.data.market_days import next_day_starts
 from alphalattice.control.data_platform.contracts import (
     DataRemediationActorError,
     DataRemediationActorSubmission,
@@ -141,7 +141,9 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     ActionAuditReceipt,
     MarketDataRepository,
 )
+from alphalattice.foundation.market_data_ops.storage.world import market_of
 from alphalattice.kernel.clock import utc_now
+from alphalattice.markets import market
 
 DataEngineerDiagnoser = Callable[
     [
@@ -1073,7 +1075,7 @@ class WorkspaceMaintenanceCoordinator:
         # The Feature phase reaches the Provider (SPY) and its own worker
         # threads; the hold must not span it.
         hold.release()
-        old_spy = self.feature_state.market_reference("SPY")
+        old_spy = self.feature_state.market_reference()
         spy_outcome = self.feature_foundation.refresh_spy(
             as_of_session=request.target_market_session,
             observed_at=now,
@@ -1097,7 +1099,7 @@ class WorkspaceMaintenanceCoordinator:
                 failure_code=spy_outcome.failure_code,
                 change_set=maintenance_change_set,
             )
-        current_spy = self.feature_state.market_reference("SPY")
+        current_spy = self.feature_state.market_reference()
         if current_spy is None:
             raise AssertionError("completed SPY refresh did not publish a reference")
         spy_changed = (
@@ -1880,7 +1882,7 @@ class WorkspaceMaintenanceCoordinator:
             universe_point_in_time_qualified=False,
             sector_point_in_time_qualified=False,
         )
-        recheck_at = next_us_session_day_start(observed_at)
+        recheck_at = next_day_starts(market(market_of(parent.profile.calendar_id)), observed_at)
         quarantines = tuple(
             ListingQuarantine.create(
                 listing_id=listing_id,

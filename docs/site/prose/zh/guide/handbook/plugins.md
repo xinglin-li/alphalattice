@@ -93,8 +93,8 @@ alphalattice plugin verify my-prices
 
 “我的行情存在自己的数据库里，能直接读吗？”
 
-可以接入 SQLite、PostgreSQL 或 MySQL。每份声明对应一种记录。下面是一份读取 SQLite 数值序列的
-`source` 声明。
+数据库来源通过声明中的一条只读 SELECT 语句，从 SQLite、PostgreSQL 或 MySQL 读取行情或序列。
+读到的行进入原有的数据来源流程。每份声明对应一种记录。下面的 `source` 声明读取 SQLite 数值序列。
 
 ~~~json
 {
@@ -143,6 +143,29 @@ SQLite 已带扫描器。运行 `plugin record NAME`，由本人确认此指纹�
 `clock AT TIME ZONE 'America/New_York'` 指定实际时区。序列的发布时间保留其原有时刻。
 
 SQLite 和 PostgreSQL 已用本地数据库验证。MySQL 尚未连接真实服务器验证。可用软件包中的 MySQL 5.5 早于所需的只读事务模式。
+
+### 数据库读取受拒时 {#database-read-refusals}
+
+| 拒绝代码 | 处理方式 |
+| --- | --- |
+| `task_control.source_database_file` | 在 `database.file` 中填写可读取的本机 SQLite 文件的完整路径。 |
+| `task_control.source_database_format` | 将声明指向有效的独立 SQLite 数据库文件。 |
+| `task_control.source_database_snapshot` | 关闭写入程序，或用 `VACUUM INTO` 生成独立副本供来源读取。 |
+| `task_control.source_database_copy_limit` | 只导出查询所需的表，使 SQLite 文件不超过 4 GiB。 |
+| `task_control.source_database_parameters` | 绑定参数只可使用 `$names`、`$first_day` 和 `$last_day`。 |
+| `task_control.source_database_whole` | 绑定名称或日期。确需读取整表时，在声明中写明 `"whole": true`。 |
+| `task_control.source_database_statement` | 在 `database.select` 中填写一条有效的 `SELECT` 语句。 |
+| `task_control.source_database_surface` | 查询 `source` 目录中的表，使用普通的 SELECT 表达式和类型转换。 |
+| `task_control.source_database_password` | 检查服务进程的密钥环境变量，确认其中的数据库登录信息正确。 |
+| `task_control.source_database_tls` | 确认服务器提供受信任的证书，而且证书与声明中的主机名一致。 |
+| `task_control.source_database_table` | 检查所声明数据库中的模式名和表名。 |
+| `task_control.source_database_column` | 为查询结果中的列指定明确且唯一的名称，并在 `columns` 中填写对应的列名。 |
+| `task_control.source_database_types` | 在 SELECT 中将结果列转换为日期、数值或文本。 |
+| `task_control.source_database_naive` | 用 `CAST(clock AS DATE)` 返回已有的业务日期，或用 `AT TIME ZONE` 为时间戳指定其实际时区。 |
+| `task_control.source_database_day_zone` | 声明序列的 `zone`，或让 SELECT 直接返回 `DATE`。 |
+| `task_control.source_database_secret_result` | 调整查询，排除含登录凭据的结果值和列别名。 |
+| `task_control.source_database_limit` | 缩小名称或日期范围。提示指出某一列过大时，请缩短该列中的内容或去掉该列。 |
+| `task_control.source_database_read` | 检查声明所指向的数据库和 SELECT 语句，再重试。 |
 
 ## 编写因子插件 {#scaffold-and-verify}
 

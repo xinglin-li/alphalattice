@@ -16,6 +16,7 @@ from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     TRADING_SESSIONS_PER_YEAR,
     beta,
 )
+from alphalattice.capabilities.quant.level_paths import YEAR_OF_SESSIONS
 from alphalattice.investment.risk_research import front as risk_desk
 from alphalattice.protocols.plugin_contract.readers import (
     BookDay,
@@ -48,7 +49,7 @@ SAME_ROOT: Final = 0.99
 """The part of the largest eigenvalue of its group from which another belongs to it."""
 PRICED: Final = ("beside_index", "groups", "past_falls")
 """The parts told from the prices."""
-YEAR: Final = int(TRADING_SESSIONS_PER_YEAR)
+YEAR: Final = YEAR_OF_SESSIONS
 MONTH: Final = 21
 HISTORY: Final = 2520
 

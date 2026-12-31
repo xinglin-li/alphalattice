@@ -16,7 +16,6 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Final, Literal
-from zoneinfo import ZoneInfo
 
 from alphalattice.capabilities.domain_contracts.page_frame import (
     TITLE_SLOT,
@@ -29,6 +28,7 @@ from alphalattice.interface.local_application.message_catalog import (
     filled,
     language_of,
 )
+from alphalattice.markets import market
 
 Language = Literal["en", "zh"]
 
@@ -44,7 +44,7 @@ FIRST: Final = 3
 CHANGED: Final = 10.0
 """A change under this many basis points of the book is no change a person reads."""
 
-MARKET: Final = ZoneInfo("America/New_York")
+MARKET: Final = market(None).zone
 """The clock a holding day and its open are told by."""
 
 NO_SHARE: Final = "0.00%"

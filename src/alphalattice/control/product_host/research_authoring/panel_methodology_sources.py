@@ -777,7 +777,7 @@ def _formation_available_market_interaction_states(
     feature_store = FeatureStateRepository(
         workspace, market_data=market, installed_catalog=workspace_feature_catalog(workspace)
     )
-    reference = feature_store.market_reference("SPY")
+    reference = feature_store.market_reference()
     if reference is None:
         raise AuthoringError("alpha_research.market_reference_unresolved")
     listing_id = str(reference["listing_id"])

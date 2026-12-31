@@ -14006,11 +14006,6 @@
 "count": 2,
 "description": "For a statement's session, and for a person's own file's, the share of the cores a statement's session may use: one in four, so that the pages keep the rest."
 },
-"src/alphalattice/foundation/data_layer/reading.py::YEAR_SESSIONS::252": {
-"class": "METHOD",
-"count": 1,
-"description": "The trading sessions in a year: a forward record's period held a year or more is annualized over them."
-},
 "src/alphalattice/foundation/data_layer/history_runtime.py::CALLS_KEPT::1024": {
 "class": "LIMIT",
 "count": 1,

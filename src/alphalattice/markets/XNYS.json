@@ -1,0 +1,57 @@
+{
+  "id": "XNYS",
+  "name": {"en": "New York", "zh-CN": "纽约"},
+  "mics": ["XNYS", "XNAS"],
+  "of_the_unnamed": true,
+  "calendar": "XNYS",
+  "zone": "America/New_York",
+  "currency": "USD",
+  "quote_scale": 1,
+  "annual_sessions": 252,
+  "year_sessions": 252,
+  "reference": "SPY",
+  "sources": {
+    "yfinance": {
+      "suffix": "",
+      "class_mark": "-",
+      "prices": "split_adjusted",
+      "page": "https://help.yahoo.com/kb/SLN28256.html"
+    }
+  },
+  "rules": {
+    "lot": [
+      {
+        "value": 1,
+        "since": null,
+        "page": "https://www.nyse.com/research/insights/smaller-round-lots-tighter-spreads-but-thinner-liquidity"
+      }
+    ],
+    "band": [
+      {
+        "value": null,
+        "since": null,
+        "page": "https://www.luldplan.com/",
+        "why": "The limit-up limit-down band of a share follows its tier and its price, and no table of the tiers is kept here."
+      }
+    ],
+    "settlement_days": [
+      {"value": 1, "since": "2024-05-28", "page": "https://www.sec.gov/newsroom/press-releases/2024-62"}
+    ],
+    "sale_fee": [
+      {
+        "value": 0.0000206,
+        "since": "2026-04-04",
+        "page": "https://www.sec.gov/rules-regulations/fee-rate-advisories/2026-2"
+      }
+    ],
+    "venue_fee": [
+      {
+        "value": null,
+        "since": null,
+        "page": "https://www.nyse.com/publicdocs/nyse/markets/nyse/NYSE_Price_List.pdf",
+        "why": "What an exchange and a broker charge follows the member's tier and the kind of order, and no one rate stands for it."
+      }
+    ]
+  },
+  "reach": "held"
+}

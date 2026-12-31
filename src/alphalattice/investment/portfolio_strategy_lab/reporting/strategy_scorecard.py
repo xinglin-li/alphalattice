@@ -24,6 +24,7 @@ from alphalattice.capabilities.portfolio_backtesting.contracts import FloatArray
 from alphalattice.capabilities.portfolio_backtesting.metrics import (
     evaluate_net_simple_return_path,
 )
+from alphalattice.capabilities.quant.level_paths import YEAR_OF_SESSIONS
 from alphalattice.capabilities.validation.chance import SPOKEN_FROM, bar
 from alphalattice.foundation.data_layer.history_file_results import StandingResult, TryResult
 from alphalattice.investment.portfolio_strategy_lab.reporting.beside_a_word import (
@@ -278,7 +279,7 @@ def read_books(scorecard: Mapping[str, Any]) -> dict[str, Any]:
     it, by the two as they are printed, and what it held then. No yearly figure is given of a span
     under a year."""
     daily = scorecard["daily"]
-    whole = scorecard["span"]["sessions"] >= TRADING_SESSIONS_PER_YEAR
+    whole = scorecard["span"]["sessions"] >= YEAR_OF_SESSIONS
     shown = _FIGURES if whole else tuple(name for name in _FIGURES if "year" not in name)
     books = {}
     for book, kept in (("strategy", "strategy"), ("list", "held_list")):
@@ -348,7 +349,7 @@ def _beside(scorecard: Mapping[str, Any], days: Sequence[str], same: bool) -> di
     said = {"from": daily["sessions"][0], "to": daily["sessions"][-1], "came_to": _came_to(ours)}
     if (named := scorecard.get("judged_on")) is not None:
         said["judged_on"] = named["line"]
-    whole = len(days) >= TRADING_SESSIONS_PER_YEAR
+    whole = len(days) >= YEAR_OF_SESSIONS
     if len(days) > 1:
         measured = _measured(ours)
         named = _RETURNS if whole else ("deepest_fall",)

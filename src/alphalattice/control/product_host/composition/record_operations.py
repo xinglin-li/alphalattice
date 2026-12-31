@@ -19,7 +19,7 @@ from difflib import unified_diff
 from typing import TYPE_CHECKING, Any, Final, Protocol, cast
 from uuid import UUID
 
-from alphalattice.capabilities.data.calendar import next_us_session
+from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.capabilities.validation.chance import TOGETHER, bar
 from alphalattice.control.product_host.composition.goal_ends import UNREADABLE
@@ -53,6 +53,7 @@ from alphalattice.control.product_host.publication.goals import (
     session_work_operation,
 )
 from alphalattice.control.task_control.authored_file import Kind, kept
+from alphalattice.control.task_control.file_list import OWN_LIST
 from alphalattice.control.task_control.model_file import MODEL
 from alphalattice.control.task_control.strategy_file import STRATEGY, StrategyRefused
 from alphalattice.control.workspace_runtime.paths import resolve_confined
@@ -79,6 +80,7 @@ from alphalattice.foundation.data_layer.history_file_results import file_result
 from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.foundation.data_layer.history_work_facts import TryFacts, WorkFacts, work_facts
 from alphalattice.foundation.data_layer.work_words import Judged, standing
+from alphalattice.foundation.market_data_ops.storage.listing_markets import own_market
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.goals import is_first_use
 from alphalattice.interface.local_application.record_report import (
@@ -992,7 +994,9 @@ def _positions_day(day: EntryTask | None, page: EntryPage) -> str | None:
         return None
     if (opens_us := page.opens.get(day.session)) is not None:
         return moment(opens_us)[:10]
-    return next_us_session(date.fromisoformat(day.session)).isoformat()
+    return market_days.session_after(
+        own_market(OWN_LIST), date.fromisoformat(day.session)
+    ).isoformat()
 
 
 def _conclusion(

@@ -62,6 +62,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
 from alphalattice.kernel.telemetry import resolved_input
+from alphalattice.markets import market
 from alphalattice.protocols.plugin_contract.readers import NotHeld
 from alphalattice.protocols.plugin_contract.tool import Lack, told_lack
 
@@ -82,9 +83,10 @@ if TYPE_CHECKING:
 _OF_REPORTS: Final = re.compile(r"\b(?:figure|filing)\b", re.IGNORECASE)
 """The views that hold what companies have reported, as a statement names them."""
 _LISTS: Final = "us-current-index-research"
-INDEX: Final = "SPY"
-"""The fund a question's figures are set beside. A list's preparation brings its prices; where none
-has, the first question that stands beside it does."""
+INDEX: Final = str(market(None).reference)
+"""The fund a question's figures are set beside: that of the market a name asked by its symbol alone
+is of. A list's preparation brings its prices; where none has, the first question that stands beside
+it does."""
 BOOK: Final = "book"
 STRATEGY: Final = "strategy:"
 SECTOR: Final = "sector:"

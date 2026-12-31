@@ -1416,6 +1416,9 @@ class LocalPortfolioResearchService:
         import numpy as np  # lazy: only this performance read evaluates the selected return window
 
         from alphalattice.capabilities.portfolio_backtesting import (  # lazy: performance metrics
+            active_metrics,
+        )
+        from alphalattice.capabilities.portfolio_backtesting import (  # lazy: performance metrics
             metrics as backtest_metrics,
         )
 
@@ -1490,7 +1493,7 @@ class LocalPortfolioResearchService:
                 "selected_end": window.selected_end.isoformat(),
                 "observation_count": int(net.size),
                 "return_unit": "FRACTION",
-                "annualization_sessions_per_year": 252,
+                "annualization_sessions_per_year": int(active_metrics.TRADING_SESSIONS_PER_YEAR),
                 "volatility_degrees_of_freedom": 1,
                 "sharpe_cash_return_per_session": 0.0,
                 "sortino_downside_threshold": 0.0,

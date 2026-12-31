@@ -698,6 +698,17 @@
       "physical_namespace_target": "alphalattice.tools"
     },
     {
+      "package_id": "markets",
+      "product_area": "markets",
+      "capability_owner": "Market Declarations",
+      "role": "CROSS_DOMAIN_PROTOCOL",
+      "dependency_level": 0,
+      "authority_kind": "PRODUCT_RESOURCE_DATA",
+      "allowed_peer_dependencies": [],
+      "artifact_writer": false,
+      "physical_namespace_target": "alphalattice.markets"
+    },
+    {
       "package_id": "methods",
       "product_area": "methods",
       "capability_owner": "Method Records",
@@ -943,6 +954,7 @@
     "alphalattice.capabilities.alpha_modeling.model_contract": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.capabilities.alpha_modeling.model_scaffold": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.capabilities.portfolio_backtesting.contracts": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
+    "alphalattice.capabilities.portfolio_backtesting.active_metrics": "Name the yearly scale beside the metrics of a selected window, when one is asked for.",
     "alphalattice.capabilities.portfolio_backtesting.metrics": "Load return metrics only when a saved report requests performance for a selected window.",
     "alphalattice.control.data_platform.maintenance.registry": "Defer this numerical or optional implementation until its owner requests it; dependencies: duckdb.",
     "alphalattice.control.observation_runtime.telemetry.progress": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
@@ -1079,6 +1091,7 @@
     "alphalattice.investment.risk_research.experiments.window": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.investment.sector_research.inputs.storage": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.capabilities.data.calendar": "Defer this numerical or optional implementation until its owner requests it; dependencies: pyarrow.",
+    "alphalattice.capabilities.data.market_days": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy, pyarrow.",
     "alphalattice.foundation.data_layer.arrays": "Load the array door only when a lane is kept, read, carried or settled; dependencies: numpy, pyarrow and blake3.",
     "alphalattice.foundation.data_layer.inputs": "Load the research-input door only when a binding is kept, held, read, carried or upgraded; dependency: blake3.",
     "alphalattice.foundation.data_layer.panel_storage": "Load the Panel verifier to keep or carry a legacy research input; dependency: pyarrow.",

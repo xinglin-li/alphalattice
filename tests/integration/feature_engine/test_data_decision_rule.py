@@ -174,7 +174,9 @@ def test_another_refused_row_never_stands_under_the_decision_on_the_first() -> N
     coordinator = SimpleNamespace(
         market_data=SimpleNamespace(raw_bar_sessions_by_listing=lambda *_, **__: {"one": ()}),
         panel_state=SimpleNamespace(active_listing_quarantines=lambda *_, **__: (held,)),
-        manifest=SimpleNamespace(revision_sha256="m"),
+        manifest=SimpleNamespace(
+            revision_sha256="m", profile=SimpleNamespace(calendar_id="XNYS_XNAS")
+        ),
         feature_input=SimpleNamespace(judge_standing_quarantine=judge),
         failed_listing_evidence=partial(
             WorkspaceMaintenanceCoordinator.failed_listing_evidence, source

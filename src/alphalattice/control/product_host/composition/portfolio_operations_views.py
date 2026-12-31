@@ -29,14 +29,16 @@ from alphalattice.control.task_control.contracts import (
     TaskLifecycle,
     TaskRecord,
 )
+from alphalattice.control.task_control.file_list import OWN_LIST
 from alphalattice.control.task_control.registry import (
     TaskVersionStale,
 )
+from alphalattice.foundation.market_data_ops.storage.listing_markets import own_market
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
 )
 from alphalattice.interface.local_application.goals import NASDAQ_100, update_offers
-from alphalattice.interface.local_application.person_report import MARKET, Language, first_screen
+from alphalattice.interface.local_application.person_report import Language, first_screen
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
@@ -64,7 +66,8 @@ def _without(
     have some, and the work that holds the update it names."""
     from .day_facts import why_no_positions, work_of  # lazy: a day with none
 
-    facts = why_no_positions(day, now.astimezone(MARKET).date(), updates)
+    of = own_market(OWN_LIST)
+    facts = why_no_positions(day, now.astimezone(of.zone).date(), updates, of)
     days = {str(e["positions_session"]) for e in updates if e["final_delivery"]}
     said, task = day_without(day, facts, language), facts.get("task")
     work = None if task is None else work_of(task)

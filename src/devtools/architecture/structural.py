@@ -4081,7 +4081,7 @@ def _logical_module_name(module: str) -> str:
     return ".".join(parts)
 
 
-_WHOLE_PACKAGES = frozenset({"tools", "methods", "script"})
+_WHOLE_PACKAGES = frozenset({"tools", "methods", "script", "markets"})
 """One package each, not a group: the tools, the methods' records and a script's functions."""
 _DEVTOOLS_PACKAGES = {
     "architecture": "playpen_governance",

@@ -38,6 +38,7 @@ from alphalattice.control.task_control.strategy_authoring import example
 from alphalattice.control.workspace_runtime.network_access import persons_setting
 from alphalattice.foundation.data_layer.history_file_results import file_result, newest_try
 from alphalattice.foundation.data_layer.history_file_tries import ledger
+from alphalattice.foundation.feature_engine.producers.reference_data import SPY_REFERENCE_ID
 from alphalattice.foundation.feature_engine.runtime.dated_days import (
     MEMBERS_KNOWN,
     REFERENCE_NOT_IN,
@@ -70,7 +71,7 @@ if TYPE_CHECKING:
     from .research_workspace import ResearchWorkspaceManifest
     from .strategy_judge_task import StrategyJudgeCommand
 
-_REFERENCE: Final = "SPY"
+_REFERENCE: Final = SPY_REFERENCE_ID
 _BEFORE: Final = timedelta(days=400)
 """How far before the first known members the market reference is read: the year they rank by."""
 GAVE_WAY: Final = "years_behind.gave_way"

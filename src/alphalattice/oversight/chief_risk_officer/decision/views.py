@@ -17,8 +17,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Final, TypedDict
-from zoneinfo import ZoneInfo
 
+from alphalattice.markets import market
 from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import (
     BOOK_NAMES,
     POSITION_EPSILON,
@@ -576,7 +576,7 @@ def cutoff_words(evidence_as_of: datetime, formation_session: str | None) -> tup
         The one sentence naming both, or nothing on the formation's own session or for a book
         with no dated positions.
     """
-    read = evidence_as_of.astimezone(ZoneInfo("America/New_York")).date().isoformat()
+    read = evidence_as_of.astimezone(market(None).zone).date().isoformat()
     if formation_session is None or read <= formation_session:
         return ()
     said = f"{evidence_as_of.astimezone(UTC):%Y-%m-%d %H:%M} UTC"

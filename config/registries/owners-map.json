@@ -5033,6 +5033,15 @@
       ],
       "folds_in": []
     },
+    "markets": {
+      "description": "A market's file says what is so of every listing of its exchanges: its calendar, zone, currency, year, fund, sources and rules, and how far the product goes with it.",
+      "covers": "the declared markets, one file each, their form as it is checked at start, and the one function that gives a listing's or a list's market by its exchange's code",
+      "owner": "alphalattice.markets",
+      "defined_by": [
+        "alphalattice.markets"
+      ],
+      "folds_in": []
+    },
     "method": {
       "description": "A method's record says what one result by one recipe gives, how it is worked out, which paper or library it comes from or why it is ours, when it fails and how it is checked.",
       "covers": "the packaged records, one file a method, their form, how one is told in either language with the code's own numbers, and the names a tool's declaration joins its answer to",

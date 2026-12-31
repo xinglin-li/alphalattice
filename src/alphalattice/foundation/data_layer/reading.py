@@ -47,6 +47,7 @@ from alphalattice.foundation.data_layer.world_tables import Registered, register
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import ThreadWork, child_process, execution_port, interruptible
 from alphalattice.kernel.resources import cpu_width
+from alphalattice.markets import market
 
 READING_DEFERRED = "reading views: deferred (DuckDB's sqlite extension absent)"
 READ_SECONDS = 60
@@ -741,7 +742,8 @@ def market_condition(
         " row_number() OVER (ORDER BY session_date DESC) AS back"
         " FROM r WHERE r IS NOT NULL GROUP BY session_date)"
         " SELECT CASE WHEN count(*) FILTER (WHERE back <= 63) = 63"
-        " THEN stddev_samp(m) FILTER (WHERE back <= 63) * sqrt(252) END AS market_vol_63d,"
+        f" THEN stddev_samp(m) FILTER (WHERE back <= 63) * sqrt({YEAR_SESSIONS}) END"
+        " AS market_vol_63d,"
         " CASE WHEN count(*) FILTER (WHERE back <= 252) = 252"
         " THEN exp(sum(ln(1 + m)) FILTER (WHERE back <= 252)) - 1 END AS market_return_252d,"
         " CASE WHEN count(x) FILTER (WHERE back <= 21) = 21"
@@ -958,7 +960,7 @@ FORWARD_DISCLOSURE: Final = (
     " days and never across a break, and not annualized under a year."
 )
 """What a forward record is, said with every read of it (GIPS 2020 for Firms, 4.C theoretical)."""
-YEAR_SESSIONS: Final = 252
+YEAR_SESSIONS: Final = market(None).annual_sessions
 """The sessions a year's return compounds over when a period held a year is annualized."""
 _BOOKS = (
     "SELECT json_extract_string(p.target, '$.chain') AS chain, p.target, p.horizon_us,"

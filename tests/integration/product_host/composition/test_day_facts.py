@@ -25,6 +25,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRep
 from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
     PortfolioFileCheckpoint,
 )
+from alphalattice.markets import market
 from alphalattice.protocols.plugin_contract.readers import NotHeld
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/day_facts.py"
@@ -491,14 +492,14 @@ CAUGHT_UP = [
 )
 def test_a_day_without_positions_says_why_by_the_calendar_and_the_updates(day, updates, why):
     """Asked on Monday 28 December 2026, the first session after Christmas."""
-    assert why_no_positions(day, date(2026, 12, 28), updates) == why
+    assert why_no_positions(day, date(2026, 12, 28), updates, market("XNYS")) == why
 
 
 @pytest.mark.proves("product_host.why_a_day_has_no_positions_follows_the_calendar")
 def test_a_closed_day_before_the_next_session_is_closed_and_any_later_day_is_ahead():
     """Asked on Thursday 24 December 2026: Christmas and the weekend stand before the next one."""
     days = ("2026-12-25", "2026-12-27", "2026-12-28", "2030-12-25")
-    why = [why_no_positions(day, date(2026, 12, 24), FIRST)["why"] for day in days]
+    why = [why_no_positions(day, date(2026, 12, 24), FIRST, market("XNYS"))["why"] for day in days]
     assert why == ["closed", "closed", "ahead", "ahead"]
 
 

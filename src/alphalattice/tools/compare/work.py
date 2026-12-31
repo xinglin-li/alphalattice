@@ -11,10 +11,12 @@ from typing import Any, Final
 import numpy as np
 from numpy.typing import NDArray
 
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import TRADING_SESSIONS_PER_YEAR
 from alphalattice.capabilities.portfolio_backtesting.metrics import (
     annualized_volatility,
     maximum_drawdown,
 )
+from alphalattice.capabilities.quant.level_paths import YEAR_OF_SESSIONS
 from alphalattice.capabilities.validation.chance import SPOKEN_FROM, bar
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import lead
 from alphalattice.protocols.plugin_contract.readers import Course, NotHeld, Together, together
@@ -22,7 +24,7 @@ from alphalattice.protocols.plugin_contract.tool import Figure, Lack, Say, Subje
 
 type Array = NDArray[np.float64]
 
-YEAR: Final = 252
+YEAR: Final = YEAR_OF_SESSIONS
 """The sessions of a year: what each came to is told for the last so many where no day is named, and
 under so many a lead is told for its days and never as a yearly one."""
 LONG: Final = 50.0
@@ -58,8 +60,9 @@ def answer(
         Subject(one.name, one.title, _own(one, at, lately, lacks), {})
         for at, one in enumerate(found)
     ]
-    first, others = _titled(subjects[0], say), subjects[1:]
-    came = [_came(_titled(one, say), say) for one in subjects]
+    index = _index(found)
+    first, others = _titled(subjects[0], index, say), subjects[1:]
+    came = [_came(_titled(one, index, say), say) for one in subjects]
     leads, against = [], len(others)
     for at, one in enumerate(others, start=1):
         figures, verdict = _beside(one.name, days, at, against, lacks)
@@ -69,7 +72,7 @@ def answer(
             one.figures | figures,
             {"verdict": verdict, "beside": first.name},
         )
-        leads.append(_led(_titled(subjects[at], say), first.title, say))
+        leads.append(_led(_titled(subjects[at], index, say), first.title, say))
     over = {"days": len(days.sessions), "first": str(days.starts[0])}
     longer = len(days.sessions) > len(lately.sessions)
     return Told(
@@ -142,7 +145,7 @@ def _beside(
     yearly, error = lead(ahead, np.zeros(count))
     assert error is not None  # `LEAST` sessions are more than a run of them
     needed = bar(2 * against, count) * error
-    span = 1.0 if count >= YEAR else count / YEAR
+    span = 1.0 if count >= YEAR else count / TRADING_SESSIONS_PER_YEAR
     basis = "a_year" if count >= YEAR else "over_the_days"
     first, last = days.starts[0].item(), days.sessions[-1].item()
     figures = {f"lead_{basis}": Figure(yearly * span, first, last, count, error * span)}
@@ -152,7 +155,7 @@ def _beside(
     figures["lead_needed"] = Figure(needed, first, last, count)
     if abs(yearly) > needed:
         return figures, "better" if yearly > 0 else "worse"
-    years = count / YEAR
+    years = count / TRADING_SESSIONS_PER_YEAR
     # an error narrows as the root of the years, so the lead reaches the bar after so many
     more = years * (needed / yearly) ** 2 - years if yearly else np.inf
     if more <= LONG:  # in whole years, as the sentence says it
@@ -160,9 +163,14 @@ def _beside(
     return figures, "not told apart"
 
 
-def _titled(one: Subject, say: Say) -> Subject:
+def _index(found: Sequence[Course]) -> str | None:
+    """The name the market's fund goes by among the things compared."""
+    return next((one.name for one in found if one.kind == "INDEX"), None)
+
+
+def _titled(one: Subject, index: str | None, say: Say) -> Subject:
     """The index as a sentence names it."""
-    return replace(one, title=say("index")) if one.name == "SPY" else one
+    return replace(one, title=say("index")) if one.name == index else one
 
 
 def _sessions(count: int) -> str:
@@ -207,12 +215,13 @@ def _deceives(
     found: Sequence[Course], told: Sequence[Subject], days: Together, since: str | None, say: Say
 ) -> list[str]:
     """What would mislead a reader of these very figures."""
-    first, warned = _titled(told[0], say), []
+    index = _index(found)
+    first, warned = _titled(told[0], index, say), []
     came = [one.figures["return"] for one in told]
     grown = [one.value for one in came]
     if came[0].count != len(days.sessions):  # told for the last year, the leads for longer
         grown = [float(np.prod(_moves(one, days))) - 1.0 for one in found]
-    for one, own in zip((_titled(one, say) for one in told[1:]), grown[1:], strict=True):
+    for one, own in zip((_titled(one, index, say) for one in told[1:]), grown[1:], strict=True):
         led = one.figures.get("lead_a_year", one.figures.get("lead_over_the_days"))
         assert led is not None
         if (own - grown[0]) * led.value < 0:
@@ -221,16 +230,9 @@ def _deceives(
 
 
 def _following(found: Sequence[Course], told: Sequence[Subject]) -> Mapping[str, Mapping[str, Any]]:
-    """For two shares or funds, whether the gap between their prices closes again; and for the first
-    difference that stands, what the two move with."""
-    gap: dict[str, Mapping[str, Any]] = {}
-    if len(found) == 2 and all(one.kind in {"SHARE", "INDEX"} for one in found):
-        gap["does_their_gap_close"] = {
-            "operation": "ANALYZE_GAP",
-            "pair": [one.name for one in found],
-        }
+    """For the first difference that stands, what the two move with."""
     for one in told[1:]:
         if one.facts["verdict"] in {"better", "worse"}:
-            pair = [name for name in (one.name, found[0].name) if name != "SPY"]
-            return {"what_it_moves_with": {"operation": "ANALYZE_RELATE", "names": pair}, **gap}
-    return gap
+            pair = [name for name in (one.name, found[0].name) if name != _index(found)]
+            return {"what_it_moves_with": {"operation": "ANALYZE_RELATE", "names": pair}}
+    return {}

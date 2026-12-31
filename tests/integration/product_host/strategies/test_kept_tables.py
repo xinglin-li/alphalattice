@@ -241,7 +241,8 @@ def listed(day: str, **symbols: str) -> dict[str, Any]:
         {"listing_id": one, "symbol": symbol, "provider_symbol": symbol.replace(".", "-")}
         for one, symbol in symbols.items()
     ]
-    return {"profile": {"manifest_as_of": day}, "listings": listings}
+    profile = {"manifest_as_of": day, "calendar_id": "XNYS_XNAS"}
+    return {"profile": profile, "listings": listings}
 
 
 def registered(*versions: dict[str, Any]) -> int:

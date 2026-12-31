@@ -11,9 +11,7 @@ from datetime import date
 from itertools import pairwise
 from typing import Any, Final, Literal
 
-from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
-    TRADING_SESSIONS_PER_YEAR,
-)
+from alphalattice.capabilities.quant.level_paths import YEAR_OF_SESSIONS
 from alphalattice.interface.local_application.labels import label
 from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.person_report import Language
@@ -210,7 +208,7 @@ def _told(one: Strategy) -> dict[str, float | None]:
     """The figures its days bear: its record's own, and over less than a year none that is of a
     year, but what the days came to; and what each is above what it stands beside, as its judge
     recorded it where one did."""
-    if one.sessions >= TRADING_SESSIONS_PER_YEAR:
+    if one.sessions >= YEAR_OF_SESSIONS:
         annual, index = one.figures.get("annual"), one.beside.get("annual")
         return {"excess": _above(annual, index), **one.figures}
     kept = {name: value for name, value in one.figures.items() if name not in _YEARLY}
@@ -231,7 +229,7 @@ def _note(one: Strategy, name: str, months: Sequence[Mapping[str, Any]], languag
     """What stands under a figure: the index's own over the same days; under the excess in how
     many months ours was ahead; under the turnover what trading it cost a year."""
     if name == "turnover":
-        if one.cost is None or one.sessions < TRADING_SESSIONS_PER_YEAR:
+        if one.cost is None or one.sessions < YEAR_OF_SESSIONS:
             return ""
         return _word("cost", language, cost=f"{100 * one.cost:.1f}%")
     if name in {"excess", "beyond"}:
@@ -294,7 +292,7 @@ def _monthly(months: Sequence[Mapping[str, Any]], language: Language) -> dict[st
 def _rolling(line: Sequence[Mapping[str, Any]], language: Language) -> dict[str, Any] | None:
     """What the year up to each day came to above the index, how many of them were ahead and the
     worst. None before there is a year of such days."""
-    a_year = int(TRADING_SESSIONS_PER_YEAR)
+    a_year = YEAR_OF_SESSIONS
     above = [
         (end["date"], _above(*((1.0 + end[s]) / (1.0 + start[s]) - 1.0 for s in ("ours", "index"))))
         for start, end in zip(line, line[a_year:], strict=False)
@@ -434,9 +432,7 @@ def _built(one: Strategy, language: Language) -> list[dict[str, Any]]:
         "fills": "".join(_known("fills", [one.fills], language)),
         "turnover": "" if traded is None else _figure("turnover", traded),
         "side": "" if one.side is None else f"{one.side / 100:g}%",
-        "costs": ""
-        if paid is None or one.sessions < TRADING_SESSIONS_PER_YEAR
-        else f"{100 * paid:.1f}%",
+        "costs": "" if paid is None or one.sessions < YEAR_OF_SESSIONS else f"{100 * paid:.1f}%",
         "holds": "" if one.held is None else _word("held", language, n=one.held),
     }
     return [

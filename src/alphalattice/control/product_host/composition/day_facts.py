@@ -9,6 +9,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import closing
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
@@ -16,12 +17,7 @@ from uuid import UUID
 
 import numpy as np
 
-from alphalattice.capabilities.data.calendar import (
-    exchange_calendar,
-    next_us_session,
-    next_us_session_day_start,
-    us_session_day_window,
-)
+from alphalattice.capabilities.data import market_days
 from alphalattice.control.data_platform.readiness import daily_source_ready_at
 from alphalattice.control.product_host.composition.data_question import INDEX, asked_names
 from alphalattice.control.task_control.file_list import FileList, read_list
@@ -47,6 +43,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     RawMarket,
     market_store,
 )
+from alphalattice.foundation.market_data_ops.storage.listing_markets import listing_market
 from alphalattice.foundation.market_data_ops.storage.world_reads import cutoff
 from alphalattice.interface.local_application.limit_words import entered_under
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
@@ -58,6 +55,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.file_book import
 from alphalattice.investment.portfolio_strategy_lab.application.file_day import LIST_SHORT
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
+from alphalattice.markets import Market
 from alphalattice.protocols.plugin_contract.readers import (
     DayRanks,
     NotHeld,
@@ -88,7 +86,9 @@ _ENDED: Final = {"BLOCKED": "stopped", "RECOVERY_REQUIRED": "stopped", "CANCELLE
 """What became of an update that brought no positions; any other is still under way."""
 
 
-def why_no_positions(day: str, today: date, updates: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def why_no_positions(
+    day: str, today: date, updates: Sequence[Mapping[str, Any]], of: Market
+) -> dict[str, Any]:
     """Why a day has no positions, by the exchange's calendar, the days these updates brought and
     what became of the ones that brought none.
 
@@ -96,12 +96,14 @@ def why_no_positions(day: str, today: date, updates: Sequence[Mapping[str, Any]]
         day: The day asked for.
         today: The day it is at the exchange.
         updates: A strategy's updates as History lists them whole, the newest first.
+        of: The market the days are of.
 
     Returns:
         `why`, as `day_without` words it, with what its sentence needs: another day (`at`), the
         update that was to bring it (`task`) and the code it ended with (`code`), or the
         strategy (`package`).
     """
+    after = partial(market_days.session_after, of)
     brought = sorted(u["positions_session"] for u in updates if u["final_delivery"])
     if day in brought:  # an update was named, and it is not this day's
         return {"why": "another"}
@@ -113,15 +115,13 @@ def why_no_positions(day: str, today: date, updates: Sequence[Mapping[str, Any]]
             return {"why": "later", "at": next(own)["positions_session"]}
     asked = date.fromisoformat(day)
     for update in updates:
-        if asked in [
-            next_us_session(date.fromisoformat(one)) for one in update["decision_sessions"]
-        ]:
+        if asked in [after(date.fromisoformat(one)) for one in update["decision_sessions"]]:
             why = _ENDED.get(update["status"], "running")
             return {"why": why, "task": update["task_id"], "code": update["failure_code"]}
     if not brought:
         return {"why": "none"}
-    near = asked < next_us_session(today)  # the calendar holds no day of a far year
-    if near and next_us_session(asked - timedelta(days=1)) != asked:
+    near = asked < after(today)  # the calendar holds no day of a far year
+    if near and after(asked - timedelta(days=1)) != asked:
         return {"why": "closed"}
     if asked > today:
         return {"why": "ahead"}
@@ -387,8 +387,13 @@ def first_result(readback: Mapping[str, Any]) -> tuple[str, datetime]:
     ends = date.fromisoformat(str(schedule["holding_end_session"]))
     opens = datetime.fromisoformat(str(schedule["holding_end_open_at"]))
     if schedule is readback["schedule"] and publication["claim"] != _IN_TIME:
-        since = opens - us_session_day_window(opens)[0]  # the hour by New York's own clock
-        ends, opens = next_us_session(ends), next_us_session_day_start(opens) + since
+        from .company_name_display import position_names  # lazy: as on every read of a day
+
+        of = listing_market([row["listing_id"] for row in position_names(readback)])
+        begun = market_days.session_of(of, opens)
+        since = opens - market_days.day_starts(of, begun)  # the hour by the exchange's own clock
+        ends = market_days.session_after(of, ends)
+        opens = market_days.day_starts(of, market_days.session_after(of, begun)) + since
     return ends.isoformat(), daily_source_ready_at(opens + _WHOLE_SESSION)
 
 
@@ -673,12 +678,12 @@ def price_history(
         came = worth_at_opens(prices)
         _, rows, own = np.intersect1d(sessions, prices.sessions, return_indices=True)
         worth[rows, column] = came[own]
-    calendar = exchange_calendar("XNYS").sessions_in_range(sessions[0].item(), through)
+    calendar = market_days.sessions(listing_market(names), sessions[0].item(), through)
     return PriceHistory(
         tuple(sessions.tolist()),
         worth[:, :-1],
         worth[:, -1],
-        np.asarray(calendar.values, dtype="datetime64[D]"),
+        calendar,
     )
 
 

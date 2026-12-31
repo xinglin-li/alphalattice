@@ -60,6 +60,7 @@ from alphalattice.control.product_host.composition.result_standing import Activa
 from alphalattice.control.product_host.research_authoring.factor_inputs import confined
 from alphalattice.control.product_host.storage.retention import require_no_pending_cleanup
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
+from alphalattice.control.task_control.file_list import OWN_LIST
 from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.control.task_control.runner import MEMORY_ALLOCATION_REFUSED
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
@@ -69,6 +70,7 @@ from alphalattice.foundation.market_data_ops.runtime.refresh import (
     MAXIMUM_AUTOMATIC_CATCH_UP_GAP_DAYS,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.listing_markets import own_market
 from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (
@@ -1328,6 +1330,7 @@ class StrategyActivation:
         if observed is not None:
             try:
                 completed, first_actionable = self._first_actionable(observed)
+                venues = "/".join(sorted(own_market(OWN_LIST).mics))
                 actionable = first_actionable.entry_session.isoformat()
                 actionable_basis = "ACTIVE" if state["status"] == "ACTIVE" else "IF_ACTIVATED"
                 actionable_source = {
@@ -1335,7 +1338,8 @@ class StrategyActivation:
                     "latest_completed_session": completed.isoformat(),
                     "formation_session": first_actionable.formation_session.isoformat(),
                     "entry_at": first_actionable.entry_open_at.isoformat(),
-                    "rule": "first planned XNAS/XNYS entry_open_at strictly after the "
+                    "rule": f"first planned {venues} entry_open_at"
+                    " strictly after the "
                     "activation or current clock",
                     **(
                         {"activated_at": activation_time.isoformat(), "checkpoint": start_source}
@@ -1441,8 +1445,9 @@ class StrategyActivation:
 
     def _first_actionable(self, observed_at: datetime) -> tuple[date, CausalExecutionSchedulePoint]:
         """The first planned entry still ahead of the person, using the execution schedule."""
+        of = own_market(OWN_LIST)
         table = materialize_calendar_schedule(
-            ("XNAS", "XNYS"),
+            of.mics,
             start=observed_at.date() - timedelta(days=14),
             end=observed_at.date(),
             as_of_timestamp=observed_at,
@@ -1450,7 +1455,7 @@ class StrategyActivation:
         venues: dict[date, set[str]] = {}
         for row in table.select(["session_date", "calendar_id"]).to_pylist():
             venues.setdefault(row["session_date"], set()).add(row["calendar_id"])
-        completed = max(d for d, v in venues.items() if v == {"XNAS", "XNYS"})
+        completed = max(d for d, v in venues.items() if v == set(of.mics))
         point = next(
             (
                 p

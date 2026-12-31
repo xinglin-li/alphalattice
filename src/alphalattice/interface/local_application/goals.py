@@ -16,7 +16,6 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Self, cast
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 from pydantic import (
     AfterValidator,
@@ -70,6 +69,7 @@ from alphalattice.interface.local_application.questions import (
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import AGENT_HOSTS, declared_host
 from alphalattice.kernel.identity import BLAKE3_PATTERN, identity_blake3, tagged_blake3
+from alphalattice.markets import market
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.history_file_research import ResearchTry
@@ -1135,7 +1135,7 @@ def target_sessions(
         raise ValueError("first_use.date_outside_calendar")
     ready = information_available_at(point.formation_close_at)
     available = ready <= (now or utc_now())
-    exchange, mine = ready.astimezone(ZoneInfo("America/New_York")), ready.astimezone(here)
+    exchange, mine = ready.astimezone(market(None).zone), ready.astimezone(here)
     yours = (
         ""
         if mine.utcoffset() == exchange.utcoffset()
@@ -1169,7 +1169,7 @@ def target_sessions(
     }
     if for_preparation:
         code, nearest = None, None
-        clock_date = None if now is None else now.astimezone(ZoneInfo("America/New_York")).date()
+        clock_date = None if now is None else now.astimezone(market(None).zone).date()
         if clock_date is not None and point.formation_session > clock_date:
             code = "first_use.date_after_clock"
             nearest = target_sessions(clock_date + timedelta(days=1), now)["entry_session"]
@@ -1191,12 +1191,12 @@ def _earliest_entry(formation: date) -> str | None:
     """The first entry whose formation's ten-year history the calendars plan, when this
     formation's history would start before their first session; else nothing."""
 
-    from alphalattice.capabilities.data.calendar import planned_history_floor  # lazy: calendar.
+    from alphalattice.capabilities.data.market_days import first_session  # lazy: calendar.
     from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (  # lazy: date.
         history_floor,
     )
 
-    floor = planned_history_floor()
+    floor = first_session(market(None))
     if history_floor(formation) >= floor:
         return None
     named = date(floor.year + 10, floor.month, min(floor.day, 28))

@@ -17,7 +17,7 @@ from typing import Any, Final, NamedTuple
 
 import numpy as np
 
-from alphalattice.capabilities.data.calendar import us_session_day_window
+from alphalattice.capabilities.data.market_days import session_of
 from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
 from alphalattice.foundation.data_layer import history
@@ -25,6 +25,7 @@ from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.store import KNOWN, newest
 from alphalattice.foundation.market_data_ops.sources.manifest import MarketProfile
 from alphalattice.kernel import storage
+from alphalattice.markets import market
 
 from . import world_reads
 from .world import (
@@ -230,7 +231,7 @@ def list_told_on(index: str, known_us: int) -> date | None:
     """The day of the newest list of `index` that the store had taken by a moment, in microseconds;
     None where it did not record the day of the lists it took then."""
     told = [stamp for (stamp,) in _log_rows(_TOLD, (COMPANIES, index, known_us)) if stamp]
-    return us_session_day_window(_utc_stamp(told[0]))[0].date() if told else None
+    return _told_in(_utc_stamp(told[0])) if told else None
 
 
 def unlisted(database: Path, index: str) -> Unlisted | None:
@@ -245,9 +246,15 @@ def unlisted(database: Path, index: str) -> Unlisted | None:
     read = _utc_stamp(observed[index])
     return Unlisted(
         tuple(sorted(rosters[index] - listings.keys())),
-        us_session_day_window(read)[0].date(),
+        _told_in(read),
         world_reads.cutoff(read),
     )
+
+
+def _told_in(read: datetime) -> date:
+    """The session an index's list was read in. An index names no market here, so its day is that
+    of the market a listing naming none is of."""
+    return session_of(market(None), read)
 
 
 def _utc_stamp(value: str) -> datetime:
@@ -419,10 +426,7 @@ def _place(
         for name in lists
     }
     # Keep an empty list in the request so its departed companies are still closed.
-    days = {
-        name: us_session_day_window(_utc_stamp(stamp))[0].date().isoformat()
-        for name, stamp in observed.items()
-    }
+    days = {name: _told_in(_utc_stamp(stamp)).isoformat() for name, stamp in observed.items()}
     pairs = [
         (universes[name], one, days[name])
         for name, members in lists.items()

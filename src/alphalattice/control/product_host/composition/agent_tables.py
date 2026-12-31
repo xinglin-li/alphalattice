@@ -18,9 +18,10 @@ import numpy as np
 import pyarrow as pa
 from numpy.typing import NDArray
 
-from alphalattice.capabilities.data.calendar import exchange_calendar
+from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
+from alphalattice.control.task_control.file_list import OWN_LIST
 from alphalattice.control.workspace_runtime.storage.capacity import free_floor_shortfall
 from alphalattice.foundation.data_layer import (
     asking,
@@ -44,12 +45,13 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     RawMarket,
     market_store,
 )
+from alphalattice.foundation.market_data_ops.storage.listing_markets import own_market
 from alphalattice.foundation.market_data_ops.storage.world_reads import cutoff
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.kernel.clock import utc_now
 from alphalattice.protocols.plugin_contract import readers
 
-from .data_question import told
+from .data_question import INDEX, told
 from .day_facts import listing_prices, project_held_prices
 
 if TYPE_CHECKING:
@@ -57,7 +59,6 @@ if TYPE_CHECKING:
 
 AT_MOST: Final = 512_000_000
 """How many bytes one table's file may take."""
-INDEX: Final = "SPY"
 _NAME: Final = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
 
 
@@ -320,8 +321,7 @@ def _of(read: Mapping[str, readers.TableColumn]) -> NDArray[np.datetime64]:
 def _sessions(span: tuple[date, date] | tuple[()]) -> NDArray[np.datetime64]:
     if not span:
         return np.empty(0, dtype="datetime64[D]")
-    found = exchange_calendar("XNYS").sessions_in_range(*span)
-    return np.asarray(found.values, dtype="datetime64[D]")
+    return market_days.sessions(own_market(OWN_LIST), *span)
 
 
 def bars_of(

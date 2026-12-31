@@ -27,19 +27,17 @@ from typing import Any, Final, NamedTuple
 
 import numpy as np
 
-from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
-    TRADING_SESSIONS_PER_YEAR,
-    sample_deviation,
-)
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import sample_deviation
 from alphalattice.capabilities.portfolio_backtesting.contracts import FloatArray
 from alphalattice.capabilities.portfolio_backtesting.metrics import (
     evaluate_net_simple_return_path,
 )
+from alphalattice.capabilities.quant.level_paths import YEAR_OF_SESSIONS
 from alphalattice.capabilities.validation.chance import TOGETHER
 
 NEEDED: Final = 20
 """The forward days before anything is said of the range or the alarm."""
-A_YEAR: Final = int(TRADING_SESSIONS_PER_YEAR)
+A_YEAR: Final = YEAR_OF_SESSIONS
 """The fewest sessions a history promises anything by, and those the bar is set over."""
 IN_RANGE: Final = 0.8
 """How often one new day's excess since it went to work lies in the usual range."""

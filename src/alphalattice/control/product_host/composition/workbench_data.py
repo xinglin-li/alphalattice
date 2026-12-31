@@ -4,10 +4,10 @@ of it goes to, how many of the list's companies it covers, and which of them are
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, cast
 
-from alphalattice.capabilities.data.calendar import next_us_session_day_start
+from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.domain_contracts.ranked_history import RANKED_SESSIONS
 from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     TRADING_SESSIONS_PER_YEAR,
@@ -19,10 +19,12 @@ from alphalattice.control.product_host.composition.company_name_display import (
 )
 from alphalattice.control.product_host.composition.local_web_query import _optional
 from alphalattice.control.product_host.data_preparation.left_out import set_aside
+from alphalattice.control.task_control.file_list import OWN_LIST
 from alphalattice.evidence.alternative_evidence.storage import world_reads as filings
 from alphalattice.foundation.feature_engine.runtime.strategy_days import closed_sessions
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.storage import coverage
+from alphalattice.foundation.market_data_ops.storage.listing_markets import own_market
 from alphalattice.interface.local_application.web import LocalWebError
 
 if TYPE_CHECKING:
@@ -122,7 +124,7 @@ def _composed(operations: _PortfolioOperationsCore, now: datetime, language: str
 def _session_after(day: date, sessions: int = 1) -> date:
     """The session that many after a day; the next one holds what the day's close decides."""
     for _ in range(sessions):
-        day = next_us_session_day_start(datetime.combine(day, time(12), UTC)).date()
+        day = market_days.session_after(own_market(OWN_LIST), day)
     return day
 
 

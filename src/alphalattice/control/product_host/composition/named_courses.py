@@ -14,7 +14,7 @@ from uuid import UUID
 import numpy as np
 from numpy.typing import NDArray
 
-from alphalattice.capabilities.data.calendar import exchange_calendar
+from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition.company_name_display import (
     company_names,
@@ -51,6 +51,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     market_store,
 )
+from alphalattice.foundation.market_data_ops.storage.listing_markets import listing_market
 from alphalattice.interface.local_application.company_page import sector_word
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.strategy_page import strategy_name
@@ -277,8 +278,7 @@ def courses(
 def _exchange(prices: Mapping[str, ProjectedColumns]) -> NDArray[np.datetime64]:
     first = min(one.sessions[0] for one in prices.values())
     last = max(one.sessions[-1] for one in prices.values())
-    sessions = exchange_calendar("XNYS").sessions_in_range(first.item(), last.item())
-    return np.array([one.date() for one in sessions], dtype="datetime64[D]")
+    return market_days.sessions(listing_market(prices), first.item(), last.item())
 
 
 def _is(prefix: str, name: str) -> bool:
