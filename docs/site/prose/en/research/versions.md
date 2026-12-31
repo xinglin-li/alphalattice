@@ -13,7 +13,7 @@ Try eight versions, change one thing at a time, and list every result.
 
 ![Eight versions: the t value and annual excess return of each. The dashed line is the threshold.](../assets/research-tries-dark.webp){ .shot data-light="../assets/research-tries-light.webp" }
 
-In the example, all eight led the list, by 3.7 to 8.1 points a year. None passed. The threshold of 2.72 in the picture counts all 13 tests of the workspace.
+In the example, the annual excess return ran from -1.9 to 15.7 points. None of the eight passed. The threshold of 2.72 in the picture counts all 13 tests of the workspace.
 
 ## Why they share one threshold {#bar}
 

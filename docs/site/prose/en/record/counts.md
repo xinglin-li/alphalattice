@@ -15,6 +15,8 @@ Your agent answers from the research log. The Workbench counts the same work on 
 
 Open **Research log**, then **Activity**.
 
+![Finished work: how many works finished on each of the last seven days, by kind.](../assets/record-activity-dark.webp){ .shot data-light="../assets/record-activity-light.webp" }
+
 | Figure | What it shows |
 | --- | --- |
 | Finished work | How many works finished each day. Choose a day to open them |
@@ -27,6 +29,8 @@ Open **Research log**, then **Activity**.
 ## How the tools were used {#usage}
 
 Open **Plugins**, then **Usage**. Each tool shows its calls, its refusals, the time it took and when it was last used. Open a tool to read why its calls were refused, and choose a reason to go to the step where it was last met.
+
+![Usage: the calls in all, and each tool's calls, refusals and time.](../assets/record-usage-dark.webp){ .shot data-light="../assets/record-usage-light.webp" }
 
 | Count | What it means |
 | --- | --- |

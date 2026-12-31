@@ -49,7 +49,8 @@ def _select(**given: str) -> TableSelect:
         pytest.param(
             {"names": "KO"},
             "SELECT symbol, day, open, high, low, close, volume, dividend, total_return,"
-            " close_as_traded FROM price WHERE symbol IN ('KO') ORDER BY symbol, day",
+            " close_as_traded, currency, quote_scale, price_basis FROM price"
+            " WHERE symbol IN ('KO') ORDER BY symbol, day",
             id="no-field-named",
         ),
         pytest.param({"statement": "SELECT 1 AS n"}, "SELECT 1 AS n", id="one-select-as-sent"),

@@ -3724,8 +3724,6 @@ def test_a_portfolio_study_weighs_by_a_linked_risk_studys_volatility(risk_link):
     # weight_ignores_risk), so no second, equal-weight study is published here.
 
 
-# A list under forty names is refused the exit rank a policy never sets.
-@pytest.mark.parametrize("input_seed", ["sufficient"], indirect=True)
 def test_a_portfolio_study_runs_a_catalog_policy_on_a_linked_risk_studys_covariance(
     risk_link, monkeypatch
 ):

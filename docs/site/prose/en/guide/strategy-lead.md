@@ -13,10 +13,10 @@ Explain the verdict on this strategy.
 
 | Figure | What it means | Example |
 | --- | --- | --- |
-| Annual excess | What it earned each year above the benchmark, after costs | +8.1% |
-| t value | How many standard errors fit into that lead; it must be above the threshold | 1.66, threshold 2.72 |
-| Sharpe | Return for each unit of volatility | 0.91, benchmark 0.87 |
-| Max drawdown | The deepest fall from a high | -38.0%, benchmark -36.2% |
+| Annual excess | What it earned each year above the benchmark, after costs | +15.7% |
+| t value | How many standard errors fit into that lead; it must be above the threshold | 2.53, threshold 2.72 |
+| Sharpe | Return for each unit of volatility | 1.04, benchmark 0.87 |
+| Max drawdown | The deepest fall from a high | -39.2%, benchmark -36.2% |
 
 The benchmark holds every company on the same list equally. Read the verdict first, then the size of the lead, then whether you could live with the fall.
 

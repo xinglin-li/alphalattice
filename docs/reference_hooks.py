@@ -168,7 +168,8 @@ def on_page_content(html: str, page, config, files) -> str:
     pictures = {posixpath.basename(file.src_uri) for file in files}
 
     def shot(found: re.Match[str]) -> str:
-        """The picture for each theme; a phone gets the one taken at its own width, where it is."""
+        """The picture for each theme; a phone gets the one taken at its own width, where it is. A
+        cover whose film stands beside it plays that on a wide screen."""
         alt, src = found.group(1), found.group(2)
         shown = ""
         for theme, name in (("dark", "dk"), ("light", "lt")):
@@ -180,7 +181,16 @@ def on_page_content(html: str, page, config, files) -> str:
                 else ""
             )
             image = f'<img class="{name}" alt="{alt}" src="{wide}" loading="lazy">'
-            shown += f"<picture>{source}{image}</picture>"
+            film = re.sub(r"cover(-\w+-\w+)\.webp$", r"replay\1.mp4", wide)
+            if posixpath.basename(film) not in pictures:
+                shown += f"<picture>{source}{image}</picture>"
+                continue
+            shown += (
+                f'<picture class="still">{source}{image}</picture>'
+                f'<video class="film {name}" aria-label="{alt}" poster="{wide}" width="1620" '
+                f'height="1002" muted loop playsinline preload="none">'
+                f'<source data-src="{film}" type="video/mp4"></video>'
+            )
         return f'<figure class="shotbox">{shown}<figcaption>{alt}</figcaption></figure>'
 
     return re.sub(r'<p><img alt="([^"]*)" class="shot"[^>]*? src="([^"]*)" ?/?></p>', shot, html)

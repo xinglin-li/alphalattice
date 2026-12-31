@@ -10,9 +10,9 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cover-en-dark.webp">
-    <img width="100%" src="docs/assets/readme/cover-en-light.webp" alt="On the left, a question in Codex or Claude Code: does buying the past year’s winners beat holding every large US company? On the right, the report in the Workbench: eight versions tested, none passed. The best one beat the list by 8.1 points a year, and its t value stays under the threshold.">
+    <img width="100%" src="docs/assets/readme/cover-en-light.webp" alt="On the left, a question in Codex or Claude Code: does buying the past year’s winners beat holding every large US company? On the right, the report in the Workbench: eight versions tested, none passed. The best one beat the list by 15.7 points a year, and its t value of 2.53 stays just under the threshold of 2.54.">
   </picture>
-  <br><sub>A real study: 8 tests on 2017–2025 prices, with survivorship bias. The question and the answer are the run’s own, shortened; Codex was asked once to go on. An example, not investment advice.</sub>
+  <br><sub>A real study: 8 tests on 2017–2025 prices, with survivorship bias. The question and the answer are edited from the run; Codex was reminded to write its conclusion. An example, not investment advice.</sub>
 </p>
 
 <p align="center">Try enough strategies and one will look good by chance. AlphaLattice checks whether it was skill or luck,<br>and keeps every step on record. Works in Claude Code and Codex.</p>
@@ -172,7 +172,7 @@ You can start with a stock question in an empty folder. Ask your agent “How ha
 Does buying the past year's biggest winners beat holding every large US company? Try eight versions, changing one thing at a time.
 ```
 
-Your agent writes each version as one Python file. AlphaLattice backtests it day by day over past prices, compares it with holding every stock in its universe at equal weight, and says whether its excess return can be told from luck. Every version you test raises the bar. In the 2017–2025 run at the top of this page all eight versions beat the list, and none by enough to rule out luck. Say yes to one that was judged, and it runs on its own trading days with your daily update, its results beside the range its own past leads you to expect.
+Your agent writes each version as one Python file. AlphaLattice backtests it day by day over past prices, compares it with holding every stock in its universe at equal weight, and says whether its excess return can be told from luck. Every version you test raises the bar. In the 2017–2025 run at the top of this page seven of the eight versions beat the list, and none by enough to rule out luck. Say yes to one that was judged, and it runs on its own trading days with your daily update, its results beside the range its own past leads you to expect.
 
 Give the agent the versions together. AlphaLattice can generate files from the values you specify or judge files you already wrote. It runs the set as one Task and reports the verdict, try count and date range for each judged version, with reasons for any refused versions. Each file can use the same list or select a supported index, industry, set of tickers or group of the most traded names from data the workspace holds. You can also start from a score column in a saved table. See [strategy files and version sets](docs/public-source/extending.md#a-strategy-of-your-own).
 

@@ -26,6 +26,8 @@ _BUILDS = "builds.json"
 _ADMIT = carried_values.admit
 _BROUGHT: weakref.WeakKeyDictionary[HostLog, set[tuple[Path, str]]] = weakref.WeakKeyDictionary()
 """By log, each folder whose factor rows it made choices of, and of which workspace."""
+_READ: weakref.WeakKeyDictionary[HostLog, set[tuple[Path, str]]] = weakref.WeakKeyDictionary()
+"""By log, each folder whose builds' receipts it keeps, and of which workspace."""
 
 
 def carry_factor_rows(machine: Path, workspace: str, source: Path, copy: Path) -> None:
@@ -79,15 +81,21 @@ def _builds(read: Any, workspace: str) -> list[lake_values.Build]:
 
 def bring_factor_rows(folder: Path, named: str, log: HostLog) -> None:
     """Make the factor rows left in a kept workspace's `folder` the choices of `named` on this
-    log, once, and leave them there for the next log. A copy of a copy has its builds
-    under other ids (`registries.carry_list_updates`), so each is found by what it read."""
+    log, once a Host's store is open, and leave them there for the next log. What their builds read
+    comes at once, as a restore brings it before the record that tells of a build. A copy of a copy
+    has its builds under other ids (`registries.carry_list_updates`), so each is found by what it
+    read."""
     kept, brought = folder / carried_values.FOLDER, _BROUGHT.setdefault(log, set())
-    if not kept.is_dir() or (folder, named) in brought or store() is None:
+    if not kept.is_dir() or (folder, named) in brought:
+        return
+    if (folder, named) not in (read := _READ.setdefault(log, set())):
+        read.add((folder, named))
+        for body in sorted((folder / RECEIPTS).glob("*.bin")):
+            payload = body.read_bytes()
+            arrays.keep_packed(data_root(), log, payload, use=BUILD_RECEIPTS, workspace=named)
+    if store() is None:
         return
     brought.add((folder, named))
-    for body in sorted((folder / RECEIPTS).glob("*.bin")):
-        payload = body.read_bytes()
-        arrays.keep_packed(data_root(), log, payload, use=BUILD_RECEIPTS, workspace=named)
     read_by = json.loads((folder / RECEIPTS / _BUILDS).read_text())
     here = {one.receipts: one.event_id for one in _builds(log.read, named)}
     aside = Path(shutil.copytree(kept, kept.with_name("factors-of-the-tests")))

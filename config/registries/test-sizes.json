@@ -1881,7 +1881,7 @@
     {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "Every case reads a study over eight years, as the walk needs 756 training sessions, three 252-session folds and a holdout; twenty names are enough for all but the two that say why.",
+      "reason": "Every case reads a study over eight years, as the walk needs 756 training sessions, three 252-session folds and a holdout; twenty names are enough for all but the case that samples a hundred.",
       "floor": {
         "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
         "line": "minimum_folds: Literal[3] = 3"
@@ -1983,7 +1983,7 @@
     {
       "pattern": "tests/integration/product_host/test_local_web_factor_experiments.py::test_a_portfolio_study_runs_a_catalog_policy_on_a_linked_risk_studys_covariance*",
       "owner": "tests.researcher_methodology_surface",
-      "reason": "At eight years of 120 names, as the walk needs 756 training sessions, three 252-session folds and a holdout, and a policy is refused a list shorter than the default exit rank: builds the Alpha and Risk prerequisites and publishes a linked covariance Portfolio study.",
+      "reason": "At eight years of twenty names (golden_variants.FEW_STANDARD), as the walk needs 756 training sessions, three 252-session folds and a holdout: builds the Alpha and Risk prerequisites and publishes a linked covariance Portfolio study.",
       "floor": {
         "file": "src/alphalattice/capabilities/validation/schedule_contracts.py",
         "line": "minimum_folds: Literal[3] = 3"

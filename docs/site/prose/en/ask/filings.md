@@ -9,6 +9,17 @@ description: Search SEC filings across your whole list, and read each company's 
 Which companies on my list say they depend on one customer?
 ```
 
+In the example, four companies say that losing their largest customer would hurt them:
+
+| Company | Largest customer | Share of sales |
+| --- | --- | ---: |
+| J.M. Smucker | Walmart | 34% |
+| PepsiCo | Walmart | 14% |
+| Cummins | PACCAR | 13% |
+| Motorola Solutions | The U.S. government | About 8% |
+
+Verisign's largest customer brings 31% of its revenue. It expects no material harm from losing it, so it is not listed.
+
 ## What comes back {#answer}
 
 | Part | What it holds |

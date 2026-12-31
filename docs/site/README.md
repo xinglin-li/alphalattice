@@ -34,7 +34,7 @@ node docs/boxes.cjs <output>/site
 of the overview without a row, and a row whose page, code, test or version is gone.
 
 The pictures come from the public example alone. Take them again after the Workbench or the
-example changes.
+example changes. The same command takes the READMEs' overview and report.
 
 ```console
 alphalattice demo --port 8791 --no-browser

@@ -470,9 +470,10 @@ class PortfolioExperimentCompiler:
             raise AuthoringError("portfolio_research.source_authority_mismatch")
         if envelope.budget.maximum_numerical_calls < len(source.formation_sessions) + 1:
             raise AuthoringError("portfolio_research.work_budget_exceeded")
-        if spec.exit_rank > len(source.ordered_listing_ids):
-            raise AuthoringError("portfolio_research.exit_rank_exceeds_universe")
-        if spec.policy is not None:
+        if spec.policy is None:
+            if spec.exit_rank > len(source.ordered_listing_ids):
+                raise AuthoringError("portfolio_research.exit_rank_exceeds_universe")
+        else:  # it holds no tranche book, so it has no exit rank
             if spec.policy.top_k > len(source.ordered_listing_ids):
                 # The bound is the listings the Alpha study scored.
                 raise AuthoringError(

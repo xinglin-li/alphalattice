@@ -10,7 +10,7 @@ import re
 import shutil
 import tomllib
 from collections.abc import Iterable
-from functools import partial
+from functools import cache, partial
 from pathlib import Path, PurePosixPath
 from statistics import NormalDist
 from typing import Any
@@ -56,7 +56,7 @@ TITLES = {
         "calculation": "The calculation",
         "sources": "Sources",
         "uses": "Methods it uses",
-        "real": "In the English example",
+        "real": "In the example",
         "follows": " Source: {}.",
         "colon": ": ",
         "python": "In Python",
@@ -87,7 +87,7 @@ TITLES = {
         "calculation": "计算方法",
         "sources": "出处",
         "uses": "用到的方法",
-        "real": "中文示例中的结果",
+        "real": "示例中的结果",
         "follows": "出处：{}。",  # noqa: RUF001
         "colon": "：",  # noqa: RUF001  # noqa: RUF001
         "python": "用 Python 计算",
@@ -165,7 +165,7 @@ def grid(columns: list[str], rows: list[list[str]]) -> str:
     )
 
 
-def in_the_example(language: str) -> dict[str, float]:
+def figures_of(language: str) -> dict[str, float]:
     """The example's own figures: the best version of its first study beside its list, and the
     newest portfolio beside the index."""
     held, read = read_example(ROOT)
@@ -233,6 +233,15 @@ def in_the_example(language: str) -> dict[str, float]:
         "best_t": best["t"],
         "best_cutoff": study[-1]["mark"],
     }
+
+
+@cache
+def in_the_example() -> dict[str, float]:
+    """The example's figures. One study is told in both languages, so they may not differ."""
+    told, other = figures_of("en"), figures_of("zh")
+    if differ := sorted(name for name in told if told[name] != other[name]):
+        raise ValueError(f"the example's English and Chinese differ in: {', '.join(differ)}")
+    return told
 
 
 def spoken(text: str, language: str) -> str:
@@ -308,7 +317,7 @@ def told_by_a_case(case: dict[str, Any], language: str) -> dict[str, str]:
     numbers: dict[str, Any] = {
         "year": TRADING_SESSIONS_PER_YEAR,
         **case["given"],
-        **in_the_example(language),
+        **in_the_example(),
     }
     for name, work in case["works"].items():
         numbers[name] = eval(work, dict(WORKS), numbers)

@@ -15,6 +15,8 @@ description: 查看智能体完成了哪些工作、哪些中断及原因，以�
 
 打开**研究记录**，再选**运行统计**。
 
+![已完成的工作：近七天每天完成的数量，按类别区分。](../assets/record-activity-dark.webp){ .shot data-light="../assets/record-activity-light.webp" }
+
 | 统计项 | 内容 |
 | --- | --- |
 | 已完成的工作 | 每天完成多少项，点击某一天可以查看当日工作 |
@@ -27,6 +29,8 @@ description: 查看智能体完成了哪些工作、哪些中断及原因，以�
 ## 工具使用得怎样 {#usage}
 
 打开**插件**，再选**使用统计**。每个工具列出调用次数、被拒绝次数、耗时和最近使用时间。点开一个工具可以查看拒绝原因，再点原因，可以打开最近一次遇到它的步骤。
+
+![使用统计：全部调用的情况，以及每个工具的调用次数、被拒绝次数和耗时。](../assets/record-usage-dark.webp){ .shot data-light="../assets/record-usage-light.webp" }
 
 | 类别 | 含义 |
 | --- | --- |

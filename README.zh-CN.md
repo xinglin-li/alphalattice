@@ -10,9 +10,9 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cover-zh-dark.webp">
-    <img width="100%" src="docs/assets/readme/cover-zh-light.webp" alt="左侧在 Codex 或 Claude Code 里提问：在美国大公司里，买入过去一年涨幅最大的股票，能跑赢等权持有吗？试八个版本，每次只改一个条件。右侧是工作台里的研究报告：八个版本均未通过；最好的一个年化超额 8.1%，t 值 1.66，低于临界值 2.54。">
+    <img width="100%" src="docs/assets/readme/cover-zh-light.webp" alt="左侧在 Codex 或 Claude Code 里提问：在美国大公司里，买入过去一年涨幅最大的股票，能跑赢等权持有吗？试八个版本，每次只改一个条件。右侧是工作台里的研究报告：八个版本均未通过；最好的一个年化超额 15.7%，t 值 2.53，略低于临界值 2.54。">
   </picture>
-  <br><sub>取自 Codex 的一次真实运行，文字经过整理；中途提醒过它一次继续。八个版本，2017–2025 年行情，含幸存者偏差。仅作示例，不构成投资建议。</sub>
+  <br><sub>取自 Codex 的一次真实研究，文字经过整理；回测完成后，提醒过它写结论。八个版本，2017–2025 年行情，含幸存者偏差。仅作示例，不构成投资建议。</sub>
 </p>
 
 <p align="center">策略试得多了，总有一个碰巧好看。<br>AlphaLattice 负责验证是否有效，每一步都有据可查。支持 Claude Code 和 Codex。</p>
@@ -164,7 +164,7 @@ uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3
 在美国大公司里，买过去一年涨得最多的，能不能跑赢等权持有全部？试八个版本，每次只改一处。
 ```
 
-你的 AI 把每个版本写成一个 Python 文件。AlphaLattice 用历史行情逐日回测，和等权持有整个股票池比较，再判断超额收益能不能排除运气。试过的版本越多，要求的证据也越强。页首的示例使用 2017–2025 年的行情，八个版本都跑赢了股票池，但都没有强到可以排除运气。检验过的策略，你同意一次，它就按自己的交易日随每日更新运行，实际表现会和它的历史范围放在一起对照。
+你的 AI 把每个版本写成一个 Python 文件。AlphaLattice 用历史行情逐日回测，和等权持有整个股票池比较，再判断超额收益能不能排除运气。试过的版本越多，要求的证据也越强。页首的示例使用 2017–2025 年的行情，八个版本中有七个跑赢了股票池，但都没有强到可以排除运气。检验过的策略，你同意一次，它就按自己的交易日随每日更新运行，实际表现会和它的历史范围放在一起对照。
 
 可以把多个版本一次交给智能体：按你给的取值生成策略文件，或使用已有文件。AlphaLattice 逐个检验，列出每个版本的结论、检验次数和日期范围。名单可以是工作区的原名单，也可以是其中的指数、行业、自选代码或成交额排名。表格里已有一列评分时，可以直接生成策略。详见[策略文件与多版本检验](docs/public-source/extending.md#a-strategy-of-your-own)。
 
@@ -193,7 +193,7 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/report-zh-dark.webp">
-    <img width="100%" src="docs/assets/readme/report-zh-light.webp" alt="报告首屏：投委会的结论是“通过，有保留意见”，下面是需要关注的四家公司和对应的公告，以及 114 只持仓、前十大合计 20.9% 等数字。">
+    <img width="100%" src="docs/assets/readme/report-zh-light.webp" alt="报告首屏：投委会的结论是“通过，有保留意见”，下面是需要关注的五家公司，每家列出风险、权重和对应的公告。">
   </picture>
   <br><sub>真实报告节选，持仓日为 2026-12-28，由 Codex（GPT-6 Luna）生成。仅作示例，不构成投资建议。</sub>
 </p>
