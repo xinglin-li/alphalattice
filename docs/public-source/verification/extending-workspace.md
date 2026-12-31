@@ -21,7 +21,7 @@ Extend the existing declaration and execution path. A new file alone does not re
 |---|---|---|
 | `portfolio risk` | Shows how a dated book could lose, and how much: what carries its risk, what past falls would have cost, and whether the model was right. | [book_risk](../../../src/alphalattice/tools/book_risk/tool.json) |
 | `direction list` | Lists what the person said of how research should go, in their own words: the directions that stand, the newest first, and those they took back. | [directions](../../../src/alphalattice/tools/directions/tool.json) |
-| `analyze table` | Answers a question over one share, a few or the whole list in steps: describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it. | [table](../../../src/alphalattice/tools/table/tool.json) |
+| `analyze table` | Answers a question over one share, a few or the whole list in steps: fetches the prices missing for a symbol its SELECT names, describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it. | [table](../../../src/alphalattice/tools/table/tool.json) |
 | `analyze compare` | Which did better, and is the difference real? | [compare](../../../src/alphalattice/tools/compare/tool.json) |
 | `analyze foretell` | How far may it move next, and how sure is that? | [foretell](../../../src/alphalattice/tools/foretell/tool.json) |
 | `analyze gap` | Does the gap between two prices close again? | [gap](../../../src/alphalattice/tools/gap/tool.json) |

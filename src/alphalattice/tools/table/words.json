@@ -514,11 +514,41 @@
     "zh": "交易日太少，无法判断在控制 {controls} 后 {signal} 与 {outcome} 是否有关：可比的交易日只有 {days} 个。"
   },
   "sort_none": {
-    "en": "This sort cannot say whether a high {signal} did better: hardly any day has both a highest and a lowest group with a return over that time.",
-    "zh": "这次分组无法判断 {signal} 高的是否更好：几乎没有哪一天同时有最高组和最低组在这段时间的收益。"
+    "en": "This sort cannot say whether a high {signal} did better: too few returns stand in both its highest and its lowest group.",
+    "zh": "这次分组无法判断 {signal} 高的是否更好：最高组和最低组中可比的收益太少。"
   },
   "sort_ties": {
     "en": "This sort cannot say whether a high {signal} did better: too many rows share one value, so a highest or a lowest group is empty on every day. Ask again with fewer `groups`, or `test` one value beside the rest.",
     "zh": "这次分组无法判断 {signal} 高的是否更好：同值的行太多，最高组或最低组每天都是空的。请减少 `groups` 再问，或用 `test` 把某个取值与其余相比。"
+  },
+  "stopped_sort": {
+    "en": "Left out, since the prices of their shares stop here before those sessions were over: {highest} rows of the highest group and {lowest} of the lowest.",
+    "zh": "以下各行未计入，因为这些股票的行情在这段时间结束前就停了：最高组 {highest} 行，最低组 {lowest} 行。",
+    "never_one": "A count of rows beside another, as 1 of the highest group and 0 of the lowest."
+  },
+  "stopped_test": {
+    "en": "Left out, since the prices of their shares stop here before those sessions were over: {held} rows where it held and {beside} beside them.",
+    "zh": "以下各行未计入，因为这些股票的行情在这段时间结束前就停了：满足条件的 {held} 行，对照 {beside} 行。",
+    "never_one": "A count of rows beside another."
+  },
+  "stopped_rows": {
+    "en": "Left out, since the prices of their shares stop here before those sessions were over: {rows} rows.",
+    "zh": "以下各行未计入，因为这些股票的行情在这段时间结束前就停了：共 {rows} 行。",
+    "one": {
+      "by": "rows",
+      "en": "Left out, since the prices of their shares stop here before those sessions were over: {rows} row."
+    }
+  },
+  "stopped_counts": {
+    "en": "Nothing here says why they stop, and what those shares returned afterwards can change this answer.",
+    "zh": "停止的原因这里没有记录，这些股票之后的收益可能改变这个结论。"
+  },
+  "all_priced_last": {
+    "en": "Every share here has a price on the last of these days. If they were chosen for still being there, as today's members of a list are, those that failed or left are missing, and that flatters the past, most of all for shares that had fallen.",
+    "zh": "这里的每只股票在这段时间的最后一天都有行情。如果选的就是留存至今的股票，例如某个名单的当前成员，那么破产或退市的不在其中，结果会美化过去，对曾大跌的股票影响最大。"
+  },
+  "may_not_hold": {
+    "en": "This answer may not hold: rows are left out that would turn it round, had their shares lost everything.",
+    "zh": "这个结论可能不成立：有一些行未计入，如果这些股票亏光，结论就会反转。"
   }
 }

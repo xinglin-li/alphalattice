@@ -396,11 +396,33 @@ def bars_of(
         result = _price_bars(
             *(operations, names, sessions, before, include_prices, listing_ids), known_us=known_us
         )
+        if ahead and not listing_ids:
+            result = replace(result, ends=_ends(result))
     if len(sessions):
         record_price_read(
             (date.fromisoformat(str(sessions[0])), date.fromisoformat(str(sessions[-1])))
         )
     return result
+
+
+def _ends(bars: readers.TableBars) -> NDArray[np.int64] | None:
+    """The row of each name's last price where its prices stop, as a book reads it: none for as
+    many sessions as a holding is kept without one, up to the last the market has here. No day
+    but those already read is looked at, so a name that trades again after them counts too."""
+    from alphalattice.investment.portfolio_strategy_lab.application import (  # lazy: on use
+        decision_updates,
+    )
+
+    market = np.flatnonzero(np.isfinite(bars.market))
+    if not len(market):
+        return None
+    through = int(market[-1])
+    seen = np.isfinite(bars.returns) | np.isfinite(bars.traded)
+    last = np.where(seen.any(axis=0), len(seen) - 1 - np.argmax(seen[::-1], axis=0), -1)
+    stops = (last >= 0) & (through - last >= decision_updates.SESSIONS_WITHOUT_A_BAR)
+    if not stops.any():
+        return None
+    return np.append(np.where(stops, last, -1), through)
 
 
 def _bar_sessions(first: date, last: date, *, before: int, ahead: int) -> NDArray[np.datetime64]:

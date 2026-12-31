@@ -550,6 +550,8 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
                     "experience_id",
                     "version",
                     "score",
+                    "likeness",
+                    "alike",
                     "recency",
                     "importance",
                     "standing",
@@ -570,7 +572,8 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
                     model_store.pack_directory(store, pack).mkdir(parents=True)
                 models.setattr(model_store, "verify_directory", lambda _dir, _pack: None)
                 found = ExperienceRecallAnswer.model_validate(recall_experience(ask))
-                assert found.score_type == "MEMORY_SCORE" and len(found.hits) == 1
+                assert found.score_type == "LIKENESS" and len(found.hits) == 1
+                assert found.hits[0]["alike"] and lexical.hits[0]["alike"] is None
                 assert found.hits[0]["standing"] == "CURRENT" and found.hits[0]["stale"] == []
                 assert found.vector_half is None and found.hits[0]["classes"] == {}
                 assert found.hits[0]["experience_id"] == lexical.hits[0]["experience_id"]

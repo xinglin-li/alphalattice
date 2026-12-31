@@ -25,9 +25,11 @@ import numpy as np
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
+from alphalattice.control.product_host.scripts import runs
 from alphalattice.control.product_host.verdicts.index_days import open_to, prepared_index
-from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer import history, tables
 from alphalattice.foundation.data_layer.calls import read_price_days, record_price_read
+from alphalattice.foundation.data_layer.sql_read import symbols_named
 from alphalattice.foundation.market_data_ops.runtime.asked_names import one_question
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.failure_codes import (
@@ -329,6 +331,8 @@ def _worked_out(
     try:
         if "table_bars" in readers:
             readers["table_bars"] = partial(_barred, readers["table_bars"], ask, operations)
+        if "table_rows" in readers:
+            readers["table_rows"] = partial(_rowed, readers["table_rows"], ask)
         if operation in FIGURES:
             spellings = (
                 market_names(names, operations.workspace_session.workspace)
@@ -601,6 +605,37 @@ def _barred(
         if index.first is None and index.lack is not None:
             raise needed(INDEX, index.lack, [index.lack])
     return bars(*asked, **how)
+
+
+def _rowed(
+    rows: Callable[..., TableRows],
+    ask: Callable[..., dict[str, Brought]],
+    source: str,
+    **how: Any,
+) -> TableRows:
+    """The rows a source gives. The companies a statement names by their symbols are brought first,
+    as for a question to the data. Where one could not be, the table says why beside the rows of
+    the others, and where it holds no row for want of one, the refusal is of that company and not
+    of the days. A script's run sends for nothing by a statement."""
+    names = symbols_named(source) if tables.STATEMENT.match(source) and not runs.asks() else ()
+    brought: Mapping[str, Brought] = {}
+    said: list[str] = []
+    try:
+        brought = ask(names) if names else {}
+    except NotHeld as error:  # too many to send for: what stands here is read all the same
+        said.append(str(refusal_words(str(error))["detail"]))
+    lacks = {name: one.lack for name, one in brought.items() if one.lack is not None}
+    try:
+        found = rows(source, **how)
+    except NotHeld as error:
+        none_stands = lacks and all(one.first is None for one in brought.values())
+        if str(error) == "data_take.empty" and none_stands:
+            name, lack = next(iter(lacks.items()))
+            raise needed(name, lack, [*lacks.values()]) from error
+        raise
+    for name, lack in lacks.items():
+        said.append(f"{name}: {lack.detail or refusal_words(str(lack.why))['detail']}")
+    return replace(found, notes=(*said, *found.notes)) if said else found
 
 
 def _a_book_stands(operations: Any, read_book: BookDelivery) -> bool:

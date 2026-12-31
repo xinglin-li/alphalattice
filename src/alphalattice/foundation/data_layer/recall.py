@@ -76,6 +76,8 @@ _BODY: Final = (
 
 type ClosedHalf = Literal["NOT_INSTALLED", "NOT_READABLE", "NOT_IN_TIME"]
 """Why a recall cannot search by meaning at once."""
+type Alike = Literal["CLEAR", "UNCLEAR", "UNLIKE", "ACROSS_LANGUAGES"]
+"""How like a query a review is; between two languages that cannot be told."""
 
 _guard = threading.Lock()
 _held: dict[str, Any] = {}
@@ -419,7 +421,19 @@ score's decay (Park et al. 2023, Generative Agents, section 4.1)."""
 HOUR_US: Final = 3_600_000_000
 """Microseconds in an hour, recency's unit."""
 CANDIDATES: Final = 20
-"""The fused order's best chunks the memory score ranks: the most a recall may return."""
+"""The fused order's best chunks a recall orders by likeness: the most it may return."""
+CLEAR: Final = 0.40
+"""The least likeness of a review that is clearly like the query, both in one language. Measured
+over 24 made ideas with a look-alike each, reviewed in English and in Chinese: the best of the
+reviews was at least this for 36 of 48 questions on one of them and for 3 of 48 on none of them."""
+UNLIKE: Final = 0.25
+"""The likeness under which a review in the query's own language is not like it. In the same
+measurement the best review was under it for 2 of the 48 questions on one of them and for 22 of the
+48 on none. Between two languages the two lie together, so nothing is said there."""
+ACROSS: Final = 0.15
+"""What the order adds to the likeness of a review in another language than the query's, whose
+likeness comes out lower by about as much: without it such a review stands behind every unlike one
+in the query's own language."""
 VERDICT_WEIGHT: Final = {"failure": 2.0, "success": 1.0, "inconclusive": 0.0}
 """Importance by the note's verdict: a failure is the lesson that keeps a mistake from repeating,
 a success the method to reuse, an inconclusive one the least to act on. The trials the experience
@@ -428,17 +442,42 @@ rests on add log(1 + n), more evidence with less for each further trial."""
 
 @dataclass(frozen=True)
 class Recollection:
-    """One recalled chunk of an experience with its memory score: the sum of its fused relevance,
-    its recency and its importance, each scaled to [0, 1] over the recall's candidates; and each
-    fact a lesson of it cites that no longer stands at the cutoff (`stale`)."""
+    """One recalled chunk of an experience with the score it is ordered by, its recency and
+    importance, which settle equal scores, and each fact a lesson of it cites that no longer stands
+    at the cutoff (`stale`)."""
 
     hit: RetrievedHit
     """The chunk, its score the fused relevance."""
     score: float
+    """Its likeness, with `ACROSS` more in another language; the fused relevance without one."""
     recency: float
     importance: float
     trials: tuple[str, ...]
     stale: tuple[dict[str, str | None], ...]
+    likeness: float | None
+    """How like the query its review is in meaning, a cosine; None without the vector half."""
+    across: bool
+    """Whether its review is in another language than the query."""
+
+    @property
+    def alike(self) -> Alike | None:
+        """How like the query its review is; None without the vector half."""
+        if self.likeness is None:
+            return None
+        if self.across:
+            return "ACROSS_LANGUAGES"
+        if self.likeness >= CLEAR:
+            return "CLEAR"
+        return "UNLIKE" if self.likeness < UNLIKE else "UNCLEAR"
+
+
+def nearest(found: Sequence[Recollection]) -> Alike | None:
+    """How like the query the likest of a recall's candidates is: clearly so by one in its own
+    language alone, and where none is, not to be told while others are in another. None without the
+    vector half, and `UNLIKE` where there is no candidate."""
+    grades = {one.alike for one in found}
+    order: tuple[Alike | None, ...] = (None, "CLEAR", "ACROSS_LANGUAGES", "UNCLEAR")
+    return next((one for one in order if one in grades), "UNLIKE")
 
 
 def recall(
@@ -452,8 +491,9 @@ def recall(
     limit: int = 5,
     words_alone: bool = False,
 ) -> tuple[tuple[Recollection, ...], str | None]:
-    """The experiences in `workspace` as known at `cutoff_us` best by the memory score among the
-    fused order's best 20 (the default path calls no cross-encoder), each with its
+    """The experiences in `workspace` as known at `cutoff_us` most like `query` by what their
+    reviews say, among the fused order's best 20 (the default path calls no cross-encoder), each
+    with its
     trials (the trial its note is on, or each one its review task reviewed). An experience with a
     fact that no longer stands comes after every current one, its marks named. Beside them, the
     words naming the vector half when its model is not installed (None when both halves ran).
@@ -480,8 +520,22 @@ def recall(
     known = {source: note["occurred_us"] for source, note in notes.items()}
     verdicts = {source: note["verdict"] for source, note in notes.items()}
     stale = {source: tuple(note["stale"]) for source, note in notes.items()}
+    said = [notes[source]["said"] for source in sources]
+    near = None if words_alone or missing is not None else likeness(log, query, said)
+    across = {
+        source: bool(_HAN.search(text)) != bool(_HAN.search(query))
+        for source, text in zip(sources, said, strict=True)
+    }
     return ordered(
-        found.hits, known, verdicts, trials, stale, cutoff_us=cutoff_us, limit=limit
+        found.hits,
+        known,
+        verdicts,
+        trials,
+        stale,
+        likenesses=None if near is None else dict(zip(sources, near, strict=True)),
+        across=across,
+        cutoff_us=cutoff_us,
+        limit=limit,
     ), missing
 
 
@@ -538,31 +592,52 @@ def ordered(
     trials: Mapping[str, tuple[str, ...]],
     stale: Mapping[str, tuple[dict[str, str | None], ...]],
     *,
+    likenesses: Mapping[str, float] | None,
+    across: Mapping[str, bool],
     cutoff_us: int,
     limit: int,
 ) -> tuple[Recollection, ...]:
-    """The best `limit` of `hits` by the memory score, its relevance their fused score, its
-    recency `DECAY` per hour from each experience's `known` time to the cutoff and its importance
-    by its verdict and trials; an experience with a stale mark after every current one."""
+    """The best `limit` of `hits` by their experience's likeness to the query, `ACROSS` more for one
+    in another language, or by their fused score without likenesses. Equal ones stand by recency,
+    `DECAY` per hour from each experience's `known` time to the cutoff, and importance, by its
+    verdict and trials, both scaled over the candidates: a review of yesterday is not more to the
+    point for that. An experience with a stale mark comes after every current one."""
     sources = {hit.hit.source_id for hit in hits}
     recency = {s: DECAY ** max(0.0, (cutoff_us - known[s]) / HOUR_US) for s in sources}
     importance = {s: VERDICT_WEIGHT[verdicts[s]] + math.log1p(len(trials[s])) for s in sources}
-    relevance = _scaled([hit.hit.score for hit in hits])
-    near = _scaled([recency[hit.hit.source_id] for hit in hits])
-    weight = _scaled([importance[hit.hit.source_id] for hit in hits])
+    settles = {
+        source: sum(parts)
+        for source, *parts in zip(
+            sources,
+            _scaled([recency[source] for source in sources]),
+            _scaled([importance[source] for source in sources]),
+            strict=True,
+        )
+    }
+
+    def one(hit: RetrievedHit) -> Recollection:
+        source = hit.hit.source_id
+        near = None if likenesses is None else likenesses[source]
+        score = hit.hit.score if near is None else near + ACROSS * across[source]
+        return Recollection(
+            hit,
+            score,
+            recency[source],
+            importance[source],
+            trials[source],
+            stale[source],
+            near,
+            across[source],
+        )
+
     ranked = sorted(
-        (
-            Recollection(
-                hit,
-                sum(parts),
-                recency[hit.hit.source_id],
-                importance[hit.hit.source_id],
-                trials[hit.hit.source_id],
-                stale[hit.hit.source_id],
-            )
-            for hit, *parts in zip(hits, relevance, near, weight, strict=True)
+        map(one, hits),
+        key=lambda one: (
+            bool(one.stale),
+            -one.score,
+            -settles[one.hit.hit.source_id],
+            one.hit.hit.rowid,
         ),
-        key=lambda one: (bool(one.stale), -one.score, one.hit.hit.rowid),
     )
     return tuple(ranked[:limit])
 

@@ -13,12 +13,15 @@
   "en": [
    "clustering",
    "hierarchical clustering",
-   "which holdings are the same bet"
+   "which holdings are the same bet",
+   "how many separate bets",
+   "independent bets"
   ],
   "zh": [
    "聚类",
    "哪些持仓是同一风险",
-   "同涨同跌"
+   "同涨同跌",
+   "是不是同一个赌注"
   ]
  },
  "gives": {

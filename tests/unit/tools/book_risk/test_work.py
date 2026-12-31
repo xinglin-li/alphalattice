@@ -153,8 +153,14 @@ def test_a_books_risk_is_told_by_the_sectors_and_companies_that_carry_it() -> No
     fitted = {"companies": len(book.listings), "both_lists": False}
     assert said["industries_fitted_on"] == fitted
     assert (said["covered_weight"], said["uncovered"]) == (0.9, [{"name": "E Inc.", "weight": 0.1}])
+    # what the model says is of the holdings it covers; the answer says so where it leaves one out
+    part = said["covered_part"]
+    assert part["weight"] == 0.9 and "volatility_annualized" in part["figures"]
+    assert set(part["figures"]) - said.keys() == {"groups", "closest"}  # these need prices
+    assert "covers 90.0%" in part["in_words"] and "E Inc. (10.0%)" in part["in_words"]
     alone = replace(book, weights=np.array([1.0, 0.0, 0.0, 0.0]), uncovered={}, covered=1.0)
     one = answered(alone, nothing("no.prices"))
+    assert "covered_part" not in one
     assert (one["companies"], one["as_many_as"], one["uncovered"]) == (1, pytest.approx(1.0), [])
     assert one["volatility_per_session"] == pytest.approx(whole[0, 0] ** 0.5)
     apart = weights @ np.sqrt(np.diag(whole))
@@ -284,12 +290,13 @@ def test_historical_tail_loss_includes_cash_and_the_fractional_day(
 @pytest.mark.proves("tools.holdings_that_moved_together_are_told_as_a_group")
 def test_holdings_that_moved_together_are_told_as_a_group() -> None:
     """Two that follow one path and two that follow another are two groups, whatever their
-    Sectors; one that moved by itself, and one without a price all year, are in none."""
+    Sectors; one that moved by itself, and one without a price for most of the year, are in
+    none. A pair is compared over the sessions both have, and how many those are is said."""
     draw = np.random.default_rng(7).normal(0.0, 0.01, (120, 5))
     path = np.column_stack([draw[:, 0], draw[:, 1], draw[:, 0], draw[:, 1], draw[:, 2], draw[:, 3]])
     path[:, 2:4] += draw[:, 3:5] / 4
     worth = np.vstack([np.ones(6), np.cumprod(1.0 + path, axis=0)])
-    worth[:3, 5] = np.nan
+    worth[:70, 5] = np.nan
     held = work.Held(
         tuple("ABCDEF"),
         tuple("ABCDEF"),
@@ -297,7 +304,7 @@ def test_holdings_that_moved_together_are_told_as_a_group() -> None:
         np.array([0.1, 0.2, 0.3, 0.1, 0.2, 0.1]),
     )
 
-    known, tie = work._ties(worth)
+    known, tie, _ = work._ties(worth)
 
     chips, oil = work.groups(known, tie, held, np.array([0.2, 0.1, 0.4, 0.1, 0.1, 0.1]))
 
@@ -309,8 +316,39 @@ def test_holdings_that_moved_together_are_told_as_a_group() -> None:
     closest = work._closest(known, tie, held.names, few=1)
     assert closest["A"] == {"C": round(chips["moves_alike"], 3)}
     assert "F" not in closest
-    known, tie = work._ties(worth[:, :1])
+    left = work._without_a_group(worth, known, held)["without_a_group"]
+    assert left["names"] == [{"name": "F", "weight": 0.1, "sessions_without_a_price": 70}]
+    assert "F (10.0%)" in left["in_words"]
+    assert work._without_a_group(worth, np.arange(6), held) == {}
+    assert work._over_fewer(worth, known, held) == {}
+    worth[50, 0] = np.nan  # a session without a price loses no pair that moves as one
+    known, tie, shared = work._ties(worth)
+    (chips, *_) = work.groups(known, tie, held, np.full(6, 0.1))
+    assert chips["names"] == ["C", "A"] and shared[0, 2] == len(came) - 2
+    fewer = work._over_fewer(worth, known, held)["over_fewer_sessions"]["names"]
+    assert fewer == [{"name": "A", "weight": 0.1, "sessions": len(came) - 2}]
+    known, tie, _ = work._ties(worth[:, 1:2])
     assert work.groups(known, tie, work.Held(*(one[:1] for one in held)), np.ones(1)) == []
+
+
+@pytest.mark.proves("tools.holdings_that_moved_together_are_told_as_a_group")
+@pytest.mark.parametrize("since", [-63, 63], ids=["one-only-lately", "one-until-then"])
+def test_a_pair_that_became_or_ceased_to_be_one_is_told(since) -> None:
+    """Both correlations are given; a pair that never changed is not told, nor a short history."""
+    draw = np.random.default_rng(3).normal(0.0, 0.01, (252, 3))
+    now = np.arange(252) >= 252 - 63
+    one = now if since < 0 else ~now
+    draw[one, 1] = draw[one, 0] + draw[one, 2] / 4
+    worth = np.vstack([np.ones(3), np.cumprod(1.0 + draw, axis=0)])
+    held = work.Held(tuple("ABC"), tuple("ABC"), ("Oil",) * 3, np.array([0.5, 0.3, 0.2]))
+    told = work.changed_lately(worth, held)["changed_lately"]
+    assert told["count"] == 1 and told["pairs"][0]["names"] == ["A", "B"]
+    assert (told["pairs"][0]["last_quarter"] > told["pairs"][0]["year"]) == (since < 0)
+    alone = work.Held(*(one[1:] for one in held))
+    draw[:, 2] = np.random.default_rng(4).normal(0.0, 0.01, 252)
+    apart = np.vstack([np.ones(3), np.cumprod(1.0 + draw, axis=0)])[:, 1:]
+    assert work.changed_lately(apart, alone) == {}
+    assert work.changed_lately(worth[-100:], held) == {}
 
 
 @pytest.mark.proves("tools.a_past_fall_is_told_with_todays_holdings")

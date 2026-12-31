@@ -235,7 +235,7 @@ class BookDays:
         told = self.book.risk
         if isinstance(told, DatedRisk):
             as_of = told.as_of.isoformat()
-            return Risk("", told.volatility, told.annualized, told.systematic, as_of)
+            return Risk("", told.volatility, told.annualized, told.systematic, as_of, told.covered)
         return None if told is None else Risk(told)
 
     def moves(self) -> list[Moves]:

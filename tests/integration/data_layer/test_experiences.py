@@ -687,6 +687,7 @@ def test_recall_finds_each_experience_as_known_with_its_trials(world, models):
         recall.recall(log, root, **ask)
     found, missing = recall.recall(log, root, **ask)  # installed: its chunk embedded, both halves
     assert missing is None and found[0].hit.hit.channels == ("lexical", "vector")
+    assert found[0].likeness is not None and not found[0].across
     assert any("It paid after costs" in passage for passage in encoded)
     assert {one.hit.hit.source_id for one in found} == {first}
     assert {one.trials for one in found} == {("t0",)} and reranked == []
@@ -722,7 +723,7 @@ def test_recall_finds_each_experience_as_known_with_its_trials(world, models):
     held = len(encoded)
     recall.close()
     found, _ = recall.recall(log, root, query="动量", workspace="w1", cutoff_us=later)
-    assert found and len(encoded) == held + 1  # the query alone: every chunk is cached
+    assert found and not any("## " in one for one in encoded[held:])  # every chunk is cached
     recall.close()
     problems[encoder_pack.pack_id] = "sha256 differs for model.onnx"
     with pytest.raises(DataError, match="sha256 differs") as unreadable:

@@ -40,7 +40,7 @@ from alphalattice.foundation.feature_engine.producers.factors.formula_language i
 from alphalattice.protocols.plugin_contract.readers import FactorDay, NotHeld
 
 from . import later
-from .frame import DAY, LIST_FROM, NAME, Column, Panel, Shape, Table, hidden
+from .frame import DAY, LIST_FROM, NAME, Array, Column, Panel, Shape, Table, hidden
 
 MONTHS: Final = 30
 JUDGED_FROM: Final = MONTHS * 21
@@ -245,9 +245,17 @@ def _worked(tree: Tree, leaves: Mapping[str, Panel], sectors: Any = None) -> Pan
     )
 
 
-def after(found: Table, name: str, ahead: int, returns: Panel, less: Panel | None) -> Table:
+def after(
+    found: Table,
+    name: str,
+    ahead: int,
+    returns: Panel,
+    less: Panel | None,
+    ends: Array | None = None,
+) -> Table:
     """The return ahead, from a row's close to the close so many sessions of the exchange later,
-    with dividends. A name with no price at that close has none.
+    with dividends. A name with no price at that close has none, and its card says which of those
+    rows are of a name whose prices stop before it.
 
     Args:
         found: The table.
@@ -255,11 +263,23 @@ def after(found: Table, name: str, ahead: int, returns: Panel, less: Panel | Non
         ahead: How many sessions.
         returns: Each name's return on each of the table's sessions and of as many after them.
         less: SPY's on the same sessions, to take out; None to take out nothing.
+        ends: For each name whose prices stop the row of its last one, -1 for any other, and
+            after them the last row the market has a price on.
     """
     _free(found, name)
-    came = outcomes(_worth(returns), ahead, less)
+    worth = _worth(returns)
+    came = outcomes(worth, ahead, less)
+    rows = len(found.sessions)
     card = Column(np.empty(0), known=ahead, spans=ahead, in_shares=0)
-    return found.with_panels({name: (came[: len(found.sessions)], card)})
+    names = np.empty(0, dtype=np.int64) if ends is None else np.flatnonzero(ends[:-1] >= 0)
+    if ends is not None and len(names):
+        over = np.arange(rows)[:, None] + ahead
+        stops = np.zeros((rows, len(ends) - 1), dtype=bool)
+        stops[:, names] = (over > ends[names]) & (over <= ends[-1])
+        stops &= np.isfinite(worth[:rows]) & np.isnan(came[:rows])
+        lost = -1.0 if less is None else -1.0 - _ahead(_worth(less[:, None]), ahead)[:rows]
+        card = replace(card, stopped=np.where(stops, lost, np.nan)[found.places])
+    return found.with_panels({name: (came[:rows], card)})
 
 
 def outcomes(worth: Panel, ahead: int, market: Panel | None) -> Panel:
@@ -408,9 +428,10 @@ def regress(found: Table, signal: str, controls: Sequence[str], outcome: str) ->
     names = [signal, *controls]
     terms = [_regressor(found, name) for name in names]
     returns = found.panel(outcome)
-    complete = np.isfinite(returns)
+    given = np.ones(returns.shape, dtype=bool)
     for term in terms:
-        complete &= np.isfinite(term.values) if term.labels is None else term.values >= 0
+        given &= np.isfinite(term.values) if term.labels is None else term.values >= 0
+    complete = given & np.isfinite(returns)
     unadjusted = np.full(len(returns), np.nan)
     compared = np.zeros(len(returns), dtype=np.int64)
     explained = np.full((len(returns), len(terms)), np.nan)
@@ -453,6 +474,8 @@ def regress(found: Table, signal: str, controls: Sequence[str], outcome: str) ->
             end = start + column.shape[1]
             term.record(day, codes, slopes[start:end])
             start = end
+    stopped = found.stopped(outcome)
+    stops = 0 if stopped is None else int((np.isfinite(stopped) & given)[compared > 0].sum())
     collinear = [
         name
         for name, days in zip(names, explained.T, strict=True)
@@ -481,6 +504,7 @@ def regress(found: Table, signal: str, controls: Sequence[str], outcome: str) ->
             },
             "days_left_out": skipped,
         }
+        | ({"prices_stopped": {"rows": stops}} if stops else {})
     )
 
 
@@ -564,10 +588,17 @@ def sort(found: Table, by: Sequence[str], outcome: str, *, groups: int) -> Sorte
     """
     spans = found.outcome(outcome).spans
     signals = [found.panel(name) for name in by if found.driver(name)]
-    return _sorted(found, signals, found.panel(outcome), spans, groups)
+    return _sorted(found, signals, found.panel(outcome), spans, groups, found.stopped(outcome))
 
 
-def _sorted(found: Table, signals: Sequence[Panel], came: Panel, spans: int, groups: int) -> Sorted:
+def _sorted(
+    found: Table,
+    signals: Sequence[Panel],
+    came: Panel,
+    spans: int,
+    groups: int,
+    lost: Panel | None = None,
+) -> Sorted:
     if found.shape is Shape.ONE:
         placed = [among_its_past(one, groups) for one in signals]
     else:
@@ -578,17 +609,27 @@ def _sorted(found: Table, signals: Sequence[Panel], came: Panel, spans: int, gro
     without = int((np.isnan(came) & (held >= 0)).sum())
     place = np.where(np.isfinite(came), held, -1)
     number = groups ** len(signals)
-    means = np.full((len(came), number), np.nan)
-    for one in range(number):
-        inside = place == one
-        count = inside.sum(axis=1)
-        total = np.where(inside, came, 0.0).sum(axis=1)
-        np.divide(total, count, out=means[:, one], where=count > 0)
+    means = np.column_stack([_day_means(came, place == one) for one in range(number)])
     told: dict[str, Any] = {
         "groups": [_group(means[:, one], int((place == one).sum())) for one in range(number)],
         "spans": spans,
         "without_an_outcome": without,
     }
+    stopped = held >= 0 if lost is None else np.isfinite(lost) & (held >= 0)
+    if lost is not None and stopped.any():
+        told["prices_stopped"] = {"rows": int(stopped.sum())}
+        if len(signals) == 1:
+            told["prices_stopped"] |= {
+                "highest": int((stopped & (held == number - 1)).sum()),
+                "lowest": int((stopped & (held == 0)).sum()),
+                "if_all_lost": _if_all_lost(
+                    came,
+                    lost,
+                    held == number - 1,
+                    held == 0,
+                    by_day=found.shape is not Shape.ONE,
+                ),
+            }
     if len(signals) > 1:
         return Sorted(_told(told), None, spans)
     high, low = means[:, -1], means[:, 0]
@@ -599,8 +640,8 @@ def _sorted(found: Table, signals: Sequence[Panel], came: Panel, spans: int, gro
         ends = ((place == 0) | (place == number - 1)).sum(axis=1)
         enough = np.isfinite(daily).sum() >= 2
         told["spread"] = judged(daily, spans, names=ends) if enough else None
-    if told["spread"] is None:
-        told["tied"] = _tied(held, number, by_day=daily is not None)
+    if told["spread"] is None and found.shape is not Shape.ONE:
+        told["tied"] = _tied(held, number)
     if found.shape is Shape.LIST:
         told |= _across(signals[0], came, held, spans, groups)
         ranked = (held >= 0).sum(axis=1)
@@ -610,14 +651,12 @@ def _sorted(found: Table, signals: Sequence[Panel], came: Panel, spans: int, gro
     return Sorted(_told(told), daily, spans)
 
 
-def _tied(held: NDArray[np.int64], number: int, *, by_day: bool) -> bool:
-    """Whether equal values left an end group empty wherever rows are compared, apart from whether
-    a return has come for them."""
-    lowest, highest = held == 0, held == number - 1
-    if by_day:
-        meets = lowest.any(axis=1) & highest.any(axis=1)
-        return bool((held >= 0).any() and not meets.any())
-    return bool((held >= 0).any() and not (lowest.any() and highest.any()))
+def _tied(held: NDArray[np.int64], number: int) -> bool:
+    """Whether equal values left an end group empty on every day names are grouped beside each
+    other, apart from whether a return has come for them. One share's days are grouped by its past,
+    where a group is empty for other reasons too, so nothing is said of it."""
+    meets = (held == 0).any(axis=1) & (held == number - 1).any(axis=1)
+    return bool((held >= 0).any() and not meets.any())
 
 
 def _group(days: Panel, rows: int) -> dict[str, float | int | None]:
@@ -788,7 +827,19 @@ def test(found: Table, when: str, outcome: str) -> Told:
     else:
         compared = (inside | beside).sum(axis=1)
         gap, beside_what = judged(mine - theirs, spans, names=compared), "THE_OTHERS_THAT_DAY"
-    counted = {"rows": int(inside.sum()), "without_an_outcome": without}
+    counted: dict[str, Any] = {"rows": int(inside.sum()), "without_an_outcome": without}
+    lost = found.stopped(outcome)
+    if lost is not None:
+        asked, by_day = found.panel(when), found.shape is not Shape.ONE
+        held, others = (int((np.isfinite(lost) & (asked == one)).sum()) for one in (1.0, 0.0))
+        if held or others:
+            worst = _if_all_lost(came, lost, asked == 1.0, asked == 0.0, by_day=by_day)
+            counted["prices_stopped"] = {
+                "rows": held + others,
+                "held": held,
+                "beside": others,
+                "if_all_lost": worst,
+            }
     told = _told(counted | {"beside": beside_what, "gap": gap, "came": float(np.nanmean(mine))})
 
     def say(looks: int) -> dict[str, Any]:
@@ -798,6 +849,23 @@ def test(found: Table, when: str, outcome: str) -> Told:
         return said
 
     return say
+
+
+def _if_all_lost(
+    came: Panel,
+    lost: Panel,
+    some: NDArray[np.bool_],
+    others: NDArray[np.bool_],
+    *,
+    by_day: bool,
+) -> float:
+    """The difference between two sides had the share of every row left out lost everything, on
+    the outcome's own basis, by which one sees whether that would turn it round."""
+    worst = np.where(np.isfinite(lost), lost, came)
+    mine, theirs = (_day_means(worst, one & np.isfinite(worst)) for one in (some, others))
+    if by_day:
+        return float(np.nanmean(mine - theirs))
+    return float(np.nanmean(mine) - np.nanmean(theirs))
 
 
 def _day_means(came: Panel, inside: NDArray[np.bool_]) -> Panel:

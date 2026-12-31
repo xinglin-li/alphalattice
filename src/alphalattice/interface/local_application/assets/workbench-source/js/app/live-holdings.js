@@ -131,7 +131,7 @@ const LiveHoldings = (() => {
     const {value, error} = companiesOf(v), known = value?.risk?.day ? value.risk : null, risk = (key, name, said) => (known || !value && !error) && {name, ...(known ? {value: known[key], ...said()} : {})};
     return Board.strip([...(came ? [{name: say('session_return'), value: came, tone: Board.toneOf(came)}, {name: say('session_turnover'), value: num(p.turnover, 'percent')}, {name: say('session_cost'), value: num(p.costFraction, 'percent')}] : []),
       top && {name: LiveToday.say('top'), value: top.now, note: top.before ? t('workbench.page.overview_before', {value: top.before}) : ''}, first?.held > 0 && {name: say('largest'), value: first.now, note: first.ticker},
-      risk('day', say('risk_day'), () => ({tip: say(v.list ? 'risk_note_own' : 'risk_note', {date: day(known.as_of), ...(v.list ? {list: v.list.line} : {})}), note: say('risk_year', {value: known.year})})), risk('market', say('risk_market'), () => ({note: say('risk_rest')}))], say('figures'), true);
+      risk('day', say('risk_day'), () => ({tip: say(v.list ? 'risk_note_own' : 'risk_note', {date: day(known.as_of), ...(v.list ? {list: v.list.line} : {})}), note: known.covered ? say('risk_part', {value: known.year, weight: known.covered}) : say('risk_year', {value: known.year})})), risk('market', say('risk_market'), () => ({note: say('risk_rest')}))], say('figures'), true);
   }
   /* How much of the day's risk each company brings beside how much it weighs, as the read of the day's companies gives it: one over
    * the line brings more than its weight, and the few that bring the most are named. A day whose risk was not read says why. */

@@ -47,13 +47,15 @@ const BookRisk = (() => {
   }
 
   /* ---- the figures ---- */
+  /* How much of the holdings' weight the day's model covers, where it leaves one out. */
+  const part = (x) => x.uncovered?.length ? share(x.covered_weight) : '';
   function tailLoss(x) {
     const history = x.historical_tail_loss;
     const historical = history?.status === 'ESTIMATED';
     const fromHistory = (field) => historical ? share(history[field]) : '—';
     const unpriced = history?.without_a_price?.map(({name, weight}) => name + ' ' + share(weight)).join(within());
     return html`<div class="book-tail-loss"><table>
-      <thead><tr><th scope="col">${say('tail_horizon')}</th><th scope="col">${say('tail_normal')}</th><th scope="col">${say('tail_history')}</th></tr></thead>
+      <thead><tr><th scope="col">${say('tail_horizon')}</th><th scope="col">${part(x) ? say('tail_normal_part', {weight: part(x)}) : say('tail_normal')}</th><th scope="col">${say('tail_history')}</th></tr></thead>
       <tbody>
         <tr><th scope="row">${say('tail_var')}</th><td class="num">${share(x.loss_one_day_in_twenty)}</td><td class="num">${fromHistory('loss_one_day_in_twenty')}</td></tr>
         <tr><th scope="row">${say('tail_es')}</th><td class="num">${share(x.expected_shortfall_one_day_in_twenty)}</td><td class="num">${fromHistory('expected_shortfall_one_day_in_twenty')}</td></tr>
@@ -64,12 +66,12 @@ const BookRisk = (() => {
   }
 
   function lead(x) {
-    const beside = x.beside_index, hasTail = Number.isFinite(x.expected_shortfall_one_day_in_twenty);
+    const beside = x.beside_index, weight = part(x), hasTail = Number.isFinite(x.expected_shortfall_one_day_in_twenty);
     const strip = Board.strip([
-      {name: say('swing'), tip: say('swing_tip'), value: share(x.volatility_annualized), note: beside ? say('swing_note', {value: share(beside.index_volatility_annualized)}) : ''},
+      {name: weight ? say('swing_part', {weight}) : say('swing'), tip: say('swing_tip'), value: share(x.volatility_annualized), note: beside ? say('swing_note', {value: share(beside.index_volatility_annualized)}) : ''},
       beside && {name: say('beta'), tip: say('beta_tip'), value: fmt(beside.beta, 2), note: beside.through < x.risk_as_of ? say('beta_through', {day: beside.through}) : say('beta_note')},
       !hasTail && {name: say('loss'), value: share(x.loss_one_day_in_twenty), note: say('loss_note')},
-      {name: say('alike'), tip: say('alike_tip'), value: say('alike_value', {n: fmt(x.as_many_as, 0)}), note: say('alike_note', {n: count(x.companies)})},
+      {name: say('alike'), tip: say('alike_tip'), value: say('alike_value', {n: fmt(x.as_many_as, 0)}), note: say(weight ? 'alike_part' : 'alike_note', {n: count(x.companies)})},
     ], t('workbench.tools.book_risk'));
     return hasTail ? html`${strip}${tailLoss(x)}` : strip;
   }
@@ -108,6 +110,9 @@ const BookRisk = (() => {
   }
   /* A ring at a Sector's part of the money and a dot at its part of the risk; the one the sentence names has the colour. */
   const bare = (x) => !x.without_a_sector ? '' : html`<p class="page-note">${say('without_a_sector', {names: x.without_a_sector.names.join(I18N.zh ? '、' : ', ')})}</p>`;
+  const alone = (x) => !x.without_a_group ? '' : html`<p class="page-note">${say('groups_left', {names: x.without_a_group.names.map(({name, weight}) => name + ' ' + share(weight)).join(within())})}</p>`;
+  const fewer = (x) => !x.over_fewer_sessions ? '' : html`<p class="page-note">${say('groups_fewer', {names: x.over_fewer_sessions.names.map(({name, sessions}) => name + ' ' + count(sessions)).join(within())})}</p>`;
+  const lately = (x) => !x.changed_lately ? '' : html`<p class="page-note">${say('groups_lately', {n: count(x.changed_lately.count), pairs: x.changed_lately.pairs.slice(0, 3).map(({names: [one, other], year, last_quarter}) => say('groups_pair', {one, other, year: fmt(year, 2), last: fmt(last_quarter, 2)})).join(I18N.zh ? '\uff1b' : '; ')})}</p>`;
   const fitted = (x) => !x.industries_fitted_on?.both_lists ? '' : html`<p class="page-note">${say('fitted_both', {n: count(x.industries_fitted_on.companies)})}</p>`;
   const sectorOf = (name) => name ? LiveToday.sectorWord(name) : say('no_sector');
   function sectors(x) {
@@ -178,7 +183,7 @@ const BookRisk = (() => {
     if (!x) return html`${head}${skeleton('rows')}`;
     const open = Board.opened() === BASIS, way = btnAttrs(html`${say('basis')}${icon('chevron')}`, 'card', BASIS, 'button basis-way', html`aria-expanded="${open}"${open ? html` aria-controls="risk-basis"` : ''}`);
     const names = new Map(v.holdings.map((row) => [row.ticker, row.name])), called = (ticker) => names.get(ticker) || ticker;
-    return html`${headed(html`<span class="page-note">${say('as_of', {date: x.risk_as_of})}</span>`, way)}<div class="page-column">${lead(x)}${open ? basis(x) : ''}${uncovered(x)}${bare(x)}${fitted(x)}<div class="page-cards is-led">${companies(x, called)}${sectors(x)}${together(x, called)}</div><div class="page-cards">${falls(x)}</div><div class="page-cards">${record(x)}</div></div>`;
+    return html`${headed(html`<span class="page-note">${say('as_of', {date: x.risk_as_of})}</span>`, way)}<div class="page-column">${lead(x)}${open ? basis(x) : ''}${uncovered(x)}${alone(x)}${fewer(x)}${lately(x)}${bare(x)}${fitted(x)}<div class="page-cards is-led">${companies(x, called)}${sectors(x)}${together(x, called)}</div><div class="page-cards">${falls(x)}</div><div class="page-cards">${record(x)}</div></div>`;
   }
   return {page};
 })();

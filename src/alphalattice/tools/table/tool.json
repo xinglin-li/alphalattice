@@ -84,7 +84,7 @@
   "command": {
     "noun": "analyze",
     "verb": "table",
-    "purpose": "Answers a question over one share, a few or the whole list in steps: describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it.",
+    "purpose": "Answers a question over one share, a few or the whole list in steps: fetches the prices missing for a symbol its SELECT names, describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it.",
     "positional": "rows_from",
     "says": {
       "en": [

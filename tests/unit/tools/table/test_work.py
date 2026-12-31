@@ -51,6 +51,7 @@ class Host:
         self.kept: dict[str, Any] = {}
         self.looked: list[int] = []
         self.read: list[str] = []
+        self.notes: dict[str, tuple[str, ...]] = {}
 
     def rows(
         self, source: str, *, roster_days=(), roster_names=(), resolve_names=(), exact=True
@@ -100,7 +101,8 @@ class Host:
                 name: replace(one, known=None, hides=(*one.hides, *hides))
                 for name, one in columns.items()
             }
-        return TableRows(columns, days, {"from": source, "do": []}, "2025-12-31")
+        notes = self.notes.get(source, ())
+        return TableRows(columns, days, {"from": source, "do": []}, "2025-12-31", notes=notes)
 
     def bars(
         self,
@@ -499,7 +501,8 @@ def test_a_dated_list_of_a_file_is_not_told_to_be_todays(gone):
 
 @pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
 def test_a_table_whose_rows_are_gone_is_made_again_by_its_own_steps():
-    """Its second table too, though that one's name stands for nothing any more."""
+    """Its second table too, though that one's name stands for nothing any more; what is said of
+    their one source then, a company that could not be brought, is told once."""
     host = Host()
     host.ask(PRICE, {"do": "transform", "new": {"twice": "total_return * 2"}}, save_as="second")
     joined = {"do": "transform", "join": {"table": "second", "columns": ["twice"]}}
@@ -508,7 +511,9 @@ def test_a_table_whose_rows_are_gone_is_made_again_by_its_own_steps():
     del host.kept["second"]
     columns, steps, through = host.kept["both"]
     host.kept["both"] = None, steps, through
+    host.notes[PRICE] = ("GONE: It is offline.",)
     after = host.ask("both", {"do": "describe", "columns": ["past"]})
+    assert after["deceives"].count("GONE: It is offline.") == 1
     assert (after["table"]["remade"], after["table"]["columns"]) == (
         "both",
         before["table"]["columns"],
@@ -516,6 +521,16 @@ def test_a_table_whose_rows_are_gone_is_made_again_by_its_own_steps():
     made = host.kept["both"][0]
     for name, one in columns.items():
         assert one.values.tobytes() == made[name].values.tobytes()
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+def test_a_curve_alone_tells_what_is_said_of_its_source(monkeypatch):
+    host = Host(1)
+    host.notes[PRICE] = ("GONE: It is offline.",)
+    monkeypatch.setattr(work.curve, "handed_over", lambda columns, *_: (columns, {}))
+    monkeypatch.setattr(work.curve, "beside", lambda *_, **__: lambda: {"in_words": ["led"]})
+    told = host.ask(PRICE, {"do": "curve", "of": "steady"})
+    assert (told["in_words"], told["deceives"]) == (["led"], ["GONE: It is offline."])
 
 
 @pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
@@ -1317,3 +1332,56 @@ def test_each_step_that_judges_says_its_answer_in_a_sentence(step, told, says):
         asked, {"outcome": "after_21", "spans": 21, **made}, 1, lambda key, **_slots: key
     )
     assert said == says
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+@pytest.mark.parametrize(
+    ("step", "stopped", "lost", "says"),
+    [
+        ("sort", {"highest": 4, "lowest": 1}, 0.005, "sort_higher stopped_sort"),
+        ("sort", {"highest": 4, "lowest": 1}, -0.02, "may_not_hold sort_higher stopped_sort"),
+        ("test", {"held": 4, "beside": 1}, -0.02, "may_not_hold test_higher stopped_test"),
+        ("regress", {}, None, "regress_higher stopped_rows"),
+        ("crossed", {}, None, "stopped_rows"),
+    ],
+    ids=["sort", "a sort it could turn", "a test it could turn", "regress", "two signals"],
+)
+def test_the_answer_says_the_rows_left_out_and_first_that_they_could_turn_it(
+    step, stopped, lost, says
+):
+    """A sort by two signals has no figure of its own to say, and says these rows all the same."""
+    figure = SimpleNamespace(value=0.01, stands=True, error=0.01, days=9)
+    name = {"sort": "spread", "test": "gap", "regress": "slope"}.get(step, "groups")
+    counts = {"rows": 5, **stopped}
+    told = counts if lost is None else counts | {"if_all_lost": lost}
+    said = work._in_words(
+        {"do": step.replace("crossed", "sort"), "by": "score", "when": "score > 1", "on": "score"},
+        {"outcome": "after_21", "spans": 21, name: figure, "prices_stopped": told},
+        1,
+        lambda key, **slots: f"{key}{sorted(slots)}" if key.startswith("stopped") else key,
+    )
+    assert said == f"{says}{sorted(counts)} stopped_counts[]"
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+@pytest.mark.parametrize(
+    ("loses", "says"),
+    [(None, 1), ("one name's last day", 0), ("the market", 0)],
+    ids=["all priced", "one without its last day", "no market series"],
+)
+def test_a_list_priced_to_its_last_day_says_what_that_means_if_chosen_for_it(loses, says):
+    host = Host(40)
+    held = host.bars
+
+    def bars(names, first, last, **more):
+        read = held(names, first, last, **more)
+        returns, market = read.returns.copy(), read.market.copy()
+        if loses == "the market":
+            market[:] = np.nan
+        elif loses:
+            returns[-1, 0] = np.nan
+        return replace(read, returns=returns, market=market)
+
+    host.bars = bars
+    told = host.ask(PRICE, {"do": "sort", "by": "steady", "outcome": "after_21"})
+    assert sum("chosen for still being there" in one for one in told["in_words"]) == says

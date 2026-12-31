@@ -181,9 +181,9 @@ c.objectRow=publicBuilders.objectRow;
   assert.deepEqual(tasks,[],'the update scene is the data page, not the Task Center');assert.ok(reads.slice(readsBeforeRun).includes('/api/data-update'),'the page re-reads the update owner after admission');
   {
     // The owner offers another yes beside the one for this change: to the index's later changes too. The page shows it only then.
-    const plan='/api/data-update/plan',alone=bodies[plan],once={operation:'DATA_CHANGE_CONFIRM',update_plan_hash:'plan'};
+    const plan='/api/data-update/plan',alone=bodies[plan],once={operation:'DATA_CHANGE_CONFIRM',update_plan_hash:'plan',person_confirmation:{question:null,words:null}};
     await w.preview('update');assert.ok(!modal.foot.includes(':later:'),modal.foot);
-    bodies[plan]={...alone,next_requests:{confirm:once,confirm_and_later:{...once,later_index_changes:true}}};
+    bodies[plan]={...alone,next_templates:{confirm:once,confirm_and_later:{...once,later_index_changes:true}}};
     await w.preview('update');assert.ok(modal.foot.includes(':later:'),modal.foot);assert.ok(!modal.content.includes('NEWT'),modal.content);
     const both=posts.length;await w.commit('later');bodies[plan]=alone;
     assert.deepEqual(posts.slice(both),[['/api/data-update/confirm',{update_plan_hash:'plan',later_index_changes:true}],['/api/data-update/run',{update_plan_hash:'plan'}]]);

@@ -30,4 +30,10 @@ pass its publication ID to `--update-publication`.
 ## Limits {#limits}
 
 - It is estimated from the past. Future losses may be larger.
+- The risk model may not cover a holding, such as a newly listed one. The page
+  then names it, and the expected volatility and the shares of risk are of the
+  other holdings only.
+- Holdings are grouped by the correlation of the past year. The page names the
+  ones with a shorter price history, and the pairs whose correlation in the last
+  three months is clearly different.
 - It changes no position. To cap a risk, see [Limits you set](limits.md).

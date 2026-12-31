@@ -1431,6 +1431,8 @@ class DatedRisk:
     shares: Mapping[str, tuple[float, float]]
     """Each holding's weight and its part of that variance, by its listing; one the day's model
     does not cover is not named."""
+    covered: float = 1.0
+    """The part of the holdings' weight that all of these are of."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1458,6 +1460,7 @@ def _worked_out(book: _DatedBook) -> _WorkedOut:
         shares={
             listing: (float(weight), float(share)) for listing, weight, share in parts if weight
         },
+        covered=book.covered,
     )
     sectors = book.sectors.at(book.formation)
     five = np.argsort(-risk.shares, kind="stable")[:5]

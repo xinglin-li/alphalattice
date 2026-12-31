@@ -70,10 +70,12 @@ from alphalattice.kernel.identity import blake3_from_hex
 from alphalattice.protocols.plugin_contract.readers import (
     BookNow,
     Course,
+    NotHeld,
     TableBars,
     TableColumn,
     TableRows,
 )
+from alphalattice.protocols.plugin_contract.tool import Lack
 from alphalattice.tools.book_risk import work
 from devtools.architecture.answer_continuations import request_line
 from tests.integration.market_data_ops.runtime import test_asked_names as kept_prices
@@ -554,6 +556,81 @@ def test_a_tool_brings_a_company_no_list_holds_once(host: Any, tool: str) -> Non
     again = _ask(host, tool, "RKLB", "KO")
     assert len(source.asked) == len(host.done) == 1
     assert tool == "take" or not any(one.get("fetched_now") for one in again["subjects"])
+
+
+@pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
+@pytest.mark.parametrize(
+    ("source", "asked", "holds", "refused"),
+    [
+        ("SELECT * FROM price WHERE symbol = 'NVDA'", ["NVDA"], True, None),
+        ("SELECT * FROM price WHERE symbol = 'NVDA'", ["NVDA"], False, "asked_names.offline"),
+        ("SELECT * FROM price WHERE day > DATE '2030-01-01'", None, False, "data_take.empty"),
+        ("a-kept-table", None, True, None),
+    ],
+    ids=["brought", "not to be had", "no company named", "a kept table"],
+)
+def test_a_tables_statement_brings_the_companies_it_names(source, asked, holds, refused):
+    """A table of a company not read here yet is read once its prices came; where they cannot
+    come, the refusal is of the company and never of the days."""
+    sent: list[list[str]] = []
+    rows = TableRows({}, np.empty(0, dtype="datetime64[D]"), {"from": source, "do": []}, None)
+
+    def ask(names: Sequence[str]) -> dict[str, Brought]:
+        sent.append(list(names))
+        lack = None if holds else Lack("NVDA", "prices", "a price", 0, why="asked_names.offline")
+        return {name: Brought(name, first=FRIDAY if holds else None, lack=lack) for name in names}
+
+    def read(_source: str) -> TableRows:
+        if not holds:
+            raise NotHeld("data_take.empty")
+        return rows
+
+    if refused is None:
+        assert tool_calls._rowed(read, ask, source) is rows
+    else:
+        with pytest.raises(NotHeld) as said:
+            tool_calls._rowed(read, ask, source)
+        assert str(said.value) == refused
+        assert ("asked" in said.value.said) is (asked is not None)
+    assert sent == ([] if asked is None else [asked])
+
+
+@pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
+@pytest.mark.parametrize("empty", [False, True], ids=["rows of one", "no row by its filters"])
+def test_a_table_of_two_says_which_could_not_be_brought_and_why(empty: bool) -> None:
+    """The rows of the one that stands never pass for both; a filter that leaves none of them is
+    told as that, not as the company that is missing."""
+    lack = Lack("GONE", "prices", "a price", 0, why="asked_names.offline", detail="It is offline.")
+    brought = {"KO": Brought("KO", first=FRIDAY), "GONE": Brought("GONE", lack=lack)}
+
+    def read(source: str) -> TableRows:
+        if empty:
+            raise NotHeld("data_take.empty")
+        return TableRows(
+            {}, np.empty(0, dtype="datetime64[D]"), {"from": source}, None, notes=("b",)
+        )
+
+    def ask(_names: Sequence[str]) -> dict[str, Brought]:
+        return brought
+
+    source = "SELECT * FROM price WHERE symbol IN ('KO', 'GONE')"
+    if empty:
+        with pytest.raises(NotHeld, match=r"data_take\.empty"):
+            tool_calls._rowed(read, ask, source)
+    else:
+        assert tool_calls._rowed(read, ask, source).notes == ("GONE: It is offline.", "b")
+
+
+@pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
+def test_a_table_that_names_too_many_to_bring_says_that_none_was_sent_for() -> None:
+    def ask(_names: Sequence[str]) -> dict[str, Brought]:
+        raise NotHeld("asked_names.too_many_to_fetch")
+
+    def read(source: str) -> TableRows:
+        return TableRows({}, np.empty(0, dtype="datetime64[D]"), {"from": source}, None)
+
+    said = tool_calls._rowed(read, ask, "SELECT * FROM price WHERE symbol = 'KO'").notes
+    assert len(said) == 1 and "none was sent for" in said[0]
 
 
 @pytest.mark.proves("product_host.a_figure_beside_never_takes_the_answer")

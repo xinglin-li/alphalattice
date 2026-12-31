@@ -145,8 +145,9 @@ COMMANDS: Final[dict[str, tuple[str, str, str, str | None]]] = {
         "table",
         (
             "Answers a question over one share, a few or the whole list in steps: "
-            "describes a column, makes new ones, and says what came after a "
-            "signal and whether chance alone would bring it."
+            "fetches the prices missing for a symbol its SELECT names, describes "
+            "a column, makes new ones, and says what came after a signal and "
+            "whether chance alone would bring it."
         ),
         "rows_from",
     ),
@@ -302,11 +303,24 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "meaning": ("The session the positions are for."),
         },
         {
+            "name": "covered_part",
+            "kind": "object",
+            "required": False,
+            "meaning": (
+                "Present where the model leaves a holding out: the `weight` it "
+                "covers, the `figures` of this answer that are of that part alone, "
+                "and what that means (`in_words`). The whole book's figures are not "
+                "known from them."
+            ),
+        },
+        {
             "name": "volatility_annualized",
             "kind": "number",
             "required": False,
             "meaning": (
-                "How much the whole book's return is expected to vary in a year, as a fraction."
+                "How much the return of the holdings the model covers is expected to "
+                "vary in a year, as a fraction. It is the whole book's only where "
+                "`covered_part` is absent."
             ),
         },
         {
@@ -320,8 +334,8 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "kind": "number",
             "required": False,
             "meaning": (
-                "The loss a session passes on one day in twenty, if returns are "
-                "normal: 1.645 of its volatilities, the 95% value at risk."
+                "The loss the covered holdings pass on one day in twenty, if returns "
+                "are normal: 1.645 of its volatilities, the 95% value at risk."
             ),
         },
         {
@@ -329,8 +343,9 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "kind": "number",
             "required": False,
             "meaning": (
-                "The average loss in the worst twentieth of a zero-mean normal return "
-                "model, as a fraction of the book: 2.063 daily volatilities."
+                "The covered holdings' average loss in the worst twentieth of a "
+                "zero-mean normal return model, as a fraction of the book: 2.063 "
+                "daily volatilities."
             ),
         },
         {
@@ -354,23 +369,24 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "kind": "number",
             "required": False,
             "meaning": (
-                "The part of the book's risk its Sectors carry together; the rest is "
-                "each company's own."
+                "The part of the covered holdings' risk that their Sectors carry "
+                "together; the rest is each company's own."
             ),
         },
         {
             "name": "companies",
             "kind": "integer",
             "required": False,
-            "meaning": ("How many companies are held."),
+            "meaning": ("How many of the companies held the model covers."),
         },
         {
             "name": "as_many_as",
             "kind": "number",
             "required": False,
             "meaning": (
-                "How many holdings that moved each on its own would spread the risk "
-                "as far: the square of the diversification ratio."
+                "How many holdings that moved each on its own would spread the "
+                "covered holdings' risk as far: the square of the diversification "
+                "ratio."
             ),
         },
         {
@@ -378,9 +394,9 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "kind": "array",
             "required": False,
             "meaning": (
-                "Each Sector held: its weight and its share of the book's risk, the "
-                "largest first. The shares sum to one. The holdings of which no "
-                "Sector is held stand in one row whose `sector` is null."
+                "Each Sector held: its weight and its share of the covered holdings' "
+                "risk, the largest first. The shares sum to one. The holdings of "
+                "which no Sector is held stand in one row whose `sector` is null."
             ),
         },
         {
@@ -408,9 +424,9 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "kind": "array",
             "required": False,
             "meaning": (
-                "Each company held: its Sector (null where none is held), its weight "
-                "and its share of the book's risk, the largest share first. The "
-                "shares sum to one."
+                "Each company held that the model covers: its Sector (null where none "
+                "is held), its weight and its share of the covered holdings' risk, "
+                "the largest share first. The shares sum to one."
             ),
         },
         {
@@ -423,7 +439,9 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "each session both have a price on to the next, `since` the first and "
                 "`through` the last of them, and the index's own yearly volatility "
                 "over its own exchange's sessions. It needs more than 21 sessions of "
-                "prices."
+                "prices. `without_a_price` names the holdings with incomplete prices "
+                "in that time, with their weights; their missing returns are given "
+                "the priced holdings' weighted mean."
             ),
         },
         {
@@ -431,12 +449,13 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "kind": "array",
             "required": False,
             "meaning": (
-                "The holdings whose prices moved together over the last 252 sessions, "
-                "the largest share of risk first: their `names`, the weight in each "
-                "of their `sectors`, the group's weight and share of the book's risk, "
-                "and `moves_alike`, the mean correlation of its names. Two groups are "
-                "one from a mean of 0.4. A holding in no group moved by itself, or "
-                "has no price for the whole year."
+                "The covered holdings whose prices moved together over the last 252 "
+                "sessions, each pair over those both have, the largest share of risk "
+                "first: their `names`, the weight in each of their `sectors`, the "
+                "group's weight and share of the covered holdings' risk, and "
+                "`moves_alike`, the mean correlation of its names. Two groups are one "
+                "from a mean of 0.4. A holding in no group moved by itself, or is "
+                "named in `without_a_group` or `uncovered`."
             ),
         },
         {
@@ -444,8 +463,42 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "kind": "object",
             "required": False,
             "meaning": (
-                "For each holding, the three others whose prices moved closest with "
-                "its own over the last 252 sessions, each with their correlation."
+                "For each covered holding with a price on half of the last 252 "
+                "sessions or more, the three others whose prices moved closest with "
+                "its own, each with their correlation over the sessions both have."
+            ),
+        },
+        {
+            "name": "over_fewer_sessions",
+            "kind": "object",
+            "required": False,
+            "meaning": (
+                "Present where a covered holding was compared over fewer than the "
+                "last 252 sessions: each of the `names` with its weight and the "
+                "`sessions` it was compared over, and the same in a sentence "
+                "(`in_words`)."
+            ),
+        },
+        {
+            "name": "changed_lately",
+            "kind": "object",
+            "required": False,
+            "meaning": (
+                "Present where two covered holdings move together otherwise in the "
+                "last 63 sessions than over the last 252, by four standard errors: "
+                "how many pairs (`count`), the ten of the largest weight (`pairs`: "
+                "their `names`, the correlation over the `last_quarter` and over the "
+                "`year`), and the same in a sentence (`in_words`)."
+            ),
+        },
+        {
+            "name": "without_a_group",
+            "kind": "object",
+            "required": False,
+            "meaning": (
+                "Present where a covered holding was compared with no other: each of "
+                "the `names` with its weight and its sessions without a price, and "
+                "what is not known for it (`in_words`)."
             ),
         },
         {
@@ -555,10 +608,11 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "required": False,
             "meaning": (
                 "The effective number of directions, largest share and daily variance "
-                "under the current weights, with both halves when supported. "
-                "Eigenvalues within 1% of each group's largest are grouped. If any "
-                "weighted holding has no prices, the answer names it and withholds "
-                "the result."
+                "under the current weights, with both halves when supported. Close to "
+                "1 is usual for stocks, since the market moves them all: it does not "
+                "count separate bets, which `groups` tells apart. Eigenvalues within "
+                "1% of each group's largest are grouped. If any weighted holding has "
+                "no prices, the answer names it and withholds the result."
             ),
         },
     ],

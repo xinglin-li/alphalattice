@@ -345,6 +345,8 @@ def test_a_days_cards_say_every_row_at_once():
     assert cards["moves"] == [told]
     told = {"day": "1.22%", "year": "19.3%", "market": "96%", "as_of": "2026-12-21"}
     assert cards["risk"] == told
+    part = company_cards(DAYS[-1], rows, moves, replace(risk, covered=0.7), kept_out, "en")
+    assert part["risk"] == told | {"covered": "70.0%"}
     assert cards["left_out"] == [{"words": kept_out[0][0], "tickers": ["P"]}]
     bare = company_cards(DAYS[-1], [], [], Risk(why="risk_research.no_model"), (), "en")
     assert (bare["date"], bare["rows"]) == (DAYS[-1], [])

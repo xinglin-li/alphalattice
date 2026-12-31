@@ -159,6 +159,12 @@ def recall_experience(request: PortfolioResearchOperationRequest) -> dict[str, o
         return refused("experience.history_unavailable")
     if found["vector_half"] is not None:
         found["vector_half"].update(_pack_setup())
+    for hit in found["hits"]:
+        if hit["alike"] is not None:
+            hit["alike"] = str(worded(f"experience.alike.{hit['alike'].lower()}"))
+    nearest = found.pop("nearest")
+    if nearest not in (None, "CLEAR"):
+        found["detail"] = str(worded(f"experience.nearest.{nearest.lower()}"))
     return {**found, **_review_recovery_notice()}
 
 

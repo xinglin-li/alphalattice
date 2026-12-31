@@ -199,14 +199,20 @@ def recorded(
 def recalled(
     log: HostLog, pairs: list[tuple[str, int]], cutoff_us: int
 ) -> dict[str, dict[str, Any]]:
-    """Read the versions selected by recall, including replacements when recall asks for them."""
+    """Read the versions selected by recall, including replacements when recall asks for them, each
+    with the three sentences of its review as one text (`said`)."""
     rows = log.read(
         f"WITH review AS ({_READ_REVIEW}) SELECT r.* FROM json_each(?) j JOIN review r"
         " ON r.experience_id = json_extract(j.value, '$[0]')"
         " AND r.version = json_extract(j.value, '$[1]')",
         (json.dumps(pairs),),
     )
-    return _review_records(log, rows, cutoff_us)
+    found = _review_records(log, rows, cutoff_us)
+    for row in rows:
+        note = json.loads(row["text"])
+        said = ". ".join(note[part] for part in ("hypothesis", "method", "conclusion"))
+        found[row["experience_id"]]["said"] = said
+    return found
 
 
 def _review_records(

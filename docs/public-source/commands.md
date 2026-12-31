@@ -2003,7 +2003,7 @@ alphalattice analyze relate EXA EXB
 
 Makes a column over many stocks, sorts by it, and says what came after and whether chance explains it.
 
-Answers a question over one share, a few or the whole list in steps: describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it.
+Answers a question over one share, a few or the whole list in steps: fetches the prices missing for a symbol its SELECT names, describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it.
 
 - Required `<id>`.
 - Optional `--keep-always`, `--save-as`, `--steps`.
@@ -3540,7 +3540,7 @@ Reads saved reviews alongside recorded trials, measures, conclusions and lessons
 
 Finds what earlier work here taught that bears on a question.
 
-Recalls the experiences best by relevance to a query, recency and importance in a workspace, as known at a time, each with its text, its trials' classes and any cited fact that no longer stands; until the retrieval models are installed, from its full-text half alone, naming the missing vector half and its install.
+Recalls the experiences most like a query in a workspace, as known at a time, each with how alike it is, its text, its trials' classes and any cited fact that no longer stands, and says when none is like it; until the retrieval models are installed, from its full-text half alone, naming the missing vector half and its install.
 
 - Required `--query`.
 - Optional `--known-at`, `--limit`, `--from-workspace`.

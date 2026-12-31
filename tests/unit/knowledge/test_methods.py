@@ -81,7 +81,7 @@ def _groups(rng: np.random.Generator) -> float:
         forces = rng.normal(size=(252, 6))[:, rng.integers(0, 6, len(names))]
         came = forces * rng.uniform(0.3, 1.2, len(names)) + rng.normal(size=(252, len(names)))
         worth = np.vstack([np.ones(len(names)), np.cumprod(1 + came * 0.01, axis=0)])
-        known, tie = book_risk._ties(worth)
+        known, tie, _ = book_risk._ties(worth)
         held = book_risk.Held(names, names, ("A",) * len(names), each)
         told = {frozenset(one["names"]) for one in book_risk.groups(known, tie, held, each)}
         apart = 1 - tie

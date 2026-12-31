@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from typing import Any
 
@@ -477,6 +478,52 @@ def test_a_return_ahead_counts_sessions_and_a_name_without_a_price_there_has_non
 
 
 @pytest.mark.proves("tools.a_table_says_what_it_carries")
+def test_rows_left_out_because_prices_stop_are_counted_and_no_figure_moves():
+    """High scores that fall by half and stop: each step that judges says how many rows it lost."""
+    found, daily = _list(names=60, days=400)
+    ends = np.full(61, -1)
+    ends[:20], ends[-1] = np.arange(250, 270), 390
+    for name in range(20):
+        daily[ends[name], name] = -0.5
+        daily[ends[name] + 1 :, name] = np.nan
+    daily[100, 40] = np.nan
+    score = np.random.default_rng(4).normal(size=daily.shape)
+    score[240:270, :20] += 5
+    score[~np.isfinite(daily)] = np.nan
+    card = Column(np.empty(0), in_shares=0)
+    high = np.where(np.isfinite(score), score > 2, np.nan)
+    found = found.with_panels({"score": (score, card), "high": (high, card)})
+    before = blocks.after(found, "after_5", 5, daily, None)
+    now = blocks.after(found, "after_5", 5, daily, None, ends)
+    np.testing.assert_array_equal(now.panel("after_5"), before.panel("after_5"))
+    stopped = now.stopped("after_5")
+    assert before.stopped("after_5") is None and (stopped == -1.0).sum() == 20 * 5
+    assert np.isfinite(stopped[:, 0]).nonzero()[0].tolist() == list(range(246, 251))
+    assert np.isnan(stopped[95, 40])  # one day without a price is no stop
+    falls = np.full(len(daily), -0.04)  # a share worth nothing led such a market by what it lost
+    beside = blocks.after(found, "less", 5, daily, falls, ends).stopped("less")
+    np.testing.assert_allclose(beside[np.isfinite(beside)], -(0.96**5))
+    ends[-1] = 252  # the market has no price here after that, so no later horizon has ended
+    cut = blocks.after(found, "after_5", 5, daily, None, ends).stopped("after_5")
+    assert np.isfinite(cut).any(axis=1).nonzero()[0].max() == 247
+    for ask, counts in (
+        (lambda t: blocks.sort(t, ["score"], "after_5", groups=5), ("highest", "lowest")),
+        (lambda t: blocks.test(t, "high", "after_5"), ("held", "beside")),
+        (lambda t: blocks.regress(t, "score", ["volume"], "after_5"), ()),
+        (lambda t: blocks.sort(t, ["score", "volume"], "after_5", groups=2), ()),
+    ):
+        told, was = ask(now)(1), ask(before)(1)
+        said = told.pop("prices_stopped")
+        assert "prices_stopped" not in was
+        assert re.sub("0x[0-9A-F]+", "", str(told)) == re.sub("0x[0-9A-F]+", "", str(was))
+        lost = said.pop("if_all_lost", None)
+        own = was.get("spread") or was.get("gap")
+        assert (lost is None) is (not counts) and (lost is None or lost < own.value)
+        assert said["rows"] == 100 and set(said) == {"rows", *counts}
+        assert not counts or said[counts[0]] >= 80
+
+
+@pytest.mark.proves("tools.a_table_says_what_it_carries")
 def test_a_table_is_a_share_on_a_session_once_and_carries_what_misleads():
     found, _ = _list(names=30)
     assert (found.shape, _list(names=29)[0].shape) == (Shape.LIST, Shape.SEVERAL)
@@ -736,3 +783,9 @@ def test_a_sort_without_a_spread_says_whether_ties_or_missing_returns_left_it():
     few = blocks.sort(made, ["volume"], "came", groups=5)(1)
     assert (tied["spread"], tied["tied"], few["spread"], few["tied"]) == (None, True, None, False)
     assert "tied" not in blocks.sort(made, ["volume"], "whole", groups=5)(1)
+    rising = _one(np.arange(600.0))
+    returns = np.full((605, 1), 0.001)
+    alone = blocks.sort(
+        blocks.after(rising, "after_1", 1, returns, None), ["x"], "after_1", groups=5
+    )(1)
+    assert alone["spread"] is None and "tied" not in alone  # no low day, and no two values alike

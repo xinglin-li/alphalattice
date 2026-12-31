@@ -14787,15 +14787,25 @@
 "count": 1,
 "description": "The seconds to wait for the reader to end, and again for it to be killed, before giving up."
 },
+"src/alphalattice/foundation/data_layer/recall.py::ACROSS::0.15": {
+"class": "METHOD",
+"count": 1,
+"description": "What the order adds to the likeness of a review in another language than the query's, since it comes out lower by about as much."
+},
 "src/alphalattice/foundation/data_layer/recall.py::CANDIDATES::20": {
 "class": "LIMIT",
 "count": 1,
-"description": "The fused order's best chunks the memory score ranks, which is also the most one recall may return."
+"description": "The fused order's best chunks a recall orders by likeness, which is also the most one recall may return."
 },
 "src/alphalattice/foundation/data_layer/recall.py::CAPACITY::512": {
 "class": "LIMIT",
 "count": 1,
 "description": "The most characters one retrieval chunk holds, using the splitter's own measure, so chunks never overlap."
+},
+"src/alphalattice/foundation/data_layer/recall.py::CLEAR::0.4": {
+"class": "METHOD",
+"count": 1,
+"description": "The least likeness of a review clearly like the query, from 24 made ideas in two languages: 36 of 48 questions on one of them reach it, 3 of 48 on none."
 },
 "src/alphalattice/foundation/data_layer/recall.py::DECAY::0.995": {
 "class": "METHOD",
@@ -14806,6 +14816,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "Microseconds in an hour, the unit recency decays over."
+},
+"src/alphalattice/foundation/data_layer/recall.py::UNLIKE::0.25": {
+"class": "METHOD",
+"count": 1,
+"description": "The likeness under which a review is not like the query, from the same ideas: 2 of 48 questions on one of them fall under it, 22 of 48 on none."
 },
 "src/alphalattice/foundation/data_layer/recall.py::VERDICT_WEIGHT::2.0": {
 "class": "METHOD",

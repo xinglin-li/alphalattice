@@ -1003,10 +1003,10 @@ GRAMMAR: Final[dict[str, Command]] = {
     "EXPERIENCE_RECALL": Command(
         "experience",
         "recall",
-        "Recalls the experiences best by relevance to a query, recency and importance in a "
-        "workspace, as known at a time, each with its text, its trials' classes and any cited "
-        "fact that no longer stands; until the retrieval models are installed, from its full-text "
-        "half alone, naming the missing vector half and its install.",
+        "Recalls the experiences most like a query in a workspace, as known at a time, each with "
+        "how alike it is, its text, its trials' classes and any cited fact that no longer stands, "
+        "and says when none is like it; until the retrieval models are installed, from its "
+        "full-text half alone, naming the missing vector half and its install.",
         effect="reads",
     ),
     "EXPERIENCE_RESEARCH": Command(

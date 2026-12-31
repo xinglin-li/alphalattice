@@ -185,14 +185,15 @@ class Moves:
 
 @dataclass(frozen=True, slots=True)
 class Risk:
-    """How far a day's model expects the whole book to move; where none fits it, only why.
+    """How far a day's model expects the holdings it covers to move; where none fits, only why.
 
     Attributes:
         why: The reason no model was evaluated, empty where one was.
-        day: The volatility of the book's return in one session.
+        day: The volatility of their return in one session.
         year: The same over a year.
         market: The part of it the market and the industries carry.
         as_of: The session the model stands at.
+        covered: The part of the book's weight that the model covers.
     """
 
     why: str
@@ -200,6 +201,7 @@ class Risk:
     year: float = 0.0
     market: float = 0.0
     as_of: str = ""
+    covered: float = 1.0
 
 
 def company_cards(
@@ -274,7 +276,8 @@ def _risked(risk: Risk) -> dict[str, str]:
     if risk.why:
         return {"why": risk.why}
     figures = {"day": f"{100 * risk.day:.2f}%", "year": f"{100 * risk.year:.1f}%"}
-    return figures | {"market": f"{100 * risk.market:.0f}%", "as_of": risk.as_of}
+    part = {} if risk.covered > 0.9995 else {"covered": f"{100 * risk.covered:.1f}%"}
+    return figures | {"market": f"{100 * risk.market:.0f}%", "as_of": risk.as_of} | part
 
 
 def not_priced(company: str, language: Language) -> dict[str, Any]:

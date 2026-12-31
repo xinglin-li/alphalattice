@@ -263,6 +263,9 @@ class TableColumn:
     in_shares: float | None = None
     """The power of a later split its values stand in: 1 for a price in today's shares, -1 for a
     count of shares, 0 where no later split changes them; None where nothing shows it."""
+    stopped: NDArray[np.float64] | None = None
+    """Of a return ahead, for the rows without one because the prices of their share stop first,
+    what it would be had that share lost everything, less the market where it is; NaN elsewhere."""
 
     @property
     def number(self) -> bool:
@@ -341,6 +344,9 @@ class TableBars:
     """Stored delisting dates by listing identity, when those identities were requested."""
     worth: NDArray[np.float64] | None = None
     """Closing levels with dividends by listing identity, NaN where a close is absent."""
+    ends: NDArray[np.int64] | None = None
+    """For each name whose prices stop the row of its last one, -1 for any other, and after them
+    the last row the market has a price on; None where none stops."""
     inspection: TablePriceInspection | None = None
     coverage: Callable[[Sequence[str], date, date, int], TableBars] | None = None
     """Read coverage from the same held listing prices, retaining its own calendar bounds."""

@@ -3,6 +3,10 @@
     "en": "Expected volatility, a year",
     "zh": "预计年化波动率"
   },
+  "swing_part": {
+    "en": "Expected volatility, a year ({weight} covered)",
+    "zh": "预计年化波动率（覆盖 {weight}）"
+  },
   "swing_tip": {
     "en": "Volatility of these holdings' return, a year, by the day's risk model. The index's is realized over the past year.",
     "zh": "按当日风险模型估计的该组合年化波动率；标普 500 为近一年实际值。"
@@ -43,6 +47,10 @@
     "en": "Normal model",
     "zh": "正态模型"
   },
+  "tail_normal_part": {
+    "en": "Normal model ({weight} covered)",
+    "zh": "正态模型（覆盖 {weight}）"
+  },
   "tail_history": {
     "en": "Past year",
     "zh": "近一年"
@@ -68,8 +76,8 @@
     "zh": "没有可用的历史单日收益。"
   },
   "tail_unpriced": {
-    "en": "Incomplete prices: {names}. Missing returns use the priced holdings’ weighted average.",
-    "zh": "价格不全：{names}。缺失收益按有价格持仓的加权平均收益计算。"
+    "en": "Incomplete prices: {names}. In the past year's losses and the beta, missing returns use the priced holdings’ weighted average.",
+    "zh": "价格不全：{names}。计算近一年损失和贝塔时，缺失收益按有价格持仓的加权平均收益计算。"
   },
   "alike": {
     "en": "Equivalent independent holdings",
@@ -91,13 +99,21 @@
       "en": "of {n} holding"
     }
   },
+  "alike_part": {
+    "en": "of {n} covered holdings",
+    "zh": "共 {n} 只已覆盖持仓",
+    "one": {
+      "by": "n",
+      "en": "of {n} covered holding"
+    }
+  },
   "as_of": {
     "en": "at the close of {date}",
     "zh": "截至 {date} 收盘"
   },
   "uncovered": {
-    "en": "The risk model does not cover {names}, weight {weight}. The historical figures include them where prices are available.",
-    "zh": "风险模型未覆盖 {names}，权重合计 {weight}。历史指标会纳入有价格的持仓。"
+    "en": "The risk model does not cover {names}, weight {weight}. The expected volatility, normal-model losses, equivalent holdings, shares of risk and groups leave them out. The beta and historical figures include them where prices are available.",
+    "zh": "风险模型未覆盖 {names}，权重合计 {weight}。预计波动率、正态模型的损失、等效持仓数、风险占比和分组均不含这些持仓。贝塔和历史指标会纳入有价格的持仓。"
   },
   "fitted": {
     "en": "Companies the industries are fitted on",
@@ -162,6 +178,26 @@
   "groups_said": {
     "en": "Grouped by the correlation of daily returns over the past year.",
     "zh": "按近一年日收益的相关系数分组。"
+  },
+  "groups_left": {
+    "en": "Compared with no other holding: {names}. More than half of the past year has no price, or it never changed, so whether they move together with others is not known here.",
+    "zh": "未与其他持仓比较：{names}。近一年超过一半的交易日没有价格，或价格从未变动，无法判断是否与其他持仓同涨同跌。"
+  },
+  "groups_fewer": {
+    "en": "Compared over a shorter price history, in sessions: {names}.",
+    "zh": "按较短价格历史比较的持仓（交易日数）：{names}。"
+  },
+  "groups_lately": {
+    "en": "The correlation of {n} pairs of holdings changed in the last three months. The largest: {pairs}.",
+    "zh": "近三个月有 {n} 对持仓的相关系数明显变化，权重最大的是：{pairs}。",
+    "one": {
+      "by": "n",
+      "en": "The correlation of {n} pair of holdings changed in the last three months: {pairs}."
+    }
+  },
+  "groups_pair": {
+    "en": "{one} with {other}, {year} over the year and {last} now",
+    "zh": "{one} 与 {other}，全年 {year}，近期 {last}"
   },
   "falls": {
     "en": "Historical stress tests",
@@ -364,11 +400,11 @@
     "zh": "主成分分析"
   },
   "ways_held": {
-    "en": "{n}, from {sessions} shared sessions. The largest carries {share} of the variance.",
-    "zh": "{n}，基于 {sessions} 个共同交易日。最大方向占方差的 {share}。",
+    "en": "{n}, from {sessions} shared sessions. The largest carries {share} of the variance. Close to 1 is usual for stocks, since the market moves them all; it does not count separate bets.",
+    "zh": "{n}，基于 {sessions} 个共同交易日。最大方向占方差的 {share}。股票大多随大盘涨跌，接近 1 很常见，不能据此判断各持仓是否押注同一方向。",
     "one": {
       "by": "sessions",
-      "en": "{n}, from {sessions} shared session. The largest carries {share} of the variance."
+      "en": "{n}, from {sessions} shared session. The largest carries {share} of the variance. Close to 1 is usual for stocks, since the market moves them all; it does not count separate bets."
     }
   },
   "ways_too_little_history": {

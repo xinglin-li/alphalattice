@@ -37,9 +37,13 @@
         "type": "string",
         "description": "The session the positions are for."
       },
+      "covered_part": {
+        "type": "object",
+        "description": "Present where the model leaves a holding out: the `weight` it covers, the `figures` of this answer that are of that part alone, and what that means (`in_words`). The whole book's figures are not known from them."
+      },
       "volatility_annualized": {
         "type": "number",
-        "description": "How much the whole book's return is expected to vary in a year, as a fraction."
+        "description": "How much the return of the holdings the model covers is expected to vary in a year, as a fraction. It is the whole book's only where `covered_part` is absent."
       },
       "volatility_per_session": {
         "type": "number",
@@ -47,11 +51,11 @@
       },
       "loss_one_day_in_twenty": {
         "type": "number",
-        "description": "The loss a session passes on one day in twenty, if returns are normal: 1.645 of its volatilities, the 95% value at risk."
+        "description": "The loss the covered holdings pass on one day in twenty, if returns are normal: 1.645 of its volatilities, the 95% value at risk."
       },
       "expected_shortfall_one_day_in_twenty": {
         "type": "number",
-        "description": "The average loss in the worst twentieth of a zero-mean normal return model, as a fraction of the book: 2.063 daily volatilities."
+        "description": "The covered holdings' average loss in the worst twentieth of a zero-mean normal return model, as a fraction of the book: 2.063 daily volatilities."
       },
       "historical_tail_loss": {
         "type": "object",
@@ -59,19 +63,19 @@
       },
       "shared_share": {
         "type": "number",
-        "description": "The part of the book's risk its Sectors carry together; the rest is each company's own."
+        "description": "The part of the covered holdings' risk that their Sectors carry together; the rest is each company's own."
       },
       "companies": {
         "type": "integer",
-        "description": "How many companies are held."
+        "description": "How many of the companies held the model covers."
       },
       "as_many_as": {
         "type": "number",
-        "description": "How many holdings that moved each on its own would spread the risk as far: the square of the diversification ratio."
+        "description": "How many holdings that moved each on its own would spread the covered holdings' risk as far: the square of the diversification ratio."
       },
       "sectors": {
         "type": "array",
-        "description": "Each Sector held: its weight and its share of the book's risk, the largest first. The shares sum to one. The holdings of which no Sector is held stand in one row whose `sector` is null."
+        "description": "Each Sector held: its weight and its share of the covered holdings' risk, the largest first. The shares sum to one. The holdings of which no Sector is held stand in one row whose `sector` is null."
       },
       "industries_fitted_on": {
         "type": "object",
@@ -83,19 +87,31 @@
       },
       "holdings": {
         "type": "array",
-        "description": "Each company held: its Sector (null where none is held), its weight and its share of the book's risk, the largest share first. The shares sum to one."
+        "description": "Each company held that the model covers: its Sector (null where none is held), its weight and its share of the covered holdings' risk, the largest share first. The shares sum to one."
       },
       "beside_index": {
         "type": "object",
-        "description": "The whole book beside the S&P 500 over the last 252 sessions: `beta`, how far the book moves when the index moves by one, from each session both have a price on to the next, `since` the first and `through` the last of them, and the index's own yearly volatility over its own exchange's sessions. It needs more than 21 sessions of prices."
+        "description": "The whole book beside the S&P 500 over the last 252 sessions: `beta`, how far the book moves when the index moves by one, from each session both have a price on to the next, `since` the first and `through` the last of them, and the index's own yearly volatility over its own exchange's sessions. It needs more than 21 sessions of prices. `without_a_price` names the holdings with incomplete prices in that time, with their weights; their missing returns are given the priced holdings' weighted mean."
       },
       "groups": {
         "type": "array",
-        "description": "The holdings whose prices moved together over the last 252 sessions, the largest share of risk first: their `names`, the weight in each of their `sectors`, the group's weight and share of the book's risk, and `moves_alike`, the mean correlation of its names. Two groups are one from a mean of 0.4. A holding in no group moved by itself, or has no price for the whole year."
+        "description": "The covered holdings whose prices moved together over the last 252 sessions, each pair over those both have, the largest share of risk first: their `names`, the weight in each of their `sectors`, the group's weight and share of the covered holdings' risk, and `moves_alike`, the mean correlation of its names. Two groups are one from a mean of 0.4. A holding in no group moved by itself, or is named in `without_a_group` or `uncovered`."
       },
       "closest": {
         "type": "object",
-        "description": "For each holding, the three others whose prices moved closest with its own over the last 252 sessions, each with their correlation."
+        "description": "For each covered holding with a price on half of the last 252 sessions or more, the three others whose prices moved closest with its own, each with their correlation over the sessions both have."
+      },
+      "over_fewer_sessions": {
+        "type": "object",
+        "description": "Present where a covered holding was compared over fewer than the last 252 sessions: each of the `names` with its weight and the `sessions` it was compared over, and the same in a sentence (`in_words`)."
+      },
+      "changed_lately": {
+        "type": "object",
+        "description": "Present where two covered holdings move together otherwise in the last 63 sessions than over the last 252, by four standard errors: how many pairs (`count`), the ten of the largest weight (`pairs`: their `names`, the correlation over the `last_quarter` and over the `year`), and the same in a sentence (`in_words`)."
+      },
+      "without_a_group": {
+        "type": "object",
+        "description": "Present where a covered holding was compared with no other: each of the `names` with its weight and its sessions without a price, and what is not known for it (`in_words`)."
       },
       "past_falls": {
         "type": "array",
@@ -139,7 +155,7 @@
       },
       "directions": {
         "type": "object",
-        "description": "The effective number of directions, largest share and daily variance under the current weights, with both halves when supported. Eigenvalues within 1% of each group's largest are grouped. If any weighted holding has no prices, the answer names it and withholds the result."
+        "description": "The effective number of directions, largest share and daily variance under the current weights, with both halves when supported. Close to 1 is usual for stocks, since the market moves them all: it does not count separate bets, which `groups` tells apart. Eigenvalues within 1% of each group's largest are grouped. If any weighted holding has no prices, the answer names it and withholds the result."
       }
     }
   },
@@ -257,7 +273,8 @@
         "id": "daily-correlation",
         "of": [
           "closest",
-          "groups"
+          "groups",
+          "changed_lately"
         ],
         "when": {
           "en": "Where the holdings' prices are held.",
@@ -298,7 +315,10 @@
     "as_held": [
       "companies",
       "covered_weight",
+      "covered_part",
       "uncovered",
+      "without_a_group",
+      "over_fewer_sessions",
       "without_a_sector",
       "industries_fitted_on",
       "not_held",

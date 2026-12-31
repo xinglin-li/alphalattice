@@ -24,7 +24,12 @@ from alphalattice.interface.local_application.cli_contract import (
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.storage import hold
-from alphalattice.protocols.plugin_contract.readers import ModelOrigin, NotHeld, TableColumn
+from alphalattice.protocols.plugin_contract.readers import (
+    ModelOrigin,
+    NotHeld,
+    TableBars,
+    TableColumn,
+)
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/agent_tables.py"
 DAYS = [date(2026, 11, 25), date(2026, 11, 27), date(2026, 11, 30)]
@@ -116,6 +121,19 @@ def test_a_kept_table_comes_back_as_it_was_made(host, monkeypatch):
     told = [agent_tables.tries_told(host, of, n) for of, n in ((rows.columns, 6), (again, 2))]
     assert [*told, agent_tables.tries_told(host, again, None)] == [6, 6, 6]
     assert agent_tables.tries_told(host, {"day": rows.columns["day"]}, None) == 1
+
+
+@pytest.mark.proves("product_host.a_table_goes_through_the_host_and_comes_back")
+def test_prices_stop_where_none_came_for_five_sessions_to_the_end():
+    """Four sessions without one are no stop, nor is a gap that ends, nor a name never held; and
+    days the market has no price on are no sessions without one."""
+    returns = np.zeros((17, 5))
+    returns[8:, 0] = returns[11:, 1] = returns[4:12, 2] = returns[:, 3] = returns[15:] = np.nan
+    market = np.r_[np.zeros(15), np.nan, np.nan]
+    bars = TableBars(returns, returns, market, 0)
+    assert agent_tables._ends(bars).tolist() == [7, -1, -1, -1, -1, 14]
+    assert agent_tables._ends(replace(bars, returns=returns[:, 4:], traded=returns[:, 4:])) is None
+    assert agent_tables._ends(replace(bars, market=np.full(17, np.nan))) is None
 
 
 @pytest.mark.proves("product_host.a_table_goes_through_the_host_and_comes_back")

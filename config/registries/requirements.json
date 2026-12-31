@@ -3559,7 +3559,13 @@
       }
     },
     "data_layer.recall_orders_by_relevance_recency_and_importance": {
-      "description": "Recall orders experiences by fused relevance, recency and verdict importance, so a failure or a newer lesson ranks first at equal relevance and a stale one last.",
+      "description": "Recall orders experiences by how like the query what their reviews say is, then a failure or a newer one first among equals and a stale one last.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.recall_says_how_alike": {
+      "description": "A recalled experience says how like the query it is, and the recall says when none is, or that it cannot be told between two languages.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1

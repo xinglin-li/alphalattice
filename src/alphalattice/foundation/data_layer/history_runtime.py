@@ -2031,12 +2031,13 @@ def read_surface(
 def recall_experiences(
     *, query: str, workspace: str, cutoff_us: int, superseded: bool | None = False, limit: int = 5
 ) -> dict[str, Any] | None:
-    """The experiences in `workspace` as known at `cutoff_us` best by the memory score
-    (`recall.recall`, one gen_ai.retrieval span), each hit with its text, its score's recency and
+    """The experiences in `workspace` as known at `cutoff_us` most like `query` (`recall.recall`,
+    one gen_ai.retrieval span), each hit with its text, how alike it is, its recency and
     importance, each cited fact that no longer stands then, and, for each trial its experience is
-    on, that trial's class as known then (`read_experience_class`); None while the history is not
-    open. With the retrieval models not installed the hits are ranked from the full-text half and
-    `vector_half` names the missing half; it is None when both halves ran."""
+    on, that trial's class as known then (`read_experience_class`); beside them how alike the
+    nearest is. None while the history is not open. With the retrieval models not installed the
+    hits are ranked from the full-text half and `vector_half` names the missing half; it is None
+    when both halves ran."""
     with _lock:
         log, root = _open.get("log"), _open.get("root")
         if log is None or root is None or _open.get("reading") is None:
@@ -2051,19 +2052,24 @@ def recall_experiences(
         workspace=workspace,
         cutoff_us=cutoff_us,
         superseded=superseded,
-        limit=limit,
+        limit=recall.CANDIDATES,
     )
+    nearest = None if missing is not None else recall.nearest(found)
+    found = found[:limit]
     classes: dict[str, dict[str, Any] | None] = {}
     for named in dict.fromkeys(trial for item in found for trial in item.trials):
         classes[named] = read_experience_class(trial=named, cutoff_us=cutoff_us)
     return {
-        "score_type": "MEMORY_SCORE",
+        "score_type": "RELEVANCE" if nearest is None else "LIKENESS",
+        "nearest": nearest,
         "vector_half": None if missing is None else {"state": "NOT_INSTALLED", "detail": missing},
         "hits": [
             {
                 "experience_id": item.hit.hit.source_id,
                 "version": int(item.hit.hit.version),
                 "score": item.score,
+                "likeness": item.likeness,
+                "alike": item.alike,
                 "recency": item.recency,
                 "importance": item.importance,
                 "standing": "STALE" if item.stale else "CURRENT",

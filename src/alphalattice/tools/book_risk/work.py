@@ -19,6 +19,7 @@ from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     beta,
 )
 from alphalattice.capabilities.quant.level_paths import YEAR_OF_SESSIONS
+from alphalattice.capabilities.validation.screening_statistics import pairwise_rank_correlations
 from alphalattice.investment.risk_research import front as risk_desk
 from alphalattice.protocols.plugin_contract.readers import (
     BookDay,
@@ -48,12 +49,32 @@ FALL: Final = -0.10
 ALIKE: Final = 0.4
 """The mean correlation from which two groups of holdings are told as one. Half of all pairs of
 a book lie below 0.1 and one in twenty above 0.5."""
+PARTED: Final = 4.0
+"""How many standard errors a pair's correlation of the last quarter lies from the year's to be told
+as another. Of made books that never changed, with heavy tails, 3 in 100 of twenty names and 8 in
+100 of fifty are told one; two holdings of one correlation of 0.9 since 60 sessions are found 97
+times in 100."""
 SAME_ROOT: Final = 0.99
 """The part of the largest eigenvalue of its group from which another belongs to it."""
+COVERED: Final = (
+    "volatility_per_session",
+    "volatility_annualized",
+    "loss_one_day_in_twenty",
+    "expected_shortfall_one_day_in_twenty",
+    "shared_share",
+    "companies",
+    "as_many_as",
+    "sectors",
+    "holdings",
+    "groups",
+    "closest",
+)
+"""The parts told of the holdings the day's model covers, and of no other."""
 PRICED: Final = ("beside_index", "groups", "past_falls")
 """The parts told from the prices."""
 YEAR: Final = YEAR_OF_SESSIONS
 MONTH: Final = 21
+QUARTER: Final = 63
 HISTORY: Final = 2520
 WHY: Final = {
     "book_risk.ranks_not_known": "The ranks of that day cannot be told: no record of the book's "
@@ -111,15 +132,17 @@ def answer(
         said["historical_tail_loss"] = {"status": "NOT_HELD", "reason": str(error)}
     else:
         daily, known = _daily(prices.worth[-(YEAR + 1) :], weights)
+        pairs = _session_pairs(prices)
+        complete = known.all(axis=0, where=pairs[:, None])
+        tail = _historical_tail(daily[pairs], complete, weights, names)
+        said["historical_tail_loss"] = tail
+        given = {"without_a_price": bare} if (bare := tail["without_a_price"]) else {}
         parts = {
-            "beside_index": lambda: {"beside_index": beside_index(prices, daily)},
+            "beside_index": lambda: {"beside_index": beside_index(prices, daily) | given},
             "groups": lambda: _together(prices, held, whole.shares[at]),
             "past_falls": lambda: {"past_falls": past_falls(prices, weights, names)},
             "directions": lambda: {"directions": directions(prices, weights, names)},
         } | parts
-        pairs = _session_pairs(prices)
-        complete = known.all(axis=0, where=pairs[:, None])
-        said["historical_tail_loss"] = _historical_tail(daily[pairs], complete, weights, names)
     for part, told in parts.items():
         try:
             said |= told()
@@ -130,6 +153,7 @@ def answer(
         "status": "BOOK_RISK",
         "risk_as_of": book.formation.isoformat(),
         "positions_for": book.entry.isoformat(),
+        **_of_the_covered(book),
         **_by_the_model(book, at, whole),
         **said,
         "industries_fitted_on": {
@@ -164,6 +188,20 @@ def _held(book: BookDay, at: NDArray[np.intp]) -> Held:
         tuple(book.sectors[one] for one in listings),
         book.weights[at],
     )
+
+
+def _of_the_covered(book: BookDay) -> dict[str, object]:
+    """What is said of the figures that leave a holding out; nothing where the model covers all."""
+    if not book.uncovered:
+        return {}
+    bare = ", ".join(f"{book.names[one]} ({part:.1%})" for one, part in book.uncovered.items())
+    said = (
+        f"The day's risk model covers {book.covered:.1%} of the holdings' weight. It leaves out "
+        f"{bare}. The figures named in `figures` are of the covered holdings alone, so the whole "
+        "book's are not known from them. The beta, the past year's losses and the past falls count "
+        "every holding that has prices."
+    )
+    return {"covered_part": {"weight": book.covered, "figures": [*COVERED], "in_words": said}}
 
 
 def _without_a_sector(book: BookDay, held: Held) -> dict[str, object]:
@@ -354,21 +392,128 @@ def _fund_of(prices: PriceHistory) -> FundDays:
 
 
 def _together(prices: PriceHistory, held: Held, shares: Array) -> dict[str, object]:
-    known, tie = _ties(prices.worth[_last_year(prices)][:, : len(held.listings)])
+    worth = prices.worth[_last_year(prices)][:, : len(held.listings)]
+    known, tie, _ = _ties(worth)
     return {
         "groups": groups(known, tie, held, shares),
         "closest": _closest(known, tie, held.names),
+        **_without_a_group(worth, known, held),
+        **_over_fewer(worth, known, held),
+        **changed_lately(worth, held),
     }
 
 
-def _ties(worth: Array) -> tuple[NDArray[np.intp], Array]:
-    """The columns with a price at every session that moved at all, and the correlation of each
-    of them with each other."""
-    came = worth[1:] / worth[:-1] - 1.0
-    known = np.flatnonzero(np.isfinite(came).all(axis=0) & (np.ptp(came, axis=0) > 0))
-    if len(known) < 2:
-        return known, np.ones((len(known), len(known)))
-    return known, np.asarray(np.corrcoef(came[:, known], rowvar=False))
+def _over_fewer(worth: Array, known: NDArray[np.intp], held: Held) -> dict[str, dict[str, object]]:
+    """The holdings compared over fewer sessions than the others; nothing where none was."""
+    had = np.isfinite(_came(worth)).sum(axis=0)
+    rows = [
+        {"name": held.names[at], "weight": float(held.weights[at]), "sessions": int(had[at])}
+        for at in known
+        if had[at] < len(worth) - 1
+    ]
+    if not rows:
+        return {}
+    named = ", ".join(f"{one['name']} ({one['sessions']} sessions)" for one in rows)
+    said = (
+        f"{named}: compared with each other holding over the sessions both have a price for, "
+        f"fewer than the last {len(worth) - 1}."
+    )
+    return {"over_fewer_sessions": {"names": rows, "in_words": said}}
+
+
+def changed_lately(worth: Array, held: Held, most: int = 10) -> dict[str, dict[str, object]]:
+    """The pairs that move together now and did not over the year, or did and no longer do: those
+    whose correlation of the last quarter lies `PARTED` standard errors from the year's, and is, or
+    was, `ALIKE` or more. Nothing where no pair did, or where less than two quarters are held.
+
+    Args:
+        worth: What a dollar in each holding came to, over the last year.
+        held: The holdings.
+        most: How many pairs are named, those of the largest weight first.
+    """
+    if len(worth) <= 2 * QUARTER:
+        return {}
+    known, year, _ = _ties(worth)
+    late, last, shared = _ties(worth[-QUARTER - 1 :])
+    both, at_year, at_last = np.intersect1d(known, late, return_indices=True)
+    year, last = year[np.ix_(at_year, at_year)], last[np.ix_(at_last, at_last)]
+    errors = np.sqrt(np.maximum(shared[np.ix_(at_last, at_last)] - 3, 0))
+    gap = (np.arctanh(np.clip(last, -0.999, 0.999)) - np.arctanh(np.clip(year, -0.999, 0.999))) * (
+        errors
+    )
+    moved = np.triu(((gap >= PARTED) & (last >= ALIKE)) | ((gap <= -PARTED) & (year >= ALIKE)), 1)
+    pairs = sorted(
+        zip(*np.nonzero(moved), strict=True),
+        key=lambda pair: -float(held.weights[both[list(pair)]].sum()),
+    )
+    if not pairs:
+        return {}
+    rows = [
+        {
+            "names": [held.names[both[one]], held.names[both[other]]],
+            "last_quarter": float(last[one, other]),
+            "year": float(year[one, other]),
+        }
+        for one, other in pairs[:most]
+    ]
+    said = "; ".join(
+        f"{' with '.join(row['names'])}, {row['last_quarter']:.2f} over the last {QUARTER} "
+        f"sessions and {row['year']:.2f} over the last {len(worth) - 1}"
+        for row in rows
+    )
+    count = f"{len(pairs)} pair" + ("s" if len(pairs) > 1 else "")
+    return {
+        "changed_lately": {
+            "pairs": rows,
+            "count": len(pairs),
+            "in_words": f"{count} of holdings changed how alike they move. Correlation: {said}.",
+        }
+    }
+
+
+def _without_a_group(
+    worth: Array, known: NDArray[np.intp], held: Held
+) -> dict[str, dict[str, object]]:
+    """The holdings that were compared with no other, and why; nothing where all were."""
+    left = sorted(set(range(len(held.names))) - set(known.tolist()))
+    if not left:
+        return {}
+    rows = [
+        {
+            "name": held.names[at],
+            "weight": float(held.weights[at]),
+            "sessions_without_a_price": int((~np.isfinite(worth[:, at])).sum()),
+        }
+        for at in left
+    ]
+    named = ", ".join(f"{held.names[at]} ({held.weights[at]:.1%})" for at in left)
+    said = (
+        f"{named}: compared with no other holding, because fewer than half of the last "
+        f"{len(worth) - 1} sessions have a price, or the price never changed. Whether it moves "
+        "with another holding is not known from `groups` or `closest`."
+    )
+    return {"without_a_group": {"names": rows, "in_words": said}}
+
+
+def _came(worth: Array) -> Array:
+    """Each session's return; NaN without a price at both its ends."""
+    return np.asarray(worth[1:] / worth[:-1] - 1.0)
+
+
+def _ties(worth: Array) -> tuple[NDArray[np.intp], Array, Array]:
+    """The columns with a return in half of the sessions or more that moved at all, the correlation
+    of each of them with each other over the sessions both have, and how many those are. A pair that
+    shares less than half of the sessions counts as one that does not move together."""
+    came = _came(worth)
+    had, least = np.isfinite(came), len(came) / 2
+    flat = np.array(
+        [not had[:, at].any() or np.ptp(came[had[:, at], at]) == 0 for at in range(had.shape[1])]
+    )
+    known = np.flatnonzero((had.sum(axis=0) >= least) & ~flat)
+    here = had[:, known].astype(float)
+    shared = here.T @ here
+    tie = pairwise_rank_correlations(came[:, known])  # of the returns as they are, not ranked
+    return known, np.where((shared >= least) & np.isfinite(tie), tie, 0.0), shared
 
 
 def _closest(
@@ -386,11 +531,11 @@ def groups(known: NDArray[np.intp], tie: Array, held: Held, shares: Array) -> li
     """The holdings that moved together over a year, the largest share of risk first.
 
     Starting from each name alone, the two groups whose names move most alike, by the mean of
-    their correlations, become one while that mean is `ALIKE` or more. A name without a price at
-    every session, and one that moved with no other, is in none.
+    their correlations, become one while that mean is `ALIKE` or more. A name with a price at fewer
+    than half of the sessions, and one that moved with no other, is in none.
 
     Args:
-        known: Which holdings have a price at every session.
+        known: Which holdings have a price at half of the sessions or more.
         tie: The correlation of each of those with each other.
         held: The holdings.
         shares: Each holding's part of the book's risk.
