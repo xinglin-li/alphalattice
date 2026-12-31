@@ -261,7 +261,7 @@
  "script.file_unreadable": {"detail": "The script's file cannot be read.", "next_action": "NAME_A_PYTHON_FILE"},
  "script.failed": {"detail": "The script ended with an error; what it printed above says where.", "next_action": "MEND_THE_FILE_AND_RUN_IT_AGAIN"},
  "script.refused": {"detail": "The command refused.", "next_action": "READ_THE_ANSWER"},
- "strategy_judge.script_tries_needed": {"detail": "A script of this research read prices: say with `--tried-in-scripts` how many versions your scripts compared before you chose this file, 0 where they chose nothing.", "next_action": "SAY_HOW_MANY_VERSIONS_THE_SCRIPTS_COMPARED"},
+ "strategy_judge.script_tries_needed": {"detail": "A script of this research read prices, and nobody has said how many versions it compared: say with `--tried-in-scripts` how many your scripts compared before you chose this file, 0 where they chose nothing. Files chosen from one comparison are judged together as one set, and its number counts once.", "message_id": "strategy_judge.script_tries_needed", "next_action": "SAY_HOW_MANY_VERSIONS_THE_SCRIPTS_COMPARED"},
  "strategy_judge.search_overrun_reason_required": {"detail": "This version exceeds the declared search limit. Give the reason with --search-overrun-reason.", "next_action": "GIVE_SEARCH_OVERRUN_REASON"},
  "strategy_judge.changed_from_unknown": {"detail": "Use the earlier try ID, or a strategy file name for the bytes it holds now.", "next_action": "NAME_AN_EARLIER_STRATEGY_TRY"},
  "strategy_judge.changed_from_self": {"detail": "A strategy file cannot name itself as the source of its change.", "next_action": "NAME_AN_EARLIER_STRATEGY_TRY"},
@@ -947,6 +947,7 @@
   "next_action": "READ_THE_GOAL_BEFORE_REVISING_OR_OPEN_A_NEW_GOAL"
  },
  "goal.credential_refused": {"detail": "The goal's `{subject}` holds a key or a password, so nothing was saved. Name where the key is kept, such as the variable that holds it, not the key, and send the request again.", "next_action": "NAME_WHERE_THE_KEY_IS_KEPT"},
+ "goal.opened_not_read_back": {"detail": "This goal is in the record, and reading it back found nothing. No second goal was opened, and what the record holds is unchanged.", "next_action": "READ_THE_RECORD"},
  "goal.revision_too_large": {"detail": "This revision of the goal is over 1 MiB, so nothing was saved. Keep long material in a file, name the file in the goal and send the request again.", "next_action": "KEEP_LONG_MATERIAL_IN_A_FILE"},
  "goal.private_text_absent": {"detail": "A text of this goal held a key, so it was kept apart from the record and is in no backup. This workspace was restored from a backup, which does not have it. The work done under the goal stands; open a new goal to go on.", "next_action": "OPEN_A_NEW_GOAL"},
  "committee.restored_without_keys": {"detail": "This workspace was restored from a backup, which never has the committee members' keys, so nobody can speak on this floor here. What was said stands, and the floor closes at its own time. Begin another review to hear the members again.", "next_action": "BEGIN_ANOTHER_REVIEW"},
@@ -1504,7 +1505,7 @@
  },
  "research_strategy.drafted_strategy_active": {
   "message_id": "research_strategy.drafted_strategy_active.detail",
-  "detail": "A strategy drafted earlier from this study runs, and installing this later draft of the same study would retire it, so nothing was installed. Two strategies can run at once: a judged strategy file can run beside the one at work: `alphalattice strategy deploy <file>` asks the person which they want. Only to put this draft in the running one's place, ask the person whether to deactivate that one first.",
+  "detail": "A strategy drafted earlier from this study runs, and installing this later draft of the same study would retire it, so nothing was installed. Two strategies can run at once: a judged strategy file can run beside the one at work: `alphalattice strategy deploy \"<file>\"` asks the person which they want. Only to put this draft in the running one's place, ask the person whether to deactivate that one first.",
   "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_YES"
  },
  "research_strategy.drafted_strategy_retired": {
@@ -2158,13 +2159,39 @@
   "detail": "The backup was made and can be restored; older ones could not be removed, so they stay and take space. Close what holds a file under the backup root; the next backup removes them.",
   "next_action": "CLOSE_WHAT_HOLDS_THE_BACKUP_ROOT"
  },
+ "data_layer.root_return_cut": {
+   "message_id": "data_layer.root_return_cut.detail",
+  "detail": "The data root {root} was being put back to a backup, and that was cut while the root was away from its place. It is whole beside its place, under a name that has `-set-aside-` in it, and no new one was made. Run `alphalattice backup restore --data-root-backup`: it goes on with the return on the yes it had.",
+  "next_action": "GO_ON_WITH_THE_RETURN"
+ },
+ "data_layer.root_return_running": {
+   "message_id": "data_layer.root_return_running.detail",
+  "detail": "The data root {root} is being put back to a backup now, so nothing was started. Wait until that has ended, then ask again.",
+  "next_action": "WAIT_UNTIL_THE_RETURN_HAS_ENDED"
+ },
+ "data_root_return.cut_held": {
+  "detail": "The data root's return was cut, and the data root could not be given its place again, since another program holds a file of it or of what stands there. Nothing was deleted: it is whole beside its place, under a name that has `-set-aside-` in it. Close what reads those folders (a virus scan, an open Explorer window), then run the same line again.",
+  "next_action": "CLOSE_WHAT_HOLDS_THE_FOLDER_AND_RUN_AGAIN"
+ },
+ "data_root_return.going_on": {
+  "detail": "Another return of this data root runs now. This one changed nothing. Wait until that has ended, then run the command without --confirm to see what stands.",
+  "next_action": "WAIT_UNTIL_THE_RETURN_HAS_ENDED"
+ },
+ "data_root_return.no_room": {
+  "detail": "The disk has too little room for a whole copy of the backup beside the data root. Free as much space as the backup takes, then run the same line again.",
+  "next_action": "FREE_DISK_SPACE_AND_RUN_AGAIN"
+ },
  "data_root_return.failed": {
-  "detail": "The data root was not put back: its own record did not read, or a step of the exchange failed. Nothing was deleted. It stands in its place, or beside it under a name that ends in `-set-aside-` and the time. Look at both, then run the command without --confirm.",
+  "detail": "The data root was not put back: its own record did not read, or a step of the exchange failed. Nothing was deleted. It stands in its place, or beside it under a name that has `-set-aside-` in it. Look at both, then run the command without --confirm.",
   "next_action": "LOOK_AT_BOTH_FOLDERS_AND_PLAN_AGAIN"
  },
  "data_root_return.held": {
   "detail": "Another program holds a file of the data root, so it could not be set aside. It stands as it was and nothing was changed. Close what reads that folder (a virus scan, an open Explorer window), then run the same line again.",
   "next_action": "CLOSE_WHAT_HOLDS_THE_FOLDER_AND_RUN_AGAIN"
+ },
+ "data_layer.backup_unreadable": {
+  "detail": "The backup could not be read in full. The data folder was not replaced and AlphaLattice was not stopped. To use another backup, pass its folder to --data-root-backup.",
+  "next_action": "NAME_THE_BACKUP"
  },
  "data_root_return.no_backup": {
   "detail": "No backup of this data root from before an upgrade is on this computer, so there is none to return to. Nothing was changed. If it is kept in another folder, name that folder in --data-root-backup.",
@@ -3508,9 +3535,9 @@
  "alpha_research.qualification_declaration_invalid": {"detail": "The declaration is not a qualification declaration. Edit it and plan again.", "next_action": "EDIT_DECLARATION_AND_PLAN"},
  "alpha_research.qualification_nomination_invalid": {"detail": "`qualification.nominated_candidate_ids` is not a list of the family's candidates: it lists distinct candidates from the family, every one of which `expected` gives. Nominate from those and plan again.", "next_action": "EDIT_DECLARATION_AND_PLAN"},
  "alpha_research.saved_comparison_score_support_mismatch": {"detail": "The two Alpha studies scored different sessions, names or available rows, so their results are not compared: a difference between them would mix what the feature adds with what each scored. Each study's saved metrics stand on their own."},
- "alternative_evidence.coverage_unit_unknown": {"detail": "The preparation has no such unit: the book's coverage (`next_requests.coverage`) names its units and their states."},
- "alternative_evidence.preparation_not_complete": {"detail": "This preparation, or this unit of it, has not finished: wait for its Task (`activity wait`), then read the book's coverage (`next_requests.coverage`), which offers each prepared unit's packet and bundle."},
- "alternative_evidence.unit_not_prepared": {"detail": "This coverage unit was not prepared. The book's coverage lists each unit's state. Preparing the book again retries an unfinished unit and keeps the units that finished."},
+ "alternative_evidence.coverage_unit_unknown": {"detail": "The preparation has no such unit: the book's coverage (`next_requests.coverage`) names its units and their states.", "next_action": "READ_THE_CURRENT_PREPARATION"},
+ "alternative_evidence.preparation_not_complete": {"detail": "This preparation, or this unit of it, has not finished: wait for its Task (`activity wait`), then read the book's coverage (`next_requests.coverage`), which offers each prepared unit's packet and bundle.", "next_action": "WAIT_FOR_THE_PREPARATION"},
+ "alternative_evidence.unit_not_prepared": {"detail": "This coverage unit was not prepared. The book's coverage lists each unit's state. Preparing the book again retries an unfinished unit and keeps the units that finished.", "message_id": "alternative_evidence.unit_not_prepared", "next_action": "PREPARE_THE_UNIT_AGAIN"},
  "content_store.artifact_tampered": {"detail": "The stored result's bytes no longer match the hash they were sealed under, so it is not shown; the workspace copy was changed after it was written.", "next_requests": {"results": {"operation": "RESULTS"}}},
  "data.provider_fetch_failed": {"detail": "The provider's answer could not be read for some listings: a changed provider interface, or a symbol it no longer serves. Every listing already fetched is kept, and `issue list` names each failed one with the decisions a person may take. When every listing fails so, the provider's interface changed, and an updated product is needed."},
  "data.rate_limited": {"detail": "The market data provider limited the requests or did not answer, which is the provider's state, not the workspace's. Every listing already fetched is kept and the work resumes from them: send the same plan again once `retry_after_at` has passed."},
@@ -3527,7 +3554,7 @@
  "goal.continuation_requires_parent_goal": {"detail": "`research.purpose: CONTINUATION` continues a Goal: name it in `parent_goal_id`, or open this Goal with `NEW_RESEARCH` or `EXISTING_RESULTS`.", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
  "goal.reference_id_already_used": {"detail": "A reference id names one result in a goal. The goal already holds the ids in `expected.attached_reference_ids`: cite them by id in `criteria`, `deliverables` and `findings`, and declare only new ones in `references` or `files`, each once. `fields` names each entry that reused an id. `next_requests.submit`, when present, is this submission without the entries that only declared again a held reference, its citations kept; another result needs an id of its own."},
  "goal.revision_conflict_read_latest": {"detail": "This goal changed after the revision this request started from, so nothing was changed. Read its latest revision by the goal's id (`next_requests.show`), then make the change on that revision."},
- "local_application.network_access_human_only": {"detail": "May AlphaLattice turn on this workspace's network to fetch the market data and filings this work needs, until you turn it off? Yes turns it on; no keeps it off, and the work that needs it waits.", "next_requests": {"network": {"operation": "NETWORK_ACCESS"}}},
+ "local_application.network_access_human_only": {"detail": "This workspace's network is off. The person can turn it on to fetch the market data and filings this work needs. Work that needs the network waits for their decision.", "message_id": "local_application.network_access_human_only", "next_requests": {"network": {"operation": "NETWORK_ACCESS"}}},
  "portfolio_application.session_outside_report": {"detail": "This session is outside the report's window; the report reads without it."},
  "portfolio_calibration.intervening_score_absent": {"detail": "A calibration reads a published score for every session after its seed through the score's formation, and some have none. Score them first, the earliest first, then plan the calibration again."},
  "portfolio_research.authority_field_mismatch": {"detail": "A book's `experiment` section is bound to its draft: its input, sessions and window are the Alpha study's support, and a changed field is refused. Keep the draft's `experiment` section as written and change the `portfolio` section; a different window needs an Alpha study over that window.", "next_requests": {"portfolio_draft": {"operation": "EXPERIMENT_PORTFOLIO_DRAFT", "task_id": null, "candidate_id": null}}},
@@ -3548,7 +3575,7 @@
  "product_host.evidence_review_evidence_not_current": {"detail": "An analysis this review would read is not current: it expired, or it was sealed under an earlier version of the Evidence method. It still reads back as recorded. The book's Evidence & CRO state names each unit's analysis and what prepares current evidence; ask again once it is prepared.", "next_requests": {"evidence": {"operation": "EVIDENCE_CRO"}}},
  "product_host.evidence_review_experiment_selector_invalid": {"detail": "A study's book is named by three parts together -- its Task (`experiment_task_id`), its receipt (`experiment_receipt_hash`) and the session (`portfolio_session`), as the study's readback offers them -- and one is missing. A published result, a public development replay among them, is named by `result_hash` alone.", "next_action": "NAME_THE_STUDY_TASK_RECEIPT_AND_SESSION", "next_requests": {"history": {"operation": "RESEARCH_HISTORY"}}},
  "product_host.evidence_review_selector_ambiguous": {"detail": "The request names more than one book, and a review reads one: name a result (`result_hash`), a handoff (`handoff_hash`), an update or a study's book.", "next_action": "NAME_ONE_BOOK", "next_requests": {"history": {"operation": "RESEARCH_HISTORY"}}},
- "product_host.evidence_review_study_selector_not_a_study": {"detail": "The named Task is not a study. Use its published result to name its book. Read the Task with task show for the requests it offers.", "next_action": "READ_THE_TASK_WITH_TASK_SHOW"},
+ "product_host.evidence_review_study_selector_not_a_study": {"detail": "The named Task is not a study. Use its published result to name its book. Read the Task with task show for the requests it offers.", "message_id": "product_host.evidence_review_study_selector_not_a_study", "next_action": "READ_THE_TASK_WITH_TASK_SHOW"},
  "product_host.evidence_review_update_selector_invalid": {"detail": "An update's book is named by three parts together -- `update_task_id`, `update_publication_hash` and `position_basis` (`CONDITIONAL_ESTIMATE` or `OBSERVED_RESEARCH_ENTRY`), as the update's readback offers them -- and one is missing or the basis is neither.", "next_action": "NAME_THE_UPDATE_TASK_PUBLICATION_AND_BASIS", "next_requests": {"history": {"operation": "RESEARCH_HISTORY"}}},
  "research_experiment.input_authority_changed": {"detail": "This study cannot be replayed as it ran: its research input now resolves to other data than it sealed. It still reads back exactly as recorded. A continuation plans the same declaration under what is installed now; its plan says what it reuses and what it computes before anything runs.", "next_requests": {"overview": {"operation": "UPGRADE_OVERVIEW"}}},
  "research_experiment.standalone_kind_not_installed": {"detail": "`study controls` writes a new Factor, Alpha or Risk study's declaration (`factor.screening-development`, `alpha.model-development`, `risk.covariance-development`). A Portfolio study starts from an Alpha development study: its Portfolio draft (`EXPERIMENT_PORTFOLIO_DRAFT` with that study's Task) writes the declaration PLAN takes.", "next_requests": {"portfolio_draft": {"operation": "EXPERIMENT_PORTFOLIO_DRAFT", "task_id": null, "candidate_id": null}}},
@@ -3558,7 +3585,7 @@
  "research_update.human_confirmation_required": {"detail": "Turning the daily research update on or off is the person's decision: ask the person in one line and, on a clear yes, send this again with --person-said and --asked; `automation show` reads its state.", "next_requests": {"automation": {"operation": "RESEARCH_UPDATE_AUTOMATION_READBACK"}}},
  "risk_research.execution_plan_changed": {"detail": "This study cannot be replayed as it ran: what its plan compiles to under the installed code is not what it sealed. It still reads back exactly as recorded. A continuation plans the same declaration under what is installed now; its plan says what it reuses and what it computes before anything runs.", "next_requests": {"overview": {"operation": "UPGRADE_OVERVIEW"}}},
  "strategy_activation.already_active": {"detail": "This strategy already runs forward, and its daily update continues it. To start it from another book, stop it first.", "next_requests": {"update": {"operation": "RESEARCH_UPDATE_PLAN"}}},
- "strategy_activation.another_runs": {"detail": "Another strategy runs here, and a saved book starts only in its place. Run `alphalattice strategy deploy its components`: it asks the person, and starts it on their yes. A judged strategy file may also run beside it.", "next_requests": {"books": {"operation": "CONTROLS"}}},
+ "strategy_activation.another_runs": {"detail": "Another strategy runs here, and a saved book starts only in its place. Run `alphalattice strategy deploy <strategy_name>`: it asks the person, and starts it on their yes. A judged strategy file may also run beside it.", "next_requests": {"books": {"operation": "CONTROLS"}}},
  "strategy_activation.book_not_whole": {"detail": "A strategy runs forward from its book's last formation, decided from its first: run the book over its whole support (its components) and activate that run.", "next_requests": {"books": {"operation": "CONTROLS"}}},
  "strategy_activation.book_package_moved": {"detail": "This book ran under a strategy package that has changed since: run the book again and activate the new run.", "next_requests": {"books": {"operation": "CONTROLS"}}},
  "strategy_activation.book_result_absent": {"detail": "This book's result is not in the workspace's ledger: run the book again.", "next_requests": {"books": {"operation": "CONTROLS"}}},

@@ -79,6 +79,7 @@ from alphalattice.foundation.data_layer.root import (
     add_later_tables,
     build_log,
     data_root,
+    refuse_return,
     require_log_schema,
     seed_rows,
     sqlite_read_only_uri,
@@ -86,7 +87,7 @@ from alphalattice.foundation.data_layer.root import (
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.execution import EVENTS
-from alphalattice.kernel.storage import host_lease_path, lock_byte
+from alphalattice.kernel.storage import hold_there, host_lease_path
 
 BATCH_SIZE: Final = 64
 """Events per batch commit: appends per second level off from 64 (12.7k at 64, 13.1k at 256).
@@ -203,13 +204,17 @@ class HostLog:
         It verifies the chain from its last checkpoint, seeds a new log with `registry.seeded`,
         and checkpoints the head in a month that has none. Refused by name:
         `data_layer.host_running` when another Host holds the lock, `data_layer.chain_broken` when
-        the log no longer matches its head.
+        the log no longer matches its head, and `data_layer.root_return_running` or
+        `data_layer.root_return_cut` while the root changes places with a backup.
         """
         log_path = root / "machine" / "log.sqlite"
+        refuse_return(root)
         require_log_schema(log_path, before_writer=True)
         lock = _take_lock(host_lease_path(root))
         con = None
         try:
+            refuse_return(root)  # one that began since finds the lease held, or is seen here
+            refuse_return(root, settle=True)
             con = sqlite3.connect(log_path, isolation_level=None, check_same_thread=False)
             require_log_schema(log_path, con)
             con.row_factory = sqlite3.Row
@@ -885,7 +890,11 @@ def attach(root: Path, *, shared: bool = False) -> sqlite3.Connection:
 _committed_guard = RLock()
 _committed_host: tuple[Path, HostLog] | None = None
 _committed_reader: tuple[Path, tuple[int, int], sqlite3.Connection] | None = None
-"""The active root's single idle reader. Other roots are held only for their read scope."""
+"""The active root's single reader: idle between reads in the root's own Host and its workers,
+and elsewhere open for the outermost read alone."""
+_worker_of: set[Path] = set()
+"""The roots this process works in as a Task worker (`record_worker`), which a return of the root
+waits for."""
 
 
 @contextmanager
@@ -894,11 +903,15 @@ def read_committed_log(root: Path) -> Iterator[sqlite3.Connection]:
 
     Each statement sees the latest committed state. A caller that needs one snapshot establishes
     its transaction inside this scope. Replacing the log file ends the old reader's lifetime.
+    Only the root's Host and its workers keep the reader for the next scope. Another process, an
+    app's tool server among them, may live as long as its app: between two reads it has no file of
+    the root open, which on Windows would hold the folder in its place.
     """
     global _committed_reader
     root = root.resolve()
     with _committed_guard:
-        if root == (_committed_host[0] if _committed_host is not None else data_root().resolve()):
+        host = _committed_host[0] if _committed_host is not None else None
+        if root == (host or data_root().resolve()):
             try:
                 stat = (root / "machine" / "log.sqlite").stat()
                 stamp = (stat.st_dev, stat.st_ino)
@@ -920,6 +933,8 @@ def read_committed_log(root: Path) -> Iterator[sqlite3.Connection]:
                     reader.close()
                 elif not joined and reader.in_transaction:
                     reader.rollback()
+                if cached is None and host is None and root not in _worker_of:
+                    release_committed_log(root)
             return
     with closing(attach(root)) as reader:
         yield reader
@@ -997,46 +1012,13 @@ def _verify_profile_text(con: sqlite3.Connection, after: int) -> bool:
         )
 
 
-def hold(path: Path) -> IO[bytes] | None:
-    """An exclusive hold on `path`, kept while the returned handle is open; None when another
-    handle, in this process or another, holds it, or when the file it locked is no longer the one
-    at `path` (`drop` removed it between the open and the lock). The holder's death releases it."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle = path.open("a+b", buffering=0)
-    try:
-        lock_byte(handle)
-        if os.path.samestat(os.fstat(handle.fileno()), os.stat(path)):
-            return handle
-    except OSError:
-        pass  # held by another, or removed after the open: no hold either way
-    handle.close()
-    return None
-
-
-def drop(handle: IO[bytes], path: Path) -> None:
-    """Give up a hold and remove its file, so no later `hold` takes a file no longer at `path`.
-
-    POSIX removes the file while it is still held. Windows cannot remove an open file, so the
-    hold ends first; a handle that opened the file meanwhile keeps it, since the removal fails.
-    """
-    if sys.platform != "win32":
-        path.unlink(missing_ok=True)
-        handle.close()
-        return
-    handle.close()
-    try:
-        path.unlink(missing_ok=True)
-    except PermissionError:
-        return  # another handle opened it after the hold ended: the file is that holder's now
-
-
 def _take_lock(path: Path) -> IO[bytes]:
     """The data root's lock, held by its open handle for the Host's life.
 
     The locked byte lies past the file's end, so the holder's name at its start stays
     readable to the process the refusal names it to.
     """
-    handle = hold(path)
+    handle = hold_there(path)
     if handle is None:
         holder = path.read_bytes()[:512].decode(errors="replace").strip() or "an unnamed process"
         raise DataError(
@@ -1067,6 +1049,7 @@ def record_worker(root: Path, *, host: int) -> None:
         "host": host,
         "host_created": host_created,
     }
+    _worker_of.add(root.resolve())
     folder = root / "machine" / WORKERS
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{me.pid}.json"

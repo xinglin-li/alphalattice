@@ -4059,7 +4059,7 @@
   "MODEL_TRAINING_INPUT_PREPARE": "Prepares planned model inputs as a Task, or reuses them; no model is fit or validated.",
   "MODEL_TRAINING_INPUT_READBACK": "Shows the model-input preparation Task, sources and support; fitting and validation are later Alpha study work.",
   "NETWORK_ACCESS": "Shows whether this workspace may reach the network and what decided it.",
-  "NETWORK_ACCESS_SET": "Turns this workspace's network access on, or off by the person's own words alone: `network set --enabled false --person-said \"<their words>\"`.",
+  "NETWORK_ACCESS_SET": "Turns this workspace's network access on, or off by the person's own words alone: `network set --enabled false --person-said \"@said.txt\"`.",
   "OPERATION_LIST": "Lists every operation with its required and allowed fields, and the request schema.",
   "PENDING_DECISIONS": "Lists everything waiting on a person, each with the request that takes it.",
   "PLAN": "Previews an installed strategy's book from its controls: window, reuse and work; nothing runs.",

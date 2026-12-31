@@ -43,6 +43,7 @@ from alphalattice.control.workspace_runtime.paths import (
     resolve_confined,
 )
 from alphalattice.kernel.execution import execution_publication
+from alphalattice.kernel.files import unlink_with_retry
 from alphalattice.protocols.plugin_contract import (
     ActionInvocation,
     ActionReceipt,
@@ -197,7 +198,7 @@ class PluginStaging:
             output = checked_plugin_output(staged_answer, spec)
             if arrow:
                 # Release the map before replacing the folder on Windows.
-                staged_answer.unlink()
+                unlink_with_retry(staged_answer)
                 json_answer = resolve_confined(self._workspace, f"{run}/{OUTPUT}")
                 with json_answer.open("x", encoding="utf-8") as sink:
                     json.dump(output, sink)

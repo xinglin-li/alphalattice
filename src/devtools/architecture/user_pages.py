@@ -37,7 +37,8 @@ PROSE: Final = "docs/site/prose"
 ROOTS: Final = ("docs/public-source", PROSE)
 READMES: Final = ("README.md", "README.zh-CN.md")
 CODE_LINE: Final = 110
-"""The most characters of a code line a phone shows without a scroll that hides its end."""
+"""The most characters of a code line a phone shows without a scroll that hides its end. A command
+keeps its one line at any length: no break between its words is read alike by every shell."""
 WALL: Final = {"en": 95, "zh": 260}
 """The most words, or Chinese characters, of one paragraph."""
 APART: Final = 14 * 24 * 3600
@@ -45,7 +46,7 @@ APART: Final = 14 * 24 * 3600
 ASK_FIRST: Final = "Ask first whether the product is at fault and not the text"
 FAULTS: Final = {
     "bom": "save as UTF-8 without a byte-order mark",
-    "code": f"a code line is past {CODE_LINE} characters: break it, or let the agent run it",
+    "code": f"a line is past {CODE_LINE} characters and no command: break it",
     "name": "a name with an underscore: say what it is, as the reader would",
     "wall": "a paragraph is a wall: split it, or cut what the reader does not need",
     "inside": "a word of our inside",
@@ -104,7 +105,7 @@ def faults(text: str, tongue: str, words: Mapping[str, str]) -> Iterator[tuple[s
         yield "bom", "U+FEFF", 1
     for fence in _FENCE.finditer(text):
         for number, code in enumerate(fence[0].split("\n")):
-            if len(code) > CODE_LINE:
+            if len(code) > CODE_LINE and not code.lstrip().startswith("alphalattice "):
                 yield "code", _mark(code), line(fence.start()) + number
     bare = _blank(_blank(text, _FENCE), _HIDDEN)
     for name in _NAME.finditer(bare):

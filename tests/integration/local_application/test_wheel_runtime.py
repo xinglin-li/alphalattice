@@ -45,7 +45,6 @@ from alphalattice.control.product_host.composition import (
     retrieval_pack_setup,
 )
 from alphalattice.foundation.data_layer.chain import digest
-from alphalattice.foundation.data_layer.log import hold
 from alphalattice.interface.local_application import (
     cli,
     cli_contract,
@@ -60,6 +59,7 @@ from alphalattice.interface.local_application import (
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.project_instructions import shipped_digests, whose
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, override
+from alphalattice.kernel.storage import hold
 from tests.portfolio_strategy_lab.cli_support import _agent_project
 
 pytestmark = pytest.mark.usefixtures("native_host_services")

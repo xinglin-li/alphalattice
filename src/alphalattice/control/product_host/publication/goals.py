@@ -376,7 +376,7 @@ class GoalStore:
         self.workspace_id = workspace_id
         self.workspace = artifact_root.parent
         self.record = GoalRecord(workspace_id, None if root is None else Path(root))
-        self._held: _Held = GoalFolder.standing(artifact_root) or self.record
+        self._held: _Held = GoalFolder.standing(artifact_root, self.record.root) or self.record
         self.decisions = Decisions(self.workspace / DECISIONS_DATABASE, lambda: UUID(uuid7()))
 
     @contextmanager

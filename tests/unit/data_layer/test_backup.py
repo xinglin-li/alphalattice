@@ -88,6 +88,19 @@ def test_an_unsafe_or_incomplete_manifest_is_refused_before_restore(tmp_path, ch
 
 
 @pytest.mark.proves("data_layer.backup_copies_only_new_files")
+def test_a_damaged_body_of_the_pool_is_taken_from_the_root_again(tmp_path):
+    """Else no later backup could stand beside it; a restore has no other to take it from."""
+    source, pool = tmp_path / "source", tmp_path / "pool"
+    for place, held in ((source, b"PAR1"), (pool, b"BAD1")):
+        (place / "data").mkdir(parents=True)
+        (place / "data/bar.parquet").write_bytes(held)
+    with pytest.raises(DataError, match="sealed"):
+        backup.copy_files(source, pool, [FILE])
+    assert backup.copy_files(source, pool, [FILE], link=True) == ("data/bar.parquet",)
+    assert (pool / "data/bar.parquet").read_bytes() == b"PAR1"
+
+
+@pytest.mark.proves("data_layer.backup_copies_only_new_files")
 def test_the_file_pool_reuses_a_sealed_name_and_copies_only_its_new_file(tmp_path, monkeypatch):
     """Link a new file, restore it as a copy, reuse it, copy what cannot link, refuse a change."""
     source, pool = tmp_path / "source", tmp_path / "pool"

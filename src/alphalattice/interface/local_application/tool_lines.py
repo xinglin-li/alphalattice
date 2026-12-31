@@ -23,6 +23,7 @@ from alphalattice.interface.local_application import cli_contract, cli_invocatio
 from alphalattice.interface.local_application.answer_heads import ASKS, at, leaves_open
 from alphalattice.interface.local_application.cli_contract import (
     CONTROL_OPERATIONS,
+    as_given,
     choices,
     command_table,
     join,
@@ -120,6 +121,8 @@ FILE_PATH: Final = "file"
 """What a line calls the path it reads a document from: a call's is read where its caller opened
 the folder it stands in."""
 RELAYED: Final = frozenset({"person_confirmation", "person_said", "asked"})
+_READ_BY_ITS_OWN: Final = RELAYED | {"objective"}
+"""The words that a command with no operation reads as an operation's fields are read."""
 _AUTHORED: Final = re.compile(r"(?:.*[\\/])?(strategies|models)[\\/]([\w-]+)\.py")
 """A strategy's or a model's file by its path, whose name alone its command takes."""
 _SYMBOLS: Final = re.compile(r"[A-Z0-9.^=-]{1,12}(?: *, *[A-Z0-9.^=-]{1,12})+")
@@ -333,11 +336,18 @@ def line_of(name: str, fields: Mapping[str, Any], scratch: Path | None) -> list[
     own = fields_of(name)
     after: list[str] = []
     last: list[str] = []
+    printed = scratch is None and bool(command_table()["commands"].get(name))
+
+    def spelled(given: str, text: str) -> str:
+        """A text as a line that is typed gives it; a call's stands as it came (`Call.typed`)."""
+        named = printed or (scratch is None and given in _READ_BY_ITS_OWN)
+        return as_given(text) if named else text
+
     for given, value in fields.items():
         if value is None:
             continue
         if given == "person_confirmation" and isinstance(value, Mapping):
-            after += _relayed(value)
+            after += _relayed(value, spelled)
             continue
         one = own.get(given) or Field(f"--{given.replace('_', '-')}")
         if one.switch:
@@ -360,9 +370,9 @@ def line_of(name: str, fields: Mapping[str, Any], scratch: Path | None) -> list[
             after += [one.option, *texts] if one.option else []
             last += [] if one.option else texts
         elif one.option:
-            after.append(f"{one.option}={_text(value)}")
+            after.append(f"{one.option}={spelled(given, _text(value))}")
         else:
-            last.append(_text(value))
+            last.append(spelled(given, _text(value)))
     ends = ["--", *last] if any(one.startswith("-") for one in last) else last
     return [*name.split(), *after, *ends]
 
@@ -371,7 +381,7 @@ def _text(value: object) -> str:
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 
-def _relayed(confirmation: Mapping[str, Any]) -> list[str]:
+def _relayed(confirmation: Mapping[str, Any], spelled: Callable[[str, str], str]) -> list[str]:
     """A person's yes as the line relays it: their words, and the question they answered."""
     told = {
         "--person-said": confirmation.get("words"),
@@ -380,7 +390,8 @@ def _relayed(confirmation: Mapping[str, Any]) -> list[str]:
         "--question-id": confirmation.get("question_id"),
         "--repeat": confirmation.get("nonce"),
     }
-    return [f"{option}={value}" for option, value in told.items() if value is not None]
+    said = {option: str(one) for option, one in told.items() if one is not None}
+    return [f"{option}={spelled('person_said', one)}" for option, one in said.items()]
 
 
 def run_line(
@@ -397,7 +408,7 @@ def run_line(
     counted from when that `arrived`."""
     out, err, whole = io.StringIO(), io.StringIO(), list[bytes]()
     named = {**environment, "ALPHALATTICE_SHELL": "posix"}
-    call = cli_invocation.Call(Path.cwd(), named, out, err, whole=whole)
+    call = cli_invocation.Call(Path.cwd(), named, out, err, whole=whole, typed=True)
     scope = cli_invocation.CLI_CALL.set(call.within(deadline, arrived))
     try:
         with suppress(SystemExit):  # a line refused as unreadable has printed its answer
@@ -531,6 +542,7 @@ def turned(answer: Mapping[str, Any], door: Door) -> dict[str, Any]:
         if key not in _OFFERS:
             told[key] = _within(value, door, calls)
     if calls:
+        told.pop("their_words", None)  # what a shell does to a line, which a call never meets
         first = {name: calls[name] for name in _GOES_ON if name in calls}  # what it goes on by
         told["next_requests"] = {**first, **calls, **(told.get("next_requests") or {})}
     return told

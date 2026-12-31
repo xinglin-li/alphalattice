@@ -60,8 +60,6 @@ from alphalattice.foundation.data_layer.arrays import (
 )
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.governance import SCRIPT, TABLE
-from alphalattice.foundation.data_layer.log import drop as drop_lock
-from alphalattice.foundation.data_layer.log import hold as hold_lock
 from alphalattice.foundation.data_layer.panel_catalog import PART_KIND, panel_reconciliation
 from alphalattice.foundation.data_layer.project import UNIVERSE_TEXT, uuid7
 from alphalattice.foundation.data_layer.root import (
@@ -408,7 +406,7 @@ def _carry_manifest(target: Path, manifest: bytes, binding_hash: str) -> None:
         try:
             sealed = seal_bytes(staged, manifest)
             held = wait_until(
-                lambda _: hold_lock(lock),
+                lambda _: storage.hold(lock),
                 timeout=5.0,
                 what=f"carry publisher for {target}",
                 max_interval=PROMPT_WAIT_SECONDS,  # taken within a quarter second of its release
@@ -418,7 +416,7 @@ def _carry_manifest(target: Path, manifest: bytes, binding_hash: str) -> None:
                     publish_body(staged, target, sealed=sealed)
                     return
             finally:
-                drop_lock(held, lock)
+                storage.drop(held, lock)
         finally:
             staged.unlink(missing_ok=True)
     if target.read_bytes() != manifest:

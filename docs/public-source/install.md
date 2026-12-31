@@ -15,7 +15,7 @@ The plugins of Claude Code and Codex start AlphaLattice through
 [uv](https://docs.astral.sh/uv/getting-started/installation/), a free installer. If you have none, install it
 first and open the app again. The line for a terminal brings uv by itself.
 
-Claude Code tells you when uv is missing under your next message. If Codex shows `alphalattice: failed (0 tools)`, check `uv --version` in a terminal, install uv if it is missing, and reopen Codex.
+Claude Code can show a missing-uv notice when you start a new session. If Codex shows `alphalattice: failed (0 tools)`, check `uv --version` in a terminal, install uv if it is missing, and reopen Codex.
 
 ## Claude Code
 

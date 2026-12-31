@@ -123,7 +123,7 @@ def declaration_template() -> str:
     example = {name: value for name, value in example.items() if value is not None}
     example["model_id"] = "my_model"
     lines = [
-        "# A model's declaration to edit; `model scaffold --file <this file>` then writes the",
+        '# A model\'s declaration to edit; `model scaffold --file "<this file>"` then writes the',
         "# model's adapter, declaration and contract test from it. The values are the installed",
         "# regularized_linear model's, a worked example: replace each with your model's.",
         "#",

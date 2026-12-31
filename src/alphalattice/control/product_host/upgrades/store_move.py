@@ -38,6 +38,9 @@ import duckdb
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.control.product_host.composition import first_start_plan as _planning
+from alphalattice.control.product_host.composition.application_session import (
+    verify_upgrade_backups,
+)
 from alphalattice.control.product_host.composition.first_start import (
     FirstStart,
 )
@@ -181,10 +184,12 @@ class StoreMove(OwedUpgrade):
                 copied: str | None = COPIED
                 self.failure, self.state = copied, "ENDED"
             return
-        if runner.started is not None and not runner.switched and self._written_since(runner):
+        damaged = runner.ended == DAMAGED
+        before = runner.started is not None and not runner.switched
+        if before and (damaged or self._written_since(runner)):
             self.plan = self._planned(self._new_subject())
             if self.plan is not None:
-                self.failure, self.state = WRITTEN_SINCE, "ENDED"
+                self.failure, self.state = DAMAGED if damaged else WRITTEN_SINCE, "ENDED"
             return
         if runner.started is not None:
             self.plan = _planning.recorded(subject, runner.started)
@@ -480,6 +485,17 @@ class StoreMove(OwedUpgrade):
                     said = taking.take(runner)
                     return said if self._landed is None else {**said, "snapshot": self._landed}
 
+                def proved(runner: UpgradeRunner) -> None:
+                    """The last thing before the marker the earlier releases refuse: what the new
+                    home would take, then the way back, each backup read whole."""
+                    taking.ready(runner)
+                    assert runner.started is not None
+                    try:
+                        self._way_back(runner.started["backups"])
+                    except (DataError, WorkspaceBackupError, OSError) as error:
+                        self.plan = self._planned(self._new_subject()) or self.plan
+                        raise UpgradeEnded(DAMAGED, code="upgrade.refused") from error
+
                 runner = UpgradeRunner(
                     self.root,
                     self.log,
@@ -487,7 +503,7 @@ class StoreMove(OwedUpgrade):
                     families(moved, moving),
                     ready,
                     subject=plan.subject,
-                    switch=taking._replace(take=take),
+                    switch=taking._replace(ready=proved, take=take),
                     acknowledged=plan.plan_hash,
                 )
                 runner.run(began=began)
@@ -497,6 +513,23 @@ class StoreMove(OwedUpgrade):
             self.record_failure(error)
             raise
         self.state = "COMPLETED"
+
+    def _way_back(self, recorded: dict[str, Any]) -> None:
+        """Verify the backups the run began with by their own owners, every body read: raise where
+        one would not give back what it holds."""
+        kept = tuple(
+            WorkspaceBackups(
+                Path(row["workspace"]), workspace_id=row["workspace_id"], root=Path(row["root"])
+            )
+            for row in recorded["workspaces"]
+        )
+        verify_upgrade_backups(
+            self.root,
+            (self.workspace,),
+            recorded,
+            machine_generation=Path(recorded["machine"]["generation"]),
+            workspace_backups=kept,
+        )
 
     def _once(self, family: MovedFamily) -> MovedFamily:
         """The family, asking the lake for no row a commit of this run holds: one commit takes all
@@ -579,9 +612,17 @@ _OF_A_START: Final = (
 """What a start records before it has done any work: which workspace it opened, and what it owes."""
 _LOCALES: Final[tuple[Literal["en", "zh-CN"], ...]] = ("en", "zh-CN")
 WRITTEN_SINCE: Final = (
-    "An earlier release worked here after this upgrade made its backup and before it switched, so"
+    "Something was written here after this upgrade made its backup and before it switched, so"
     " that backup no longer holds all that stands. The workspace's own store holds it. Acknowledge"
     " the plan to make a new backup and begin again."
+)
+
+
+DAMAGED: Final = (
+    "A backup this upgrade rests on does not read whole any more, so there would be no way back."
+    " Nothing was switched: the earlier release still opens this data root and this workspace, and"
+    " their own store still holds what is left to move. Acknowledge the plan to make new backups"
+    " and begin again."
 )
 
 

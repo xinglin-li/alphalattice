@@ -3,7 +3,7 @@
 ## What the person said of research from now on
 
 When the person says how research should go from now on, keep their own words at once and say so in
-one line: `alphalattice direction keep --said "<sentence>"`. What is a direction and what is not is
+one line: `alphalattice direction keep --said "@said.txt"`. What is a direction and what is not is
 in the research Skill's reference on goals.
 
 A research goal's opening hands you those that stand under `directions`: follow each, or say at the

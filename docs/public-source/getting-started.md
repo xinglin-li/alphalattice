@@ -78,7 +78,7 @@ not in time, and do not count when AlphaLattice says
 A first use holds its own committee. A later day gives the portfolio manager's view instead; ask for a
 committee on one day, or on every day, whenever you like.
 
-Ask the agent to stop the book or to run [another strategy in its place](https://alphalattice.dev/docs/positions/own-strategy/).
+Ask the agent to stop the book or to run [another strategy in its place or beside it](https://alphalattice.dev/docs/positions/own-strategy/).
 **Daily update** in Settings turns the automatic updates off. **Stop** in the Workbench ends a goal; a
 running Task is canceled separately.
 
@@ -117,7 +117,7 @@ On **Evaluation** you adopt a finished result, ask for another try or drop it. S
 
 ## When it stops or refuses
 
-Every answer names a next step. A refusal says what is missing: data, a permission or a decision of yours.
+An answer names a next step where one is owed. A refusal says what is missing: data, a permission or a decision of yours.
 Read the reason, then run the command it gives.
 
 - After a fault in a first use, the agent follows the printed step in the same workspace. What was done stays.

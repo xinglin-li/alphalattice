@@ -546,6 +546,10 @@ def command(
         (
             heading(words["examples"], "examples"),
             fenced("console", case["line"]),
+            *(
+                f"`{file}`:\n\n{fenced('json', json.dumps(held, indent=2, ensure_ascii=False))}"
+                for file, held in case.get("files", {}).items()
+            ),
             fenced("json", json.dumps(shown, indent=2, ensure_ascii=False)),
         )
     )
@@ -753,7 +757,7 @@ def reference_index(
     behind: dict[str, tuple[str, ...]],
 ) -> tuple[dict[str, Any], str]:
     group_name = kind + "s"
-    title = layout["groups"][group_name][language]
+    title = layout["groups"][group_name]["index"][language]
     route = f"reference/{group_name}/index.md"
     words = TITLES[language]
     columns = [words["question"], words["name"], words["library"]]
@@ -994,6 +998,8 @@ def prepare(
                 metadata, content = data_sources(language)
             else:
                 metadata, content = manuscript(page, language, routes)
+            if metadata["title"] == layout["groups"][page["group"]][language]:
+                raise ValueError(f"documents.title_repeats_its_group: {route}: {metadata['title']}")
             if "<!-- agent-app-status -->" in content:
                 content = content.replace("<!-- agent-app-status -->", agent_app_status(language))
             if "<!-- agent-first-request -->" in content:

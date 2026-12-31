@@ -407,6 +407,12 @@ def read_sitting(folder: Path, spent: Mapping[str, Spent] | None = None) -> Sitt
         steps = codex_steps(rows, "lead") if rows else iter(())
     else:
         steps = claude_steps([row for row in rows if "timestamp" in row], "lead", folder.name)
+    # A call handed over with the first words is no word of the person's.
+    asked = dict(zip(record.get("said") or (), record.get("asked") or (), strict=False))
+    talk = (
+        (asked.get(words, words), told)
+        for words, told in _talk(rows, [*(record.get("said") or ())])
+    )
     usd = record.get("usd")
     if usd is None and rows and (priced := (spent or {}).get(record["host"])):
         usd = priced(rows)
@@ -418,7 +424,7 @@ def read_sitting(folder: Path, spent: Mapping[str, Spent] | None = None) -> Sitt
         stop=record.get("stop"),
         usd=usd,
         answers=tuple(record.get("answers") or ()),
-        talk=tuple(_talk(rows, record.get("said") or ())),
+        talk=tuple(talk),
         places=tuple(record.get("places") or ()),
         parts=tuple(record.get("parts") or ()),
     )

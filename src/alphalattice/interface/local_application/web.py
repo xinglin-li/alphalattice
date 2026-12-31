@@ -322,7 +322,7 @@ class AdmittedRequest:
     otlp_type: str = "application/json"
     otlp_encoding: str = "identity"
     """The W3C `traceparent` and `baggage` headers the client sent, for its step's span."""
-    language: Literal["en", "zh"] = "en"
+    language: Literal["en", "zh"] | None = None
     browser_language: Literal["en", "zh"] | None = None
     call: CallSpan | None = None
     """The CLI invocation an external request comes from, whose span its step is under."""
@@ -1038,7 +1038,7 @@ class LocalWebApplication:
         self, admitted: AdmittedRequest, route: Route, payload: dict[str, Any], operation: Any
     ) -> LocalWebResponse:
         scope = REQUEST_PROVENANCE.set(admitted.provenance)
-        language = REQUEST_LANGUAGE.set(admitted.language)
+        language = REQUEST_LANGUAGE.set(admitted.language or ANSWER_LANGUAGE.get())
         browser_language = BROWSER_LANGUAGE.set(admitted.browser_language)
         page_says = PAGE_SAYS.set(admitted.page_says)
         called = REQUEST_CALL.set(admitted.call)

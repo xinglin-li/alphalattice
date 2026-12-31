@@ -136,7 +136,7 @@ const LiveTries = (() => {
   function opened(one, key, toned = true) {
     const x = one.tries.find((y) => y.trial === key);
     if (!x || waits(x)) return null;
-    const short = kindOf(x) === 'short' ? note(say('too_short')) : UNTOLD.has(kindOf(x)) ? note(untoldOf(x)) : '', {value: v, error} = judged(x) ? Researches.tried(x.trial) : {}, body = ranks(x) ? short : !judged(x) ? broken(x) : error ? notRead(say('try_not_read'), error, '', btn(t('Try again'), 'researches-again')) : html`${short}${onward(x, v)}${claimed(v)}${returns(x, v)}${byYear(v)}`;
+    const short = kindOf(x) === 'short' ? note(say('too_short')) : UNTOLD.has(kindOf(x)) ? note(untoldOf(x)) : '', {value: v, error} = judged(x) ? Researches.tried(x.trial) : {}, body = ranks(x) ? short : !judged(x) ? broken(x) : error ? notRead(say('try_not_read'), error, '', btn(t('Try again'), 'researches-again')) : html`${short}${overOf(x, v)}${onward(x, v)}${claimed(v)}${returns(x, v)}${byYear(v)}`;
     return {kind: stateOf(x), name: nameOf(x), measures: judged(x) || ranks(x) ? measures(x, v, toned) : [], body: html`${body}${toUse(x, v)}${changed(one, x, v)}${v ? html`${byMonth(x, v)}${lastBook(x, v)}` : ''}${x.failed ? html`${Panel.section(say('go_on'), toAsk(say('ask_again', {name: nameOf(x), id: x.trial.slice(-8)})), {ic: 'play'})}${others(one)}` : ''}`, aside: about(one, x, v || (ranks(x) ? Researches.tried(x.trial).value : null))};
   }
   /* What can be done with one that does not pass, before anything else of it: how far it is from passing, what holds it there and what
@@ -247,10 +247,21 @@ const LiveTries = (() => {
       {ic: 'pie', n: names.length, tools: names.length > TEN ? btn(say(whole ? 'the_largest' : 'every_one', {n: count(whole ? TEN : names.length)}), 'try-whole', whole ? '' : x.trial, 'text-btn') : ''});
   }
   /* What it adds to the files tested before it, and the ones that had shown most of its excess: a try of this research opens. */
+  const LEFT = 'report.strategy.prior_left_out';
+  function leftOut({left_out: out, left_out_files: files = []}) {
+    if (!out) return '';
+    const more = out - files.length, names = [...files.map(({name}) => name), ...(more ? [t('report.strategy.prior_more', {count: count(more)})] : [])];
+    return t(files.length ? LEFT + '_named' : LEFT, {count: count(out), names: names.join(I18N.zh ? '\u3001' : ', ')});
+  }
+  /* What a passed try is better than, where that is not every file tested before it. */
+  function overOf(x, v) {
+    const {against, judged: of = against} = v?.before_it || {};
+    return kindOf(x) !== 'passed' || !(against < of) ? '' : note(against ? t('report.strategy.prior_over', {count: count(against)}) : t('report.strategy.prior_over_list'));
+  }
   function beside(one, v) {
     if (!v) return [];
     if (!v.before_it) return [[say('own'), html`<small>${say('not_asked')}</small>`]];
-    const {yearly, error, against, days, left_out: out, shown_by: shown} = v.before_it, short = out ? html`<small>${t('report.strategy.prior_left_out', {count: count(out)})}</small>` : '';
+    const {yearly, error, against, days, shown_by: shown} = v.before_it, out = leftOut(v.before_it), short = out ? html`<small>${out}</small>` : '';
     if (!against) return out ? [[say('own'), short]] : [];
     const named = ({trial, name, better, yearly: part}) => html`<span>${one.tries.some((y) => y.trial === trial) ? btnAttrs(name, 'card', trial, 'text-btn') : name} <span class="num">${share(part)}</span></span>${better ? html`<small>${say('shown_better')}</small>` : ''}`;
     return [[say('own'), html`<span class="num" data-tip="${say('own_tip')}" tabindex="0">${say('own_error', {value: share(yearly), error: plain(error)})}</span><small>${say('own_of', {n: count(against)})}</small>${days ? html`<small>${say('own_days', {days: count(days)})}</small>` : ''}${short}`],

@@ -2118,6 +2118,7 @@ def client_refusal(code: str) -> ClientRefusal:
         "data_layer.carried_version_conflict",
         "data_layer.backup_record_newer",
         "data_layer.backup_record_conflict",
+        "data_layer.backup_unreadable",
         "tryout.first_use_workspace",
         "tryout.not_first_use",
     }:
@@ -2570,16 +2571,22 @@ def _workspace_opened() -> dict[str, Any]:
 _COMMAND_FIELDS: Final = ("next_command", "stop_command", "serve_command", "restore_command")
 
 
+_THEIR_WORDS: Final = re.compile(r"<[^<>]*\btheir (?:own )?words>")
+
+
 def for_one_shell(answer: Mapping[str, Any]) -> dict[str, Any]:
     """The shell an answer's commands are written for, where not every one on this system reads
-    them; nothing where any does."""
+    them; and, where one leaves a place for somebody's own words, what a shell does to some."""
     offered = answer.get("next_commands") or ()
     lines = [*(offered.values() if isinstance(offered, Mapping) else offered)]
     lines += [answer.get(one) for one in _COMMAND_FIELDS]
-    shell_name = one_shell(*(line for line in lines if isinstance(line, str)))
-    if shell_name is None:
-        return {}
-    return {"commands_for": str(worded("cli.commands_for")).format(shell=shell_name)}
+    lines = [line for line in lines if isinstance(line, str)]
+    said, shell_name = {}, one_shell(*lines)
+    if shell_name is not None:
+        said["commands_for"] = str(worded("cli.commands_for")).format(shell=shell_name)
+    if any(_THEIR_WORDS.search(str(line)) for line in (*lines, *(answer.get("ask_now") or ()))):
+        said["their_words"] = str(worded("cli.their_words"))
+    return said
 
 
 def _read_here() -> dict[str, Any]:
@@ -3485,7 +3492,7 @@ def command(
         # One the parser would read as an option comes last, after `--`.
         one_alone = isinstance(about, str) and "array" not in table["types"][shown]
         named = [about] if isinstance(about, str) else [str(one) for one in about]
-        named = [_given(named[0])] if one_alone else named
+        named = [as_given(named[0])] if one_alone else named
         if any(one.startswith("-") for one in named) and not left:
             last = ["--", *named]
         else:
@@ -3506,7 +3513,7 @@ def command(
         if key in GIVEN_AGAIN and isinstance(value, list | tuple):
             each = [str(one) for one in value]
         else:
-            each = [_given(value) if isinstance(value, str) else _json(value)]
+            each = [as_given(value) if isinstance(value, str) else _json(value)]
         for given in each:
             # A value the parser would read as an option is joined to its flag.
             parts += [f"{flag(key)}={given}"] if given.startswith("-") else [flag(key), given]
@@ -3555,7 +3562,8 @@ def _relayed(confirmation: object) -> list[str]:
     parts: list[str] = []
     for option, value in fields:
         if isinstance(value, str):
-            parts += [f"{option}={value}"] if value.startswith("-") else [option, value]
+            given_back = as_given(value)
+            parts += [f"{option}={value}"] if value.startswith("-") else [option, given_back]
     return parts
 
 
@@ -3627,7 +3635,12 @@ def _json(value: object) -> str:
     return json.dumps(value, separators=(",", ":"), sort_keys=True)
 
 
-def _given(value: str) -> str:
+SAID_BY_THEM: Final = frozenset({"person_sentence", "direction_said", "record_said", "objective"})
+"""The fields that hold the person's own words: no refusal repeats them, and the line feed that ends
+a text file of them is no part of them."""
+
+
+def as_given(value: str) -> str:
     """A text value as the CLI reads it back: `@path` reads a file, so a leading `@` is
     doubled, the CLI's own spelling of a literal one."""
     return "@" + value if value.startswith("@") else value

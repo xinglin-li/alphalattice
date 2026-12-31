@@ -45,6 +45,7 @@ from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.files import path_spelling, replace_with_retry, resolved_path
 from alphalattice.kernel.identity import verified_install_file
+from alphalattice.kernel.storage import returning
 
 
 @dataclass(slots=True)
@@ -566,12 +567,21 @@ def recorded_research_workspace(project: Path) -> Path | None:
     return workspace
 
 
+def not_returning(root: Path) -> Path:
+    """The root, unless a return to its backup runs or was cut (`kernel.storage.returns`): it is
+    refused by name before a start could take the root for missing, make another there or record
+    the workspace elsewhere."""
+    if (why := returning(root)) is not None:
+        raise WorkspaceDataRootRefusal(why, str(root))
+    return root
+
+
 def held_serve_data_root(workspace: Path, project: Path) -> Path | None:
     """Select the data root a held start uses, preserving an existing workspace's binding."""
     recorded = recorded_data_root(workspace)
     if recorded is None:
         return project_data_root(workspace, project)
-    root = Path(recorded)
+    root = not_returning(Path(recorded))
     if not root.is_dir():
         # Refuse before serve, whose ordinary resolution can relocate a missing root.
         raise WorkspaceDataRootRefusal("research_workspace.data_root_missing", recorded)
@@ -595,11 +605,13 @@ def resolve_workspace_data_root(
     )
     if recorded is None:
         if chosen is not None:
-            return chosen, False
+            return not_returning(chosen), False
         if os.name == "nt":
             _refuse_redirected_appdata()
-        return data_root().absolute(), False
+        return not_returning(data_root().absolute()), False
     original = Path(absolute_recorded_data_root(recorded))
+    if original.is_absolute():
+        not_returning(original)
     if original.is_absolute() and original.is_dir():
         original = original.resolve()
         if require_matching_override and chosen is not None and chosen != original:
@@ -607,6 +619,7 @@ def resolve_workspace_data_root(
         return original, False
     if chosen is None:
         raise WorkspaceDataRootRefusal("research_workspace.data_root_missing", recorded)
+    not_returning(chosen)
     return chosen, not original.is_absolute() or chosen != original.resolve()
 
 

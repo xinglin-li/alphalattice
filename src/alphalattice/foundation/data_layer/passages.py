@@ -84,12 +84,14 @@ class Passages:
             enumerate(_HAN.sub(r" \1 ", text) for text in texts),
         )
 
-    def search(self, query: str) -> list[tuple[int, float]]:
-        """Each passage a channel found, by its place, the best first."""
-        lexical = self._by_words(query, len(self._texts))
+    def search(self, query: str, before: int | None = None) -> list[tuple[int, float]]:
+        """Each passage a channel found, by its place, the best first; of those before the place
+        `before` alone where it is given."""
+        before = len(self._texts) if before is None else before
+        lexical = self._by_words(query, before)
         vector: dict[int, float] = {}
         if self._vectors is not None and self._encoder is not None:
-            likeness = self._vectors @ self._encoder.embed_query(query)
+            likeness = self._vectors[:before] @ self._encoder.embed_query(query)
             vector = {int(i): float(likeness[i]) for i in np.argsort(-likeness)[:CHANNEL]}
         scores = fused(lexical, vector)
         return sorted(scores.items(), key=lambda found: (-found[1], found[0]))

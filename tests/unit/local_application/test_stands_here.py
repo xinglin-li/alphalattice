@@ -16,7 +16,7 @@ from alphalattice.evidence.alternative_evidence.sources import filing_search
 from alphalattice.interface.local_application import mcp_stdio, stands_here
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/stands_here.py"
-KINDS = ("can_be_here", "cannot_be_here")
+KINDS = ("can_be_here", "not_built_in")
 ROWS = runtime_json(REQUESTS_RESOURCE)["commands"]
 ORDER = [*library().order]
 assert [*graphs()] == ORDER  # read once as the module loads: no case reads a file
@@ -41,7 +41,7 @@ def test_both_languages_say_the_same_kinds_and_the_filings_owner_holds_their_yea
     for language in ("en", "zh"):
         said, absent = stands_here.stands_here(language), stands_here.absent(language)
         assert str(stands_here.FILINGS_SINCE) in said["can_be_here"]
-        line = said["cannot_be_here"].casefold()
+        line = said["not_built_in"].casefold()
         for name, one in absent.items():  # each with what comes nearest, or `can_be_here` says it
             assert one.kind.casefold() in line or name in {"day", "past"}, name
             assert one.nearest.casefold() in line or name in {"day", "past"}, name
@@ -49,7 +49,9 @@ def test_both_languages_say_the_same_kinds_and_the_filings_owner_holds_their_yea
         assert [*said["task_graphs"]] == ["about", *ORDER]
         assert "`data show`" in said["can_be_here"]  # what is here now, its owner says
         assert not [one for one in KINDS if "{" in said[one]]
-    assert f"What cannot be here: {stands_here.absent_kinds()}." in mcp_stdio.INTRODUCTION
+    source, none = stands_here.absent_kinds()
+    assert f"a source of your own can bring them: {source}." in mcp_stdio.INTRODUCTION
+    assert f"Not here at all: {none}." in mcp_stdio.INTRODUCTION
 
 
 @pytest.mark.proves("local_application.what_stands_here_and_what_does_not_is_told_as_a_fact")

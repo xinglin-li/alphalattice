@@ -1317,14 +1317,14 @@ here | 我的组合风险大吗？"""  # noqa: RUF001 - as people ask it
 
 
 @pytest.mark.proves("local_application.a_question_for_what_is_not_here_is_told_so")
-def test_a_question_for_what_cannot_be_here_is_told_so_first(no_model: None) -> None:
+def test_a_question_for_what_is_not_built_in_is_told_so_first(no_model: None) -> None:
     """The kind it asks for with what comes nearest, in the first line of the answer; a question
     for what is here is told nothing of the kind."""
     told = []
     for line in ABSENT.splitlines():
         kind, _, asked = line.partition(" | ")
         kinds = search_docs.absent("zh" if asked[-1] > "z" or asked[0] > "z" else "en")
-        said = search_docs.answer(asked, cli.needs).get("not_here")
+        said = search_docs.answer(asked, cli.needs).get("kind_asked")
         told.append((kind, next((name for name, one in kinds.items() if one.if_asked == said), "")))
     asked_for = [(kind, name) for kind, name in told if kind != "here"]
     assert (len(asked_for), sum(kind == name for kind, name in asked_for)) >= (19, 16)

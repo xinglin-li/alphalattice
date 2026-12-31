@@ -34,7 +34,7 @@ import secrets
 import sqlite3
 import threading
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -55,7 +55,7 @@ from alphalattice.capabilities.domain_contracts import telemetry_names as teleme
 from alphalattice.capabilities.domain_contracts.environment import offline
 from alphalattice.foundation.data_layer import factor_view, operation_folder
 from alphalattice.foundation.data_layer.admit import secrets_in
-from alphalattice.foundation.data_layer.asking import STATEMENTS_IDLE, StatementReader
+from alphalattice.foundation.data_layer.asking import STATEMENTS_IDLE, WAIT_SECONDS, StatementReader
 from alphalattice.foundation.data_layer.breakdown import goal_trace as traced_goal
 from alphalattice.foundation.data_layer.breakdown import whole_calls
 from alphalattice.foundation.data_layer.factor_view import Factors
@@ -374,14 +374,13 @@ def catalog_session(
 ) -> Iterator[Any | None]:
     """A catalog cursor with its requested Panel attachment or result receipt frontier."""
     where = catalog_root() if root is None else root.resolve()
-    cursor, identity, frontier = _held_cursor(where)
-    if cursor is None:
-        if verify_attachment or with_receipt_frontier:
-            yield None, None
-        else:
-            yield None
-        return
-    try:
+    with _held_cursor(where) as (cursor, identity, frontier):
+        if cursor is None:
+            if verify_attachment or with_receipt_frontier:
+                yield None, None
+            else:
+                yield None
+            return
         if verify_attachment:
             require_catalog_attachment(where, identity)
         with interruptible(cursor.interrupt):
@@ -393,8 +392,17 @@ def catalog_session(
                 yield cursor
         if verify_attachment:
             require_catalog_attachment(where, identity)
-    finally:
-        cursor.close()
+
+
+def release_catalog_surfaces() -> None:
+    """Let go of the catalogs this process reads outside a Host, once a command is answered: it
+    may be an app's tool server, which would keep the root's files open. One that another command
+    of the process is reading on closes with that read."""
+    with _catalog_lock:
+        surfaces = [*_catalog_surfaces.values()]
+        _catalog_surfaces.clear()
+    for surface in surfaces:
+        surface.retire()
 
 
 def _catalog_surface(root: Path) -> CatalogReader | None:
@@ -408,7 +416,7 @@ def _catalog_surface(root: Path) -> CatalogReader | None:
         connection = reading_session(root, log=False, owner_lifetime=True)
         if connection is not None:
             for previous in _catalog_surfaces.values():
-                previous.close()
+                previous.retire()
             _catalog_surfaces.clear()
             surface = _catalog_surfaces[root] = CatalogReader(connection, catalog_identity=identity)
     return surface
@@ -427,19 +435,38 @@ def _catalog_held(root: Path) -> Iterator[CatalogReader | None]:
         yield _catalog_surface(root)
 
 
+@contextmanager
+def _catalog_borrowed(root: Path) -> Iterator[CatalogReader | None]:
+    """That catalog for one read, which it stays open for whatever else of the process ends."""
+    with _catalog_held(root) as surface:
+        lent = None if surface is None else surface.lend()
+    if lent is None:
+        yield None
+        return
+    try:
+        yield lent
+    finally:
+        lent.give_back()
+
+
+@contextmanager
 def _held_cursor(
     where: Path,
-) -> tuple[Any | None, tuple[object, ...] | None, ResultReceiptFrontier | None]:
+) -> Iterator[tuple[Any | None, tuple[object, ...] | None, ResultReceiptFrontier | None]]:
     """A cursor on the catalog this process holds at `where`: the Host's lake, else this process's
     catalog surface, opened here when none is. With it, the catalog file's identity, taken once
     at the holding's opening, and its result receipts' frontier."""
     port = store() if where == catalog_root() else None
     if port is not None:
-        return storage.cursor(port.lake), port.catalog_identity, port.receipt_frontier
-    with _catalog_held(where) as surface:
+        with closing(storage.cursor(port.lake)) as cursor:
+            yield cursor, port.catalog_identity, port.receipt_frontier
+        return
+    with _catalog_borrowed(where) as surface:
         if surface is None:
-            return None, None, None
-        return surface.cursor(), surface.catalog_identity, surface.receipt_frontier
+            yield None, None, None
+            return
+        with closing(surface.cursor()) as cursor:
+            yield cursor, surface.catalog_identity, surface.receipt_frontier
 
 
 @contextmanager
@@ -448,42 +475,43 @@ def held_catalog(root: Path) -> Iterator[tuple[Any, tuple[object, ...] | None] |
     the catalog file's identity, taken once at the holding's opening; None when there is none.
     A proof that binds the catalog reads its identity and its metadata on this one holding, never
     beside it on a second SQLite library."""
-    cursor, identity, _ = _held_cursor(root.resolve())
-    if cursor is None:
-        yield None
-        return
-    try:
+    with _held_cursor(root.resolve()) as (cursor, identity, _):
+        if cursor is None:
+            yield None
+            return
         with interruptible(cursor.interrupt):
             yield cursor, identity
-    finally:
-        cursor.close()
 
 
-def _catalog_reader(root: Path | None) -> CatalogReader | None:
+@contextmanager
+def _catalog_reader(root: Path | None) -> Iterator[CatalogReader | None]:
+    """The Host's own reader where it holds that root, else this process's catalog, borrowed."""
     with _catalog_lock:
         host_root = _open.get("root") if recording() else None
         where = (root or host_root or data_root()).resolve()
-        if host_root is not None and host_root.resolve() == where:
-            surface = _open.get("catalog_reader")
-            if surface is None and (port := _open.get("store")) is not None:
-                # A catalog made on the first write was absent when the Host opened.
-                surface = _open["catalog_reader"] = CatalogReader(
-                    storage.cursor(port.lake, owner_lifetime=True)
-                )
-            return surface
-    with _catalog_held(where) as surface:
-        return surface
+        hosts = host_root is not None and host_root.resolve() == where
+        surface = _open.get("catalog_reader") if hosts else None
+        if hosts and surface is None and (port := _open.get("store")) is not None:
+            # A catalog made on the first write was absent when the Host opened.
+            surface = _open["catalog_reader"] = CatalogReader(
+                storage.cursor(port.lake, owner_lifetime=True)
+            )
+    if hosts:
+        yield surface
+        return
+    with _catalog_borrowed(where) as borrowed:
+        yield borrowed
 
 
 @contextmanager
 def stream_catalog(query: str, parameters: Sequence[Any], *, root: Path) -> Iterator[Any | None]:
     """Stream a shaped query without opening the Data writer."""
-    surface = _catalog_reader(root)
-    if surface is None:
-        yield None
-        return
-    with surface.stream(query, parameters) as result:
-        yield result
+    with _catalog_reader(root) as surface:
+        if surface is None:
+            yield None
+            return
+        with surface.stream(query, parameters) as result:
+            yield result
 
 
 @contextmanager
@@ -491,10 +519,10 @@ def catalog_projection(
     stage: str, query: str, parameters: Sequence[Any], *, root: Path | None = None
 ) -> Iterator[Any | None]:
     """Read one shaped result on the held catalog. Materialize it inside this context."""
-    surface = _catalog_reader(root)
-    if surface is None:
-        yield None
-    else:
+    with _catalog_reader(root) as surface:
+        if surface is None:
+            yield None
+            return
         with surface.projection(stage, query, parameters) as result:
             yield result
 
@@ -761,9 +789,9 @@ def _remote_meters(can_export: Callable[[bool], bool] | None) -> Any:
 def own_root(folder: Path) -> Iterator[Path]:
     """Hold `folder` as this process's data root while a copy of a workspace opens, so the copy's
     Tasks go to a log of its own and never the machine's; the root held before comes back after,
-    and the catalog read on `folder` outside a Host closes with the hold, so a folder made again
-    at that path is read afresh. Refused by name (`data_layer.root_held`) while this process's
-    Host records."""
+    and the catalog read on `folder` outside a Host is let go with the hold, so a folder made again
+    at that path is read afresh; it closes with whoever still reads on it. Refused by name
+    (`data_layer.root_held`) while this process's Host records."""
     with ExitStack() as settings:
         with _lifecycle, _opening, _lock:
             if recording():
@@ -807,7 +835,7 @@ def own_root(folder: Path) -> Iterator[Path]:
                 with _catalog_lock:
                     surface = _catalog_surfaces.pop(folder.resolve(), None)
                 if surface is not None:
-                    surface.close()
+                    surface.retire()
             except BaseException as error:
                 if close_failure is None:
                     close_failure = error
@@ -1898,7 +1926,7 @@ def read_sql(
     started = False
     found = None
     try:
-        with taken.staged(folder, parquet=True) as table:
+        with taken.staged(folder, parquet=True, wait_seconds=WAIT_SECONDS) as table:
             started = True
             found = ask(table.staged)
             if found is not None and (whole := found.get("whole_table")) is not None:
@@ -1927,7 +1955,7 @@ def take_table(
     unavailable."""
     if (opened := _reader("asking")) is None or opened[0].taken is None:
         return None
-    with taken.staged(opened[0].taken, parquet=parquet) as table:
+    with taken.staged(opened[0].taken, parquet=parquet, wait_seconds=WAIT_SECONDS) as table:
         found = _search_memory(
             "take",
             lambda read: read["rows"],

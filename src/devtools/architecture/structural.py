@@ -11,14 +11,16 @@ import os
 import re
 import sqlite3
 import sys
+import time
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import fields, is_dataclass
 from enum import StrEnum
 from functools import lru_cache, partial
 from importlib.util import resolve_name
-from pathlib import Path
-from types import CodeType, FunctionType, ModuleType
+from pathlib import Path, PurePath
+from types import BuiltinFunctionType, CodeType, FunctionType, ModuleType
 from typing import Annotated, Any, Final, Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -2002,10 +2004,24 @@ class FileFacts:
         return f"{self.scan} hits {self.hits} misses {self.misses} {self.state}"
 
 
+SCAN_STATE = frozenset({"_DISCOVERED_IMPORTS", "_IDENTITIES", "_RUNNING"})
+"""This module's containers that a run fills: state, never a rule. Any other module may name its own
+so; a container that a run filled and no module names here costs misses, never a wrong answer."""
+_STATE_KINDS = ("ContextVar", "BoundedMemo", "lock", "RLock")
+_TOLD_BY_REPR = frozenset(
+    {"__future__", "annotated_types", "dataclasses", "datetime", "pydantic", "types", "typing"}
+)
+_THIS_PROCESS = f"{os.getpid()}-{id(SCAN_STATE)}-{time.time_ns()}"
+"""Stands for a value whose contents cannot be told: a fact kept under it is served to no other
+process, so a rule that changed inside such a value is never answered from the store."""
+
+
 def _plain(value: Any) -> str:
-    """A constant as the same text in every process (sets sorted, patterns by their source);
-    any other object by its type alone."""
-    if value is None or isinstance(value, bool | int | float | str | bytes):
+    """A module's value as the same text in every process: a table by its contents, in its order (a
+    set's sorted), a pattern by its source, a class by its name, a function by its code, a path
+    below this checkout by its place in it; ``_THIS_PROCESS`` for one it cannot read."""
+    kind = type(value)
+    if value is None or isinstance(value, bool | int | float | complex | str | bytes):
         return repr(value)
     if isinstance(value, re.Pattern):
         return repr((value.pattern, value.flags))
@@ -2013,11 +2029,39 @@ def _plain(value: Any) -> str:
         return f"({','.join(map(_plain, value))})"
     if isinstance(value, set | frozenset):
         return f"{{{','.join(sorted(map(_plain, value)))}}}"
-    if isinstance(value, dict):
-        return f"{{{','.join(sorted(_plain(k) + ':' + _plain(v) for k, v in value.items()))}}}"
-    return type(value).__qualname__
+    if isinstance(value, Mapping):
+        return f"{{{','.join(_plain(k) + ':' + _plain(v) for k, v in value.items())}}}"
+    if isinstance(value, PurePath):
+        root = Path(__file__).resolve().parents[3]
+        inside = value.is_relative_to(root)
+        return f"path {(value.relative_to(root) if inside else value).as_posix()}"
+    if isinstance(value, CodeType):
+        names = repr((value.co_names, value.co_varnames))
+        return f"code {value.co_code.hex()} {names} {_plain(value.co_consts)}"
+    if isinstance(value, partial):
+        return f"partial {_plain((value.func, value.args, value.keywords))}"
+    if isinstance(value, FunctionType):
+        read = (value.__code__, value.__defaults__, value.__kwdefaults__)
+        return f"{value.__qualname__} {_plain(read)}"
+    if hasattr(value, "__wrapped__"):  # a decorated function: what it wraps decides
+        return f"{kind.__qualname__} {_plain(value.__wrapped__)}"
+    if isinstance(value, type | BuiltinFunctionType | ModuleType):
+        name = getattr(value, "__qualname__", value.__name__)
+        return f"{getattr(value, '__module__', '')} {name}"
+    if is_dataclass(value):
+        return f"{kind.__qualname__} {_plain([getattr(value, f.name) for f in fields(value)])}"
+    if hasattr(value, "__args__"):  # an annotation by its parts: its text holds an address
+        parts = (getattr(value, "__origin__", None), value.__args__)
+        return f"{kind.__qualname__} {_plain((*parts, getattr(value, '__metadata__', ())))}"
+    if value is Ellipsis or isinstance(value, slice | range):
+        return repr(value)
+    if kind.__module__.partition(".")[0] in _TOLD_BY_REPR and " at 0x" not in repr(value):
+        return repr(value)
+    return kind.__qualname__ + ("" if kind.__name__ in _STATE_KINDS else f" {_THIS_PROCESS}")
 
 
+_CHECKERS = ("devtools.", "scripts.", "release.")
+_TABLES = (str, bytes, int, float, tuple, list, set, frozenset, dict, re.Pattern)
 _IDENTITIES: dict[int, tuple[ModuleType, tuple[CodeType, ...], str]] = {}
 """Each module object's identity with the code it was taken from, held so no id is reused: kept
 while those same code objects are its functions, so a rebound value is state, and taken anew
@@ -2025,13 +2069,32 @@ when they change, as ``importlib.reload`` re-executes every definition in the sa
 
 
 def loaded_identity(*modules: ModuleType) -> str:
-    """A digest of these modules as loaded in this process, never of their files on disk: each
-    function's code (its bytecode, names, constants and nested code, through decorators and
-    class members) and each immutable constant, taken anew whenever its functions' code
+    """A digest of these modules, and of each checker's module they take a name from, as loaded
+    in this process, never of their files on disk: each function's code (its bytecode, names,
+    constants and nested code, through decorators and class members), another package's function
+    it calls, and each module-level value with its contents, taken anew whenever its functions' code
     changes (a new load or an in-place reload), so a file replaced after import cannot lend its
-    version to facts the code already loaded derives, and a module's mutable state (a memo, a
-    last result) is not its identity."""
-    return hashlib.sha256("".join(map(_module_identity, modules)).encode()).hexdigest()[:16]
+    version to facts the code already loaded derives, and a module's state (what a run fills or
+    rebinds, ``SCAN_STATE``) is not its identity."""
+    reached: dict[str, ModuleType] = {}
+    pending = list(modules)
+    while pending:
+        module = pending.pop()
+        if module.__name__ in reached:
+            continue
+        reached[module.__name__] = module
+        for item in vars(module).values():
+            name = item.__name__ if isinstance(item, ModuleType) else _defined_in(item)
+            if name.startswith(_CHECKERS) and (found := sys.modules.get(name)) is not None:
+                pending.append(found)
+    whole = "".join(_module_identity(reached[name]) for name in sorted(reached))
+    return hashlib.sha256(whole.encode()).hexdigest()[:16]
+
+
+def _defined_in(item: Any) -> str:
+    """The module that defines a function or class, else nothing."""
+    defined = isinstance(item, FunctionType | type) or hasattr(item, "__wrapped__")
+    return str(getattr(item, "__module__", "") or "") if defined else ""
 
 
 def _module_identity(module: ModuleType) -> str:
@@ -2050,35 +2113,33 @@ def _module_identity(module: ModuleType) -> str:
     ):
         return known[2]
     digest = hashlib.sha256()
-
-    def code(value: CodeType) -> None:
-        digest.update(value.co_code + repr((value.co_names, value.co_varnames)).encode())
-        for constant in value.co_consts:
-            code(constant) if isinstance(constant, CodeType) else digest.update(
-                _plain(constant).encode()
-            )
+    state = {*getattr(module, "SCAN_STATE", ()), "_THIS_PROCESS"}
 
     def add(item: Any, member: bool) -> None:
         item = getattr(item, "__func__", None) or getattr(item, "fget", None) or item
         while item is not None and (isinstance(item, FunctionType) or hasattr(item, "__wrapped__")):
             if isinstance(item, FunctionType):
-                code(item.__code__)
-                digest.update(_plain(item.__defaults__).encode())
+                digest.update(_plain(item).encode())
             item = getattr(item, "__wrapped__", None)
+            if item is None:
+                return
         if isinstance(item, type) and not member:  # a dunder member only as code or fields: a
             for name, value in sorted(vars(item).items()):  # model's generated schema holds ids
                 if not name.startswith("__") or name == "__annotations__" or callable(value):
                     digest.update(name.encode())
                     add(value, True)
-        elif isinstance(item, str | bytes | int | float | tuple | frozenset | re.Pattern):
-            digest.update(_plain(item).encode())
+        elif not member or isinstance(item, _TABLES):  # a class's own table; what a library puts
+            digest.update(_plain(item).encode())  # on a model is no rule of ours
 
-    for name, item in sorted(vars(module).items()):  # a definition is this module's only where
-        defined = isinstance(item, FunctionType | type)  # written; a value counts by itself, so a
-        own = not defined or item.__module__ == module.__name__  # pattern's "re" is not foreign
-        if own and not name.startswith("__") and not isinstance(item, ModuleType):
-            digest.update(name.encode())
-            add(item, False)
+    for name, item in sorted(vars(module).items()):  # read where it is written,
+        home = _defined_in(item)  # and another package's function is read here, where it is called
+        foreign = home not in {"", module.__name__}
+        if name.startswith("__") or name in state or isinstance(item, ModuleType):
+            continue
+        if foreign and (not home.startswith("alphalattice.") or isinstance(item, type)):
+            continue  # a checker's are read whole (`loaded_identity`), a library's are locked
+        digest.update(name.encode())
+        add(item, False)
     _IDENTITIES[id(module)] = module, codes, digest.hexdigest()
     return digest.hexdigest()
 

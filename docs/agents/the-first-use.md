@@ -5,10 +5,11 @@
 A project has one first use. Read its binding and `workspace show` each new session. Trying `serve`
 elsewhere or `first-use prepare` again refuses (`local_client.first_use_completed`) and names it.
 
-Use the person's exact sentence, untranslated, and its date as `--date` (else today).
+Use the person's exact sentence, untranslated, in `sentence.txt`, and its date as `--date` (else
+today).
 
 ```powershell
-alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "<their own words>" --date 2026-10-09 --output "<workspace>/output/<session>/first-use.json"
+alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "@sentence.txt" --date 2026-10-09 --output "<workspace>/output/<session>/first-use.json"
 ```
 
 It starts on the Nasdaq-100 with a short strategy file they can change. Add `--list large` only when

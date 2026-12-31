@@ -29,11 +29,11 @@ from alphalattice.control.product_host.composition.strategy_judge_task import (
     StrategyJudgeCommand,
     checked_entry,
     file_refused,
-    first_day_moved,
     judge_of,
     lists_stand,
     lists_unsettled,
     missing_judgment_entry,
+    moved_since,
     predecessor_of,
     search_for,
     sent_to_its_task,
@@ -236,7 +236,7 @@ class StrategySetCommand(StrategyJudgeCommand):
                 *(log, held, set_id, named),
                 **words,
                 valid_to=max(spans, default=self._last_judged()),
-                scripts=None if asked["scripts"] is None else (*asked["scripts"],),
+                scripts=None if asked["scripts"] is None else scripts.Said(*asked["scripts"]),
                 actor=(asked["by"][0], asked["by"][1]),
             )
         shutil.rmtree(folder)
@@ -553,7 +553,7 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
         key = key_of(goal_id, order)
         with _ASKING:
             stands = newest_set(log, held, key)
-            works, tried = runs.work_of(operations), request.tried_in_scripts
+            works, said = runs.work_of(operations), runs.said(operations, request.tried_in_scripts)
             actor = ("agent", provenance.vendor) if provenance and provenance.vendor else _HOST
             tries = {} if stands is None else ran(log, [stands])[stands.set_id]
             files = {file: _strategy_in(named[file].source) for file in order}
@@ -561,10 +561,9 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
             if stands is not None and all(one.ended_us is not None for one in tries.values()):
                 judged = ((one.trial, files.get(one.file)) for one in stands.versions)
                 of_each = {trial: file for trial, file in judged if trial and file is not None}
-                moved = first_day_moved(workspace, of_each, world_reads.cutoff(utc_now()))
+                moved = moved_since(workspace, of_each, world_reads.cutoff(utc_now()))
             if stands is not None and moved is None and _answers_for(command, stands, tries):
-                if tried is not None and stands.tries:
-                    said = (*works, tried)
+                if said is not None and stands.tries:
                     join(log, held, stands.tries[0], goal_id, compared=said, actor=actor)
                 return _went_on(operations, stands, tries, goal)
             sent = command.last(key)
@@ -575,7 +574,7 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
             entered = (request.strategy_idea, request.strategy_label, request.strategy_chance)
             if None in entered:
                 return missing_judgment_entry(entered) | (moved or {})
-            if tried is None and scripts.unsaid(log.read, held, *works):
+            if said is None and scripts.unsaid(log.read, held, *works):
                 return refused("strategy_judge.script_tries_needed")
             parent, unknown = request.changed_from, None
             if parent is not None:
@@ -617,7 +616,7 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
                     "goal": goal_id,
                     **dict(zip(("idea", "label", "chance"), entered, strict=True)),
                     "considered": None if weighed is None else [[o.idea, o.why] for o in weighed],
-                    "scripts": None if tried is None else [*works, tried],
+                    "scripts": None if said is None else [*said],
                     "changed_from": parent,
                     "over": over,
                     "named": goal is not None and goal.declaration.kind == "RESEARCH",

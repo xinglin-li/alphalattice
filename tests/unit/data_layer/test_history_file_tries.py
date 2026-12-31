@@ -216,8 +216,8 @@ def test_a_try_on_a_named_list_answers_for_its_own_names_alone(asked, found, sam
 def test_what_the_asker_found_of_the_list_is_not_written():
     """Only who the list holds is kept, on the selection: the same entry is the same bytes."""
     parts = {"selection_id": "s", "recipe_key": "r", "hypothesis_id": "h"}
-    found = registration(replace(ENTRY, same_list="t"), renews=None, **parts)
-    assert found == registration(ENTRY, renews=None, **parts)
+    found = registration(replace(ENTRY, same_list="t"), renews=None, spoken=None, **parts)
+    assert found == registration(ENTRY, renews=None, spoken=None, **parts)
 
 
 @pytest.mark.proves("data_layer.no_day_runs_without_its_entry")
@@ -283,9 +283,9 @@ def test_what_a_publisher_said_stands_beside_the_entry() -> None:
     parts = {"selection_id": "s", "recipe_key": "r", "hypothesis_id": "h"}
     claim = Claim("a post", public="2026-06-02", yearly=0.21)
 
-    said = registration(replace(ENTRY, claim=claim), renews=None, **parts)
+    said = registration(replace(ENTRY, claim=claim), renews=None, spoken=None, **parts)
 
-    plain = registration(ENTRY, renews=None, **parts)
+    plain = registration(ENTRY, renews=None, spoken=None, **parts)
     kept = said["context"].pop("claim")
     assert kept == {"source": "a post", "public": "2026-06-02", "yearly": 0.21}
     assert said == plain and Claim(**kept) == claim
@@ -296,9 +296,9 @@ def test_an_entry_is_written_the_same_whatever_research_asks_it() -> None:
     """The research stands on the idea beside the entry, never inside it."""
     parts = {"selection_id": "s", "recipe_key": "r", "hypothesis_id": "h"}
 
-    asked = registration(replace(ENTRY, goal="g"), renews=None, **parts)
+    asked = registration(replace(ENTRY, goal="g"), renews=None, spoken=None, **parts)
 
-    assert asked == registration(ENTRY, renews=None, **parts)
+    assert asked == registration(ENTRY, renews=None, spoken=None, **parts)
 
 
 @pytest.mark.proves("data_layer.a_version_is_known_by_its_file_and_its_rows")

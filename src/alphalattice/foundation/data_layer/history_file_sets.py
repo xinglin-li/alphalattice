@@ -39,6 +39,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     require_room,
 )
 from alphalattice.foundation.data_layer.log import HostLog, define_in
+from alphalattice.foundation.data_layer.scripts import Said
 from alphalattice.kernel.identity import blake3_digest
 
 MOST: Final = 30
@@ -170,7 +171,7 @@ def enter_set(
     idea: str,
     chance: float,
     valid_to: str,
-    scripts: tuple[str | None, str, int] | None = None,
+    scripts: Said | None = None,
     actor: tuple[str, str],
 ) -> None:
     """Enter a set whole, each version under its own try or the one that stands for its bytes, in

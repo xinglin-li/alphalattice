@@ -80,7 +80,7 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     fetches_locally,
     market_provider,
 )
-from alphalattice.foundation.market_data_ops.storage import coverage, market_snapshots
+from alphalattice.foundation.market_data_ops.storage import coverage, market_snapshots, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     market_store,
@@ -634,6 +634,14 @@ def asked_names(workspace: Path) -> AskedNames:
     return AskedNames(workspace, PROFILE, {INDEX: index})
 
 
+def older_pieces(workspace: Path) -> dict[str, list[str]]:
+    """By a company's listing in the lists here, the listings its older prices stand under, which
+    a list read from a fund's filings brought: `price` shows them all as the one company's."""
+    apart, held = asked_names(workspace), history.older_listings(world_reads.LATEST)
+    symbols = {_symbol(one): one for one in held if _SYMBOL.fullmatch(_symbol(one))}
+    return {apart.listing_id(symbol): held[one] for symbol, one in symbols.items()}
+
+
 def without_a_list(workspace: Path) -> dict[str, object]:
     """What stands in a workspace that no list was chosen for, and the two ways on: another
     question about companies by name, and the first use, which chooses a list."""
@@ -781,7 +789,9 @@ class _Asked:
         held = {one: found[listing] for one, listing in self.ids.items() if found.get(listing)}
         self.short = {one for one, days in held.items() if len(days) < _LEAST_DAYS.get()}
         self.days = {one: days for one, days in held.items() if one not in self.short}
-        self.owned = [one for one in taken if one not in self.days]
+        self.joined = self._joined(held)
+        """Those with days enough once their older prices here are counted."""
+        self.owned = [one for one in taken if one not in self.days and one not in self.joined]
         self.markets: dict[str, Market] = {}
         self.cutoffs: dict[str, date] = {}
         self.until: dict[str, date] = {}
@@ -795,6 +805,18 @@ class _Asked:
                 self.cutoffs[group] = self.through if of is None else _settled(of, self.now)
             self.until[symbol] = self.cutoffs[group]
         self.owed = self.apart.owed(self.until)
+
+    def _joined(self, held: Mapping[str, Sequence[date]]) -> dict[str, list[date]]:
+        """The days of each company a list has too few of, with those its older prices add."""
+        if self.market is None or not self.short:
+            return {}
+        pieces, found = older_pieces(self.workspace), {}
+        for one in self.short & {symbol for symbol in held if self.ids[symbol] in pieces}:
+            past = self.market.raw_bar_sessions_by_listing(pieces[self.ids[one]])
+            older = {day for days in past.values() for day in days if day < held[one][0]}
+            if len(older) + len(held[one]) >= _LEAST_DAYS.get():
+                found[one] = [*sorted(older), *held[one]]
+        return found
 
     @property
     def registry(self) -> SecIssuerRegistrySnapshot | None:
@@ -1278,6 +1300,8 @@ def _bring(
             return Brought(None, lack=replace(lacks(name, one.code, None), nearest=fits))
         if have := here.days.get(symbol):
             return Brought(symbol, True, first=have[0])
+        if whole := here.joined.get(symbol):
+            return Brought(symbol, True, True, whole[0], last=whole[-1])
         listed, own = symbol in here.listed, held[symbol]
         begun = (own.first, ranges.get(ids[symbol], (None, None))[0])
         first = min((day for day in begun if day is not None), default=None)

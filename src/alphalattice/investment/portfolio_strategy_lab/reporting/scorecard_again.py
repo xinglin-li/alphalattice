@@ -22,6 +22,7 @@ _PARTS: Final = frozenset(
             for part in (
                 *("span", "strategy", "held_list", "lead", "daily", "days_read"),
                 *("ranking", "first_names", "lately", "names_read", "days_left_out"),
+                "before_it",
             )
         ),
     }

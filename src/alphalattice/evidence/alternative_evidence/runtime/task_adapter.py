@@ -112,7 +112,6 @@ from ..sources.contracts import (
     SecFilingInventoryRead,
     SecFilingSelectionPlan,
     SecUnreadReports,
-    index_before_count,
     inventory_read_key,
 )
 from ..sources.filing_search import STANDING_DAYS, filed_since, standing_plan
@@ -1338,7 +1337,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
                 )
                 if before is not None:  # as unknown as an index that could not be read
                     counts[entity] = min(policy_budget, UNKNOWN_SELECTION_RESERVATION)
-                    basis[entity] = index_before_count(before.index_read_at)
+                    basis[entity] = before.told_before_count
                     continue
             if read is not None:
                 window = (
@@ -1699,11 +1698,7 @@ class AlternativeEvidenceDocumentTaskAdapter:
             )
             for entity in sorted(run.unpacked)
         }
-        return {
-            entity: index_before_count(read.index_read_at)
-            for entity, read in held.items()
-            if read is not None
-        }
+        return {entity: read.told_before_count for entity, read in held.items() if read is not None}
 
     def _inventory_read(
         self,

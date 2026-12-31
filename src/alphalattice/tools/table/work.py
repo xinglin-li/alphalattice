@@ -353,8 +353,7 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
         if host.tries is not None:
             how["counted"] = partial(host.tries, host.handed_over)
         column = host.curve_read.get("column") or _asked(step, "of")
-        told = curve.beside(found, column, index, host.courses, host.say, **how)
-        return _Done(found, step, lambda: told)
+        return _Done(found, step, curve.beside(found, column, index, host.courses, host.say, **how))
     if step["do"] == "describe":
         if "expected" in step:
             return _coverage(host, found, step)

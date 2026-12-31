@@ -444,11 +444,13 @@ def test_every_command_example_writes_and_reads_under_out_or_the_workspace(mater
                 continue
             for flag, value in itertools.pairwise(words):
                 kept = value == "-" or value.startswith(
-                    # the last: the one report a person writes by hand, who has no session
+                    # the last two: the one report a person writes by hand, who has no session,
+                    # and the same as typed in the workspace, a line every shell takes
                     (
                         "<workspace>/output/<session>/",
                         "workspaces/",
                         "<workspace>/output/report.json",
+                        "output/report.json",
                     )
                 )
                 if flag in path_flags and not kept:

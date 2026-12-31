@@ -49,7 +49,7 @@ def test_the_pack_installer_refuses_an_unwritable_store_by_name(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """regression (RR5d's FINDING 20:06): an unwritable model store is refused by name
-    before any download, `--store <directory>` the way on, outside the checkout and any
+    before any download, `--store "<directory>"` the way on, outside the checkout and any
     workspace; a store inside either is refused too, and nothing is created there."""
 
     from scripts import install_retrieval_pack as installer
@@ -60,7 +60,7 @@ def test_the_pack_installer_refuses_an_unwritable_store_by_name(
     assert installer.main(["--store", str(blocked), *arguments]) == 2
     refusal = _refusal(capsys)
     assert refusal["failure_code"] == "model_store.store_unwritable"
-    assert "`--store <directory>`" in refusal["detail"]
+    assert '`--store "<directory>"`' in refusal["detail"]
     assert "ALPHALATTICE_MODEL_STORE" in refusal["detail"]
     assert refusal["next_action"] == "INSTALL_INTO_A_WRITABLE_STORE"
     assert refusal["store"] == str(blocked.resolve())
@@ -874,7 +874,7 @@ def test_a_denied_store_reports_the_os_cause_before_any_download(
     assert os_cause["errno"] == 13
     assert os_cause.get("winerror") == 5 if sys.platform == "win32" else "winerror" not in os_cause
     assert os_cause["message"] == os.strerror(13)
-    assert "--store <directory>" in payload["detail"] and payload["next_action"]
+    assert '--store "<directory>"' in payload["detail"] and payload["next_action"]
     assert "NEVER-PRINT-ME" not in json.dumps(payload) and fetched == []
 
 

@@ -15,6 +15,7 @@ from alphalattice.foundation.data_layer.history_entries import done, entries, tr
 from alphalattice.foundation.data_layer.history_file_research import research
 from alphalattice.foundation.data_layer.history_file_tries import FileFault
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
+from alphalattice.foundation.data_layer.scripts import Said
 from tests._support.history_fixtures import FILE_ENTRY as ENTRY
 from tests.integration.data_layer.test_history_entries import goal
 
@@ -104,7 +105,7 @@ def test_every_version_is_held_to_the_bar_of_its_whole_set(log, compared):
     before = _alone(log, "before")
     versions = [_version(name) for name in ("before", "10", "20", "30")]
     named = [*versions, _version("40", refused=REFUSED)]
-    said = {"scripts": (None, "claude-code:s1", compared)}
+    said = {"scripts": Said(None, "claude-code:s1", compared)}
     set_id = _enter(log, *named, **said)
     _enter(log, *named, set_id=set_id, **said)
     assert tries.counted(log).files == 1 + compared

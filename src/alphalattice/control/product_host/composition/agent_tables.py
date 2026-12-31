@@ -33,7 +33,7 @@ from alphalattice.foundation.data_layer import (
     world_tables,
 )
 from alphalattice.foundation.data_layer.calls import record_price_read
-from alphalattice.foundation.data_layer.log import HostLog, drop, hold
+from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.sql_read import price_days
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     listed,
@@ -53,6 +53,7 @@ from alphalattice.foundation.market_data_ops.storage.listing_markets import own_
 from alphalattice.foundation.market_data_ops.storage.world_reads import cutoff
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.storage import drop, hold
 from alphalattice.protocols.plugin_contract import readers
 
 from .data_question import INDEX, factors_here, told

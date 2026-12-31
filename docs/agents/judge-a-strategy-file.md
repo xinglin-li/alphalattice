@@ -42,11 +42,11 @@ compared. The first of `in_words` says whether its lead over SPY is more than lu
 a rule that sells short, whether its own gain is.
 
 Of several versions, keep them all in the one file, a column of daily returns for each. The answer
-takes the one named with `--kept`, or else the best of them, counts every column as a try and says
-what luck alone brings the best of so many. Never simulate that yourself. `--tries` gives the whole
-number where more were tried than the file holds. The most ever told of a file is what counts: give
-fewer, as 1 for a rule written down before its days began, and the first sentence adds what that
-one alone would need.
+takes the one named with `--kept`, or else the best of them, counts every column that holds numbers
+as a try and says what luck alone brings the best of so many. Never simulate that yourself.
+`--tries` gives the whole number where more were tried than the file holds. The most ever told of a
+file is what counts: give fewer, as 1 for a rule written down before its days began, and the first
+sentence adds what that one alone would need.
 
 ## Make a strategy of a table that scores each name
 

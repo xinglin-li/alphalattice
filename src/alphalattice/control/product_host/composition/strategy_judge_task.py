@@ -142,7 +142,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     is_version_of,
     join,
     ledger,
-    open_try,
+    open_tries,
     said_in_scripts,
     start,
     tries_told,
@@ -875,13 +875,14 @@ def _cash_warning(
 def _as_judged(workspace: Path, before: Mapping[str, Any]) -> dict[str, Any]:
     """What a file adds to those before it, with which of those it names was `better` itself when
     it was judged: that word never changes, and is read from what each kept. Those that were
-    entered under one label go by the name each file gives itself."""
+    entered under one label go by the name each file gives itself, the ones left out among them."""
     log, held = ledger()
-    shown = before["shown_by"]
+    shown, left_out = before["shown_by"], before.get("left_out_files", [])
+    told = [*shown, *left_out]
     names = version_names(
         workspace,
-        [(one["name"], files_of(log, held, one["trial"])[0]) for one in shown],
-        lambda: [None] * len(shown),
+        [(one["name"], files_of(log, held, one["trial"])[0]) for one in told],
+        lambda: [None] * len(told),
     )
 
     def better(trial: str) -> bool:
@@ -901,8 +902,11 @@ def _as_judged(workspace: Path, before: Mapping[str, Any]) -> dict[str, Any]:
 
     named = [
         one | {"name": name, "better": better(one["trial"])}
-        for one, name in zip(shown, names, strict=True)
+        for one, name in zip(shown, names[: len(shown)], strict=True)
     ]
+    if left_out:
+        renamed = zip(left_out, names[len(shown) :], strict=True)
+        before = {**before, "left_out_files": [one | {"name": name} for one, name in renamed]}
     return {**before, "shown_by": named}
 
 
@@ -943,7 +947,7 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         actor = ("agent", provenance.vendor) if provenance and provenance.vendor else _HOST
         open_goal = operations.goals.attributed_goal(provenance)
         goal = None if open_goal is None else str(open_goal.goal_id)
-        works, tried = runs.work_of(operations), request.tried_in_scripts
+        said = runs.said(operations, request.tried_in_scripts)
         plan = None if open_goal is None else open_goal.declaration.search
         file_name = (
             name if open_goal is not None and open_goal.declaration.kind == "RESEARCH" else None
@@ -970,16 +974,15 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         if None in entered:
             if trial is None or any(part is not None for part in entered):
                 return missing_judgment_entry(entered)
-            if moved := first_day_moved(workspace, {trial: file}, now_us):
+            if moved := moved_since(workspace, {trial: file}, now_us):
                 return missing_judgment_entry(entered) | moved
-            compared = None if tried is None else (*works, tried)
             join(
                 log,
                 held,
                 trial,
                 goal,
                 actor=actor,
-                compared=compared,
+                compared=said,
                 file_name=file_name,
                 search=search,
                 told=None if claim is None else (file.hash, claim.tried),
@@ -993,11 +996,11 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         if unknown is not None:
             return unknown
         weighed = request.strategy_considered
-        if tried is None and scripts.unsaid(log.read, held, *works):
+        if said is None and scripts.unsaid(log.read, held, *runs.work_of(operations)):
             return refused("strategy_judge.script_tries_needed")
         entry = replace(
             entry,
-            scripts=None if tried is None else (*works, tried),
+            scripts=said,
             parent=before or _source_of(log, held, file),
             change=request.strategy_change,
             considered=None
@@ -1158,7 +1161,10 @@ def lists_unsettled(
 
 
 def standing_try(workspace: Path, file: AuthoredFile, now_us: int) -> str | None:
-    """The newest try of a file, while the list it names still comes to what was entered."""
+    """The try a file goes on with, as an entry of it would (`_going_on`); else its newest, while
+    the list it names still comes to what was entered."""
+    if (trial := _going_on(workspace, file, now_us)) is not None:
+        return trial
     trial = newest_try(*ledger(), file.hash)
     if trial is None or read_list(file.universe) is None:
         return trial
@@ -1166,19 +1172,42 @@ def standing_try(workspace: Path, file: AuthoredFile, now_us: int) -> str | None
     return trial if lists_stand(workspace, [trial], now_us, model=model) else None
 
 
-def first_day_moved(
+def _going_on(workspace: Path, file: AuthoredFile, now_us: int) -> str | None:
+    """The newest open try of a file whose tables still hold the rows it was entered on, and whose
+    list still comes to the same: what its name alone finds, and its name with an idea."""
+    judge = _JUDGES[file.kind.noun]
+    run = {"file": file.hash, "judge": judge.version, "costs": judge.costs}
+    model, reads = isinstance(file, ModelFile), _reads(file)
+    fits = (
+        trial
+        for trial, rows in open_tries(*ledger(), run)
+        if not (reads and _tables().replaced(file, rows))
+        and lists_stand(workspace, [trial], now_us, model=model)
+    )
+    return next(fits, None)
+
+
+def moved_since(
     workspace: Path, tries: Mapping[str, AuthoredFile], now_us: int
 ) -> dict[str, Any] | None:
-    """Of `tries` with the file of each, the first that was judged from another day than a
-    judgement of its file would begin on now, as its answer says it with the read of its verdict.
-    None where each still stands: an open one goes on, and one whose file can be entered on no day
-    now has no other verdict to wait for."""
+    """Of `tries` with the file of each, the first that was judged on other rows than its tables
+    hold now, or from another day than a judgement of its file would begin on now, as its answer
+    says it with the read of its verdict. None where each still stands: an open one goes on, and one
+    whose file can be entered on no day now has no other verdict to wait for."""
     log, _ = ledger()
     begins: dict[object, date | None] = {}
     for trial, file in tries.items():
         entered = entry_of(log, trial)
         if entered.state in {"registered", "running"}:
             continue
+        read = {"operation": "RECORD_SHOW", "record_id": trial}
+        rows = entered.params.get("tables", {})
+        if _reads(file) and (table := _tables().replaced(file, rows)) is not None:
+            slots = {"file": file.name, "table": table}
+            return {
+                "detail": worded("strategy_judge.other_rows", slots=slots),
+                "next_requests": {"earlier_verdict": read},
+            }
         alike = (
             file.learns,
             file.universe,
@@ -1189,7 +1218,6 @@ def first_day_moved(
             begins[alike] = _begins_now(workspace, file, now_us)
         if (now := begins[alike]) is not None and now.isoformat() != entered.first:
             slots = {"file": file.name, "judged_from": entered.first, "first": now.isoformat()}
-            read = {"operation": "RECORD_SHOW", "record_id": trial}
             return {
                 "detail": worded("strategy_judge.another_first_day", slots=slots),
                 "next_requests": {"earlier_verdict": read},
@@ -1511,11 +1539,8 @@ def checked_entry(
     if of is not None and of.venue is not None and model:
         raise DataError("A Hong Kong list is held by strategy files.", code=NOT_HELD)
     tables = _bound(workspace, file)
-    judge = _JUDGES[file.kind.noun]
-    run = {"file": file.hash, "judge": judge.version, "costs": judge.costs}
-    going = open_try(*ledger(), run, {name: one.content for name, one in tables.items()})
-    if going is not None and lists_stand(workspace, going[:1], now_us, model=model):
-        trial, entered = going
+    if (trial := _going_on(workspace, file, now_us)) is not None:
+        entered = entry_of(ledger()[0], trial)
         days = (date.fromisoformat(day) for day in (entered.first, entered.last))
         span = strategy_trial.span_of(*days, of=None if of is None else of.venue)
         entry = _entry(words, file, span, now_us, goal, entered.spec)
@@ -2041,9 +2066,9 @@ __all__ = [
     "days_since",
     "few",
     "file_refused",
-    "first_day_moved",
     "lists_stand",
     "lists_unsettled",
+    "moved_since",
     "predecessor_of",
     "read_compared",
     "read_opened_try",

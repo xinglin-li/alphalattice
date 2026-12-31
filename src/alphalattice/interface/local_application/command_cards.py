@@ -20,6 +20,7 @@ from alphalattice.capabilities.domain_contracts.runtime_resources import REQUEST
 from alphalattice.capabilities.knowledge.known import Language
 from alphalattice.interface.local_application import tool_lines
 from alphalattice.interface.local_application.cli_contract import (
+    SAID_BY_THEM,
     command_table,
     join,
     model_judgment_fields,
@@ -46,6 +47,7 @@ from alphalattice.interface.local_application.command_forms import (
     ways_of,
 )
 from alphalattice.interface.local_application.failure_codes import located_failure
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.portfolio_research import (
     request_document_schema,
     validate_request_document,
@@ -54,7 +56,11 @@ from alphalattice.interface.local_application.questions import (
     question_asked_by,
     question_codes_for,
 )
-from alphalattice.interface.local_application.request_offers import one_shell, shown_line
+from alphalattice.interface.local_application.request_offers import (
+    STAND_IN,
+    line_of_a_page,
+    one_shell,
+)
 from alphalattice.kernel.identity import BLAKE3_TAG, blake3_from_hex
 
 CARD_SHORT: Final = 900
@@ -134,8 +140,6 @@ PLACES: Final[Mapping[str, str]] = {
 """Each field that says what somebody did, saw, said or decided, by its path, and what an example
 has in its place: an example shows the form, and never says it for them. What a call is asked to do
 or to look at stands as it is."""
-_SAID_BY_THEM: Final = frozenset({"person_sentence", "direction_said", "record_said", "objective"})
-"""The fields that hold the person's own words, which no refusal repeats."""
 _ECHOED: Final = 160
 """The most characters of a caller's own value that its call set right repeats."""
 _ID: Final = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{3}\b(?!-)")
@@ -265,7 +269,7 @@ def command_card(
             }
             if whole
             else {},
-            "example": _line_of(*shown_line(shown["line"]))
+            "example": {"line": shown["line"]}
             if "line" in shown
             else _example(name, given, line=line)
             if shown
@@ -467,7 +471,7 @@ def _set_right(
         question = {"question_code": f"<{' or '.join(codes)}>"} if codes else _AS_ASKED
         right["person_confirmation"] = {"words": THEIR_WORDS, **question}
     for key, value in right.items():
-        if key in _SAID_BY_THEM:
+        if key in SAID_BY_THEM:
             right[key] = THEIR_WORDS
         elif key in _THEIR_CHOICE:
             right[key] = place_of((key,), form)
@@ -519,18 +523,58 @@ def help_lines(command: str, language: Language) -> list[str]:
     guide = runtime_json(REQUESTS_RESOURCE)["commands"].get(command, {}).get("reference")
     told = guidance(command, language)
     if guide is not None:
-        line, only = shown_line(guide["example"]["line"])
-        ran = [example_line(line, only, language), answer_excerpt(command, language)]
-        return [when_words(guide, language), *told, *ran]
+        example = guide["example"]
+        shown = [example_line(example["line"], language), *_held(files_of(example), language)]
+        return [when_words(guide, language), *told, *shown, answer_excerpt(command, language)]
     if (typed := example_as_typed(command)) is None:
         return told
     words, files = typed
-    line = join(words, shell(), native=True)
-    return [
-        *told,
-        example_line(line, one_shell(line), language),
-        *(f"{file} — {json.dumps(held, ensure_ascii=False)}" for file, held in files.items()),
-    ]
+    return [*told, example_line(line_of_a_page(words), language), *_held(files, language)]
+
+
+def _held(files: Mapping[str, Any], language: Language) -> list[str]:
+    """What each file that an example names holds."""
+    told = [f"{file} — {json.dumps(held, ensure_ascii=False)}" for file, held in files.items()]
+    return [*told, *whose_words(files, language)]
+
+
+def whose_words(files: Mapping[str, Any], language: Language) -> list[str]:
+    """Of a file that holds what a person said: whose words stand in it, and where they end."""
+    if not files.keys() & {_AS_SAID["--said"], _AS_SAID["--sentence"]}:
+        return []
+    return [catalog_words()["cli.their_words_file"]["zh-CN" if language == "zh" else "en"]]
+
+
+def files_of(example: Mapping[str, Any]) -> dict[str, Any]:
+    """The files a declared line names, by name, with what each holds."""
+    return dict(example.get("files") or {})
+
+
+_AS_SAID: Final = {
+    "--person-said": "said.txt",
+    "--asked": "asked.txt",
+    "--said": "said.txt",
+    "--sentence": "sentence.txt",
+    "--reason": "reason.txt",
+}
+"""The options that keep somebody's own words, and the text file an example gives them in."""
+
+
+def by_file(words: Sequence[str]) -> tuple[list[str], dict[str, Any]]:
+    """A line's words with what a shell could change given in a file: a sentence kept as it was
+    said, in which a shell replaces `$NAME`, and a list or a document, whose quotes it drops."""
+    line, files = [], {}
+    for word in words:
+        option, given, value = word.partition("=")
+        if given and option in _AS_SAID and STAND_IN.fullmatch(value):
+            files[file := _AS_SAID[option]] = value
+        elif given and value[:1] in {"[", "{"}:
+            files[file := f"{option.removeprefix('--')}.json"] = json.loads(value)
+        else:
+            line.append(word)
+            continue
+        line.append(f"{option}=@{file}")
+    return line, files
 
 
 def example_as_typed(name: str) -> tuple[list[str], dict[str, Any]] | None:
@@ -546,7 +590,8 @@ def example_as_typed(name: str) -> tuple[list[str], dict[str, Any]] | None:
         file = f"{key.replace('_', '-')}.json"
         files[file] = given.pop(key)
         given["file"] = file
-    return ["alphalattice", *tool_lines.line_of(name, given, None)], files
+    words, held = by_file(tool_lines.line_of(name, given, None))
+    return ["alphalattice", *words], files | held
 
 
 def _line_of(line: str, only: str | None) -> dict[str, Any]:
@@ -559,10 +604,11 @@ def _example(name: str, given: Mapping[str, Any], *, line: bool) -> dict[str, An
     own = tool_lines.fields_of(name)
     documents = {key for key in given if key in own and own[key].document}
     written = {key: "" if key in documents else value for key, value in given.items()}
-    made = join(["alphalattice", *tool_lines.line_of(name, written, None)], shell(), native=True)
+    words, files = by_file(tool_lines.line_of(name, written, None))
+    made = join(["alphalattice", *words], shell(), native=True)
     said = _line_of(made, one_shell(made))
     if name in tool_lines.TERMINAL:
-        return said
+        return said | ({"files": files} if files else {})
     tool = "read" if tool_lines.effect_of(name) == "reads" else "run"
     call: dict[str, Any] = {"command": name, **({"fields": {**given}} if given else {})}
     if name in tool_lines.SEVERAL or tool_lines.waits(name, given):

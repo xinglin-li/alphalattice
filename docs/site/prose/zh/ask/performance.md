@@ -63,7 +63,7 @@ description: 查看股票、行业、标普 500 或自己策略的收益、波�
 | 外汇 | EURUSD=X，为参考汇率 |
 | 期货 | ES=F，由多个合约拼接而成 |
 
-这些市场从 0.3.4 起可以查询。不同市场的两只股票[可以比较](compare.md#markets)，加密货币、外汇和期货只有报价。它们都还不能用于检验或策略。
+这些市场从 0.3.4 起可以查询。不同市场的两只股票[可以比较](compare.md#markets)，加密货币、外汇和期货只有报价。这些市场中，目前只有[香港股票](https://alphalattice.dev/docs/zh/reference/extending-workspace/#hong-kong-names)可以用于策略检验和持仓。
 
 ## 适用范围 {#limits}
 

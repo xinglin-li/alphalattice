@@ -2518,6 +2518,7 @@ _REGISTERED_REFUSAL_BATCHES = 4
     (
         ("deactivation", None),
         ("observed", None),
+        ("manifest", None),
         *(("registered", batch) for batch in range(_REGISTERED_REFUSAL_BATCHES)),
         *(("queued", batch) for batch in range(_ACTIVATION_REFUSAL_BATCHES)),
     ),
@@ -2529,13 +2530,28 @@ def test_every_web_handler_preserves_every_typed_owner_exception(
     "Synchronous handlers and queued activation preserve every typed owner exception."
     from tests.portfolio_strategy_lab.typed_owner_refusals import typed_owner_cases
     from tests.portfolio_strategy_lab.web_refusal_support import (
+        RouteProbe,
         exercise_activation_owner_matrix,
+        exercise_matrix,
         exercise_observed_owner_matrix,
         exercise_registered_handler_matrix,
     )
 
     cases = typed_owner_cases()
     path, batch = group
+    if path == "manifest":
+        (manifest,) = (case for case in cases if case.name.endswith(".ManifestNotRegistered"))
+        live = request.getfixturevalue("live")
+        automation = RouteProbe(
+            live.web.application.routes[("POST", "/api/research-update/automation")],
+            {"automation_enabled": False, "automation_package_ids": []},
+            "configure",
+            "RESEARCH_UPDATE_AUTOMATION_CONFIGURE",
+        )
+        exercise_matrix(live, monkeypatch, (automation,), (manifest,), 400)
+        for operation in ("STRATEGY_ACTIVATE", "STRATEGY_DEACTIVATE"):
+            exercise_activation_owner_matrix(live, monkeypatch, (manifest,), operation)
+        return
     if path == "queued":
         # Each case creates a real Task. Bound the number of Tasks one test starts.
         live = request.getfixturevalue("live")

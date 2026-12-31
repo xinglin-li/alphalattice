@@ -2457,6 +2457,8 @@ class GoalApplication:
         request: PortfolioResearchOperationRequest,
         caller: str,
         provenance: RequestProvenance | None,
+        *,
+        meanwhile: bool = False,
     ) -> dict[str, Any]:
         assert request.goal_declaration is not None
         declaration = GoalDeclaration.model_validate(request.goal_declaration)
@@ -2542,7 +2544,9 @@ class GoalApplication:
             else:
                 goal_id = None
         if goal_id is None:  # another request opened it meanwhile: this one is answered by it
-            return self._open(request, caller, provenance)
+            if meanwhile:  # the record says it stands, and no read finds it
+                raise ValueError("goal.opened_not_read_back")
+            return self._open(request, caller, provenance, meanwhile=True)
         if journey.names_project_workspace:
             record_open_first_use(self.workspace)
         look_behind(self.workspace, Work("goal", str(goal_id)))

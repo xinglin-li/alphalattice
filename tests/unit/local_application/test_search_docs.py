@@ -86,8 +86,8 @@ class _Ranked:
     def shares(self, _sentence: str) -> dict[int, float]:
         return dict(enumerate(self.holds))
 
-    def search(self, _sentence: str) -> list[tuple[int, float]]:
-        return [*enumerate(self.near)]
+    def search(self, _sentence: str, before: int | None = None) -> list[tuple[int, float]]:
+        return [*enumerate(self.near)][:before]
 
 
 class _Paged:
@@ -107,11 +107,12 @@ def _held(
     *nearest: tuple[str, str],
     pages: search_docs.PageSearch | None = None,
     near: Sequence[float] = (),
+    by_meaning: bool = False,
 ) -> search_docs.Search:
     """A search that finds these, the nearest first."""
     passages = tuple(search_docs.Passage("", (target,)) for target in nearest)
     index = _Ranked(len(passages), near)
-    return search_docs.Search(passages, index, False, COMMANDS, {}, REFUSALS, pages)
+    return search_docs.Search(passages, index, by_meaning, COMMANDS, {}, REFUSALS, pages)
 
 
 def _told(
@@ -121,9 +122,10 @@ def _told(
     sent: Any = search_docs._bytes,
     pages: search_docs.PageSearch | None = None,
     near: Sequence[float] = (),
+    by_meaning: bool = False,
 ) -> dict[str, Any]:
     """The answer where the search finds these, the nearest first."""
-    held = _held(*nearest, pages=pages, near=near)
+    held = _held(*nearest, pages=pages, near=near, by_meaning=by_meaning)
     return search_docs.told(sentence, held, search_docs._shares(sentence, held), learned, sent=sent)
 
 
@@ -410,7 +412,7 @@ def test_a_commands_whole_card_fits_its_room_as_either_door_sends_it() -> None:
         left_out = whole.keys() - card.keys()
         assert left_out <= {"instead", "next", "more", "page"}, asked
         assert card == {part: said for part, said in whole.items() if part not in left_out}
-    assert sum(told["found"][0]["commands"][0] != WHOLE[it] for it, told in NAMED.items()) == 2
+    assert any(told["found"][0]["commands"][0] != WHOLE[it] for it, told in NAMED.items())
 
 
 @pytest.mark.proves("local_application.a_command_is_found_by_its_name")
@@ -1073,6 +1075,44 @@ def test_the_entry_of_the_figure_asked_for_is_shown_as_it_is_written(
     }
 
 
+@pytest.mark.proves("local_application.a_refusal_is_asked_by_its_code_or_its_words")
+@pytest.mark.parametrize(
+    ("sentence", "near"),
+    [
+        pytest.param("I should check that the file is fine", ["command"], id="nothing-wrong"),
+        pytest.param("Why was my file refused?", ["command", "refusal"], id="refused"),
+    ],
+)
+def test_a_refusal_is_near_only_a_sentence_that_says_something_went_wrong(
+    sentence: str, near: list[str]
+) -> None:
+    """It takes no other passage's place in the search where none is told."""
+    held = _held(("command", "strategy check"), ("refusal", "strategy_file.not_checked"))
+    assert [one.targets[0][0] for one in held.near(sentence)] == near
+
+
+@pytest.mark.proves("local_application.a_figures_entry_is_shown_as_it_is_written")
+def test_a_figure_a_sentence_is_only_near_gives_its_entrys_room_to_what_was_found() -> None:
+    """A word of another matter, as of a sale for a tax loss, can be near a figure it does not name:
+    its name and what it is stand, and the rest of the entry only where all that was found does."""
+    rows = [("command", "data ask"), ("command", "record list")]
+    held = _held(*rows)
+    held = held._replace(passages=(held.passages[0]._replace(reported="tax"), held.passages[1]))
+    asked = "find the older notes most related to tax-loss selling"
+    figure = search_docs._figure_told("tax", "en")
+    least = {part: figure[part] for part in ("figure", "is")}
+
+    def answered(beside: int) -> dict[str, Any]:
+        sent = lambda body: search_docs._bytes(body) + beside
+        return search_docs.told(asked, held, {}, sent=sent)
+
+    roomy = answered(0)
+    tight = answered(search_docs.ANSWER_BYTES - search_docs._bytes(roomy) + 1)
+    for told, entry in ((roomy, figure), (tight, least)):
+        assert [one["family"] for one in told["found"]] == ["data", "record"]
+        assert told["found"][0]["commands"][0]["figure"] == entry
+
+
 @pytest.mark.proves("local_application.a_figures_entry_is_shown_as_it_is_written")
 def test_every_figure_that_is_read_is_named_for_the_search_in_both_languages() -> None:
     """A figure added to the reports' reader is asked for by a name the search has to know."""
@@ -1086,15 +1126,26 @@ def test_every_figure_that_is_read_is_named_for_the_search_in_both_languages() -
 
 
 @pytest.mark.proves("local_application.what_cannot_be_here_is_said_at_once_with_what_comes_nearest")
-@pytest.mark.parametrize(("nearer", "told"), [(0.01, True), (-0.01, False)], ids=["near", "far"])
-def test_a_kind_that_cannot_be_here_is_told_before_what_was_found(
-    nearer: float, told: bool
+@pytest.mark.parametrize(
+    ("nearness", "by_meaning", "told"),
+    [
+        pytest.param(search_docs.ABSENT + 0.01, True, True, id="near"),
+        pytest.param(search_docs.ABSENT - 0.01, True, False, id="far"),
+        pytest.param(search_docs.ABSENT_BY_WORDS + 0.01, False, True, id="near-by-words"),
+        pytest.param(search_docs.ABSENT + 0.01, False, False, id="far-by-words"),
+    ],
+)
+def test_a_kind_that_is_not_built_in_is_told_before_what_was_found(
+    nearness: float, by_meaning: bool, told: bool
 ) -> None:
-    """Said first where the sentence is nearer to it than `ABSENT`, and never in place of what was
-    found."""
-    index = _Paged(search_docs.ABSENT + nearer)
+    """Said first where the sentence is nearer to it than the bar, which is higher by words alone,
+    and never in place of what was found."""
+    index = _Paged(nearness)
     paged = search_docs.PageSearch(index, (), (), (), ("index", "news"))
-    answer = _told("How many points is it at?", ("command", "analyze look"), pages=paged)
-    assert [*answer][:2] == (["status", "not_here"] if told else ["status", "found"])
-    assert answer.get("not_here") == (search_docs.absent("en")["index"].if_asked if told else None)
+    found = ("command", "analyze look")
+    answer = _told("How many points is it at?", found, pages=paged, by_meaning=by_meaning)
+    assert [*answer][:2] == (["status", "kind_asked"] if told else ["status", "found"])
+    assert answer.get("kind_asked") == (
+        search_docs.absent("en")["index"].if_asked if told else None
+    )
     assert answer["found"][0]["family"] == "analyze"

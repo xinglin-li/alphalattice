@@ -88,7 +88,10 @@ def test_a_commands_language_is_the_language_of_what_the_host_writes(
 
     monkeypatch.setattr(client, "loopback_connection", lambda *_: Exchange())
     connection = SimpleNamespace(
-        token=app.external_token, instance=app.external_instance, url="http://127.0.0.1:9"
+        token=app.external_token,
+        instance=app.external_instance,
+        url="http://127.0.0.1:9",
+        workspace_key=workspace_connection_key(tmp_path),
     )
     caller = SimpleNamespace(
         workspace=tmp_path, connection=connection, goal=None, timeout=5.0, sender=None
@@ -282,7 +285,9 @@ def test_external_client_refuses_spoofing_before_operation_dispatch(request, mon
             client.connection, token=read_only_live.web.application.session_token
         )
     elif fault == "workspace":
-        client.workspace = read_only_live.workspace.parent / "another-workspace"
+        client.connection = dataclasses.replace(
+            client.connection, workspace=str(read_only_live.workspace.parent / "another-workspace")
+        )
     monkeypatch.setattr(
         type(read_only_live.operations),
         "execute",

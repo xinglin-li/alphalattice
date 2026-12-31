@@ -148,13 +148,9 @@ def reference_words(guide: Mapping[str, Any], language: Language) -> list[str]:
     ]
 
 
-def example_line(line: str, only: str | None, language: Language) -> str:
-    """Give the executable line using the reader's label, with the one shell it is written for."""
-    if language == "en":
-        heading = "Example" if only is None else f"Example ({only})"
-    else:
-        heading = "示例" if only is None else f"{only} 示例"
-    return f"{heading} — {line}"
+def example_line(line: str, language: Language) -> str:
+    """Give the executable line using the reader's label."""
+    return f"{'Example' if language == 'en' else '示例'} — {line}"
 
 
 def answer_excerpt(command: str, language: Language) -> str:

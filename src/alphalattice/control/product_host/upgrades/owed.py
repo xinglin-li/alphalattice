@@ -119,6 +119,7 @@ class OwedUpgrade:
                         clock=clocks.get(workspace, utc_now),
                     )
                     if row["generation"] is None:
+                        backups.objects.proves = True
                         backups.create(reason="REQUEST")
                     kept.append(backups)
                 self.log.flush()  # the machine generation holds every event the run starts from

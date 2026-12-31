@@ -3,7 +3,7 @@
 apiVersion: v3.2.0
 kind: DataContract
 id: filing_notice
-version: "1"
+version: "2"
 status: active
 schema:
   - name: filing_notice

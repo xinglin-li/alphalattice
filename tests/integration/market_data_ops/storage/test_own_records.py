@@ -187,10 +187,11 @@ def test_the_newest_reading_stands_also_where_its_hour_does_not_move(
 
 @pytest.mark.proves("market_data_ops.an_own_record_reads_in_the_earlier_words")
 def test_an_earlier_releases_records_come_to_the_lake_as_they_stand(
-    market: MarketDataRepository, tmp_path: Path
+    market: MarketDataRepository, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Of the lists' store and of the asked names', whose companies stand apart though both name
-    them alike: every value reads back in any zone, and a second move adds nothing."""
+    them alike: every value reads back in any zone, a second move adds nothing, and the tables the
+    move leaves answer nothing more."""
     beside = MarketDataRepository(
         WorkspaceDatabase(market.path.parent, filename=ASKED_NAMES_DATABASE_FILENAME)
     )
@@ -222,9 +223,11 @@ def test_an_earlier_releases_records_come_to_the_lake_as_they_stand(
     own_records_move.take(moving)
     counted = [own_records.admit(port, "w1", one, moving.kept(one)) for one in own_records.KINDS]
     assert counted == [0, 0, 0, 0], "the lake holds them already"
+    names = frozenset(kind.old for kind in own_records.KINDS.values())
+    monkeypatch.setattr(own_records, "left", lambda _: names)
     for (store, table), row in before.items():
         with closing(store._connect()) as connection:
-            connection.execute(f"DROP TABLE {own_records.KINDS[table].old}")
+            connection.execute(f"DELETE FROM {own_records.KINDS[table].old}")
             connection.execute("SET TimeZone = 'Asia/Shanghai'")
             with own_records.placed(connection, store.path, table) as rows:
                 assert connection.sql(f"FROM {rows}").to_arrow_table().to_pylist() == [row]

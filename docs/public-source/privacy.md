@@ -7,10 +7,10 @@ By default your workspace, prices, research and backups stay on your computer, a
 | What is sent | To whom | When | Asked first | To stop it |
 | --- | --- | --- | --- | --- |
 | Your questions and what the agent reads, which can include your portfolio | Your agent app's model provider, not us | As the app works | The app decides | The app's settings, where it has them |
-| Ticker symbols, with dates to Yahoo | Yahoo Finance, or Market History for a US ticker after some Yahoo failures | You name a company, fund or index whose prices are missing here or old | Naming it is the yes, for that answer | Network off |
+| Ticker symbols, with dates to Yahoo | Yahoo Finance, or Market History for a US ticker after some Yahoo failures | You name a company, fund or index whose prices are missing here or old, or you test or start a strategy file that names one | Naming it is the yes, for that answer. For a strategy file, the workspace network must already be on | Network off |
 | Company IDs, dates and search words | The SEC | You ask about filings or reported figures, or for a review | Naming a company is the yes, for that answer. A review or a search over a list needs a yes given before, such as the daily one | Network off |
-| A whole list's symbols | Yahoo Finance, and Wikipedia for its members | You prepare a list | Yes | Network off |
-| Price, list and filing requests for your lists and holdings | Yahoo Finance, Wikipedia, the SEC | First use, then daily. A short trial, for up to 24 hours | Once. Asking for the trial is its yes | Network off |
+| A whole list's symbols, and a request for the public page that names an index's members | The symbols go to Yahoo Finance, the page request to Wikipedia | You prepare a list | Yes | Network off |
+| Requests for prices, index pages and filings, for your lists and holdings | Yahoo Finance, Wikipedia, the SEC | First use, then daily. A short trial, for up to 24 hours | Once. Asking for the trial is its yes | Network off |
 | A request for model files | Hugging Face | First use, or installing a model pack for a workspace | Yes | Network off before it starts |
 | A request for program files | Our site, GitHub, PyPI, astral.sh | You install or upgrade, the plugin starts where its release is missing, or a data source's library is planned | You start it. The library's plan uses the workspace network, and its install asks | Stop the installer, or close the app. For a library, network off |
 | Trace details and metrics, and content if you turn that on | A receiver you choose | After you set up trace export | You set it up | Clear its endpoints and restart the workspace service |

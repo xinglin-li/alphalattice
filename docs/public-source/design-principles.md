@@ -94,7 +94,8 @@ Every product is recorded under an identity, kept where its kind belongs, and fo
 
 **Why there are hashes everywhere.** They are the price of one promise: every number can be traced to exactly what made it, and anyone can check that without trusting the agent, the maintainer or anyone's memory.
 - **A method digest binds the computation.** It covers the declared method and parameters, the inputs read, and the computing code followed through its imports. Internal digests use tagged BLAKE3 since 0.2.10. A changed computation gets a new identity and cannot pass as the work it replaced; earlier results keep theirs.
-- **A binding ties what was seen to what runs.** A plan's hash travels with the request that runs it, so what runs is what was reviewed.- **A seal makes a result final.** A reuse checks the record's digest against its complete content, and a mismatch is not reused.
+- **A binding ties what was seen to what runs.** A plan's hash travels with the request that runs it, so what runs is what was reviewed.
+- **A seal makes a result final.** A reuse checks the record's digest against its complete content, and a mismatch is not reused.
 - **Exact identity makes reuse safe.** The same identity is reused, and anything different is computed afresh.
 
 **Identity follows owners.** An identity covers the code of the one owner that computes the result (principle 7), so a change moves exactly the identities it should. Copies spread across modules would miss some and move others. A table of the identities an edit to each package may move only shrinks, and a change that reaches further is refused with the responsible import named. A refactor that moves an identity with every value equal is recorded with its reason, so results stay comparable and the change stays visible.

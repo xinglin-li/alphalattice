@@ -102,7 +102,7 @@ scikit-learn 的 `RandomizedSearchCV` 选参。`day.folds(n)` 按完整交易日
 | `capability_id`, `plugin_id` | 工作区插件的名称。两个字段取值相同。 |
 | `code_role_hash` | 对名称、entry、清单和列出的文件做带标签的 BLAKE3 指纹。 |
 | `effect_mode` | 该能力可以改变什么，由插件声明。 |
-| `execution_mode` | 工作区插件、已安装的 Evidence 数据源，以及智能体宿主（内置或已安装）使用 `SANDBOX_SUBPROCESS`。其他内置能力使用 `TRUSTED_POOL`。 |
+| `execution_mode` | 工作区插件，以及 Evidence 数据源和智能体宿主（内置或已安装）使用 `SANDBOX_SUBPROCESS`。其他内置能力使用 `TRUSTED_POOL`。 |
 | `lease` | 每次运行声明的资源和网络权限。 |
 | `input_schema`, `output_schema` | 输入和回答的 JSON Schema。引用须能在本地解析，不得获取远程资源。 |
 | `inputs` | 可选的目录表名，默认为空。 |
@@ -125,7 +125,7 @@ scikit-learn 的 `RandomizedSearchCV` 选参。`day.folds(n)` 按完整交易日
 
 从 `run` 返回回答。受保护的子进程会暂存返回的 JSON。临时文件只能写在 `context.staging_dir` 之内，并使用直接路径。
 
-对于受支持的暂存写入，服务会检查回答和暂存文件，重新核对声明的输入版本，然后连同回执发布结果。提交由服务负责。验证使用临时暂存，不发布任何工作区结果。工作区自定义因子通过研究运行。直接运行 `plugin run` 目前只执行内置能力。
+对于受支持的暂存写入，服务会检查回答和暂存文件，重新核对声明的输入版本，然后连同回执发布结果。提交由服务负责。验证使用临时暂存，不发布任何工作区结果。工作区自定义因子通过研究运行。直接运行 `plugin run` 可执行内置能力和自己的数据源。
 
 ## 启用插件并批准它 {#enable-and-approve}
 
@@ -318,7 +318,7 @@ alphalattice --workspace "<dir>" data ask --sql "SELECT source, symbol, day, clo
 | `source_value` | 一个来源、一个序列、一个交易日和一次发布：数值、单位、公开的时间，以及之后被哪次发布取代的时间。 |
 | `source_row` | 任何格式都无法描述的行，以 JSON 保留该来源自己的列。 |
 
-对同一个 SELECT 语句加上 `data take`，即可导出数据行。`data show` 列出各列。因子、模型和策略研究仍然使用工作区已准备好的市场数据。这些视图只用于查看或导出自定义数据源的数据行。
+对同一个 SELECT 语句加上 `data take`，即可导出数据行。`data show` 列出各列。因子、模型和策略研究仍然使用工作区已准备好的市场数据。这些视图用于查看或导出自定义数据源的数据行，也可以用 `analyze table --save-as` 把它们保存成表，供策略文件读取。这时 SELECT 中要写 `known_day AS day`，因为策略只读取注明何时已知的行。
 
 - **来源在这些列之外的内容**放在 `beside` 中，保留其自己的名称。按 `split` 和 `dividend` 放在 `beside_action` 中，与价格区分开。没有的内容留空。
 - **两个来源不会在你不知情时被并排比较。** 若你所问的几个来源复权方式不同，或计价货币不同，回答会注明各自是哪一个。
@@ -446,7 +446,7 @@ alphalattice --workspace "<dir>" source forget my-prices
 
 一次运行带回的内容与工作区一起保存，记在该数据源的名称和指纹之下，每种数据行一个文件。回答会显示前几行，以及读取它们的 SELECT 语句。数据源变更或移除后，这些行仍然保留。
 
-`plugin list` 会注明这些数据是否已不再更新，给出该数据源最后带来数据的那一天。若变更有记录，还会给出自哪一天起不再更新。工作区的**数据**页列出每一类数据、它的归属、以及数据保留到的最后一天（`through`）。记录种类之前保存的数据行，保留在 `source_row` 中。没有任何因子、模型或策略读取这些行。
+`plugin list` 会注明这些数据是否已不再更新，给出该数据源最后带来数据的那一天。若变更有记录，还会给出自哪一天起不再更新。工作区的**数据**页列出每一类数据、它的归属、以及数据保留到的最后一天（`through`）。记录种类之前保存的数据行，保留在 `source_row` 中。因子和模型都不读取这些行，策略成交所用的价格也仍是市场自身的价格。
 
 ### 数据源被拒绝时 {#when-a-source-is-refused}
 
@@ -541,7 +541,7 @@ AlphaLattice 在你已经在用的智能体应用中运行。每个应用对应�
 
 如果某个智能体能读取 `AGENTS.md` 并运行 shell 命令，它不需要专门的文件也能工作：用 `--host agent` 设置文件夹即可。此后，从该文件夹发出的所有请求都属于 `ALPHALATTICE_AGENT_SESSION` 指明的那一个会话；文件中没有 `start_member` 时，这一个智能体会自己完成每位专员的工作。为应用编写专门的文件之后，该应用才拥有自己的会话、等待方式和辅助智能体。
 
-这些文件位于文件夹 `src/alphalattice/control/product_host/plugins/agent_apps/`。最简单的文件只有七行。[Claude Code 的文件](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/claude-code.json)有 83 行，[Codex 的文件](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/codex.json)有 157 行，因为安装时还要写入它们的设置，并读取它们的 token 用量。
+这些文件位于文件夹 `src/alphalattice/control/product_host/plugins/agent_apps/`。最简单的文件见下文。[Claude Code 的文件](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/claude-code.json)和 [Codex 的文件](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/codex.json)要长得多，因为安装时还要写入它们的设置，并读取它们的 token 用量。
 
 在[源码检出](https://github.com/xinglin-li/alphalattice/blob/main/CONTRIBUTING.md#first-run-from-a-source-checkout)中编写新应用的文件。Codex、Claude Code、VS Code、Cursor、DeepSeek Harness 和 OpenCode 都已有各自的文件。任何能读取 `AGENTS.md` 并运行 shell 命令的智能体，都可以使用通用的 `--host agent`。
 

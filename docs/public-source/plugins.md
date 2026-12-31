@@ -174,7 +174,7 @@ paths. For a supported staging write, the Host checks the answer and staged
 files, rechecks the declared input versions and publishes the result with
 its receipt. The Host owns the commit. Verify uses temporary staging and
 publishes no workspace result. Workspace custom factors run through research.
-Direct `plugin run` currently executes built-in capabilities.
+Direct `plugin run` executes built-in capabilities and your own data sources.
 
 ## Enable and approve
 
@@ -470,7 +470,9 @@ alphalattice --workspace "<dir>" data ask --sql "SELECT source, symbol, day, clo
 
 Use the same SELECT with `data take` to export the rows. `data show` lists the columns.
 Factor, model and strategy studies continue to use the workspace's prepared market
-data. Use these views to inspect or export the rows from a custom source.
+data. Use these views to inspect or export the rows from a custom source, or to keep a table of
+them with `analyze table --save-as`, which a strategy file can read. Take `known_day AS day` in
+that SELECT, since a strategy reads only rows whose day of being known is told.
 
 - **What a source has beyond these columns** stands in `beside`, under its own names, and in
   `beside_action`, by `split` and `dividend`, for one told apart from the price. What it lacks is
@@ -542,8 +544,8 @@ and the SELECT that reads them. When the source changes or goes, its rows stay.
 `plugin list` says that they are not kept up, the last day the source brought any
 and, where the change is on record, since which day. **Data** in the Workbench
 lists each kind with whose it is and the day it goes to. Rows kept before their
-kind was recorded stand in `source_row`. No factor, model or
-strategy reads any of them.
+kind was recorded stand in `source_row`. No factor or model reads any of them, and the
+prices a strategy trades at are the market's own.
 
 ### When a source is refused
 
@@ -685,9 +687,9 @@ folder up with `--host agent`. Everything asked from that folder then belongs to
 named in `ALPHALATTICE_AGENT_SESSION`, and without `start_member` that one agent does every part
 itself. A file of its own gives an app its sessions, its waits and its helpers.
 
-The files are in the folder `src/alphalattice/control/product_host/plugins/agent_apps/`. The least is
-seven lines. [Claude Code's file](../../src/alphalattice/control/product_host/plugins/agent_apps/claude-code.json)
-has 83 and [Codex's](../../src/alphalattice/control/product_host/plugins/agent_apps/codex.json) 157,
+The files are in the folder `src/alphalattice/control/product_host/plugins/agent_apps/`. The least a file
+says is shown below. [Claude Code's file](../../src/alphalattice/control/product_host/plugins/agent_apps/claude-code.json)
+and [Codex's](../../src/alphalattice/control/product_host/plugins/agent_apps/codex.json) are much longer,
 because setup also writes into their settings and reads their token use.
 
 Write a new app's file in a [source checkout](../../CONTRIBUTING.md#first-run-from-a-source-checkout).

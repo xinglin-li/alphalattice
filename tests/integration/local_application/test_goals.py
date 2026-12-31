@@ -3051,7 +3051,8 @@ def _goals(root: Path) -> GoalApplication:
 @pytest.mark.parametrize("case", ["new", "supplied-unknown-id", "two-at-once"])
 def test_a_goal_id_is_the_hosts_and_a_reopened_goal_is_found_by_it(tmp_path, monkeypatch, case):
     """A new goal takes a Host UUIDv7 and its reopening answers it, even when two threads open it
-    at once; an open naming an id no goal holds is refused by name."""
+    at once; an open naming an id no goal holds is refused by name, as is one whose goal the record
+    names and no read finds."""
     request = Request(operation="GOAL_OPEN", goal_declaration=DECLARATION)
     if case == "supplied-unknown-id":
         named = Request(operation="GOAL_OPEN", goal_id=uuid4(), goal_declaration=DECLARATION)
@@ -3080,3 +3081,7 @@ def test_a_goal_id_is_the_hosts_and_a_reopened_goal_is_found_by_it(tmp_path, mon
     again = _goals(tmp_path).operate(request, "HUMAN")
     assert first.version == 7
     assert (again["status"], again["goal_id"]) == ("REUSED_EXACT", str(first))
+    unread = _goals(tmp_path)
+    monkeypatch.setattr(unread.store, "head", lambda _: None)
+    with pytest.raises(ValueError, match=r"^goal\.opened_not_read_back$"):
+        unread.operate(request, "HUMAN")

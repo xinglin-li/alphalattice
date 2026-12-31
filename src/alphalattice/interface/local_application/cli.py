@@ -75,6 +75,7 @@ from alphalattice.interface.local_application.cli_contract import (
     READ_HERE,
     READ_VIEW,
     REFUSAL_SAID,
+    SAID_BY_THEM,
     SAID_FIELDS,
     SESSION_LAUNCHES,
     SURFACE_USE,
@@ -191,9 +192,11 @@ def _value(field: str, text: str) -> object:
     """Parse a flag value according to the request schema.
 
         ``@path`` reads a file: as text for a text field, as a YAML or JSON list for a list field
-    , as a YAML or JSON mapping otherwise. ``@@`` stands for a literal ``@``. A
-        boolean is ``true`` or ``false`` and nothing else.
+    , as a YAML or JSON mapping otherwise. ``@@`` stands for a literal ``@``. In a tool's call
+        neither does: its texts are values, and its documents are read by `documents_read`.
     """
+    if cli_invocation.typed():
+        return _parsed(field, text)
     kinds = _types(field)
     if text.startswith("@@"):
         text = text[1:]
@@ -204,10 +207,18 @@ def _value(field: str, text: str) -> object:
 
         path = Path(text[1:])
         if kinds == {"string"}:
-            return client._text(path)
+            held = client._text(path)
+            return held.removesuffix("\n") if field in SAID_BY_THEM else held
         if "array" in kinds and "object" not in kinds:
             return client._listed(path)
         return client._document(path)
+    return _parsed(field, text)
+
+
+def _parsed(field: str, text: str) -> object:
+    """A value as it was typed, of the type its field has; a boolean is ``true`` or ``false`` and
+    nothing else."""
+    kinds = _types(field)
     if "object" in kinds or "array" in kinds:
         try:
             return json.loads(text)
@@ -234,6 +245,12 @@ def _value(field: str, text: str) -> object:
             raise LocalResearchClientError("local_client.boolean_invalid")
         return text.lower() == "true"
     return text
+
+
+def _as_said(text: str | None) -> str | None:
+    """A person's words, or the question put to them, as the line gives them or the text file it
+    names (`@path`): a shell replaces what it reads in a sentence, and never what is in a file."""
+    return None if text is None else str(_value("person_sentence", text))
 
 
 def _names(field: str, given: list[str]) -> str | list[str]:
@@ -462,12 +479,14 @@ def _written(field: str, value: Any) -> Any:
     if isinstance(value, float) and value.is_integer():
         return int(value)
     # The person's relayed words and a document are text here; their own owners read them.
-    apart = field in ("person_confirmation", "primary_file")
-    if not isinstance(value, str) or apart or STAND_IN.fullmatch(value):
+    if not isinstance(value, str) or field == "primary_file" or STAND_IN.fullmatch(value):
         return value
     if value.startswith("@") and not value.startswith("@@"):
         raise ValueError(field)  # it names a file
-    return _value(field, value)
+    value = value.removeprefix("@")
+    if field == "person_confirmation":
+        return value
+    return _parsed(field, value)
 
 
 def _ours(parser: argparse.ArgumentParser, message: str) -> list[str]:
@@ -1562,9 +1581,10 @@ def _client_fields(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
     """The client's own waiter or agent verb, in the fields the research client's `run`
     reads."""
     if args.client_command == ("tryout", "run"):
-        return {"command": "tryout", "objective": args.objective}
+        return {"command": "tryout", "objective": _as_said(args.objective)}
     if args.client_command in {("storage", "reclaim"), ("source", "forget")}:
         plan = args.storage_reclaim_confirmation
+        args.asked, args.person_said = _as_said(args.asked), _as_said(args.person_said)
         if plan is None and (args.asked is not None or args.person_said is not None):
             parser.error("--asked and --person-said require --confirm")
         if plan is not None and not (
@@ -1580,7 +1600,10 @@ def _client_fields(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
     if row.agent:
         fields = [field for _flag, field in row.fields]
         fields += ["max_wait", "notify"] if row.follows else []
-        return {"command": row.agent, **{field: getattr(args, field) for field in fields}}
+        given = {field: getattr(args, field) for field in fields}
+        if "objective" in given:  # the first use's sentence
+            given["objective"] = _as_said(given["objective"])
+        return {"command": row.agent, **given}
     return {
         "command": "activity-wait",
         "task_id": args.task_id,
@@ -1787,6 +1810,8 @@ def _restore(
 ) -> int:
     """Restore a backup with no Host: a workspace's, which may be lost, or the data root's."""
     answer: dict[str, Any] | None = None
+    beside: dict[str, Any] | None = None
+    original_path: str | None = None
     code = "local_client.restore_unavailable"
     if args.data_root_backup is not None and return_root is not None:
         try:
@@ -1794,11 +1819,15 @@ def _restore(
                 args.workspace,
                 Path(args.data_root_backup) if args.data_root_backup else None,
                 confirm=args.return_backup,
-                said=args.person_said,
-                asked=args.asked,
+                said=_as_said(args.person_said),
+                asked=_as_said(args.asked),
             )
         except (RuntimeError, ValueError, OSError) as error:
             code = public_failure(error, "data_root_return.failed")
+        if answer is not None and answer.get("status") == "REFUSED":
+            code, original_path = answer["failure_code"], answer.get("original_path")
+            beside = {key: answer[key] for key in ("in_use_by", "host_recovery") if key in answer}
+            answer = None
     elif restore is not None and args.restore_directory is not None:
         try:
             answer = restore(
@@ -1825,22 +1854,31 @@ def _restore(
         )
         return 0
     refusal = client_refusal(code)
-    refused_body = {
+    detail = (
+        worded("data_root_return.no_room_at", slots={"path": original_path})
+        if original_path is not None
+        else refusal.detail
+    )
+    if beside is not None and "in_use_by" in beside:
+        programs = "; ".join(beside["in_use_by"])
+        detail = f"{detail} {worded('data_root_return.in_use_by', slots={'programs': programs})}"
+    refused_body: dict[str, Any] = {
         "status": "REFUSED",
         "failure_code": code,
-        "detail": refusal.detail,
+        "detail": detail,
         "next_action": refusal.next_action,
+        **(beside or {}),
     }
     print(
         answer_json(
             envelope(
                 operation="WORKSPACE_RESTORE",
                 outcome=refusal.outcome,
-                body=None,
+                body=beside,
                 elapsed_seconds=elapsed,
                 status="REFUSED",
                 failure_code=code,
-                detail=refusal.detail,
+                detail=detail,
                 next_action=refusal.next_action,
                 **_saved(args, refused_body),
             ),
@@ -2087,7 +2125,11 @@ def _plugin(
         elif verb == "record":  # its addresses, before the first is asked
             chosen = {"say": partial(print, file=sys.stderr, flush=True)}  # noqa: TID251
         elif verb == "library":
-            chosen = {"confirm": args.library_plan, "said": args.person_said, "asked": args.asked}
+            chosen = {
+                "confirm": args.library_plan,
+                "said": _as_said(args.person_said),
+                "asked": _as_said(args.asked),
+            }
         name = args.model_id if noun == "model" else args.plugin_name
         if (noun, verb) == ("strategy", "check") and _is_a_table(name):
             name = str(cli_invocation.cwd() / Path(name).expanduser())
@@ -3976,7 +4018,8 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
     if missing and args.from_answer is None:
         parser.error("the following arguments are required: " + ", ".join(missing))
     # The person's yes, asked in one line, relayed whole and bound to the request sent.
-    said, asked = given.pop("person_confirmation", None), getattr(args, "person_asked", None)
+    said = _as_said(given.pop("person_confirmation", None))
+    asked = _as_said(getattr(args, "person_asked", None))
     repeat = getattr(args, "person_repeat", None)
     question_code = getattr(args, "person_question_code", None)
     question_id = getattr(args, "question_id", None)

@@ -17,6 +17,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     DataRootInvalid,
     WorkspaceDataRootRefusal,
     apply_data_root_option,
+    command_prefix,
     hand_on_launch,
     manifest_workspace_id,
     project_data_root,
@@ -84,35 +85,100 @@ def restore(
 def return_root(
     workspace: Path, named: Path | None, *, confirm: str | None, said: str | None, asked: str | None
 ) -> dict[str, object]:
-    """Put a workspace's data root back to its backup from before the upgrade, as the person says,
-    and stop the Host that serves it first."""
+    """Put the workspace's data root back to the approved backup from before the upgrade."""
     _install_storage_driver()
     from alphalattice.control.product_host.storage.backup import (  # lazy: this command only
         default_backup_root,
     )
     from alphalattice.foundation.data_layer.root_return import (  # lazy: as above
+        RootReturnError,
         return_data_root,
     )
+    from alphalattice.interface.local_application.failure_codes import (  # lazy: failed return
+        public_failure,
+    )
     from alphalattice.interface.local_application.message_catalog import filled  # lazy: as above
-    from alphalattice.interface.local_application.thin_cli import stop_host_of  # lazy: as above
+    from alphalattice.interface.local_application.request_offers import (  # lazy: as above
+        join,
+        shell,
+    )
+    from alphalattice.interface.local_application.thin_cli import (  # lazy: the return's Host
+        HostStartOutcome,
+        recover_host_after_stop,
+        stop_host_of,
+    )
 
     _bound_module(return_data_root.__module__)
     recorded, _identity = recorded_workspace(workspace)
     root = Path(recorded) if recorded else data_root()
-    answer: dict[str, object] = return_data_root(
-        root,
-        default_backup_root("machine"),
-        named,
-        confirm=confirm,
-        said=said,
-        asked=asked,
-        stop=partial(stop_host_of, root),
-    )
-    if confirm is None:
+    stopped: tuple[Path, str] | None = None
+
+    def stop_requested(owner: Path, instance: str) -> None:
+        nonlocal stopped
+        stopped = (owner, instance)
+
+    try:
+        answer: dict[str, object] = return_data_root(
+            root,
+            default_backup_root("machine"),
+            named,
+            confirm=confirm,
+            said=said,
+            asked=asked,
+            stop=partial(stop_host_of, root, stop_requested),
+        )
+    except (RuntimeError, ValueError, OSError) as error:
+        original = error.original if isinstance(error, RootReturnError) else None
+        used = list(error.in_use_by) if isinstance(error, RootReturnError) else []
+        if stopped is None and original is None and not used:
+            raise
+        refused: dict[str, object] = {
+            "status": "REFUSED",
+            "failure_code": public_failure(error, "data_root_return.failed"),
+        }
+        if original is not None:
+            refused["original_path"] = str(original)
+        if used:
+            refused["in_use_by"] = used
+        if stopped is None:
+            return refused
+        owner, departing = stopped
+        recovery = {"status": "RESTART_REQUIRED"}
+        with (
+            suppress(RuntimeError, ValueError, OSError),
+            override(Change("return-host-recovery", {DATA_ROOT_ENV: str(root)})),
+        ):
+            started = recover_host_after_stop(root, owner, departing)
+            if started is HostStartOutcome.READY:
+                recovery["status"] = "RESTARTED"
+            elif started is HostStartOutcome.REUSED:
+                recovery["status"] = "SERVING"
+        if recovery["status"] == "RESTART_REQUIRED":
+            recovery["command"] = join(
+                [
+                    *command_prefix(),
+                    "--workspace",
+                    str(owner),
+                    "serve",
+                    "--data-root",
+                    str(root),
+                    "--no-browser",
+                ],
+                shell(),
+                native=True,
+            )
+        return refused | {"host_recovery": recovery}
+    if "confirm" in answer:  # else a return that was cut has ended on the yes it had
         slots = {"root": answer["data_root"], "until": answer["backup_until"]}
         answer["question"] = {
             "en": filled("data_root_return.question", slots, locale="en"),
             "zh-CN": filled("data_root_return.question", slots, locale="zh-CN"),
+        }
+    if "note_kept_in" in answer:
+        slots = {"path": answer["note_kept_in"]}
+        answer["note"] = {
+            "en": filled("data_root_return.note_kept", slots, locale="en"),
+            "zh-CN": filled("data_root_return.note_kept", slots, locale="zh-CN"),
         }
     return answer
 

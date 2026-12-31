@@ -44,7 +44,7 @@ Answer on **Overview** in the Workbench or in the conversation. The first answer
 | Undetermined | Today's members were tested on the past | [Use the members of each day](../research/lists.md) |
 | More versions than planned | The tests went past the number agreed | Give the reason, or conclude first |
 | No such company | The name is wrong, or the list of companies is not here yet | Give the ticker |
-| No prices for this stock | The ticker is wrong, or the stock is no longer listed | Check the ticker |
+| No prices for this stock | The ticker is wrong, the stock is no longer listed, or the price source does not have it | Check the ticker. Its filings can still be read |
 
 ## What it does not offer {#not-offered}
 

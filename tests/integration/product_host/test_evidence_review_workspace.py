@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 
@@ -1574,6 +1575,7 @@ def test_a_quiet_install_offers_the_next_eight_holdings_by_weight(tmp_path, inst
         found_quiet,
         install_offer,
         quiet_install,
+        stopped_quiet,
     )
 
     held = [SimpleNamespace(listing_id=f"L{n:02}", ending_weight=1 - n / 50) for n in range(20)]
@@ -1587,7 +1589,15 @@ def test_a_quiet_install_offers_the_next_eight_holdings_by_weight(tmp_path, inst
     after = quiet_install(way, tmp_path, book, None, stopped)
     nxt = after["next_requests"]["install"]["evidence_setup"].split(" --")[1].split()[1:]
     quiet = "evidence_review.materialization_has_no_admitted_documents"
-    assert found_quiet(quiet) and found_quiet(f"{quiet}:8 of 8 issuers filed nothing, 0 failed")
+    whole = f"{quiet}:8 of 8 issuers filed nothing, 0 failed"
+    # A code cut to its name may stand for failed indexes: the stop kept beside the Task says.
+    assert found_quiet(whole) and not found_quiet(quiet)
+    task = uuid4()
+    assert stopped_quiet(tmp_path, task, whole) and not stopped_quiet(tmp_path, task, quiet)
+    kept = tmp_path / "runtime/evidence-install" / f"{task}.json"
+    kept.parent.mkdir(parents=True)
+    kept.write_text(json.dumps({"stopped": {"failure_code": whole}}), encoding="utf-8")
+    assert stopped_quiet(tmp_path, task, quiet)
     # An earlier version stopped with the same code where indexes failed.
     assert not found_quiet(f"{quiet}:5 of 8 issuers filed nothing in the window, 3 failed")
     assert nxt == [f"T{n:02}" for n in range(8, 16)] and "recovery" in after["next_requests"]

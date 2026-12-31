@@ -92,6 +92,13 @@ run('workbench_tries',async()=>{
     const apart=(n)=>r.in('t')('report.strategy.prior_left_out',{count:n}),leftOut=async(kept)=>facts((await shown({...BOOKS,before_it:{...before,days:1318,...kept}})).opened.aside)[say('tries_earlier')][say('tries_own')];
     assert.ok(!onDays.includes(apart('0')));assert.ok((await leftOut({left_out:2})).includes(apart('2')));
     assert.equal(await leftOut({left_out:1,against:0,shown_by:[]}),apart('1'));assert.ok(apart('1').startsWith('One earlier file'));
+    // the ones that were not compared are named, three at the most, and a passed try says what it is better than
+    const files=['Short one','Other'].map((name,i)=>({trial:'left-'+i,name})),named=await leftOut({left_out:4,left_out_files:files});
+    assert.ok(named.includes(r.in('t')('report.strategy.prior_left_out_named',{count:'4',names:'Short one, Other, '+r.in('t')('report.strategy.prior_more',{count:'2'})})),named);
+    const over=async(word,kept)=>{const row={...one,tries:one.tries.map(x=>x.trial==='try-3'?{...x,word,word_today:word}:x)},read=reader('#page=portfolio-studies&goal=winners&card=try-3',{'/api/workbench/try?':{...BOOKS,before_it:{...before,...kept}},'/api/experience-research?goal_id=winners':row});await read.open();read.in('LiveTries').opened(row,'try-3');await settle();return words(String(read.in('LiveTries').opened(row,'try-3').body));};
+    const some=r.in('t')('report.strategy.prior_over',{count:'8'}),none=r.in('t')('report.strategy.prior_over_list');
+    assert.ok((await over('better',{left_out:1})).includes(some));assert.ok((await over('better',{left_out:9,against:0,shown_by:[]})).includes(none));
+    assert.ok(!(await over(said,{left_out:1})).includes(some)&&!(await over('better',{judged:8})).includes(some));
   });
   await check('on a list of today\'s members a lead past the mark is no pass: it is counted apart, says why, and is offered for no use',async()=>{
     const tries=TRIES.map(x=>x.trial==='try-3'?{...x,word:UNTOLD,word_today:UNTOLD}:x),row=research('winners','Momentum',tries,{passed:0}),one=whole(row,tries);

@@ -238,18 +238,22 @@ def test_a_command_in_our_words_reads_the_same_in_every_shell() -> None:
     ]
     typed = re.compile(r"(?m)(?:`|^ *|\\n *)(alphalattice (?!-- )[^`\n]+)")
     quoted = re.compile(r'"[^"`]*"')  # what stands in double quotes, every shell reads
-    odd = re.compile(r"'|\s@|(?:--workspace|--dir|--file|--output|--root|script run) <")
+    odd = re.compile(r"'|\s@|\\$|<(?:[\w ]*[ _])?(?:file|folder|dir|directory|workspace)\b")
+    kept = re.compile(r"--(?:person-said|asked|said|sentence|reason)[= ]\"?<")  # `$` in them goes
     found = []
     for path in texts:
         text = path.read_text(encoding="utf-8")
-        if path.suffix == ".json":
+        if path.suffix == ".sh":  # where a string of the script ends, and the script's line goes on
+            text = text.replace('" \\\n', "\n")
+        if path.suffix in {".json", ".sh"}:
             text = text.replace('\\"', '"')
-        # A JSON argument has no form that every shell reads; its page says which shell it is for.
-        shown = re.sub(r"(?s)```sh\n(?:(?!```).)*'[\[\"-](?:(?!```).)*```", "", text)
+        found += [(path.name, one[:90]) for one in re.findall(r"(?m)^ *alphalattice .* `$", text)]
         found += [
             (path.name, line[:90])
-            for line in typed.findall(shown)
-            if odd.search(quoted.sub("", line.rstrip("'")))
+            for line in typed.findall(text)
+            if kept.search(line)
+            or line.count("%") > 1  # cmd fills in what stands between two
+            or odd.search(quoted.sub("", line.rstrip("'")))
         ]
     assert found == [], (len(found), found[:12])
 
@@ -266,6 +270,9 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
         ): "the launcher's own option",
         ("control/product_host/composition/entry.py", "serve_defaults"): (
             "bare `serve` in an empty folder names the workspace it makes there"
+        ),
+        ("control/product_host/composition/entry.py", "return_root"): (
+            "the start a person makes by hand of a Host the return stopped and could not start"
         ),
         ("control/product_host/composition/entry.py", "meant_workspace"): (
             "a folder named that is no workspace means the one that stands in it"

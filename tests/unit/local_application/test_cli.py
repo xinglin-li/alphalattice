@@ -11,10 +11,12 @@ import pytest
 from alphalattice.interface.local_application import cli_contract, cli_invocation
 from alphalattice.interface.local_application.cli import command_parser, main
 from alphalattice.interface.local_application.cli_contract import REFUSAL_SAID
+from alphalattice.interface.local_application.labels import label_table
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/cli.py"
 TYPED = "my-own-words"
 PARSER = command_parser()
+LABELS = label_table()  # read once for the process, as the parser is
 
 
 @pytest.mark.proves("local_application.a_page_of_help_reaches_its_reader")
@@ -108,3 +110,20 @@ def test_an_answer_matches_its_readers_encoding(
     assert r"\ud800" in output
     if not literal:
         assert output == json.dumps(value)
+
+
+@pytest.mark.proves("local_application.a_stopped_return_names_the_program")
+def test_a_return_that_is_stopped_names_the_programs_to_close(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    used = ["python.exe (7), started by an-app.exe (5)", "a-scanner.exe (9)"]
+    refused = {"status": "REFUSED", "failure_code": "data_root_return.held", "in_use_by": used}
+    line = ["--workspace", "one", "backup", "restore", "--data-root-backup"]
+
+    def run() -> int:
+        return main(line, serve=lambda _: 99, return_root=lambda *_, **__: refused)
+
+    assert copy_context().run(run) != 0
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["failure_code"] == "data_root_return.held" and answer["data"]["in_use_by"] == used
+    assert answer["detail"].endswith(f"are using files of the folder: {'; '.join(used)}.")

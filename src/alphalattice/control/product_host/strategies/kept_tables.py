@@ -212,6 +212,18 @@ def entered(workspace: Path, file: StrategyFile) -> dict[str, TableRead]:
     return bound
 
 
+def replaced(file: StrategyFile, contents: Mapping[str, str]) -> str | None:
+    """The first table a file names whose newest rows are not those of `contents`, what a try of it
+    was entered on; None where all are, and for a table that is kept no more, or was kept before
+    what its rows hash to was written down."""
+    log, ident = ledger()
+    for name in file.tables:
+        newest = tables.found(log.read, history.data_root(), ident, name)
+        if newest is not None and newest.content not in {None, contents.get(name)}:
+            return name
+    return None
+
+
 def of_a_try(workspace: Path, file: Any, contents: Mapping[str, str]) -> TableDays | None:
     """What a judge reads of the tables a file names, by the rows its try was entered on; None for
     a file that names none.

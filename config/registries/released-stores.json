@@ -1,0 +1,401 @@
+{
+ "release": "0.3.3.1",
+ "log_version": 17,
+ "log": {
+  "admission": "70798648",
+  "artifact": "0a3d71c1",
+  "artifact_body": "bc3c52f5",
+  "artifact_body_state_moves": "d4ffd85e",
+  "artifact_content": "bdf39621",
+  "artifact_no_delete": "d67b570d",
+  "artifact_recipe": "bceb656a",
+  "artifact_trial": "209ae344",
+  "artifact_type": "5a1a6056",
+  "book": "6ffa8323",
+  "book_state_moves": "8b310e68",
+  "cache_entry": "f6abdfa3",
+  "cache_entry_digest": "726a3f99",
+  "cache_root": "5ee1229b",
+  "chain_checkpoint": "4174d123",
+  "chain_checkpoint_no_delete": "1a9a09e6",
+  "chain_checkpoint_no_update": "9ece19ed",
+  "chain_head": "7dd91c09",
+  "daily_span": "a1c92a8f",
+  "decision": "aeb06074",
+  "definition": "3a7033bf",
+  "definition_current": "ee5f846f",
+  "definition_frozen": "7a201d23",
+  "definition_lineage": "46576708",
+  "definition_lineage_frozen": "90b214e5",
+  "definition_lineage_no_delete": "0d0082f3",
+  "definition_name": "2e8ecd73",
+  "definition_name_no_delete": "374ea5a1",
+  "definition_name_no_update": "5deb53bc",
+  "definition_no_delete": "6108afc4",
+  "definition_ref": "f67a29d2",
+  "definition_ref_registered": "fab43dfb",
+  "definition_version": "9b4ec9f1",
+  "definition_version_status_moves": "24497c29",
+  "definition_versions_in_order": "b912200e",
+  "deletion_queue": "0c5b236c",
+  "event": "98eab385",
+  "event_artifact": "7d78c2ae",
+  "event_artifact_by_artifact": "b80d96f9",
+  "event_command": "73472a39",
+  "event_command_hash": "bd90b2b5",
+  "event_execution": "d2776676",
+  "event_execution_thread": "73e3d792",
+  "event_no_delete": "942e03fb",
+  "event_no_update": "85f6e96c",
+  "event_span_end": "51c90b1c",
+  "event_span_start": "e843e070",
+  "event_subject": "b23142f8",
+  "event_task_note": "a945d9ee",
+  "event_task_note_place": "421d75e1",
+  "event_text": "77e89735",
+  "event_text_bound": "ac702804",
+  "event_text_no_update": "cbd73375",
+  "event_trace": "7e9bc573",
+  "event_type": "d3f9fa37",
+  "event_type_name": "342e1460",
+  "event_type_registered": "eaf09b2c",
+  "event_type_subject": "fc541afa",
+  "event_workspace": "9b9baada",
+  "experience_made": "995bae4f",
+  "experience_task": "c7afa0d1",
+  "experience_version": "86fb8866",
+  "feedback": "f545ed0b",
+  "goal": "4afadc1c",
+  "goal_state_moves": "2a6ac7a1",
+  "hypothesis": "86c9393e",
+  "hypothesis_scope": "a03668ed",
+  "hypothesis_standing_moves": "621c3045",
+  "knowledge_chunk": "60e8a003",
+  "knowledge_chunk_source": "7a1401c0",
+  "knowledge_embedding": "ef162f8d",
+  "knowledge_embedding_batch": "7367b5b9",
+  "knowledge_fts": "a36fe201",
+  "knowledge_fts_config": "81f9f34f",
+  "knowledge_fts_data": "697e200d",
+  "knowledge_fts_docsize": "895ca9f8",
+  "knowledge_fts_idx": "4fbe7f2b",
+  "knowledge_model": "145b9676",
+  "knowledge_recipe": "7dc16f49",
+  "knowledge_snapshot": "e988c797",
+  "knowledge_snapshot_revision": "332380f5",
+  "knowledge_source": "bc866d66",
+  "knowledge_source_version": "863ad3b7",
+  "knowledge_workspace_source": "435a2393",
+  "knowledge_workspace_version": "b3eaf660",
+  "ledger_by_book": "ae55a0b4",
+  "ledger_entry": "73e753df",
+  "ledger_no_delete": "a3788ffd",
+  "ledger_no_update": "89d886c2",
+  "ledger_unbalanced": "4d9e4a83",
+  "live_ref": "c1571064",
+  "measure": "101b7cf1",
+  "measure_by_metric": "654a84b1",
+  "measure_no_delete": "09191e8d",
+  "measure_no_update": "81de7447",
+  "method": "94c0ebf8",
+  "metric": "062f0ef8",
+  "position": "aabe1a2c",
+  "prediction": "c06764de",
+  "prediction_due": "318556e3",
+  "recipe": "b6a8c5c3",
+  "recipe_method": "3c20f9e8",
+  "recipe_no_update": "8e1a2a4f",
+  "recipe_upstream": "844bf2bf",
+  "research_note": "766c2c43",
+  "selection": "c1333a22",
+  "selection_no_update": "caf5bd87",
+  "selection_window": "0e8d052e",
+  "setting": "08a1d8bb",
+  "sqlite_sequence": "d62985d2",
+  "status_refusal": "84fd3db1",
+  "tag": "09d2a354",
+  "tag_lookup": "771860d2",
+  "task": "0d6c6428",
+  "task_admission": "3338de82",
+  "task_admission_order": "0226f3f3",
+  "task_goal": "1158aa3b",
+  "task_lifecycle": "0387947b",
+  "task_lifecycle_moves": "b13a6f0a",
+  "task_open": "067c84b0",
+  "task_parent": "20a53214",
+  "task_scope": "12106022",
+  "task_state_moves": "71ee5805",
+  "task_step": "1727ce61",
+  "task_workspace": "034ddb96",
+  "trial": "a9d181f1",
+  "trial_experience": "3fa79e13",
+  "trial_experience_by_experience": "0bf75b75",
+  "trial_hypothesis": "371f73af",
+  "trial_recipe": "5d51970b",
+  "trial_scope": "cbef76be",
+  "trial_state_moves": "a8212599",
+  "trial_task": "1e88eec9",
+  "wait": "fd255f31",
+  "wait_heartbeat": "982e4a2c",
+  "wait_open": "5e162d4f",
+  "workspace": "fc1c8749",
+  "workspace_status_moves": "5318ee9b",
+  "workspace_task": "a75a5d69",
+  "workspace_task_command": "a1a9dda2",
+  "workspace_task_event": "d50bb80d",
+  "workspace_task_execution": "36b89273",
+  "workspace_task_heartbeat": "a7329488",
+  "workspace_task_heartbeat_at": "9241cfe0",
+  "workspace_task_projection": "a004d416",
+  "workspace_task_stage_receipt": "cf4b80f7",
+  "workspace_task_work_item": "2f7f1e4d"
+ },
+ "catalog": {
+  "CREATE TABLE world.market": "874f9996",
+  "CREATE TABLE world.listing": "04ffcd8c",
+  "CREATE TABLE world.provider_symbol": "761fe503",
+  "CREATE TABLE world.universe_member": "aaef711b",
+  "CREATE TABLE world.sector": "2a7ca478",
+  "CREATE TABLE world.raw_bar": "d5306b1d",
+  "ALTER TABLE world.raw_bar SET PARTITIONED BY": "9e6b9250",
+  "CREATE TABLE world.corporate_action": "2d4399be",
+  "CREATE TABLE world.session": "57b261e8",
+  "CREATE TABLE world.evidence_doc": "90bc7fb3",
+  "CREATE TABLE world.superseded": "343bd1a7",
+  "CREATE TABLE world.rewritten": "a46740c4",
+  "CREATE TABLE derived.training_sample": "829bd24f",
+  "CREATE TABLE derived.factor_cov": "d7dcb4da",
+  "CREATE TABLE derived.factor_loading": "2a1466bc",
+  "CREATE TABLE derived.specific_risk": "b8f71470",
+  "CREATE TABLE results.alpha_score": "0fcf5361",
+  "CREATE TABLE results.holding": "5c48ca63",
+  "CREATE TABLE results.series": "0bb89c34",
+  "CREATE TABLE results.sector_evaluation": "aa71eb35",
+  "CREATE TABLE results.execution_outcome": "5ea9540b",
+  "CREATE TABLE results.risk_covariance_cell": "34147d0b",
+  "CREATE TABLE results.risk_covariance_order": "0b51f4a2",
+  "CREATE TABLE results.breakdown": "d0fc20b6",
+  "CREATE TABLE results.validation_receipt": "04beafcd"
+ },
+ "tables": {
+  "filing_notice": {
+   "version": 1,
+   "columns": {
+    "issuer_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "accession": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "form": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "items": [
+     "VARCHAR",
+     false,
+     true,
+     false
+    ],
+    "period_end": [
+     "DATE",
+     false,
+     true,
+     false
+    ],
+    "accepted_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     true,
+     false
+    ],
+    "filed_on": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "public_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     true,
+     false
+    ],
+    "fetched_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "issuer_id",
+    "accession"
+   ],
+   "known_from": "public_at",
+   "lag_seconds": 0,
+   "judged_by": "fetched_at",
+   "source": "SEC_EDGAR",
+   "checks": {
+    "public_before_accepted": "public_at >= accepted_at",
+    "not_a_companys_report": "regexp_full_match(form, '(10-KT?|10-QT?|8-K)(/A)?|(PRE|DEF)[AMR ]14A')"
+   },
+   "keep": "forever"
+  },
+  "issuer_binding": {
+   "version": 1,
+   "columns": {
+    "scheme": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "value": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "bound_from": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "issuer_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "fetched_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "scheme",
+    "value",
+    "bound_from"
+   ],
+   "known_from": "bound_from",
+   "lag_seconds": 0,
+   "judged_by": "fetched_at",
+   "source": "SEC_EDGAR",
+   "checks": {
+    "unknown_scheme": "scheme IN ('listing', 'cik')"
+   },
+   "keep": "forever"
+  },
+  "reported_figure": {
+   "version": 1,
+   "columns": {
+    "issuer_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "figure": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "period_start": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "period_end": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "rule": [
+     "INTEGER",
+     true,
+     true,
+     false
+    ],
+    "value": [
+     "DOUBLE",
+     true,
+     true,
+     false
+    ],
+    "unit": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "tag": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "accession": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "form": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "derived": [
+     "BOOLEAN",
+     true,
+     true,
+     false
+    ],
+    "public_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     true,
+     false
+    ],
+    "fetched_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "issuer_id",
+    "figure",
+    "period_start",
+    "period_end",
+    "rule"
+   ],
+   "known_from": "public_at",
+   "lag_seconds": 0,
+   "judged_by": "public_at",
+   "source": "SEC_EDGAR",
+   "checks": {
+    "ends_before_it_starts": "period_start <= period_end",
+    "no_number": "isfinite(value)"
+   },
+   "keep": "forever"
+  }
+ }
+}

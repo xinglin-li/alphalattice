@@ -426,7 +426,7 @@ def before(yearly: float, *better: bool, error: float = 0.004) -> dict[str, Any]
         {"trial": name.lower(), "name": name, "yearly": part, "better": held}
         for name, part, held in zip(names, (0.03, 0.02, 0.01), better, strict=False)
     ]
-    kept = {"yearly": yearly, "error": error, "judged": 13, "against": 12, "shown_by": shown}
+    kept = {"yearly": yearly, "error": error, "judged": 12, "against": 12, "shown_by": shown}
     return {"before_it": kept}
 
 
@@ -471,7 +471,7 @@ def test_a_lead_shown_by_earlier_files_says_whose_it_was() -> None:
         pytest.param(0.06, {}, "better", [NOT_ASKED], id="kept-before-it-was-asked"),
         pytest.param(
             0.06,
-            {"before_it": {"yearly": 0.06, "error": 0.015, "against": 0, "shown_by": []}},
+            {"before_it": dict(yearly=0.06, error=0.015, judged=0, against=0, shown_by=[])},
             "better",
             [],
             id="the-first",
@@ -493,31 +493,55 @@ def test_what_a_file_adds_is_said_where_its_lead_passes(
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
 @pytest.mark.parametrize(
-    ("left_out", "beside"),
+    ("named", "left_out", "beside"),
     [
-        (0, ""),
-        (1, "One earlier file was judged on too few of the same sessions to be compared."),
-        (3, "3 earlier files were judged on too few of the same sessions to be compared."),
+        ((), 0, ""),
+        (("Winners",), 1, "One earlier file, Winners, was judged on too few of the same sessions"),
+        (
+            ("Winners", "Calm", "Cheap"),
+            5,
+            "5 earlier files were judged on too few of the same sessions to be compared: Winners,"
+            " Calm, Cheap and 2 more.",
+        ),
+        ((), 3, "3 earlier files were judged on too few of the same sessions to be compared."),
     ],
+    ids=["none", "one", "some-of-them-named", "kept-without-names"],
 )
-def test_days_an_earlier_file_was_not_judged_on_are_said(left_out: int, beside: str) -> None:
-    """How many of its days what it adds stands on, held to the bar of so many, and how many of the
-    earlier files were judged on too few of them. With none left to compare that alone is said."""
+def test_better_is_said_only_of_what_was_compared(
+    named: tuple[str, ...], left_out: int, beside: str
+) -> None:
+    """How many of its days what it adds stands on, held to the bar of so many. Better is said of
+    the list and of as many files as were set against it; one judged on too few of those days is
+    named, as this file may be the same idea."""
     kept = before(0.055, False)["before_it"]
-    shared = {"before_it": kept | {"days": 1500, "left_out": left_out}}
+    kept |= {"judged": 12 + left_out, "left_out": left_out}
+    kept |= {"left_out_files": [{"trial": one, "name": one} for one in named]} if named else {}
+    shared = {"before_it": kept | {"days": 1500}}
 
     said = read(0.06, then=13, now=13, **shared)
 
     sessions = KEPT["span"]["sessions"]
     (at,) = (at for at, one in enumerate(said["in_words"]) if "Set against" in one)
     days = f"That is worked out on the 1,500 of its {sessions:,} sessions that they share."
-    assert said["in_words"][at + 1] == f"{days} {beside}".strip()
+    of = "Better is said of its list and of the 12 files it was set against, and of no other."
+    first, *over = said["in_words"][at + 1 : at + 4]
+    assert first == days and over[0].startswith(of if left_out else "Before it ran")
+    apart = "not said to be better than"
+    assert (beside in over[1], apart in over[1]) == (True, bool(left_out))
+    assert (f"12 of the {12 + left_out} files" in said["in_words"][at]) is bool(left_out)
     needed = f"{bar(13, 1500) * 0.015 * 100:.1f} points"
     assert f"where it needed {needed}" in said["in_words"][at]
 
-    none = kept | {"against": 0, "shown_by": [], "days": sessions, "left_out": left_out}
-    alone = read(0.06, then=13, now=13, before_it=none)["in_words"]
-    assert (beside in alone) is bool(left_out) and not any("Set against" in one for one in alone)
+    none = kept | {"judged": left_out, "against": 0, "shown_by": [], "days": sessions}
+    alone = read(0.06, then=13, now=13, before_it=none)
+    (lead,) = (at for at, one in enumerate(alone["in_words"]) if "Its lead is" in one)
+    after = alone["in_words"][lead + 1 : lead + 3]
+    of = "Better is said of its list alone, and of no earlier file."
+    assert alone["word"] == "better"
+    assert (of == after[0], apart in after[1]) == (bool(left_out),) * 2
+    assert not any("Set against" in one for one in alone["in_words"])
+    repeats = " ".join(read(0.06, then=13, now=13, before_it=kept | {"yearly": 0.0})["in_words"])
+    assert "Better is said" not in repeats and beside in repeats
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")

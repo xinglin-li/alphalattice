@@ -172,7 +172,7 @@
     "model sandbox": "在工作区的静止副本上试用一个模型：做一次 Alpha 研究，并在前后核对副本中保存的每个对象，结果留待你决定是否启用。",
     "model scaffold": "根据 YAML 声明，生成新 Alpha 模型的适配器、声明和约定测试。",
     "model show": "读取某个已检验模型在选择参数时保留的设置。",
-    "network set": "开启本工作区的网络访问，或凭本人的原话将其关闭：`network set --enabled false --person-said \"<本人的原话>\"`。",
+    "network set": "开启本工作区的网络访问，或凭本人的原话将其关闭：`network set --enabled false --person-said \"@said.txt\"`。",
     "network show": "显示本工作区能否访问网络，以及决定该设置的依据。",
     "plugin library": "说明一个数据插件要从 PyPI 安装哪些软件包、共多少 MB、会访问哪些地址。经你同意后安装，与产品本身的环境分开。",
     "plugin list": "列出每项已安装能力：所属插件、作用、状态和输入格式。",

@@ -16,7 +16,7 @@ import os
 import pickle
 import shlex
 import shutil
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date, timedelta
@@ -92,6 +92,11 @@ from alphalattice.interface.local_application.cli_contract import (
 from alphalattice.interface.local_application.client import LocalResearchClient
 from alphalattice.investment.portfolio_strategy_lab.application import model_trial, strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.application.dated_trial import DatedInputs
+from alphalattice.investment.portfolio_strategy_lab.application.files_before import (
+    Earlier,
+    LedDays,
+    before_it,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.list_book import ListBookRefused
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import LastBook
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits import Learned
@@ -1026,6 +1031,21 @@ class TestOnOneHost:
         assert before == list(range(before[0], before[0] + 4))
         opened = _json(live, f"/api/workbench/try?trial={card['trial']}")
         assert opened["before_it"] == found == judge(live, "joined")["before_it"]
+
+        def on_few_days(own: LedDays, earlier: Sequence[Earlier]) -> dict[str, Any]:
+            held = [(one, one.days) for one in earlier if one.days is not None]
+            few = [one._replace(days=LedDays(*(part[:9] for part in days))) for one, days in held]
+            return before_it(own, few)
+
+        monkeypatch.setattr(strategy_judge_task, "before_it", on_few_days)
+        apart = judged("apart", every(1))
+        left = apart["before_it"]
+        assert left["against"] == 0 and left["left_out"] >= 4
+        assert len(left["left_out_files"]) == 3 and all(
+            one["name"] for one in left["left_out_files"]
+        )
+        opened = _json(live, f"/api/workbench/try?trial={apart['trial']}")
+        assert opened["before_it"] == left
 
     @pytest.mark.proves("product_host.the_first_uses_example_is_entered_whatever_its_years")
     @pytest.mark.parametrize(

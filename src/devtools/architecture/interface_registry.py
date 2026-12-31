@@ -7,10 +7,9 @@ import ast
 import inspect
 import json
 import re
-import shlex
 import tomllib
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -36,7 +35,7 @@ from alphalattice.interface.local_application.operations import GRAMMAR, OPERATI
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument,
 )
-from alphalattice.interface.local_application.request_offers import quoted_for_a_page
+from alphalattice.interface.local_application.request_offers import line_of_a_page
 from alphalattice.interface.local_application.tool_table import WORK
 from alphalattice.kernel import storage
 from alphalattice.kernel.door import CLI_OPERATION, OPERATIONS_PATH, SCHEMA_VERSION
@@ -46,14 +45,12 @@ from devtools.architecture.git_inputs import read_blobs
 from devtools.architecture.neutral_changes import source_syntax_tree
 from devtools.architecture.operation_registry import _compatible, _typed
 from devtools.architecture.registries import tracked
-from devtools.architecture.user_pages import CODE_LINE
 
 SNAPSHOT = "config/registries/interfaces.json"
 COMMAND_TABLE = "src/alphalattice/interface/local_application/operations.json"
 COMMAND_REFERENCE = "docs/public-source/commands.md"
 CHINESE_COMMAND_REFERENCE = "docs/site/prose/zh/guide/handbook/commands.md"
 CHINESE_COMMANDS = "docs/site/prose/zh/commands.json"  # what each command does, in Chinese
-_LINE_WIDTH = 96
 _REFERENCE_WORDS: dict[str, Any] = {  # the Chinese ones stand in `CHINESE_COMMANDS`
     "en": {
         "required": "- Required {}.",
@@ -561,15 +558,18 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
     return "\n".join(page).rstrip() + "\n"
 
 
-def _broken(words: Sequence[str]) -> str:
-    """One command line as a page shows it, broken before a word that would run past its width."""
-    lines = [""]
-    for word in map(quoted_for_a_page, words):
-        if lines[-1] and len(lines[-1]) + len(word) > _LINE_WIDTH:
-            lines.append(f"  {word}")
-        else:
-            lines[-1] += f" {word}" if lines[-1] else word
-    return " \\\n".join(lines)
+def _example_shown(
+    heading: str, line: str, files: Mapping[str, Any], language: Language
+) -> list[str]:
+    """A command on one line, as every shell reads it, and what each file it names holds."""
+    shown = [heading, "", "```sh", line, "```", ""]
+    for file, held in files.items():
+        kind = "text" if isinstance(held, str) else "json"
+        text = held if isinstance(held, str) else json.dumps(held, ensure_ascii=False, indent=2)
+        shown += [f"`{file}`:", "", f"```{kind}", text, "```", ""]
+    for told in command_cards.whose_words(files, language):
+        shown += [told, ""]
+    return shown
 
 
 def _reference_example(
@@ -585,15 +585,12 @@ def _reference_example(
     told += guidance(command, language)
     lines = [*(f"- {part}" for part in told), *([""] if told else [])]
     if guide:
-        line = guide["example"]["line"]
-        shown = line if len(line) <= CODE_LINE else _broken(shlex.split(line))
-        lines += [words["example"], "", "```sh", shown, "```", ""]
+        example = guide["example"]
+        files = command_cards.files_of(example)
+        lines += _example_shown(words["example"], example["line"], files, language)
     elif typed := command_cards.example_as_typed(command):
         line, files = typed
-        lines += [words["example"], "", "```sh", _broken(line), "```", ""]
-        for file, held in files.items():
-            text = json.dumps(held, ensure_ascii=False, indent=2)
-            lines += [f"`{file}`:", "", "```json", text, "```", ""]
+        lines += _example_shown(words["example"], line_of_a_page(line), files, language)
     if answer is not None:
         text = json.dumps(answer, ensure_ascii=False, indent=2)
         lines += [words["answer"], "", "```json", text, "```", ""]

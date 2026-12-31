@@ -38,10 +38,12 @@ def measured(
     column: str = "Equity",
     counts: Any = None,
     courses: Any = None,
+    of: Any = None,
+    then: Any = (),
     **asked: Any,
 ) -> dict[str, Any]:
     """What the step says of the points somebody handed over, the index as `market` has it, read
-    to the last day that is open."""
+    to the last day that is open; `then` are the steps the question goes on with."""
 
     given = worth if isinstance(worth, dict) else {column: worth}
 
@@ -77,7 +79,10 @@ def measured(
         keep_table=never,
         say=lambda word, **_: word,
         session_after=never,
-        steps=[{"do": "curve", "of": list(given) if len(given) > 1 else column, **asked}],
+        steps=[
+            {"do": "curve", "of": of or (list(given) if len(given) > 1 else column), **asked},
+            *then,
+        ],
     )
     assert "first_rows" not in said, "a curve's rows are the person's own"
     [told] = cast(list[dict[str, Any]], said["found"])
@@ -218,8 +223,9 @@ def test_the_best_of_many_versions_is_held_to_what_luck_brings_the_best() -> Non
 
 @pytest.mark.parametrize("file", ["forty-columns", "one-that-was-one-of-forty"])
 def test_a_count_of_tries_is_not_lowered_by_asking_again(file: str) -> None:
-    """Told as the only one, a version of forty is still held to forty: those its file holds, or
-    those that were told of the same rows before. What it would need alone is said beside it."""
+    """Told as the only one, a version of forty is still held to forty: those its file holds, also
+    once it is asked about alone, or those that were told of the same rows before. What it would
+    need alone is said beside it."""
     rng = np.random.default_rng(29)
     kept = rng.normal(0.0, 0.004, len(SESSIONS)) + 0.0005
     tried = {f"v{at}": rng.normal(0.0, 0.004, len(SESSIONS)) for at in range(39)} | {"kept": kept}
@@ -249,9 +255,43 @@ def test_a_count_of_tries_is_not_lowered_by_asking_again(file: str) -> None:
     def not_held(*_asked: Any, **_how: Any) -> Any:
         raise NotHeld("analysis.prices_not_held")
 
-    with pytest.raises(NotHeld, match=r"prices_not_held"):  # refused, it leaves no count behind
+    # refused, by itself or by a step that comes after it, it leaves no count behind
+    with pytest.raises(NotHeld, match=r"prices_not_held"):
         measured(SESSIONS, rows, tries=900, courses=not_held, **of)
-    assert held[-1] == (1 if many else 40)
+    with pytest.raises(NotHeld, match=r"table\.column_unknown"):
+        measured(SESSIONS, rows, tries=900, then=[{"do": "describe", "columns": ["no"]}], **of)
+    assert held[-1] == 40
+
+    one = measured(SESSIONS, rows, **of | {"of": "kept" if many else "ret"})
+    assert one["tries"] == 40 and "versions" not in one["read"]
+    assert one["in_words"][0] == "curve_counted_before"
+
+
+@pytest.mark.parametrize("last", ["named-twice", "empty"])
+def test_only_columns_that_were_compared_are_counted_as_versions(last: str) -> None:
+    """A name given twice is one version, and a column without a number is none: the answer names
+    the ones it left out. With one version left the file is read as that one."""
+    rng = np.random.default_rng(5)
+    tried = {name: rng.normal(0.0004, 0.004, len(SESSIONS)) for name in ("a", "b")}
+    empty = np.full(len(SESSIONS), np.nan)
+    held: list[int | None] = []
+
+    def told_of(_columns: Any, tries: int | None) -> int:
+        held.append(tries)
+        return tries or 1
+
+    rows = tried if last == "named-twice" else tried | {"none": empty}
+    named = ["a", "b", "a"] if last == "named-twice" else ["a", "b", "none"]
+    told = measured(SESSIONS, rows, of=named, counts=told_of)
+    plain = measured(SESSIONS, tried)
+    assert told["read"]["versions"] == plain["read"]["versions"] == {"count": 2, "best": True}
+    assert (told["tries"], held) == (2, [2]) and told["lead"] == plain["lead"]
+    left = told["read"].get("not_compared")
+    assert left == (None if last == "named-twice" else ["none"])
+    assert ("curve_left_empty" in told["in_words"]) is (last == "empty")
+
+    alone = measured(SESSIONS, rows, of=["a", named[-1]])
+    assert "versions" not in alone["read"] and "tries" not in alone
 
 
 def test_versions_in_per_cent_are_read_alike_however_little_one_moves() -> None:

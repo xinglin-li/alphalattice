@@ -73,7 +73,7 @@ from alphalattice.foundation.data_layer.panel_catalog import (
 from alphalattice.foundation.data_layer.panels import panel_files
 from alphalattice.foundation.data_layer.root import MappedBody, mapped_body
 from alphalattice.kernel import storage
-from alphalattice.kernel.files import resolved_path
+from alphalattice.kernel.files import resolved_path, unlink_with_retry
 from alphalattice.kernel.identity import (
     Stamp,
     blake3_from_filename,
@@ -1460,7 +1460,7 @@ class LegacyPanelCleanupFile:
 
     def unlink(self) -> None:
         """Release this file after the plan's start is journalled."""
-        self._path.unlink()
+        unlink_with_retry(self._path)
 
 
 def legacy_panel_cleanup_file(workspace: Path, relative: str) -> LegacyPanelCleanupFile | None:

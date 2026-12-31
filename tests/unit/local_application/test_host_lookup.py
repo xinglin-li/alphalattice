@@ -127,14 +127,14 @@ def test_a_line_is_one_that_every_shell_of_windows_reads(monkeypatch):
         line = write(["alphalattice", part], "powershell")
         assert line == request_offers.shells_own(["alphalattice", part], "powershell")
         assert request_offers.one_shell("alphalattice serve", line) == "PowerShell"
-    steps = 'alphalattice analyze table x --steps \'[{"do":"count"}]\''
-    line, only = request_offers.shown_line(steps)
-    assert only == "PowerShell" and line == request_offers.shells_own(
-        ["alphalattice", "analyze", "table", "x", "--steps", '[{"do":"count"}]'],
-        "powershell",
-        native=True,
+    words = ["alphalattice", "direction", "keep"]
+    assert request_offers.line_of_a_page([*words, "--said=@said.txt"]).endswith(
+        ' "--said=@said.txt"'
     )
-    assert request_offers.shown_line('alphalattice data ask "SELECT 1"')[1] is None
+    with pytest.raises(ValueError, match="no line that every shell reads"):
+        request_offers.line_of_a_page([*words, "--said=Use $USD"])
+    with pytest.raises(ValueError, match="no line that every shell reads"):  # cmd fills it in
+        request_offers.line_of_a_page([*words, "--said=%USERNAME%"])
     for folder, told in ((r"D:\my work", False), ("D:/$work", True)):
         found: Any = SimpleNamespace(
             record={"workspace": folder},

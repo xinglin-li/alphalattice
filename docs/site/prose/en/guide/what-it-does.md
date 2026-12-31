@@ -82,7 +82,7 @@ Each workspace belongs to one person on one computer. There is no shared account
 - It connects to no broker and places no order. Nothing here is investment advice.
 - It does not promise to beat the market. See [Is this better than an index fund?](index-fund.md)
 - Studies use daily data of the US market. A strategy holds long positions only, in US companies or in [a prepared Hong Kong list](https://alphalattice.dev/docs/reference/extending-workspace/#hong-kong-names). Other markets can be [asked about](../ask/performance.md#markets), and their shares [compared](../ask/compare.md#markets).
-- Factors, models and strategies do not read a data source of your own yet. A file of your own scores [can be tested](../extend/data-source.md#scores).
+- Studies of factors and models do not read a data source of your own yet. A strategy file can read a table kept from it. A file of your own scores [can be tested](../extend/data-source.md#scores).
 - Studies of factors and models do not run on the Nasdaq-100 yet. A factor can still be tested there, with every company ranked beside the whole list.
 - A filing larger than 20 MB is not read, and the report names the company.
 - It writes in English and Chinese only. See [which language it writes in](#languages).

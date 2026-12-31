@@ -55,6 +55,7 @@ from alphalattice.foundation.data_layer import (
     recall,
 )
 from alphalattice.foundation.data_layer.log import HostLog
+from alphalattice.interface.local_application import thin_cli
 from alphalattice.interface.local_application.answers import (
     ExperienceAnswer,
     ExperienceRecallAnswer,
@@ -123,6 +124,39 @@ def _read_while_registry_writes(
         admitted = writing.result(timeout=10)
     assert registry.task(admitted.record.task_id) == admitted.record
     return answer
+
+
+def _assert_a_read_outlives_another_commands_end(root: Path) -> None:
+    """An app's tool server answers several commands at once: one that ends lets go of the catalog
+    another is reading on, which is closed with that read and not before."""
+    import duckdb
+
+    reading, ended = threading.Event(), threading.Event()
+
+    def another() -> None:
+        with thin_cli.one_command():
+            assert reading.wait(30)
+        ended.set()
+
+    beside = threading.Thread(target=another)
+    beside.start()
+    with thin_cli.one_command(), history.catalog_session(root) as cursor:
+        surface = history._catalog_surfaces[root]
+        reading.set()
+        assert ended.wait(30) and root not in history._catalog_surfaces
+        assert cursor.execute("SELECT count(*) FROM lake.world.listing").fetchone() is not None
+    beside.join(30)
+    with pytest.raises(duckdb.ConnectionException, match="closed"):
+        surface.cursor()
+    # So does a trial of a model, which holds its copy as the root while another command reads it.
+    with ExitStack() as reads:
+        with history.own_root(root):
+            cursor = reads.enter_context(history.catalog_session(root))
+            surface = history._catalog_surfaces[root]
+        assert root not in history._catalog_surfaces
+        assert cursor.execute("SELECT count(*) FROM lake.world.listing").fetchone() is not None
+    with pytest.raises(duckdb.ConnectionException, match="closed"):
+        surface.cursor()
 
 
 def _assert_implicit_open_follows_copy_exit(
@@ -650,8 +684,9 @@ def test_a_host_records_its_workspace_and_a_second_host_is_refused_by_name(
         with history.held_catalog(root) as (_, identity):
             assert identity is not None
             assert history._catalog_surfaces[root].catalog_identity is identity
+        _assert_a_read_outlives_another_commands_end(root)
     finally:
-        history._catalog_surfaces.pop(root).close()
+        history_runtime.release_catalog_surfaces()
     # The Host keeps the stage's prepared reader and the writer's transaction separate.
     query = (
         "SELECT value FROM lake.results.series WHERE artifact_id IN (SELECT unnest(?::VARCHAR[]))"

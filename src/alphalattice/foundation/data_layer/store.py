@@ -48,7 +48,7 @@ from alphalattice.control.workspace_runtime.storage.capacity import (
     free_floor_shortfall,
 )
 from alphalattice.foundation.data_layer.chain import ENVELOPE, canonical
-from alphalattice.foundation.data_layer.log import HostLog, define_in, drop, envelope, hold, uuid7
+from alphalattice.foundation.data_layer.log import HostLog, define_in, envelope, uuid7
 from alphalattice.foundation.data_layer.panel_catalog import (
     PanelAdmission,
     publish_panel_part,
@@ -2871,7 +2871,7 @@ def stage(
     ]
 
     lock = root / "staging" / f"{admission}.lock"
-    held = hold(lock)  # before the folder, so no start sees the folder unheld
+    held = storage.hold(lock)  # before the folder, so no start sees the folder unheld
     if held is None:
         raise DataError(
             "a starting Host collected this admission's staging before its producer held it;"
@@ -2914,7 +2914,7 @@ def stage(
             raise
         yield tables[0] if len(tables) == 1 else StagedSet(admission, tuple(tables))
     finally:
-        drop(held, lock)
+        storage.drop(held, lock)
 
 
 def _result_artifacts(rows: Any) -> tuple[str, ...]:
@@ -3343,14 +3343,14 @@ def start(root: Path, log: HostLog, lake: Any) -> dict[str, list[str]]:
         admissions |= {child.name.removesuffix(".lock") for child in staging.iterdir()}
     for admission in sorted(admissions):
         lock, handle = staging / f"{admission}.lock", f"staging/{admission}"
-        probe = hold(lock)
+        probe = storage.hold(lock)
         if probe is None:
             continue  # its producer is staging it or waiting for its commit
         try:
             if (staging / admission).exists() or handle in queued:
                 report["collected" if delete(root, log, handle) else "waiting"].append(handle)
         finally:
-            drop(probe, lock)
+            storage.drop(probe, lock)
     from alphalattice.foundation.data_layer.arrays import settle  # lazy: numpy and BLAKE3
 
     settled = settle(root, log.read, lambda handle: delete(root, log, handle))

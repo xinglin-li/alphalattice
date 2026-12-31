@@ -685,6 +685,7 @@ def _check_daily_panel_admission(tmp_path, monkeypatch, *, catalog: bool) -> Non
 
     from alphalattice.control.product_host.maintenance import data_update
     from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+    from alphalattice.foundation.data_layer import panel_storage
     from tests._support.identity_fixtures import fixture_digest
     from tests._support.surfaces_0210 import surface_history
 
@@ -762,14 +763,14 @@ def _check_daily_panel_admission(tmp_path, monkeypatch, *, catalog: bool) -> Non
         return
 
     body = ArtifactResolver(workspace / "artifacts")._feature_panel_chunk_path(digest)
-    resolve = Path.resolve
+    resolve = panel_storage.resolved_path
 
-    def resolve_panel_path(path, *args, **kwargs):
+    def resolve_panel_path(path, *, strict=False):
         if path == body:
             return tmp_path / "outside.parquet"
-        return resolve(path, *args, **kwargs)
+        return resolve(path, strict=strict)
 
-    monkeypatch.setattr(Path, "resolve", resolve_panel_path)
+    monkeypatch.setattr(panel_storage, "resolved_path", resolve_panel_path)
     with pytest.raises(ValueError, match=r"^workspace_data_update\.path_escapes_workspace$"):
         data_update._read_workspace_inputs(workspace, binding, market, allow_transition=False)
 

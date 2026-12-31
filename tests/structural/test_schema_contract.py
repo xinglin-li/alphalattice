@@ -522,6 +522,48 @@ def _check_proposed_observation_forms() -> None:
 
 
 @pytest.mark.proves("data_layer.the_schema_meets_its_contract")
+def test_a_folder_the_last_release_wrote_opens(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A table it declares moves only under a higher version, and one of its log or its catalog not
+    at all: a person's Host would refuse the folder at its first start after the upgrade."""
+    from alphalattice.foundation.data_layer import world_tables
+    from devtools.architecture import released_stores
+
+    kept, now = json.loads((ROOT / released_stores.KEPT).read_bytes()), released_stores.stands(ROOT)
+    assert list(released_stores.refused(kept, now)) == []
+    assert kept["release"] == now["release"], (
+        "a release was cut: run `python -m devtools.architecture.released_stores`"
+    )
+    text = (SCHEMA / "tables" / "filing_notice.yaml").read_text(encoding="utf-8")
+    needed = "      - {name: gauge, physicalType: VARCHAR, required: true, description: A gauge.}\n"
+    kept["tables"]["filing_notice"]["checks"] = {}  # the release judged its rows by another check
+    for version, more, why in (("1", "", "under version 1"), ("9", needed, "gained gauge")):
+        moved = re.sub(r'(?m)^version: "\d+"', f'version: "{version}"', text)
+        moved = moved.replace("    quality:\n", f"{more}    quality:\n", 1)
+        table = world_tables.read("filing_notice.yaml", moved)
+        monkeypatch.setitem(world_tables.WORLD, "filing_notice", table)
+        (told,) = released_stores.refused(kept, now)
+        assert "the declared table filing_notice" in told and why in told
+    monkeypatch.undo()
+    # a log that has the table already is given no guard that came to it since
+    kept["log"]["maintenance_cycle"] = now["log"]["maintenance_cycle"]
+    (told,) = released_stores.refused(kept, now)
+    assert "log.sql makes maintenance_cycle_status_moves another way" in told
+    del kept["log"]["maintenance_cycle"]
+    kept["log_version"] = 16
+    now["log"] |= {
+        "event": "made another way",
+        "unheard_of": "new, and given to no log that stands",
+    }
+    now["catalog"]["CREATE TABLE world.tide"] = "new, and made in no catalog that stands"
+    assert [told.partition(":")[0] for told in released_stores.refused(kept, now)] == [
+        "a log at version 16, the release's, is no longer read",
+        "log.sql makes event another way",
+        "log.sql makes unheard_of another way",
+        "catalog.sql makes CREATE TABLE world.tide another way",
+    ]
+
+
+@pytest.mark.proves("data_layer.the_schema_meets_its_contract")
 def test_the_schema_meets_its_registry_with_only_its_known_breaks() -> None:
     """Every table is registered, and the DDL breaks exactly the rules the registry names as known;
     a known break whose rule now holds is named, so its handle leaves with the change mending it."""

@@ -144,7 +144,7 @@ holds the installation and launch procedure.
 
 5. Choose a fresh data root, then start one Host on a new workspace and keep
    its printed launch link. Run in a folder whose `alphalattice-data` is new for
-   0.3.3.1.
+   0.3.3.1. In PowerShell:
 
    ```powershell
    $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
@@ -193,7 +193,8 @@ holds the installation and launch procedure.
 
 The [operating reference](.agents/skills/alphalattice-research/references/operating.md)
 gives the wheel's locked tool install; no checkout is needed. Run its doctor and
-configure with the installed tool's own interpreter, naming your agent folder:
+configure with the installed tool's own interpreter, naming your agent folder.
+In PowerShell:
 
 ```powershell
 $toolDir = uv tool dir

@@ -443,7 +443,16 @@
      "zh": "若后续分析需要复用结果，请用 --save-as 保存表格。"
     },
     "example": {
-     "line": "alphalattice analyze table 'SELECT symbol, day, sector, close, volume FROM price' --steps '[{\"do\":\"sort\",\"by\":\"ts_sum(close*volume, 21) / ts_sum(close*volume, 252)\",\"outcome\":\"after_21\"}]'",
+     "line": "alphalattice analyze table \"SELECT symbol, day, sector, close, volume FROM price\" --steps \"@steps.json\"",
+     "files": {
+      "steps.json": [
+       {
+        "do": "sort",
+        "by": "ts_sum(close*volume, 21) / ts_sum(close*volume, 252)",
+        "outcome": "after_21"
+       }
+      ]
+     },
      "fields": [
       "data.table.names",
       "data.found.0.outcome",
@@ -7583,9 +7592,9 @@
     "# Requests and capability routes",
     "Last checked: 2026-12-30 against 0.3.4",
     "",
-    "Where no answer already offers what the person asks, ask `alphalattice search docs \"<sentence>\"`: it names the nearest commands, a refusal's way out or what is known. This index lists every route it searches. Start from the relevant controls or read, then choose among its `next_commands` and `next_templates`, each told in `next_gives`; do not manufacture a field or edit product source to obtain a missing capability. The [operating contract](operating.md) holds command syntax, saved answers and waits; the [research contract](research-contract.md) holds evidence and claims.",
+    "Where no answer already offers what the person asks, ask `alphalattice search docs \"<sentence>\"`: it names the nearest commands, a refusal's way out or what is known. This index has the routes by what a person asks. Start from the relevant controls or read, then choose among its `next_commands` and `next_templates`, each told in `next_gives`; do not manufacture a field or edit product source to obtain a missing capability. The [operating contract](operating.md) holds command syntax, saved answers and waits; the [research contract](research-contract.md) holds evidence and claims.",
     "",
-    "The routes below identify every command family. Their `--help` forms inspect the accepted request; use help only for a form or field the answer leaves unclear, not as a script to run before each step. Reads and plans do not authorize a run, confirmation or activation. Reads, local exports and requested Task cancellation are the agent's actions; a separate prerequisite decision keeps its own authority. Ask only for a currently required person-owned decision; discover ids and take and disclose defaults yourself.",
+    "A command that stands in no row below is found by that search. The rows' `--help` forms inspect the accepted request; use help only for a form or field the answer leaves unclear, not as a script to run before each step. Reads and plans do not authorize a run, confirmation or activation. Reads, local exports and requested Task cancellation are the agent's actions; a separate prerequisite decision keeps its own authority. Ask only for a currently required person-owned decision; discover ids and take and disclose defaults yourself. `said.txt` below holds the person's own words and `asked.txt` the question put to them: in a line, a shell replaces `$NAME`, `%NAME%`, a backquote or a double quote. A yes that holds none of these may stand in the line itself. Either way, hand over only words the person said for that decision; a line feed that ends the file is not part of them.",
     "",
     "For a person-only request that needs a decision now, complete its reads, prepare the exact sendable command and include one plain question naming that decision in your response. Through `person_confirmation`, relay only the person's words that answer that question. If the person has not answered that question, leave it open and ask it again. A delegated decision is disclosed rather than asked again. Put permission conditions for later work in the relevant later step.",
     "",
@@ -7891,12 +7900,17 @@
     {
      "asks": "Never put more than 10% in one stock; cap a Sector, a day's trading or how far a strategy may fall; why has it stopped buying; let it buy again.",
      "route": "`alphalattice strategy limits` shows the four with their last change and each strategy that `stopped` buying; set one with `alphalattice strategy set-limit --help`, and answer a fall with `alphalattice strategy set-limit --open-again <id>`.",
-     "note": "A share of one strategy's own book, for every strategy at work, from its next plan on. Never propose a number the person did not give. A first limit, a wider one, a removal and buying again after a fall are asked in one question: put it as written, and on yes send the same command with `--person-said \"YES_AS_SAID\" --question-id <id>`. Making a standing one narrower needs no yes; tell them. A day that met a limit has `limits_met`, and `limits_met_at_entry` what the entry held now met on its open: say each one's `value` and `words`; `limits_moved` says they changed since it was planned."
+     "note": "A share of one strategy's own book, for every strategy at work, from its next plan on. Never propose a number the person did not give. A first limit, a wider one, a removal and buying again after a fall are asked in one question: put it as written, and on yes send the same command with `--person-said \"@said.txt\" --question-id <id>`. Making a standing one narrower needs no yes; tell them. A day that met a limit has `limits_met`, and `limits_met_at_entry` what the entry held now met on its open: say each one's `value` and `words`; `limits_moved` says they changed since it was planned."
     },
     {
      "asks": "Does buying the past year's winners beat holding every name; try several versions of a rule; write a strategy of my own and see whether it beats its list.",
      "route": "`alphalattice strategy new --help` → `alphalattice strategy check --help` → `alphalattice strategy judge --help`; `alphalattice strategy days --help` for its past days as files",
      "note": "One file answers each day with a share for each name. A check runs it on made-up days; a judgement writes its idea, its label and the chance its writer gives it down before the first day, and answers with one scorecard. Write the next version from a file you have with `strategy new --like`, which also keeps the try it was changed from; `--changed-from` names another. `--change` says the one thing changed, what it is now and what it was before: a change in another version's words is refused; `--considered \"@considered.json\"`, a file of `[{\"idea\": \"<idea>\", \"why\": \"<why not>\"}]`, or `[]`, says what was weighed and not run. The answer's `not_given` names what was left unsaid. Give the scorecard's word as it stands: most files, good ideas included, cannot be told from luck. `cannot be told on this list` is no pass, however large the lead: today's companies are read over years before they joined. `cannot be told from the files before it` is no pass either: the lead is one earlier files had shown, so joining the best of them finds nothing. A file that does not learn can be judged in a workspace of the Nasdaq-100 (`first-use prepare` without `--list large`), and is called good only by `better` there. Every file tried raises the bar, so never edit and judge again to look for a better word."
+    },
+    {
+     "asks": "Is this strategy I found any good; is the backtest I ran in my own code more than luck?",
+     "route": "`alphalattice strategy check --help`",
+     "note": "With nothing named it says what to bring of each kind: words, code, a table of positions, a curve. Code from elsewhere is read and written over, never run. Daily returns go in as a CSV by its whole path, with `--tries` for how many versions were compared. [A strategy seen elsewhere](outside-strategy.md) holds what each kind can tell."
     },
     {
      "asks": "Can I trust this old result; does it still come out the same?",
@@ -8062,7 +8076,7 @@
     {
      "asks": "Can AlphaLattice use the prices or figures of a provider I pay, or a file of mine? Delete everything that source brought.",
      "route": "`alphalattice plugin new <id> --kind data` → `alphalattice plugin record <id>` → `alphalattice plugin verify <id>` → `alphalattice plugin run <id>`",
-     "note": "One declaration and one function; where OpenBB, akshare or ccxt reads the provider already, a declaration alone. `plugin new` writes one that passes as it stands, to be changed; each field is told on `https://alphalattice.dev/docs/guide/handbook/plugins/`, under Add a source of data. The person's key stands in the environment variable that page names, never in a file, a command or the conversation. The person approves the source, and each run. Ask what it brought with `alphalattice data ask` from `source_price` and `source_value`; studies and strategies still read the market's own prices, so say that. `alphalattice source forget <id>` deletes every row it brought, in each backup too, on the person's yes."
+     "note": "One declaration and one function; where OpenBB, akshare or ccxt reads the provider already, a declaration alone. `plugin new` writes one that passes as it stands, to be changed; each field is told on `https://alphalattice.dev/docs/guide/handbook/plugins/`, under Add a source of data. The person's key stands in the environment variable that page names, never in a file, a command or the conversation. The person approves the source, and each run. Ask what it brought with `alphalattice data ask` from `source_price` and `source_value`; studies read the market's own prices and a strategy trades at them, so say that; a strategy file can read a table kept from these views, with `known_day AS day` in its SELECT. `alphalattice source forget <id>` deletes every row it brought, in each backup too, on the person's yes."
     },
     {
      "asks": "Does the price gap between two companies close?",
@@ -8086,7 +8100,7 @@
     },
     {
      "asks": "Stay away from the very volatile ones.",
-     "route": "`alphalattice direction keep --said \"<sentence>\"`",
+     "route": "`alphalattice direction keep --said \"@said.txt\"`",
      "note": "Keeps the person's own words on how research should go; every later research is handed them first. `alphalattice direction take-back` ends one, `alphalattice direction list` names all. [What is a direction](goals.md), under \"The person's directions\"."
     },
     {
@@ -8314,7 +8328,7 @@
   {
    "text": [
     "",
-    "Direct model-parameter studies support fixed-iteration training; early stopping without a tuning partition is refused at plan. Changing model refit interval, anchor month, training window, purge, seeds, vintage weights or score aggregation is supported by the lifecycle declaration; this is not a change to trading cadence. Risk controls offer estimator choices and their admitted decay, blend or shrinkage parameters; the installed lookbacks remain fixed. A registered universe profile or deterministic sample is not an arbitrary supplied ticker list, and a sample is not admitted to every study kind. A requested three-year replay must first fit the book's kept support; a report slice cannot manufacture missing history.",
+    "Direct model-parameter studies support fixed-iteration training; early stopping without a tuning partition is refused at plan. Changing model refit interval, anchor month, training window, purge, seeds, vintage weights or score aggregation is supported by the lifecycle declaration; this is not a change to trading cadence. Risk controls offer estimator choices and their admitted decay, blend or shrinkage parameters; the installed lookbacks remain fixed. A declared study's list is a registered profile or a sample of one, and a sample is not admitted to every study kind. A requested three-year replay must first fit the book's kept support; a report slice cannot manufacture missing history.",
     "",
     "## Common requests that need a precise entry",
     ""
@@ -8339,37 +8353,37 @@
     },
     {
      "asks": "Activate this strategy, with none running or as a newer book of the one that runs.",
-     "route": "Resolve the package and completed book Task from readback, then read `alphalattice strategy-book controls --package <package>`. Briefly introduce the selected book as the [guide](../../../../AGENTS.md) describes, then ask once, in one line, whether to activate it. After the person agrees, send its offered activation with their actual words and your exact question through `person_confirmation`; the direct form is `alphalattice strategy activate <task> --person-said \"YES_AS_SAID\" --asked \"QUESTION_AS_ASKED\"`.",
+     "route": "Resolve the package and completed book Task from readback, then read `alphalattice strategy-book controls --package <package>`. Briefly introduce the selected book as the [guide](../../../../AGENTS.md) describes, then ask once, in one line, whether to activate it. After the person agrees, send its offered activation with their actual words and your exact question through `person_confirmation`; the direct form is `alphalattice strategy activate <task> --person-said \"@said.txt\" --asked \"@asked.txt\"`.",
      "note": "Outside first-use delegation, wait for that answer before sending; the positional id is the completed book Task, and placeholders are never consent. Discover ids and read the book without extra questions. Activation admits the first update in the same act; read its update answer and follow the offered continuation."
     },
     {
      "asks": "Use this strategy, or this judged file, instead or beside the one that runs; go back to the old one.",
-     "route": "Run `alphalattice strategy deploy <package>`, or with the file's name. It starts nothing: it returns one question with what starts, what stops, the session and the schedule. With `on_the_page`, send the person to it in the open Workbench and wait for their click; otherwise ask it as written, and on yes send the same command with `--person-said \"YES_AS_SAID\" --question-id <id>`.",
+     "route": "Run `alphalattice strategy deploy <package>`, or with the file's name. It starts nothing: it returns one question with what starts, what stops, the session and the schedule. With `on_the_page`, send the person to it in the open Workbench and wait for their click; otherwise ask it as written, and on yes send the same command with `--person-said \"@said.txt\" --question-id <id>`.",
      "note": "Always the person's decision. If two run, it asks which one goes: add `--in-place-of <package>` with their choice, or `--beside true` where they want a judged file to run beside what runs (and `--off-schedule true` where they want it left off the daily schedule). If anything it states has changed, the answer carries a new question: ask that one. The schedule moves with the strategy, and what the old one decided still settles under its own name. A file's yes also opens the year its judgement was kept from: when its Task ends, tell them `kept_shut.in_words`, and leave stopping it to them."
     },
     {
      "asks": "Stop this strategy.",
-     "route": "Name what runs from the current intent, then on yes send `alphalattice strategy deactivate --person-said \"YES_AS_SAID\" --asked \"QUESTION_AS_ASKED\"`; it stops the only one that runs, or the package you name. Where they gave a reason, keep it in their words with `--reason`.",
+     "route": "Name what runs from the current intent, then on yes send `alphalattice strategy deactivate --person-said \"@said.txt\" --asked \"@asked.txt\"`; it stops the only one that runs, or the package you name. Where they gave a reason, keep it in their words with `--reason`.",
      "note": "Always the person's decision: one question naming the strategy, then its actual yes and the exact question. With nothing running there is no daily update; history remains readable."
     },
     {
      "asks": "Update these strategies automatically.",
-     "route": "Resolve the selected packages from the current intent and readback, then read `alphalattice automation show`. On yes, send `alphalattice automation set --enabled true --packages \"@packages.json\" --person-said \"YES_AS_SAID\" --asked \"QUESTION_AS_ASKED\"`, where the file holds `[\"<package>\"]`, or the offered request for those packages.",
+     "route": "Resolve the selected packages from the current intent and readback, then read `alphalattice automation show`. On yes, send `alphalattice automation set --enabled true --packages \"@packages.json\" --person-said \"@said.txt\" --asked \"@asked.txt\"`, where the file holds `[\"<package>\"]`, or the offered request for those packages.",
      "note": "Name the selected strategies, the running-Host requirement and that the data rule settles a day's data issues within its bound (10 cases, 2% of names) in one consent question; the person decides. Discover their package ids rather than asking for them separately, and never enable unrelated packages."
     },
     {
      "asks": "Fetch ten filings per issuer.",
-     "route": "Read `alphalattice evidence-consent show`; on yes send `alphalattice evidence-consent set --per-issuer 10 --person-said \"YES_AS_SAID\" --asked \"QUESTION_AS_ASKED\"`. Omitted `--documents` and `--bytes` retain the current total bounds.",
+     "route": "Read `alphalattice evidence-consent show`; on yes send `alphalattice evidence-consent set --per-issuer 10 --person-said \"@said.txt\" --asked \"@asked.txt\"`. Omitted `--documents` and `--bytes` retain the current total bounds.",
      "note": "Disclose ten per issuer and those total bounds in one consent question, then relay the actual yes; wider acquisition is not delegated. Changing consent needs no Evidence preview or runtime installation. Continue acquisition only through the review's offered request; do not invent preflight flags."
     },
     {
      "asks": "Keep this work offline, or change the network setting.",
      "route": "Read `alphalattice network show`: `network_allowed`, `decided_by` and `set_by`. Preserve an already closed workspace control; when a change is required, use `alphalattice network set --enabled false` to close it or `alphalattice network set --enabled true` to open it.",
-     "note": "Either setting needs current first-use delegation or the person's decision, sent with `--person-said \"YES_AS_SAID\" --asked \"QUESTION_AS_ASKED\"`. The person's own setting always wins: no delegation writes over it or reopens it after their stop, and their stop also stops SEC acquisition until they grant it again. A setting under the delegation never answers the first use's daily question: relay the person's answer with `ask_now`'s commands. On each step whose answer carries `network_use`, read its `words` aloud in one line. Honor the offline restriction using kept inputs and local sources; unavailable fresh data stays unavailable. A research-run hold takes precedence over the process offline switch, and both take precedence over workspace permission; those held states expose no set request."
+     "note": "Either setting needs current first-use delegation or the person's decision, sent with `--person-said \"@said.txt\" --asked \"@asked.txt\"`. The person's own setting always wins: no delegation writes over it or reopens it after their stop, and their stop also stops SEC acquisition until they grant it again. A setting under the delegation never answers the first use's daily question: relay the person's answer with `ask_now`'s commands. On each step whose answer carries `network_use`, read its `words` aloud in one line. Honor the offline restriction using kept inputs and local sources; unavailable fresh data stays unavailable. A research-run hold takes precedence over the process offline switch, and both take precedence over workspace permission; those held states expose no set request."
     },
     {
      "asks": "Clean this workspace's disk use.",
-     "route": "Run `alphalattice storage reclaim --output \"<workspace>/output/<session>/cleanup.json\"` without a terminal and show the person its targets, relinks and reclaimable bytes. Ask its `ask_now` question once. On approval, run `alphalattice storage reclaim --confirm <plan-hash> --asked \"QUESTION_AS_ASKED\" --person-said \"YES_AS_SAID\"` with the full saved `plan_hash`, the question as asked, and the person's own words.",
+     "route": "Run `alphalattice storage reclaim --output \"<workspace>/output/<session>/cleanup.json\"` without a terminal and show the person its targets, relinks and reclaimable bytes. Ask its `ask_now` question once. On approval, run `alphalattice storage reclaim --confirm <plan-hash> --asked \"@asked.txt\" --person-said \"@said.txt\"` with the full saved `plan_hash`, the question as asked, and the person's own words.",
      "note": "Approval applies to the named plan. If the Host reports it stale, show the new plan and ask again."
     },
     {
@@ -8418,19 +8432,19 @@
     },
     {
      "asks": "Enter at the next session's close rather than its open.",
-     "limit": "The installed entry is the next open; no caller-supplied close-entry schedule is admitted. Record a feature request."
+     "limit": "A strategy here enters at the next open; no other entry can be declared. A rule run in the person's own code can still be tested by its daily returns with `alphalattice strategy check`. Record a feature request for the rest."
     },
     {
-     "asks": "Use this arbitrary ticker list.",
-     "limit": "The declaration selects registered universe profiles or supported deterministic samples; input capture does not author membership from a ticker list. The requested list route is unavailable, so no input confirmation or substitute study completes it. Record the missing route."
+     "asks": "Run a declared study on a list of tickers I write.",
+     "limit": "A declared study takes registered lists or their samples alone. The list itself can be used: a strategy file names it (`universe = \"names: KO, PEP\"`, up to 400) and is judged on it, and `alphalattice analyze table` tests a factor on it. Say which of these the person gets. Record the missing route only where neither answers them."
     },
     {
      "asks": "Lengthen the Risk estimator's lookback.",
      "limit": "This is unavailable: the installed initialization and residual lookbacks are fixed at 63 and 252 sessions. Draft a redacted feature request for the person to send and record it as unresolved work; do not plan a longer study range, another estimator or other numerical work in its place."
     },
     {
-     "asks": "Rebalance once a week.",
-     "limit": "Installed authored books use every formation; an internal clock type is not an admitted weekly declaration field. Refitting models less often does not change this."
+     "asks": "Rebalance the large list's installed book once a week.",
+     "limit": "That book uses every formation, and refitting its models less often does not change this. A strategy file trades as often as it says, weekly or monthly too: `alphalattice strategy new --help` shows how one is written, which is judged and run each day like any other."
     }
    ]
   },

@@ -327,8 +327,16 @@ def test_the_road_moves_the_goals_of_a_workspace_that_never_took_up_data(
     move.run()
 
     assert (served / goals_move.HOME).is_dir()
-    now = GoalStore(served / "artifacts", "w").head(UUID(OPEN))
+    store = GoalStore(served / "artifacts", "w")
+    now = store.head(UUID(OPEN))
     assert first is not None and now is not None and now.goal_hash == first.goal_hash
+    opened = store.publish(sealed(UUID(int=9)), None)  # a goal of this release's own
+    assert store.head(opened.goal_id) == store.load(opened.goal_hash) == opened
+    closed = store.publish(ended(opened), opened.goal_hash)
+    again = store.publish(sealed(None, now, change_reason="Said after."), now.goal_hash)
+    for one in (store, GoalStore(served / "artifacts", "w")):  # and as the next Host start reads
+        assert (one.head(opened.goal_id), one.head(UUID(OPEN))) == (closed, again)
+        assert {opened.goal_id, UUID(OPEN), UUID(ENDED)} == set(one.goal_ids())
     assert the_road(served) is None
 
 

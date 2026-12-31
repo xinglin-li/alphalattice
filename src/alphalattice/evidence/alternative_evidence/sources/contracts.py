@@ -1117,6 +1117,10 @@ class SecFilingInventoryRead(AlternativeEvidenceContract):
     def validate_read(self) -> Self:
         """Require a pure inventory read to use its exact issuer/cutoff/policy key as identity.
 
+        A read that names reports with no reading here may stand under the key of one that did
+        not count them, where an earlier version kept every read: it reads back, and no reader
+        reuses it, since they ask by the key of a read that counted.
+
         Returns:
             This validated contract.
 
@@ -1124,15 +1128,18 @@ class SecFilingInventoryRead(AlternativeEvidenceContract):
             ValueError: The read contains accession selections or its inventory key/hash differs.
         """
         plan = self.plan
-        expected = inventory_read_key(
-            entity_id=plan.entity_id,
-            evidence_as_of=plan.evidence_as_of,
-            event_window_days=plan.event_window_days,
-            policy_budget=plan.policy_budget,
-            unit_capacity=plan.unit_capacity,
-            unread_counted=plan.unread is not None,
-        )
-        if plan.accession_scope or plan.required or self.read_hash != expected:
+        expected = {
+            inventory_read_key(
+                entity_id=plan.entity_id,
+                evidence_as_of=plan.evidence_as_of,
+                event_window_days=plan.event_window_days,
+                policy_budget=plan.policy_budget,
+                unit_capacity=plan.unit_capacity,
+                unread_counted=counted,
+            )
+            for counted in {plan.unread is not None, plan.unread == ()}
+        }
+        if plan.accession_scope or plan.required or self.read_hash not in expected:
             raise ValueError("alternative_evidence.inventory_read_invalid")
         return self
 
@@ -1146,6 +1153,13 @@ class SecFilingInventoryRead(AlternativeEvidenceContract):
         """The cutoff the issuer's index itself was last read at, however often its plan was
         carried since."""
         return self.carried_from or self.plan.evidence_as_of
+
+    @property
+    def told_before_count(self) -> str:
+        """In words, what a read kept before every form was counted says of the reports with no
+        reading here: those it names, else that they were not counted, with its day."""
+        reports = self.plan.unread_reports
+        return index_before_count(self.index_read_at) if reports is None else reports.told
 
 
 def index_before_count(read_at: datetime) -> str:

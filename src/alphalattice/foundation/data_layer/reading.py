@@ -189,7 +189,33 @@ class CatalogReader:
         self.catalog_identity = catalog_identity
         self._connection.execute("SET TimeZone = 'UTC'").complete()
         self._lock = Lock()
+        self._lending = Lock()
+        self._borrowers = 0
+        self._retired = False
         self._plans: dict[str, tuple[str, str]] = {}
+
+    def lend(self) -> CatalogReader:
+        """Give it to one more borrower, who gives it back."""
+        with self._lending:
+            self._borrowers += 1
+        return self
+
+    def give_back(self) -> None:
+        """One borrower less; the last of a retired one closes it."""
+        with self._lending:
+            self._borrowers -= 1
+            last = self._retired and not self._borrowers
+        if last:
+            self.close()
+
+    def retire(self) -> None:
+        """Close it once nobody reads on it, now or with its last borrower. Whoever retires it has
+        taken it from where it was found, so it is lent no more."""
+        with self._lending:
+            self._retired = True
+            idle = not self._borrowers
+        if idle:
+            self.close()
 
     def outgrown(self) -> bool:
         """Whether a table was made or widened since this reader's views were bound, which show
@@ -430,7 +456,7 @@ def serve(
     may write whole tables to the folder `taken` alone, and ends itself when one outlasts the Host
     that would have ended it. So does one for a `file` of the person's, which is its `root` and the
     one path it opens."""
-    from . import taken as table_take  # lazy: taken imports asking
+    from .taken import admits_capped_file  # lazy: only the reader's side of a table take
 
     read = _filed if file else _asked if statements else _read
     held: tuple[Any, tuple[bool, bool]] | None = None
@@ -443,9 +469,9 @@ def serve(
                     rejected_file = False
                     if statements and name == "sql" and filters.get("count_all"):
                         filters["preview"] = lambda shown: _send(answers, (None, shown))
-                        if (
-                            target := filters.get("file")
-                        ) is not None and not table_take.admits_capped_file(taken, target):
+                        if (target := filters.get("file")) is not None and not admits_capped_file(
+                            taken, target
+                        ):
                             filters["file"] = None
                             rejected_file = True
                     said = read(held[0], root, name, filters)

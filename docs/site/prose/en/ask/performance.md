@@ -63,7 +63,7 @@ Ask by the symbol, and you get the price of the last complete day, in the market
 | Currencies | EURUSD=X, an indicative rate |
 | Futures | ES=F, a chain of several contracts |
 
-These can be asked about since 0.3.4. Two shares from different markets [can be compared](compare.md#markets). Cryptocurrencies, currencies and futures give a quote alone. None of them can be tested or held by a strategy yet.
+These can be asked about since 0.3.4. Two shares from different markets [can be compared](compare.md#markets). Cryptocurrencies, currencies and futures give a quote alone. Of these markets, a strategy can be tested on and hold only [Hong Kong shares](https://alphalattice.dev/docs/reference/extending-workspace/#hong-kong-names) so far.
 
 ## Limits {#limits}
 

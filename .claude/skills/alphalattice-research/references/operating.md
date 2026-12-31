@@ -54,7 +54,7 @@ python -c "from zipfile import ZipFile; from pathlib import Path; wheel = ZipFil
 uv tool install --python 3.14 ./alphalattice-<version>-py3-none-any.whl --with-requirements alphalattice-runtime-requirements.txt --constraints alphalattice-runtime-requirements.txt --overrides alphalattice-runtime-overrides.txt
 ```
 
-Configure a checkout from its root with `uv run python -m alphalattice.interface.local_application.native_setup configure --host codex`. Use the app's declared ID or `agent` for a shell-capable app without a declaration. For a manually installed wheel, use its Python under `uv tool dir`. Give doctor the same `--host` as configure. These examples use Codex:
+Configure a checkout from its root with `uv run python -m alphalattice.interface.local_application.native_setup configure --host codex`. Use the app's declared ID or `agent` for a shell-capable app without a declaration. For a manually installed wheel, use its Python under `uv tool dir`. Give doctor the same `--host` as configure. These PowerShell examples use Codex; on macOS and Linux the interpreter is `bin/python`:
 
 ```powershell
 $toolDir = uv tool dir

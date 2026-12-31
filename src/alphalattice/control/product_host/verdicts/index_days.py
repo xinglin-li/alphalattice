@@ -6,11 +6,15 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from itertools import pairwise
 from math import isfinite
 from pathlib import Path
 from typing import Any, Final
+
+import pyarrow as pa
+import pyarrow.compute as pc
 
 from alphalattice.control.product_host.composition.data_question import INDEX, asked_names
 from alphalattice.control.workspace_runtime.database import open_workspace_database
@@ -105,6 +109,42 @@ def raw_prices(
     return project_held_prices(
         market, lambda: market.raw_market(listings, first=first, through=through)
     )
+
+
+def whole_prices(
+    market: MarketDataRepository, listing: str, older: Sequence[str], first: date, through: date
+) -> dict[str, ProjectedColumns]:
+    """A listing's prices with those of its company's `older` listings before them, as `price` joins
+    them: of a day that two have, the newer one's, each with the payments and splits of its days."""
+
+    def joined() -> RawMarket:
+        held = market.raw_market([listing, *older], first=first, through=through)
+        spans = {
+            one: (bars.column("session_date")[0].as_py(), bars.column("session_date")[-1].as_py())
+            for one, bars in held.bars.items()
+            if bars.num_rows
+        }
+        bars, actions, before = [], [], date.max
+        for one in sorted(spans, key=lambda one: (one == listing, spans[one][1]), reverse=True):
+            if (since := spans[one][0]) >= before:
+                continue
+            own = held.bars[one].filter(pc.less(held.bars[one].column("session_date"), before))
+            named = pa.repeat(pa.scalar(listing, own.schema.field("listing_id").type), own.num_rows)
+            place = own.schema.get_field_index("listing_id")
+            bars.insert(0, own.set_column(place, own.schema.field(place), named))
+            actions += [
+                replace(action, listing_id=listing)
+                for action in held.actions[one]
+                if since <= action.effective_date < before
+            ]
+            before = since
+        if not bars:
+            return RawMarket({}, {}, held.revision)
+        actions.sort(key=lambda action: action.effective_date)
+        whole = pa.concat_tables(bars).combine_chunks()
+        return RawMarket({listing: whole}, {listing: tuple(actions)}, held.revision)
+
+    return project_held_prices(market, joined)
 
 
 def project_held_prices(

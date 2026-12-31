@@ -114,7 +114,9 @@ c.objectRow=publicBuilders.objectRow;
     const inventoryMessage='task_control.database_authority_unreadable: Part of the Task Control authority could not be read.';
     const backupMessage='research_workspace.manifest_unreadable: the backup owner could not read its manifest';
     const oldBackup=bodies['/api/workspace/backup'];let backupRefused=false;
-    bodies['/api/workspace/backup']={status:'READ',backup_root:root,bytes:20480,last_automatic_attempt:null,generations:[{generation_hash:generation,created_at:'2026-09-29T20:00:00+00:00',reason:'REQUEST',files:12,tables:9,listed:3,absent:[],record_holds:{tries:2}},{generation_hash:'b'.repeat(64),created_at:'2026-09-28T20:00:00+00:00',reason:'REQUEST',files:12,tables:9,listed:3,absent:[],record_holds:null}]};
+    // the Host writes the line, for the shell it runs under, and the page copies it as it is
+    const command='alphalattice backup restore --dir "<new directory>" --workspace-id cold-storage --root "'+root+'" --generation '+generation,shell='Written for one shell.';
+    bodies['/api/workspace/backup']={status:'READ',backup_root:root,bytes:20480,restore_command:command,commands_for:shell,last_automatic_attempt:null,generations:[{generation_hash:generation,created_at:'2026-09-29T20:00:00+00:00',reason:'REQUEST',files:12,tables:9,listed:3,absent:[],record_holds:{tries:2}},{generation_hash:'b'.repeat(64),created_at:'2026-09-28T20:00:00+00:00',reason:'REQUEST',files:12,tables:9,listed:3,absent:[],record_holds:null}]};
     c.table=(_headers,rows)=>'<table>'+rows.join('')+'</table>';c.tr=cells=>'<tr>'+cells.map(x=>String(x ?? '')).join(' | ')+'</tr>';
     c.panel=(a,b,content,action='')=>a+b+content+action;c.app.page='storage';c.app.workspace='cold-storage';
     c.Data.read=async p=>{
@@ -135,7 +137,7 @@ c.objectRow=publicBuilders.objectRow;
       assert.ok(page.includes('Back up now:workspace-preview:backup:')&&!page.includes('Back up now:workspace-preview:backup:The backups could not be read'),'the readable owner still offers its backup action');
       const copied=[...page.matchAll(/COPY\(([^)]*)\)/g)].map(m=>m[1]);
       assert.ok(copied.includes(root),'where they stand can be copied');
-      assert.equal(copied.find(x=>x.includes('backup restore')),'workbench.page.storage_backup_ask alphalattice backup restore --dir <new directory> --workspace-id cold-storage --root "'+root+'" --generation '+generation,'restore still names the exact independently read root and generation');
+      assert.equal(copied.find(x=>x.includes('backup restore')),'workbench.page.storage_backup_ask '+command+' '+shell,'restore still names the exact independently read root and generation');
       backupRefused=true;const failedRead=reads.length;await w.refresh('storage');await new Promise(r=>setImmediate(r));page=String(w.page()).replace(/\s+/g,' ');
       assert.deepEqual(reads.slice(failedRead),['/api/workspace/storage','/api/workspace/backup'],'a failed Backups owner remains a separate read');
       assert.ok(page.includes(inventoryMessage)&&page.includes('Backups not read')&&page.includes(backupMessage)&&page.includes('CARD(backups|'),'each owner refusal stays local and exact');
@@ -653,8 +655,8 @@ c.objectRow=publicBuilders.objectRow;
   // made only on the person's confirmation; what goes back to one is copied for the agent, exact, and never run here
   {
     const gen=(h,reason,at)=>({generation_hash:h.repeat(64),created_at:at,reason,files:12,tables:9,listed:3,absent:['market-data.duckdb/universe_history']});
-    const root='Z:/Test Fixture/AlphaLattice/backups/ws-1';
-    bodies['/api/workspace/backup']={status:'READ',backup_root:root,generation_hash:null,
+    const root='Z:/Test Fixture/AlphaLattice/backups/ws-1',back=(h)=>({restore_command:'alphalattice backup restore --dir "<new directory>" --workspace-id ws-1 --root "'+root+'" --generation '+h.repeat(64)});
+    bodies['/api/workspace/backup']={status:'READ',backup_root:root,generation_hash:null,...back('a'),
       last_automatic_attempt:{status:'FAILED',failure_code:'workspace_backup.object_changed_while_copied',at:'2026-09-29T21:00:00+00:00'},
       generations:[gen('a','DATA_UPDATE','2026-09-29T20:00:00+00:00'),gen('b','REQUEST','2026-09-28T20:00:00+00:00')]};
     bodies['/api/workspace/storage']={status:'AVAILABLE',managed_bytes:2097152,by_root:{},pending_cleanup:[]};
@@ -667,12 +669,12 @@ c.objectRow=publicBuilders.objectRow;
     assert.ok(face.includes('workbench.page.storage_backup_failed')&&face.includes('A file changed while it was copied'),'the last one made by itself failed, and why, in words: '+face);
     assert.ok(face.includes('After a data update')&&face.includes('On request')&&face.indexOf('After a data update')<face.indexOf('On request'),'each one kept, the newest first, with why it was made');
     assert.ok(![root,'aaaaaaaa','duckdb','alphalattice'].some(x=>face.includes(x)),'no path, hash, table or command stands on the page: '+face);
-    assert.equal([...box.matchAll(/COPY\(([^)]*)\)/g)].map(m=>m[1]).find(x=>x.includes('backup restore')),'workbench.page.storage_backup_ask alphalattice backup restore --dir <new directory> --workspace-id ws-1 --root "'+root+'" --generation '+'a'.repeat(64),'what is copied is the exact command, with the newest one\'s whole id');
+    assert.equal([...box.matchAll(/COPY\(([^)]*)\)/g)].map(m=>m[1]).find(x=>x.includes('backup restore')),'workbench.page.storage_backup_ask '+back('a').restore_command,'what is copied is the Host\'s own command, with the newest one\'s whole id');
     assert.ok(box.includes('Back up now:workspace-preview:backup:'),'back up now is offered once the backups are read');
     await w.preview('backup');
     assert.equal(posts.length,0,'the preview sends nothing');
     assert.ok(modal.title==='workbench.page.ask_backup'&&modal.content.includes('workbench.page.ask_backup_said'),'it asks once, and says what does not change');
-    bodies['/api/workspace/backup']={...bodies['/api/workspace/backup'],status:'BACKED_UP',generation_hash:'c'.repeat(64),
+    bodies['/api/workspace/backup']={...bodies['/api/workspace/backup'],status:'BACKED_UP',generation_hash:'c'.repeat(64),...back('c'),
       generations:[gen('c','REQUEST','2026-09-30T08:00:00+00:00'),...bodies['/api/workspace/backup'].generations]};
     await w.commit();await new Promise(r=>setImmediate(r));
     assert.deepEqual(posts.at(-1),['/api/workspace/backup',{}],'the confirmation sends the one backup request, the kept count the owner\'s');
@@ -684,7 +686,7 @@ c.objectRow=publicBuilders.objectRow;
     assert.ok(page.includes('Backups not read')&&page.includes('research_workspace.manifest_unreadable')&&page.includes('Back up now:workspace-preview:backup:The backups could not be read'),
       'a refused read is said, and back up now is held: '+page.slice(page.indexOf('Backups'),page.indexOf('Backups')+400));
     const unreadable={status:'REFUSED',generation_hash:'d'.repeat(64),failure_code:'workspace_backup.object_changed_while_copied',detail:'This retained backup generation cannot be read.',next_requests:{backups:{operation:'WORKSPACE_BACKUPS'},workspace:{operation:'WORKSPACE_SHOW'}}};
-    bodies['/api/workspace/backup']={status:'READ',backup_root:root,last_automatic_attempt:null,generations:[gen('a','DATA_UPDATE','2026-09-29T20:00:00+00:00')],refusals:[unreadable]};
+    bodies['/api/workspace/backup']={status:'READ',backup_root:root,...back('a'),last_automatic_attempt:null,generations:[gen('a','DATA_UPDATE','2026-09-29T20:00:00+00:00')],refusals:[unreadable]};
     await w.refresh();await new Promise(r=>setImmediate(r));page=String(w.page()).replace(/\s+/g,' ');
     assert.ok(page.includes('CARD(backups|')&&page.includes('a'.repeat(64))&&page.includes('workspace_backup.object_changed_while_copied')&&page.includes('This retained backup generation cannot be read.')&&page.includes('LINK:Storage and backups@storage')&&page.includes('LINK:Workspace@overview'),'a partial backup listing preserves its readable generation beside the refused one and both routes: '+page.slice(page.indexOf('REFUSAL('),page.indexOf('REFUSAL(')+700));
     bodies['/api/workspace/backup']={status:'READ',backup_root:root,last_automatic_attempt:null,generations:[],refusals:[unreadable]};

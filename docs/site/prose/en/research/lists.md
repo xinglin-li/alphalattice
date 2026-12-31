@@ -45,6 +45,6 @@ The result states these limits before any number.
 
 ## Limits {#limits}
 
-- You can choose only among companies the workspace already holds.
+- An index, an industry and the most traded are chosen among the companies the workspace already holds. For a company you name that is not among them, prices are fetched when the strategy is tested, if the workspace network is on.
 - If prices are missing for more than a tenth of the list, the backtest does not start and the answer names those companies.
 - A Nasdaq-100 workspace cannot switch to another index.

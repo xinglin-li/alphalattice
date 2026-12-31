@@ -64,7 +64,7 @@ After you confirm, its rows are deleted from the workspace and from the backups.
 
 ## Limits {#limits}
 
-- You can ask about the data and export it. Factors, models and strategies do not read it yet.
+- You can ask about the data, export it, and keep a table of it that [a strategy file reads](https://alphalattice.dev/docs/guide/handbook/plugins/#ask-what-your-sources-brought). Studies of factors and models do not read it yet, and a strategy trades at the market's own prices.
 - Prices by the day only.
 - Check that the provider's terms allow what you plan to do.
 

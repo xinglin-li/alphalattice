@@ -327,10 +327,22 @@ Records the person's answer to a question an agent asked or to a pending plugin 
 **Example**
 
 ```sh
-alphalattice decision answer --decision=01a2bfb2-020 \
-  "--answer=<approve or decline or another choice it offers, as they said>" \
-  "--person-said=<their words>" "--asked=<the question as that decision puts it>"
+alphalattice decision answer --decision=01a2bfb2-020 "--answer=<approve or decline or another choice it offers, as they said>" "--person-said=@said.txt" "--asked=@asked.txt"
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+`asked.txt`:
+
+```text
+<the question as that decision puts it>
+```
+
+The file holds only words the person said for this. A line feed that ends it is not part of them.
 
 ### decision list
 
@@ -395,8 +407,16 @@ Open the first use from the person's sentence and named date and, under its dele
 **Example**
 
 ```sh
-alphalattice first-use prepare "--sentence=<their request, in their own words>" --date=2026-12-30
+alphalattice first-use prepare "--sentence=@sentence.txt" --date=2026-12-30
 ```
+
+`sentence.txt`:
+
+```text
+<their request, in their own words>
+```
+
+The file holds only words the person said for this. A line feed that ends it is not part of them.
 
 ### goal abandon
 
@@ -418,7 +438,13 @@ Closes an open goal as abandoned, recording why.
 **Example**
 
 ```sh
-alphalattice goal abandon "--reason=<their own reason>" 01a2bfb2-020
+alphalattice goal abandon "--reason=@reason.txt" 01a2bfb2-020
+```
+
+`reason.txt`:
+
+```text
+<their own reason>
 ```
 
 ### goal attach
@@ -522,7 +548,7 @@ Records a decision, conclusion or open hypothesis in the goal's record.
 **Example**
 
 ```sh
-alphalattice goal note "--reason=<why this is noted>" --file=goal-statement.json 01a2bfb2-020
+alphalattice goal note "--reason=@reason.txt" --file=goal-statement.json 01a2bfb2-020
 ```
 
 `goal-statement.json`:
@@ -535,6 +561,12 @@ alphalattice goal note "--reason=<why this is noted>" --file=goal-statement.json
   "text": "<the statement, as it was made>",
   "disposition": "<OPEN or SUPPORTS or DOES_NOT_SUPPORT or INSUFFICIENT or REJECTED>"
 }
+```
+
+`reason.txt`:
+
+```text
+<why this is noted>
 ```
 
 ### goal open
@@ -558,7 +590,7 @@ Opens a goal from its declaration and binds this agent session to it; the Host m
 **Example**
 
 ```sh
-alphalattice goal open "--sentence=<their words>" --file=goal-declaration.json
+alphalattice goal open "--sentence=@sentence.txt" --file=goal-declaration.json
 ```
 
 `goal-declaration.json`:
@@ -576,6 +608,14 @@ alphalattice goal open "--sentence=<their words>" --file=goal-declaration.json
   ]
 }
 ```
+
+`sentence.txt`:
+
+```text
+<their words>
+```
+
+The file holds only words the person said for this. A line feed that ends it is not part of them.
 
 ### goal profile
 
@@ -915,8 +955,16 @@ Open or resume a five-minute trial in its own workspace.
 **Example**
 
 ```sh
-alphalattice tryout run "--sentence=<their request, in their own words>"
+alphalattice tryout run "--sentence=@sentence.txt"
 ```
+
+`sentence.txt`:
+
+```text
+<their request, in their own words>
+```
+
+The file holds only words the person said for this. A line feed that ends it is not part of them.
 
 ### workbench link
 
@@ -1973,8 +2021,19 @@ Answers a question over one share, a few or the whole list in steps: describes a
 **Example**
 
 ```sh
-alphalattice analyze table "SELECT symbol, day, sector, close, volume FROM price" --steps \
-  '[{"do":"sort","by":"ts_sum(close*volume, 21) / ts_sum(close*volume, 252)","outcome":"after_21"}]'
+alphalattice analyze table "SELECT symbol, day, sector, close, volume FROM price" --steps "@steps.json"
+```
+
+`steps.json`:
+
+```json
+[
+  {
+    "do": "sort",
+    "by": "ts_sum(close*volume, 21) / ts_sum(close*volume, 252)",
+    "outcome": "after_21"
+  }
+]
 ```
 
 **Answer excerpt**
@@ -2036,8 +2095,7 @@ Exports one delivery report binding a selected book with its comparison, Risk li
 **Example**
 
 ```sh
-alphalattice book export --update=01a2bfb2-020 --update-publication=blake3:4109b7592132 \
-  --basis=OBSERVED_RESEARCH_ENTRY
+alphalattice book export --update=01a2bfb2-020 --update-publication=blake3:4109b7592132 --basis=OBSERVED_RESEARCH_ENTRY
 ```
 
 ### portfolio risk
@@ -2314,9 +2372,22 @@ Stops the named or only running strategy and records the person's optional reaso
 **Example**
 
 ```sh
-alphalattice strategy deactivate "--person-said=<their words>" \
-  "--asked=<the one-line question as you asked it>" strongest-twenty-f7f044115561
+alphalattice strategy deactivate "--person-said=@said.txt" "--asked=@asked.txt" strongest-twenty-f7f044115561
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+`asked.txt`:
+
+```text
+<the one-line question as you asked it>
+```
+
+The file holds only words the person said for this. A line feed that ends it is not part of them.
 
 ### strategy deploy
 
@@ -2652,9 +2723,16 @@ Relays the person's answer on who reads a review's Analyst bundles; it stands fo
 **Example**
 
 ```sh
-alphalattice analyst-reads set "--mode=<SUBAGENTS or IN_SESSION, as they said>" --bundles=8 \
-  "--person-said=<their words>" --question-code=review.analyst_reads --question-id=01a2bfb2-020
+alphalattice analyst-reads set "--mode=<SUBAGENTS or IN_SESSION, as they said>" --bundles=8 "--person-said=@said.txt" --question-code=review.analyst_reads --question-id=01a2bfb2-020
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+The file holds only words the person said for this. A line feed that ends it is not part of them.
 
 ### analyst-reads show
 
@@ -2754,9 +2832,16 @@ Sets the person's relayed committee choice for later Daily dates without a floor
 **Example**
 
 ```sh
-alphalattice committee daily --enabled=true "--person-said=<their words>" \
-  --question-code=committee.daily --question-id=01a2bfb2-020
+alphalattice committee daily --enabled=true "--person-said=@said.txt" --question-code=committee.daily --question-id=01a2bfb2-020
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+The file holds only words the person said for this. A line feed that ends it is not part of them.
 
 ### committee open
 
@@ -2820,8 +2905,7 @@ Sends one member's message to the committee's floor, checked by its rules.
 **Example**
 
 ```sh
-alphalattice committee submit --update=01a2bfb2-020 --role=RISK \
-  --key=0123456789abcdef0123456789abcdef --file=committee-message.json
+alphalattice committee submit --update=01a2bfb2-020 --role=RISK --key=0123456789abcdef0123456789abcdef --file=committee-message.json
 ```
 
 `committee-message.json`:
@@ -2851,8 +2935,7 @@ Wait, as one committee member, for what its floor addresses to it: the revealed 
 **Example**
 
 ```sh
-alphalattice committee wait --update=01a2bfb2-020 --role=RISK \
-  --key=0123456789abcdef0123456789abcdef --seen=4
+alphalattice committee wait --update=01a2bfb2-020 --role=RISK --key=0123456789abcdef0123456789abcdef --seen=4
 ```
 
 ### evidence continue
@@ -3079,9 +3162,16 @@ Sets the consent to official SEC acquisition: documents per issuer, in all, and 
 **Example**
 
 ```sh
-alphalattice evidence-consent set --per-issuer=3 "--person-said=<their words>" \
-  --question-code=network.daily_updates --question-id=01a2bfb2-020
+alphalattice evidence-consent set --per-issuer=3 "--person-said=@said.txt" --question-code=network.daily_updates --question-id=01a2bfb2-020
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+The file holds only words the person said for this. A line feed that ends it is not part of them.
 
 ### evidence-consent show
 
@@ -3178,9 +3268,30 @@ Set --enabled with --packages to schedule updates, or --capital-usd with --packa
 **Example**
 
 ```sh
-alphalattice automation set --enabled=false '--packages=["strongest-twenty-f7f044115561"]' \
-  "--person-said=<their words>" "--asked=<the one-line question as you asked it>"
+alphalattice automation set --enabled=false "--packages=@packages.json" "--person-said=@said.txt" "--asked=@asked.txt"
 ```
+
+`packages.json`:
+
+```json
+[
+  "strongest-twenty-f7f044115561"
+]
+```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+`asked.txt`:
+
+```text
+<the one-line question as you asked it>
+```
+
+The file holds only words the person said for this. A line feed that ends it is not part of them.
 
 ### automation show
 
@@ -3310,8 +3421,16 @@ Keeps the person's own words on how research should go from now on, which every 
 **Example**
 
 ```sh
-alphalattice direction keep "--said=<their words>"
+alphalattice direction keep "--said=@said.txt"
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+The file holds only words the person said for this. A line feed that ends it is not part of them.
 
 ### direction list
 
@@ -3350,8 +3469,16 @@ Takes back a direction of the person's, by their own words: no later research is
 **Example**
 
 ```sh
-alphalattice direction take-back --direction=01a2bfb2-020 "--said=<their words>"
+alphalattice direction take-back --direction=01a2bfb2-020 "--said=@said.txt"
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+The file holds only words the person said for this. A line feed that ends it is not part of them.
 
 ### experience about
 
@@ -3443,8 +3570,7 @@ Records a review's note on an ended trial or Task, or on a goal, with its verdic
 **Example**
 
 ```sh
-alphalattice experience record --reviews=goal:01a2bfb2-020 \
-  "--verdict=<success or failure or inconclusive>" --file=review-note.json
+alphalattice experience record --reviews=goal:01a2bfb2-020 "--verdict=<success or failure or inconclusive>" --file=review-note.json
 ```
 
 `review-note.json`:
@@ -3499,8 +3625,7 @@ Answers one read-only SELECT, as `data ask` does, over the history's views and t
 **Example**
 
 ```sh
-alphalattice experience sql \
-  "--statement=SELECT method, count(*) AS trials FROM experience GROUP BY method ORDER BY trials DESC"
+alphalattice experience sql "--statement=SELECT method, count(*) AS trials FROM experience GROUP BY method ORDER BY trials DESC"
 ```
 
 ### experience weigh
@@ -3599,8 +3724,7 @@ Records a data issue's option; for a company the book holds, on a person's yes o
 **Example**
 
 ```sh
-alphalattice issue confirm --evidence-hash=blake3:0f93d1c8ab42 "--option=<option_it_offers>" \
-  --option-hash=blake3:4109b7592132 blake3:6be1a2045c7f
+alphalattice issue confirm --evidence-hash=blake3:0f93d1c8ab42 "--option=<option_it_offers>" --option-hash=blake3:4109b7592132 blake3:6be1a2045c7f
 ```
 
 ### issue delegate
@@ -3670,9 +3794,22 @@ Takes back a person's decision to set a company aside for its price.
 **Example**
 
 ```sh
-alphalattice issue reopen "--person-said=<their words>" \
-  "--asked=<the one-line question as you asked it>" RKLB
+alphalattice issue reopen "--person-said=@said.txt" "--asked=@asked.txt" RKLB
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+`asked.txt`:
+
+```text
+<the one-line question as you asked it>
+```
+
+The file holds only words the person said for this. A line feed that ends it is not part of them.
 
 ### issue revoke
 
@@ -3691,9 +3828,22 @@ Revokes a data-issue grant by its hash.
 **Example**
 
 ```sh
-alphalattice issue revoke --grant=blake3:9c02e7d1b6a4 "--person-said=<their words>" \
-  "--asked=<the one-line question as you asked it>"
+alphalattice issue revoke --grant=blake3:9c02e7d1b6a4 "--person-said=@said.txt" "--asked=@asked.txt"
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+`asked.txt`:
+
+```text
+<the one-line question as you asked it>
+```
+
+The file holds only words the person said for this. A line feed that ends it is not part of them.
 
 ### portfolio-update plan
 
@@ -3802,9 +3952,22 @@ Records the person's word on a finished research, factor test or backtest, that 
 **Example**
 
 ```sh
-alphalattice record judge "--word=<adopted or redo or dropped, as they said>" \
-  "--person-said=<their words>" "--asked=<the one-line question as you asked it>" 01a2bfb2-020
+alphalattice record judge "--word=<adopted or redo or dropped, as they said>" "--person-said=@said.txt" "--asked=@asked.txt" 01a2bfb2-020
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+`asked.txt`:
+
+```text
+<the one-line question as you asked it>
+```
+
+The file holds only words the person said for this. A line feed that ends it is not part of them.
 
 ### record list
 
@@ -4096,7 +4259,7 @@ Performs one remedy the Host offers for an open incident: cancel, recover or re-
 
 Turns this workspace's access to the network on or off.
 
-Turns this workspace's network access on, or off by the person's own words alone: `network set --enabled false --person-said "<their words>"`.
+Turns this workspace's network access on, or off by the person's own words alone: `network set --enabled false --person-said "@said.txt"`.
 
 - Required `--enabled`.
 - Optional `--person-said`.
@@ -4114,8 +4277,16 @@ Turns this workspace's network access on, or off by the person's own words alone
 **Example**
 
 ```sh
-alphalattice network set --enabled=false "--person-said=<their words>"
+alphalattice network set --enabled=false "--person-said=@said.txt"
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+The file holds only words the person said for this. A line feed that ends it is not part of them.
 
 ### network show
 
@@ -4182,9 +4353,22 @@ Applies a storage plan: deletes the Panel chunks, missing workspace or source's 
 **Example**
 
 ```sh
-alphalattice storage confirm --plan=blake3:4109b7592132 "--person-said=<their words>" \
-  "--asked=<the ask_now of that plan, word for word>"
+alphalattice storage confirm --plan=blake3:4109b7592132 "--person-said=@said.txt" "--asked=@asked.txt"
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+`asked.txt`:
+
+```text
+<the ask_now of that plan, word for word>
+```
+
+The file holds only words the person said for this. A line feed that ends it is not part of them.
 
 ### storage plan
 
@@ -4284,9 +4468,22 @@ Turns reading the bound agent Sessions' usage on or off for this workspace.
 **Example**
 
 ```sh
-alphalattice usage-reading set --enabled=true "--person-said=<their words>" \
-  "--asked=<the one-line question as you asked it>"
+alphalattice usage-reading set --enabled=true "--person-said=@said.txt" "--asked=@asked.txt"
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+`asked.txt`:
+
+```text
+<the one-line question as you asked it>
+```
+
+The file holds only words the person said for this. A line feed that ends it is not part of them.
 
 ### usage-reading show
 
@@ -4366,8 +4563,7 @@ Write a redacted problem report for review; sending needs the person's yes.
 **Example**
 
 ```sh
-alphalattice problem report --output output/report.json --sentence \
-  "Report the RESEARCH_UPDATE_RUN problem to the developers."
+alphalattice problem report --output output/report.json --sentence "Report the RESEARCH_UPDATE_RUN problem to the developers."
 ```
 
 ### schema show

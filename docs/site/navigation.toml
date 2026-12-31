@@ -57,8 +57,9 @@ zh = "遇到问题"
 
 [groups.commands]
 tab = "command"
-en = "Command index"
-zh = "命令索引"
+en = "Using the commands"
+zh = "命令说明"
+index = {en = "Command index", zh = "命令索引"}
 
 [groups.ask-data]
 tab = "command"
@@ -113,8 +114,9 @@ ids = [
 
 [groups.methods]
 tab = "method"
-en = "Method index"
-zh = "方法索引"
+en = "About the methods"
+zh = "方法说明"
+index = {en = "Method index", zh = "方法索引"}
 
 [groups.more-than-luck]
 tab = "method"

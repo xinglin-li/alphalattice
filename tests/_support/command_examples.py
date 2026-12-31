@@ -298,7 +298,11 @@ def _projection(answer: dict[str, Any], fields: list[str]) -> dict[str, Any]:
 
 def capture_one(workspace: Path, name: str, example: Mapping[str, Any]) -> dict[str, Any]:
     """Run one example and name it if its command or selection fails."""
-    code, answer = _run(workspace, name, example["line"])
+    line = example["line"]
+    for file, held in example.get("files", {}).items():
+        (workspace / file).write_text(json.dumps(held), encoding="utf-8")
+        line = line.replace(f"@{file}", f"@{(workspace / file).as_posix()}")
+    code, answer = _run(workspace, name, line)
     if code not in {0, 3}:
         raise ValueError(f"{name} example exited {code}: {answer.get('failure_code')}")
     try:

@@ -17,6 +17,7 @@ PATCHES = {"setattr", "delattr", "object", "patch"}
 FIRST_PARTY = ("alphalattice.", "devtools.", "scripts.", "tests.")
 DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 NAMING = (ast.Import, ast.ImportFrom, ast.Call, ast.Attribute, ast.Constant)  # what `_named` reads
+RELATIVE = re.compile(r"\bfrom[\s\\]*\.")  # `from .x`, `from . import x`, and `from.x`
 Change = tuple[str, str | None, str | None, str | None]  # path, before, after, new path
 
 
@@ -133,11 +134,15 @@ def moved_name_problems(
     hoisted = {t: u for t, u in hoisted.items() if not _uses(texts, t)}  # else a patch there acts
     for path, text in sources.items():
         scope = {*gone, *hoisted} if path.startswith("tests/") else set(gone)
+        # a relative import spells no folder of its own package: those need not stand in the text
+        given = set(_package(path).split(".")) if RELATIVE.search(text) else set[str]()
         wanted = {
             t
             for t in scope
-            if all(w in text for w in t.rsplit(".", 2)[-2:])  # cheap, before whole words
-            and all(re.search(rf"\b{re.escape(w)}\b", text) for w in t.rsplit(".", 2)[-2:])
+            if all(
+                w in given or (w in text and re.search(rf"\b{re.escape(w)}\b", text))
+                for w in t.rsplit(".", 2)[-2:]
+            )
         }
         written = set[tuple[int, str]]()
         hits = references(text, wanted, _package(path), written) if wanted else {}

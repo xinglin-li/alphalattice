@@ -120,6 +120,27 @@ def test_a_reference_left_at_a_moved_name_is_refused_and_its_fix_passes(case: st
     assert moved_name_problems(changes, {"tests/test_consumer.py": good}, stable) == []
 
 
+@pytest.mark.proves("architecture.a_relative_import_left_behind_is_found")
+@pytest.mark.parametrize(
+    "left",
+    [
+        "from .company_sectors import read\n",
+        "from . import company_sectors\n",
+        "def of():\n    from .company_sectors import (\n        read,\n    )\n",
+    ],
+    ids=["from its module", "the module itself", "inside a function"],
+)
+def test_a_relative_import_left_behind_is_found_where_its_folder_is_spelled_nowhere(
+    left: str,
+) -> None:
+    """A neighbour names its own folder by a dot alone, or only inside a longer word."""
+    folder = "src/alphalattice/foundation/market_data_ops/storage/"
+    changes = [(f"{folder}company_sectors.py", "def read(): ...\n", None, None)]
+    sources = {f"{folder}sector_readings.py": left + "def storage_of(): ...\n"}
+    found = moved_name_problems(changes, sources)
+    assert found and all("company_sectors" in line and "it is gone" in line for line in found)
+
+
 @pytest.mark.parametrize("alias", ["client", "client_module"])
 def test_a_patch_at_a_module_that_uses_the_name_itself_passes_a_hoist_elsewhere(alias: str) -> None:
     """The native setup tests patch the client where its own code resolves it: never refused."""

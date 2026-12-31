@@ -1690,6 +1690,8 @@ class DirectionKeepAnswer(DirectionRow):
     """`KEPT`, also where the same words stood before."""
     detail: str
     """What to tell the person."""
+    attributed_goal_id: str | None = None
+    """The open goal this request counted toward."""
 
 
 class DirectionTakeBackAnswer(DirectionRow):
@@ -1699,6 +1701,8 @@ class DirectionTakeBackAnswer(DirectionRow):
     """`TAKEN_BACK`, also where it was taken back before."""
     detail: str
     """What to tell the person."""
+    attributed_goal_id: str | None = None
+    """The open goal this request counted toward."""
 
 
 class GuardianEntry(_Answer):

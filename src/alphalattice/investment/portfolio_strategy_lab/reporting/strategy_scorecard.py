@@ -742,11 +742,13 @@ def _before_words(
     if adds is None:
         return [say("prior_untested")]
     kept = scorecard["before_it"]
-    days = _shared_words(kept, scorecard["span"]["sessions"], say)
+    over = _over_words(kept, scorecard["span"]["sessions"], then, say)
     if not (count := kept["against"]):
-        return days
+        return over
     needed = added_needs(lead, adds, standing.files_then, scorecard["span"]["sessions"])
     files = say("prior_one") if count == 1 else say("prior_many", count=f"{count:,}")
+    if (of := kept.get("judged", count)) > count:
+        files = say("prior_some", count=f"{count:,}", of=f"{of:,}")
     said = say(
         "prior",
         files=files,
@@ -756,8 +758,8 @@ def _before_words(
     )
     names = [f"{one['name']} ({_points(one['yearly'], say)})" for one in kept["shown_by"]]
     if adds.yearly > needed or not names:
-        return [say("phrase_end", phrase=said), *days]
-    words = [say("prior_shown", prior=said, names=_listed(names, say)), *days, say("repeats")]
+        return [say("phrase_end", phrase=said), *over]
+    words = [say("prior_shown", prior=said, names=_listed(names, say)), *over, say("repeats")]
     if better := [str(one["name"]) for one in kept["shown_by"] if one.get("better")]:
         verb, reference = ("was", "it") if len(better) == 1 else ("were", "they_are")
         words.append(
@@ -768,15 +770,27 @@ def _before_words(
     return words
 
 
-def _shared_words(kept: Mapping[str, Any], sessions: int, say: Callable[..., str]) -> list[str]:
-    """On how many of a file's sessions it was set against the earlier ones, where not on all, and
-    how many of them were left out."""
-    said, left_out = [], kept.get("left_out")
+def _over_words(
+    kept: Mapping[str, Any], sessions: int, then: Word, say: Callable[..., str]
+) -> list[str]:
+    """What a file's word stands over, where that is not every earlier file on all of its days: on
+    how many of its sessions it was set against them, what `better` is said of, and the files that
+    were not compared, which it may be the same idea as."""
+    said, against = [], kept["against"]
     if (days := kept.get("days", sessions)) < sessions:
         said.append(say("prior_days", days=f"{days:,}", sessions=f"{sessions:,}"))
-    if left_out:
-        said.append(say("prior_left_out", count=left_out))
-    return [" ".join(said)] if said else []
+    if then is Word.BETTER and against < kept.get("judged", against):
+        said.append(say("prior_over", count=against) if against else say("prior_over_list"))
+    if left_out := kept.get("left_out"):
+        names = [str(one["name"]) for one in kept.get("left_out_files", ())]
+        if names and (more := left_out - len(names)):
+            names.append(say("prior_more", count=more))
+        said.append(
+            say("prior_left_out_named", count=left_out, names=_listed(names, say))
+            if names
+            else say("prior_left_out", count=left_out)
+        )
+    return said
 
 
 def _average_words(scorecard: Mapping[str, Any], say: Callable[..., str]) -> list[str]:

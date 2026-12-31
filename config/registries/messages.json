@@ -2,6 +2,33 @@
   "schema": "alphalattice.message-catalog",
   "version": 1,
   "entries": {
+    "alternative_evidence.unit_not_prepared": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This coverage unit was not prepared. The book's coverage lists each unit's state. Preparing the book again retries an unfinished unit and keeps the units that finished.",
+        "zh-CN": "这个覆盖单元尚未准备完成。账本的覆盖情况列出了各单元的状态。重新准备账本会重试未完成的单元，并保留已完成的单元。"
+      }
+    },
+    "local_application.network_access_human_only": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This workspace's network is off. The person can turn it on to fetch the market data and filings this work needs. Work that needs the network waits for their decision.",
+        "zh-CN": "此工作区的网络当前关闭。本人可以开启网络，以获取这项工作所需的市场数据与申报文件。需要联网的工作会等候本人决定。"
+      }
+    },
+    "product_host.evidence_review_study_selector_not_a_study": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The named Task is not a study. Use its published result to name its book. Read the Task with task show for the requests it offers.",
+        "zh-CN": "指定的任务不是研究。请用该任务已发布的结果指定账本。运行 task show 读取该任务，即可查看它提供的请求。"
+      }
+    },
     "local_client.schema_show_more": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -1517,6 +1544,7 @@
     "goal.step_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No finished work here left that next step. `record show` lists each step of a work by its name in `steps`.", "zh-CN": "本工作区已完成的工作均未留下该步骤。`record show` 会在 `steps` 中列出每个步骤的名称。"}},
     "workbench.record_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This workspace has no record of that ID or name with a page of its own, or the strategy does not hold that company. Read the list for what there is.", "zh-CN": "这个工作区里没有这个 ID 或名称对应的、可在页面上打开的记录，或该策略没有持有这家公司。请查看列表中有哪些记录。"}},
     "record.id_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Nothing on this computer has that ID. Read the list for what there is.", "zh-CN": "这台电脑上没有这个 ID。请查看清单，里面有每一件。"}},
+    "goal.opened_not_read_back": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This goal is in the record, and reading it back found nothing. No second goal was opened, and what the record holds is unchanged.", "zh-CN": "记录中已有此目标，但读取时未能找到。未另开新目标，记录中的内容未作改动。"}},
     "goal.credential_refused": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["subject"], "words": {"en": "The goal's `{subject}` holds a key or a password, so nothing was saved. Name where the key is kept, such as the variable that holds it, not the key, and send the request again.", "zh-CN": "目标的 `{subject}` 中含有密钥或密码，因此未保存任何内容。请写明密钥的存放位置，例如保存密钥的变量名，不要写入密钥本身，然后重新发送请求。"}},
     "goal.revision_too_large": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This revision of the goal is over 1 MiB, so nothing was saved. Keep long material in a file, name the file in the goal and send the request again.", "zh-CN": "目标的这一版本超过 1 MiB，因此未保存任何内容。请将较长的内容存入文件，在目标中写明文件名，然后重新发送请求。"}},
     "goal.private_text_absent": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A text of this goal held a key, so it was kept apart from the record and is in no backup. This workspace was restored from a backup, which does not have it. The work done under the goal stands; open a new goal to go on.", "zh-CN": "此目标的文本中含有密钥，因此与记录分开保存，备份中不包含该文本。当前工作区由备份恢复，无法读取该文本。此目标下已完成的工作不受影响；如需继续，请新建目标。"}},
@@ -1610,7 +1638,7 @@
     "script.file_unreadable": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The script's file cannot be read.", "zh-CN": "无法读取脚本文件。"}},
     "script.failed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The script ended with an error; what it printed above says where.", "zh-CN": "脚本以错误结束，上面的输出写明了位置。"}},
     "script.refused": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The command refused.", "zh-CN": "命令被拒绝。"}},
-    "strategy_judge.script_tries_needed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A script of this research read prices: say with `--tried-in-scripts` how many versions your scripts compared before you chose this file, 0 where they chose nothing.", "zh-CN": "本研究的脚本读取过价格：请用 `--tried-in-scripts` 写明选定此文件前脚本比较过多少个版本，未做选择则写 0。"}},
+    "strategy_judge.script_tries_needed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A script of this research read prices, and nobody has said how many versions it compared: say with `--tried-in-scripts` how many your scripts compared before you chose this file, 0 where they chose nothing. Files chosen from one comparison are judged together as one set, and its number counts once.", "zh-CN": "本研究有脚本读取过价格，尚未说明它比较过多少个版本：请用 `--tried-in-scripts` 写明选定此文件前脚本比较过多少个版本，未做选择则写 0。从同一次比较中选出的多个文件可作为一组一起检验，次数只计一次。"}},
     "strategy_judge.beside_what_runs": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["name", "running"], "words": {"en": "At work here now: {running}. This file can run in the place of one or beside them: `alphalattice strategy deploy {name}` asks the person which.", "zh-CN": "当前正在运行：{running}。这个文件可以取代其中一个，也可以与它们一起运行：`alphalattice strategy deploy {name}` 会询问用户选择哪一种。"}},
     "strategy_judge.said_in_scripts": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": ["tried"], "words": {"en": "Its agent says its scripts compared {tried} versions before this one was chosen; they are counted with the files tried.", "zh-CN": "据智能体说明，选定此版本前其脚本比较过 {tried} 个版本，均已计入尝试次数。"}, "one": {"by": "tried", "en": "Its agent says its scripts compared {tried} version before this one was chosen; it is counted with the files tried."}},
     "strategy_judge.changed_from_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Use the earlier try ID, or a strategy file name for the bytes it holds now.", "zh-CN": "请用早先的试验编号，或者用策略文件名指向该文件当前的内容。"}},
@@ -1732,6 +1760,7 @@
     "strategy_judge.years.begins": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The prices of the earlier years are not all in yet, so nothing was judged on them. No Task reads them yet: one begins by itself as soon as nothing else runs here. Read the Tasks and wait for it to end. Then send the same command again, `strategy judge` for a judgement: it goes on from here.", "zh-CN": "早年行情尚未取齐，因此没有据此检验。目前还没有任务读取早年行情；本工作区没有其他任务运行时，会自动开始读取。请查看任务列表，并等待该任务结束。然后再次运行同一条命令（检验用 `strategy judge`），会接着进行。"}},
     "strategy_judge.years.first_use": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The prices of the earlier years are not all in yet, so nothing was judged on them. They come in by themselves behind a first use on the Nasdaq-100, once it has its first portfolio: go on with that first use. Then send the same command again, `strategy judge` for a judgement: it goes on from here.", "zh-CN": "早年行情尚未取齐，因此没有据此检验。纳斯达克 100 的首次使用产生第一个组合之后，早年行情会自动读取：请继续完成首次使用。然后再次运行同一条命令（检验用 `strategy judge`），会接着进行。"}},
     "strategy_judge.another_first_day": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["file", "first", "judged_from"], "words": {"en": "The verdict of {file} was judged from {judged_from} on, and is kept. Judged now it begins on {first}. The same file from another first day is another try, and each new try is entered with an idea, a label and a chance of its own.", "zh-CN": "已有结论：{file} 从 {judged_from} 起检验，结论仍然保留。现在检验将从 {first} 开始。同一文件的起始日不同，就是另一次检验；登记每次新的检验，都需要写明想法、标签和成功概率。"}},
+    "strategy_judge.other_rows": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["file", "table"], "words": {"en": "The verdict of {file} was judged on the rows its table {table} held then, and is kept. The table holds other rows now. The same file on other rows is another try, and each new try is entered with an idea, a label and a chance of its own.", "zh-CN": "已有结论：{file} 按表格 {table} 当时的内容检验，结论仍然保留。该表格的内容现已更换。同一文件使用的表格内容不同，就是另一次检验；登记每次新的检验，都需要写明想法、标签和成功概率。"}},
     "strategy_judge.years.never": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["judged_from", "since"], "words": {"en": "This file cannot be judged in this workspace, and the same command gives the same answer. The Nasdaq-100, and any list of its companies, is judged from {judged_from}; this workspace holds prices from {since}, and nothing will bring the earlier years: they come in only behind a first use on the Nasdaq-100 that goes on to its first portfolio. Tell the person so. The file can be judged in a workspace of its own that begins with such a first use, from their own sentence.", "zh-CN": "本工作区无法检验此文件，再次运行同一条命令结果相同。纳斯达克 100 及其成分公司的清单，都从 {judged_from} 开始检验；本工作区的行情从 {since} 开始，而且不会再补入更早的年份：只有纳斯达克 100 的首次使用产生第一个组合之后，才会读取早年行情。请将此情况告知用户。如需检验此文件，可以另建一个工作区，用用户自己的原话开始纳斯达克 100 的首次使用。"}},
     "strategy_judge.years_not_in_yet": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The prices of the earlier years are not all in yet, so nothing was judged on them.", "zh-CN": "早年行情尚未取齐，暂时无法检验。"}},
     "strategy_judge.reference_not_in_yet.detail": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The earlier SPY reference prices are not in yet, so nothing was judged on them. The same command, or its Task's own read, says what brings them in, or that nothing here will.", "zh-CN": "早年的 SPY 参考行情尚未取得，因此没有据此检验。再次运行同一条命令，或查看该任务自身的回答，可以知道早年行情由什么带入，或者本工作区不会再补入。"}},
@@ -5418,7 +5447,7 @@
     "workbench.page.tries_earlier": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Against earlier files", "zh-CN": "与先前文件比较"}},
     "workbench.page.tries_own": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Own excess", "zh-CN": "自身超额"}},
     "workbench.page.tries_own_error": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["value", "error"], "words": {"en": "{value} ± {error}", "zh-CN": "{value} ± {error}"}},
-    "workbench.page.tries_own_tip": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Annual excess that no mix of the earlier files gives", "zh-CN": "先前文件无论如何组合都得不到的年化超额"}},
+    "workbench.page.tries_own_tip": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Annual excess that no mix of the files compared with it gives", "zh-CN": "参与比较的文件无论如何组合都得不到的年化超额"}},
     "workbench.page.tries_own_of": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -6946,8 +6975,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "Read a part omitted_sections names by its path: `answer show --file <output_file> --section <path>`, or this command again with `--section` where no file is named.",
-        "zh-CN": "omitted_sections 按路径列出未显示的各部分：用 `answer show --file <output_file> --section <路径>` 读取；没有列出文件时，再次运行本命令并加上 `--section`。"
+        "en": "Read a part omitted_sections names by its path: `answer show --file \"<output_file>\" --section <path>`, or this command again with `--section` where no file is named.",
+        "zh-CN": "omitted_sections 按路径列出未显示的各部分：用 `answer show --file \"<output_file>\" --section <路径>` 读取；没有列出文件时，再次运行本命令并加上 `--section`。"
       }
     },
     "read.summary": {
@@ -8026,7 +8055,6 @@
       }
     },
     "market_data_ops.universe_manifest_missing.detail": {
-      "by_id": true,
       "owner": "alphalattice.foundation.market_data_ops",
       "kind": "MESSAGE",
       "arguments": ["subject"],
@@ -8116,6 +8144,8 @@
     "cli.one_stands_here": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["workspace", "line"], "words": {"en": "This command may change something and names no workspace, so nothing was sent. The one that stands here is {workspace}: `{line}`.", "zh-CN": "这条命令可能会改动内容，却没有指定工作区，因此没有发送任何内容。这里的工作区是 {workspace}：`{line}`。"}},
     "cli.several_stand_here": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["workspaces"], "words": {"en": "Several research workspaces stand here and this line names none of them, so nothing was sent: {workspaces}. `next_commands` holds the same line for each.", "zh-CN": "这里有多个研究工作区，而这条命令没有指定其中任何一个，因此没有发送任何内容：{workspaces}。`next_commands` 中列出了针对每个工作区的同一条命令。"}},
     "cli.commands_for": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["shell"], "words": {"en": "The commands offered here are written for {shell}; another terminal may read them differently.", "zh-CN": "此处给出的命令按 {shell} 的写法书写，其他终端可能无法正确读取。"}},
+    "cli.their_words": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A terminal replaces `$NAME`, `%NAME%`, a backquote or a double quote inside a sentence. Words that hold one are given in a text file, as `@<file>` in their place. Either way, hand over only words the person said for this decision.", "zh-CN": "句子中若有 `$名称`、`%名称%`、反引号或双引号，终端会改动它们。含有这些符号的原话请写入文本文件，并以 `@<文件>` 代替。无论哪种方式，都只转交用户就此事说过的原话。"}},
+    "cli.their_words_file": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The file holds only words the person said for this. A line feed that ends it is not part of them.", "zh-CN": "文件中只写用户就此事说过的原话，文件末尾的换行不计入。"}},
     "cli.one_behind_a_link": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["workspace", "line"], "words": {"en": "This folder is reached through a link and the line names no workspace, so nothing was sent. The one that stands here is {workspace}: `{line}`.", "zh-CN": "这个文件夹是通过链接到达的，而这条命令没有指定工作区，因此没有发送任何内容。这里的工作区是 {workspace}：`{line}`。"}},
     "cli.workspace_opened": {
       "owner": "alphalattice.interface.local_application",
@@ -8879,8 +8909,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "A strategy drafted earlier from this study runs, and installing this later draft of the same study would retire it, so nothing was installed. Two strategies can run at once: a judged strategy file can run beside the one at work: `alphalattice strategy deploy <file>` asks the person which they want. Only to put this draft in the running one's place, ask the person whether to deactivate that one first.",
-        "zh-CN": "由同一项研究较早起草的策略正在运行，安装这份较晚的草稿会使它退役，因此没有安装。两个策略可以同时运行：检验过的策略文件可以与现有策略一起运行：`alphalattice strategy deploy <file>` 会询问用户选择哪一种。只有要用这份草稿取代正在运行的策略时，才需先询问用户是否停用它。"
+        "en": "A strategy drafted earlier from this study runs, and installing this later draft of the same study would retire it, so nothing was installed. Two strategies can run at once: a judged strategy file can run beside the one at work: `alphalattice strategy deploy \"<file>\"` asks the person which they want. Only to put this draft in the running one's place, ask the person whether to deactivate that one first.",
+        "zh-CN": "由同一项研究较早起草的策略正在运行，安装这份较晚的草稿会使它退役，因此没有安装。两个策略可以同时运行：检验过的策略文件可以与现有策略一起运行：`alphalattice strategy deploy \"<file>\"` 会询问用户选择哪一种。只有要用这份草稿取代正在运行的策略时，才需先询问用户是否停用它。"
       }
     },
     "research_strategy.drafted_strategy_retired.detail": {
@@ -9554,13 +9584,84 @@
         "zh-CN": "备份已经做好，可以恢复；较旧的备份未能移除，仍占用空间。请关闭正在占用备份根目录中文件的程序，下一次备份会移除它们。"
       }
     },
+    "data_layer.root_return_cut.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "root"
+      ],
+      "words": {
+        "en": "The data root {root} was being put back to a backup, and that was cut while the root was away from its place. It is whole beside its place, under a name that has `-set-aside-` in it, and no new one was made. Run `alphalattice backup restore --data-root-backup`: it goes on with the return on the yes it had.",
+        "zh-CN": "数据文件夹 {root} 正在恢复为备份时中断，当时它已移开原处。它完整保留在旁边，名称中含有 `-set-aside-`；原处没有新建数据文件夹。请运行 `alphalattice backup restore --data-root-backup`，按先前的同意继续完成恢复。"
+      }
+    },
+    "data_layer.root_return_running.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "root"
+      ],
+      "words": {
+        "en": "The data root {root} is being put back to a backup now, so nothing was started. Wait until that has ended, then ask again.",
+        "zh-CN": "数据文件夹 {root} 正在恢复为备份，因此没有启动任何内容。请等待恢复结束后再试。"
+      }
+    },
+    "data_root_return.cut_held": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The data root's return was cut, and the data root could not be given its place again, since another program holds a file of it or of what stands there. Nothing was deleted: it is whole beside its place, under a name that has `-set-aside-` in it. Close what reads those folders (a virus scan, an open Explorer window), then run the same line again.",
+        "zh-CN": "恢复数据文件夹的过程曾中断，而数据文件夹未能移回原处，因为另一个程序占用了其中或原处的文件。没有删除任何内容：它完整保留在旁边，名称中含有 `-set-aside-`。请关闭正在读取这些文件夹的程序（例如病毒扫描或打开的资源管理器窗口），然后重新运行同一条命令。"
+      }
+    },
+    "data_root_return.going_on": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Another return of this data root runs now. This one changed nothing. Wait until that has ended, then run the command without --confirm to see what stands.",
+        "zh-CN": "该数据文件夹的另一次恢复正在进行，本次没有改动任何内容。请等待其结束，再不带 --confirm 运行该命令，查看当前状态。"
+      }
+    },
+    "data_root_return.no_room": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The disk has too little room for a whole copy of the backup beside the data root. Free as much space as the backup takes, then run the same line again.",
+        "zh-CN": "磁盘空间不足，无法在数据文件夹旁写入备份的完整副本。请腾出与备份大小相当的空间，然后重新运行同一条命令。"
+      }
+    },
+    "data_root_return.no_room_at": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "path"
+      ],
+      "words": {
+        "en": "The disk has too little room for a whole copy of the backup beside the data root. The prior data folder is at {path}. Free as much space as the backup takes, then run the same line again.",
+        "zh-CN": "磁盘空间不足，无法在数据文件夹旁写入备份的完整副本。恢复前的数据文件夹位于 {path}。请腾出与备份大小相当的空间，然后重新运行同一条命令。"
+      }
+    },
+    "data_root_return.note_kept": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [
+        "path"
+      ],
+      "words": {
+        "en": "The data root was put back. The folder set aside could not be given its note, which says when it was and on whose word; it is kept at {path}, and the next start writes it.",
+        "zh-CN": "数据文件夹已经恢复。移开的文件夹未能写入说明（记录时间及由谁同意）；说明保存在 {path}，下次启动时会补写。"
+      }
+    },
     "data_root_return.failed": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "The data root was not put back: its own record did not read, or a step of the exchange failed. Nothing was deleted. It stands in its place, or beside it under a name that ends in `-set-aside-` and the time. Look at both, then run the command without --confirm.",
-        "zh-CN": "数据文件夹未能恢复：其自身的记录无法读取，或替换过程中某一步失败。没有删除任何内容。它仍在原处，或在旁边以 `-set-aside-` 加时间结尾的名称下。请查看这两处，再不带 --confirm 运行该命令。"
+        "en": "The data root was not put back: its own record did not read, or a step of the exchange failed. Nothing was deleted. It stands in its place, or beside it under a name that has `-set-aside-` in it. Look at both, then run the command without --confirm.",
+        "zh-CN": "数据文件夹未能恢复：其自身的记录无法读取，或替换过程中某一步失败。没有删除任何内容。它仍在原处，或在旁边，名称中含有 `-set-aside-`。请查看这两处，再不带 --confirm 运行该命令。"
       }
     },
     "data_root_return.held": {
@@ -9570,6 +9671,24 @@
       "words": {
         "en": "Another program holds a file of the data root, so it could not be set aside. It stands as it was and nothing was changed. Close what reads that folder (a virus scan, an open Explorer window), then run the same line again.",
         "zh-CN": "另一个程序占用了数据文件夹中的文件，因此无法将其移开。数据文件夹保持原样，没有改动任何内容。请关闭正在读取该文件夹的程序（例如病毒扫描或打开的资源管理器窗口），然后重新运行同一条命令。"
+      }
+    },
+    "data_root_return.in_use_by": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["programs"],
+      "words": {
+        "en": "These programs are using files of the folder: {programs}.",
+        "zh-CN": "正在使用该文件夹中文件的程序：{programs}。"
+      }
+    },
+    "data_layer.backup_unreadable": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The backup could not be read in full. The data folder was not replaced and AlphaLattice was not stopped. To use another backup, pass its folder to --data-root-backup.",
+        "zh-CN": "无法完整读取备份。数据文件夹未被替换，AlphaLattice 未被停止。如需使用其他备份，请通过 --data-root-backup 指定其文件夹。"
       }
     },
     "data_root_return.no_backup": {
@@ -10670,7 +10789,12 @@
     "report.strategy.prior_many": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["count"], "words": {"en": "the {count} files", "zh-CN": "\u524d {count} \u4e2a\u6587\u4ef6"}, "never_one": "Used for multiple earlier files"},
     "report.strategy.prior_shown": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["prior", "names"], "words": {"en": "{prior}; most of the rest was shown by {names}.", "zh-CN": "{prior}\u3002\u5176\u4f59\u9886\u5148\u5e45\u5ea6\u4e3b\u8981\u5df2\u7531\u4ee5\u4e0b\u6587\u4ef6\u4f53\u73b0\uff1a{names}\u3002"}},
     "report.strategy.prior_days": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["days", "sessions"], "words": {"en": "That is worked out on the {days} of its {sessions} sessions that they share.", "zh-CN": "上述比较只使用双方都检验过的 {days} 个交易日，本文件共检验 {sessions} 个交易日。"}, "never_one": "Both count the sessions of a judged span, which are at least a year"},
-    "report.strategy.prior_left_out": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["count"], "words": {"en": "{count} earlier files were judged on too few of the same sessions to be compared.", "zh-CN": "此前有 {count} 个文件与本文件共同检验的交易日太少，未参与比较。"}, "one": {"by": "count", "en": "One earlier file was judged on too few of the same sessions to be compared."}},
+    "report.strategy.prior_left_out": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["count"], "words": {"en": "{count} earlier files were judged on too few of the same sessions to be compared. This file may be the same idea as one of them, and is not said to be better than any of them.", "zh-CN": "此前有 {count} 个文件与本文件共同检验的交易日太少，未参与比较。本文件的思路可能与其中某个文件相同，这里并未认定它优于这些文件。"}, "one": {"by": "count", "en": "One earlier file was judged on too few of the same sessions to be compared. This file may be the same idea, and is not said to be better than that one."}},
+    "report.strategy.prior_left_out_named": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["count", "names"], "words": {"en": "{count} earlier files were judged on too few of the same sessions to be compared: {names}. This file may be the same idea as one of them, and is not said to be better than any of them.", "zh-CN": "此前有 {count} 个文件与本文件共同检验的交易日太少，未参与比较：{names}。本文件的思路可能与其中某个文件相同，这里并未认定它优于这些文件。"}, "one": {"by": "count", "en": "One earlier file, {names}, was judged on too few of the same sessions to be compared. This file may be the same idea, and is not said to be better than that one."}},
+    "report.strategy.prior_more": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["count"], "words": {"en": "{count} more", "zh-CN": "另外 {count} 个"}},
+    "report.strategy.prior_some": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["count", "of"], "words": {"en": "{count} of the {of} files", "zh-CN": "前 {of} 个文件中的 {count} 个"}, "never_one": "Said only where an earlier file stands beside those compared"},
+    "report.strategy.prior_over": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["count"], "words": {"en": "Better is said of its list and of the {count} files it was set against, and of no other.", "zh-CN": "达到门槛的结论只针对这份名单和参与比较的 {count} 个文件，不涉及其他文件。"}, "one": {"by": "count", "en": "Better is said of its list and of the one file it was set against, and of no other."}},
+    "report.strategy.prior_over_list": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Better is said of its list alone, and of no earlier file.", "zh-CN": "达到门槛的结论只针对这份名单，不涉及任何先前文件。"}},
     "report.strategy.prior_better": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["names", "verb", "reference"], "words": {"en": "{names} {verb} better when judged: this one is no better than {reference}.", "zh-CN": "\u68c0\u9a8c\u65f6\uff0c{names}{verb}\u8868\u73b0\u66f4\u597d\uff0c\u672c\u6587\u4ef6\u5e76\u672a\u4f18\u4e8e{reference}\u3002"}},
     "report.strategy.was": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "was", "zh-CN": "\u7684"}},
     "report.strategy.were": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "were", "zh-CN": "\u5747"}},
@@ -14692,6 +14816,8 @@
     "workbench.tools.table_curve_version_kept": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["column", "versions"], "words": {"en": "Of the {versions} versions in the file, `{column}` is the one kept.", "zh-CN": "文件中有 {versions} 个版本，选定的是 `{column}`。"}, "never_one": "Two versions or more, since a file with one is read as that one."},
     "workbench.tools.table_curve_told_fewer": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["gain", "needed", "said", "told"], "words": {"en": "{said} You say {told} tries now, and a count is not lowered by asking again. Chosen from those {told} tries, before the others were run, it would need {needed}; it has {gain}.", "zh-CN": "{said}现在填写的尝试次数是 {told}，但次数不会因再次询问而减少。如果它在其他版本运行之前就已从 {told} 个版本中选定，所需幅度为 {needed} 个百分点，实际为 {gain} 个百分点。"}, "one": {"by": "told", "en": "{said} You say 1 try now, and a count is not lowered by asking again. Written down before the others were run, as the only try, it would need {needed}; it has {gain}."}},
     "workbench.tools.table_curve_of_a_version": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["said", "version"], "words": {"en": "{version} {said}", "zh-CN": "{version}{said}"}},
+    "workbench.tools.table_curve_counted_before": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["said", "tries"], "words": {"en": "{said} The {tries} tries were told of this file before, and asking again lowers no count.", "zh-CN": "{said}这 {tries} 次尝试是此前对该文件登记的，再次询问不会减少次数。"}, "never_one": "Said only where more than one was told before."},
+    "workbench.tools.table_curve_left_empty": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["columns", "said"], "words": {"en": "{said} It holds no number to compare in {columns}, so that is counted as no version.", "zh-CN": "{said}{columns} 列没有可比较的数值，不计为版本。"}},
     "workbench.tools.compare": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "Comparison", "zh-CN": "对比分析"}},
     "workbench.tools.compare_known_today": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "The figures use the prices and corrections available today.", "zh-CN": "这些数据采用截至今日可用的行情及更正。"}},
     "workbench.tools.compare_through_close": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["last"], "words": {"en": "The last date counted was {last}.", "zh-CN": "计算截至 {last}。"}},

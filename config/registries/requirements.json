@@ -752,6 +752,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "architecture.a_relative_import_left_behind_is_found": {
+      "description": "When a module goes and a neighbour still imports it by a dot, the commit is refused by the importing line, even where that file never spells their shared folder.",
+      "owner": "devtools.architecture",
+      "layer": "unit",
+      "seconds": 1
+    },
     "architecture.a_release_refuses_expired_storage_places": {
       "description": "The release candidate refuses each table or path still written at or after its migration deadline and names its migration.",
       "owner": "devtools.architecture",
@@ -1989,6 +1995,19 @@
       "layer": "integration",
       "seconds": 10
     },
+    "data_layer.a_cut_return_gives_the_root_its_name_again": {
+      "description": "If a cut return were not mended first, or took a root that a Host has, a refusal would leave the person's data root without its name.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_cut_return_of_a_data_root_is_gone_on_with": {
+      "description": "If a return to a backup that is cut, raced by a start or met by a full disk left the data root without its name, a person would find an empty one in its place.",
+      "lower_layer": "The locks, the renames and the end of a process are the system's own.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 20
+    },
     "data_layer.a_date_read_holds_only_what_was_known_then": {
       "description": "If a date's read showed a fact recorded or happening after that date, another workspace's or one with no known time of its own, or a trial in its later state, a workspace's past would leak its future.",
       "lower_layer": "It reads the real log through the reader's DuckDB with its projections and events, which no in-memory unit holds.",
@@ -2447,6 +2466,12 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 5
+    },
+    "data_layer.a_script_count_belongs_to_its_comparison": {
+      "description": "A reported comparison count can settle only its own run, so independent comparisons add their full counts and asking again preserves the original count.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
     },
     "data_layer.a_script_is_kept_with_its_print_and_settled_once": {
       "description": "If the prices a script read could be forgotten before its agent says how many versions it compared, a pick among hundreds would be judged as one.",
@@ -5895,6 +5920,12 @@
       "layer": "integration",
       "seconds": 5
     },
+    "files.a_held_file_delays_its_removal": {
+      "description": "A required file removal waits out a Windows sharing violation and retains the system's refusal if the wait expires.",
+      "owner": "alphalattice.kernel.files",
+      "layer": "unit",
+      "seconds": 1
+    },
     "files.a_held_reader_delays_a_replace_never_refuses_it": {
       "description": "A replace refused by a reader's open handle, and a read refused at the instant of a replace, each wait the other out; a replace that outlasts its retries refuses as catalog.replace_blocked with the target untouched.",
       "owner": "alphalattice.kernel.files",
@@ -6672,6 +6703,12 @@
       "lower_layer": "It reads the shipped guides, cards and pages of the checkout, which a unit test may not open.",
       "seconds": 2
     },
+    "local_application.a_stopped_return_names_the_program": {
+      "description": "If the refusal of a return only said that something holds the data folder, a person would not know which program to close.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_strategy_is_named_where_an_author_wrote_its_code": {
       "description": "If an author's words kept the code of an installed strategy, a reader of the review would meet a name no page has said.",
       "owner": "alphalattice.interface.local_application",
@@ -6754,6 +6791,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
+    },
+    "local_application.a_tool_server_keeps_no_file_of_the_data_root": {
+      "description": "If the server an app starts kept a file of the data root open between two calls, Windows would refuse a return to the earlier release for as long as the app stays open.",
+      "lower_layer": "Whether a process holds a file is known to the operating system alone, of a server that runs.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 12
     },
     "local_application.a_trials_retry_goes_on_to_its_prices": {
       "description": "If a trial stopped after its network opened gave its agent only a preview, the agent would wait on a Task that nobody started.",
@@ -7657,7 +7701,7 @@
       "seconds": 1
     },
     "local_application.what_cannot_be_here_is_said_at_once_with_what_comes_nearest": {
-      "description": "If what cannot be here were told after what was found, or without what comes nearest, an agent would read it when its first tries had failed.",
+      "description": "If what is not built in were told after what was found, or as if no source of one's own could bring it, an agent would turn away from data that is here.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -12182,6 +12226,12 @@
       "layer": "integration",
       "seconds": 5,
       "retired": "2026-11-23: shared_kernel moved whole to alphalattice.capabilities.domain_contracts; domain_contracts.work_census_tags_each_repeat_of_an_input proves it there."
+    },
+    "storage.a_start_reads_what_a_return_left": {
+      "description": "If a start took a root that is away from its place for none, it would make an empty one; taken for a cut, one in place would not open.",
+      "owner": "alphalattice.kernel.storage",
+      "layer": "unit",
+      "seconds": 1
     },
     "storage.a_transaction_keeps_its_own_cause": {
       "description": "If a COMMIT ran inside the handler that rolls back, a failed COMMIT would be replaced by the ROLLBACK's complaint that no transaction is active, and a failed ROLLBACK would replace the block's own error.",

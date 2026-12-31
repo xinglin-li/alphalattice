@@ -5,7 +5,7 @@
 On interruption, stop admitting work and name running Tasks; `task cancel <task-id>` stops one, and
 `task show <task-id>` confirms it.
 
-Deliberately stopped work uses `goal abandon <goal-id> --reason <reason>`.
+Deliberately stopped work uses `goal abandon <goal-id> --reason "@reason.txt"`.
 
 Before following a Task, the client prints its id and executable `read`; if the tool window ends,
 send that read. With structured `--output`, it also saves the admission and names `output_file`

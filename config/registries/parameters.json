@@ -260,6 +260,26 @@
 "count": 1,
 "description": "The bytes the rows of the kept tables strategies stand on may take together in one backup; a table past it is left out by name."
 },
+"src/alphalattice/foundation/data_layer/root.py::MAKING_DELAYS::0.02": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The seconds between two asks for the lock under which a data root is made, while another start makes it."
+},
+"src/alphalattice/foundation/data_layer/root.py::MAKING_DELAYS::250": {
+"class": "EXECUTION",
+"count": 1,
+"description": "How often that lock is asked for, five seconds in all; then the root another start made is looked at."
+},
+"src/alphalattice/foundation/data_layer/root_return.py::LOCK_DELAYS::0.05": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The seconds between two asks for a lock of a data root that a return of it needs, while a start only looks at it."
+},
+"src/alphalattice/foundation/data_layer/root_return.py::LOCK_DELAYS::40": {
+"class": "EXECUTION",
+"count": 1,
+"description": "How often that lock is asked for, two seconds in all; then its holder is a Host or another return, and the return is refused by name."
+},
 "src/alphalattice/foundation/data_layer/document_move.py::TOGETHER::64": {
 "class": "LIMIT",
 "count": 1,
@@ -14530,6 +14550,41 @@
 "class": "LIMIT",
 "count": 1,
 "description": "The most characters of a name a lesson is about."
+},
+"src/alphalattice/foundation/data_layer/programs_using.py::_FILES::20000": {
+"class": "LIMIT",
+"count": 1,
+"description": "At most 20000 files of a folder are asked about, those nearest its top first."
+},
+"src/alphalattice/foundation/data_layer/programs_using.py::_LONGEST::259": {
+"class": "LIMIT",
+"count": 1,
+"description": "Windows' Restart Manager takes paths of 259 characters at most."
+},
+"src/alphalattice/foundation/data_layer/programs_using.py::_MORE_DATA::234": {
+"class": "METHOD",
+"count": 1,
+"description": "Windows' error code that says more rows are there than the caller made room for."
+},
+"src/alphalattice/foundation/data_layer/programs_using.py::_asked::33": {
+"class": "METHOD",
+"count": 1,
+"description": "The Restart Manager's session key is 32 characters and its end."
+},
+"src/alphalattice/foundation/data_layer/programs_using.py::_asked::4": {
+"class": "EXECUTION",
+"count": 1,
+"description": "How often the Restart Manager is asked again when another program opened a file meanwhile."
+},
+"src/alphalattice/foundation/data_layer/programs_using.py::_fields_::256": {
+"class": "METHOD",
+"count": 1,
+"description": "The Restart Manager's row holds an application's name in 256 characters, which is not read."
+},
+"src/alphalattice/foundation/data_layer/programs_using.py::_fields_::64": {
+"class": "METHOD",
+"count": 1,
+"description": "The Restart Manager's row holds a service's name in 64 characters."
 },
 "src/alphalattice/foundation/data_layer/log.py::ATTRS_CHARACTERS::4096": {
 "class": "LIMIT",

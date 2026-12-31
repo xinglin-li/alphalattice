@@ -64,7 +64,7 @@ description: 读取自己的文件、数据库或其他来源的行情和经济�
 
 ## 适用范围 {#limits}
 
-- 目前只能查询和导出，不能用于因子、模型和策略。
+- 可以查询和导出，也可以保存成表，[供策略文件读取](https://alphalattice.dev/docs/zh/guide/handbook/plugins/#ask-what-your-sources-brought)。目前不能用于因子与模型研究，策略仍按市场自身的价格成交。
 - 行情只接受日频数据。
 - 使用数据前，请确认提供方的条款允许你的用途。
 

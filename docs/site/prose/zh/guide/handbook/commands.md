@@ -256,10 +256,22 @@ alphalattice data take "SELECT symbol, day, close FROM price WHERE symbol = 'EXA
 **示例**
 
 ```sh
-alphalattice decision answer --decision=01a2bfb2-020 \
-  "--answer=<approve or decline or another choice it offers, as they said>" \
-  "--person-said=<their words>" "--asked=<the question as that decision puts it>"
+alphalattice decision answer --decision=01a2bfb2-020 "--answer=<approve or decline or another choice it offers, as they said>" "--person-said=@said.txt" "--asked=@asked.txt"
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+`asked.txt`:
+
+```text
+<the question as that decision puts it>
+```
+
+文件中只写用户就此事说过的原话，文件末尾的换行不计入。
 
 ### decision list
 
@@ -305,8 +317,16 @@ alphalattice decision wait --decision=01a2bfb2-020
 **示例**
 
 ```sh
-alphalattice first-use prepare "--sentence=<their request, in their own words>" --date=2026-12-30
+alphalattice first-use prepare "--sentence=@sentence.txt" --date=2026-12-30
 ```
+
+`sentence.txt`:
+
+```text
+<their request, in their own words>
+```
+
+文件中只写用户就此事说过的原话，文件末尾的换行不计入。
 
 ### goal abandon
 
@@ -322,7 +342,13 @@ alphalattice first-use prepare "--sentence=<their request, in their own words>" 
 **示例**
 
 ```sh
-alphalattice goal abandon "--reason=<their own reason>" 01a2bfb2-020
+alphalattice goal abandon "--reason=@reason.txt" 01a2bfb2-020
+```
+
+`reason.txt`:
+
+```text
+<their own reason>
 ```
 
 ### goal attach
@@ -387,7 +413,7 @@ alphalattice goal list --page-size=10
 **示例**
 
 ```sh
-alphalattice goal note "--reason=<why this is noted>" --file=goal-statement.json 01a2bfb2-020
+alphalattice goal note "--reason=@reason.txt" --file=goal-statement.json 01a2bfb2-020
 ```
 
 `goal-statement.json`:
@@ -400,6 +426,12 @@ alphalattice goal note "--reason=<why this is noted>" --file=goal-statement.json
   "text": "<the statement, as it was made>",
   "disposition": "<OPEN or SUPPORTS or DOES_NOT_SUPPORT or INSUFFICIENT or REJECTED>"
 }
+```
+
+`reason.txt`:
+
+```text
+<why this is noted>
 ```
 
 ### goal open
@@ -417,7 +449,7 @@ alphalattice goal note "--reason=<why this is noted>" --file=goal-statement.json
 **示例**
 
 ```sh
-alphalattice goal open "--sentence=<their words>" --file=goal-declaration.json
+alphalattice goal open "--sentence=@sentence.txt" --file=goal-declaration.json
 ```
 
 `goal-declaration.json`:
@@ -435,6 +467,14 @@ alphalattice goal open "--sentence=<their words>" --file=goal-declaration.json
   ]
 }
 ```
+
+`sentence.txt`:
+
+```text
+<their words>
+```
+
+文件中只写用户就此事说过的原话，文件末尾的换行不计入。
 
 ### goal profile
 
@@ -668,8 +708,16 @@ alphalattice task show 01a2bfb2-020
 **示例**
 
 ```sh
-alphalattice tryout run "--sentence=<their request, in their own words>"
+alphalattice tryout run "--sentence=@sentence.txt"
 ```
+
+`sentence.txt`:
+
+```text
+<their request, in their own words>
+```
+
+文件中只写用户就此事说过的原话，文件末尾的换行不计入。
 
 ### workbench link
 
@@ -1367,8 +1415,19 @@ alphalattice analyze relate EXA EXB
 **示例**
 
 ```sh
-alphalattice analyze table "SELECT symbol, day, sector, close, volume FROM price" --steps \
-  '[{"do":"sort","by":"ts_sum(close*volume, 21) / ts_sum(close*volume, 252)","outcome":"after_21"}]'
+alphalattice analyze table "SELECT symbol, day, sector, close, volume FROM price" --steps "@steps.json"
+```
+
+`steps.json`:
+
+```json
+[
+  {
+    "do": "sort",
+    "by": "ts_sum(close*volume, 21) / ts_sum(close*volume, 252)",
+    "outcome": "after_21"
+  }
+]
 ```
 
 **回答节选**
@@ -1415,8 +1474,7 @@ alphalattice script run output/try-widths.py
 **示例**
 
 ```sh
-alphalattice book export --update=01a2bfb2-020 --update-publication=blake3:4109b7592132 \
-  --basis=OBSERVED_RESEARCH_ENTRY
+alphalattice book export --update=01a2bfb2-020 --update-publication=blake3:4109b7592132 --basis=OBSERVED_RESEARCH_ENTRY
 ```
 
 ### portfolio risk
@@ -1592,9 +1650,22 @@ alphalattice strategy days --first-day=2020-01-02 --last-day=2025-06-30
 **示例**
 
 ```sh
-alphalattice strategy deactivate "--person-said=<their words>" \
-  "--asked=<the one-line question as you asked it>" strongest-twenty-f7f044115561
+alphalattice strategy deactivate "--person-said=@said.txt" "--asked=@asked.txt" strongest-twenty-f7f044115561
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+`asked.txt`:
+
+```text
+<the one-line question as you asked it>
+```
+
+文件中只写用户就此事说过的原话，文件末尾的换行不计入。
 
 ### strategy deploy
 
@@ -1810,9 +1881,16 @@ alphalattice strategy-book review --package=strongest-twenty-f7f044115561 --dir=
 **示例**
 
 ```sh
-alphalattice analyst-reads set "--mode=<SUBAGENTS or IN_SESSION, as they said>" --bundles=8 \
-  "--person-said=<their words>" --question-code=review.analyst_reads --question-id=01a2bfb2-020
+alphalattice analyst-reads set "--mode=<SUBAGENTS or IN_SESSION, as they said>" --bundles=8 "--person-said=@said.txt" --question-code=review.analyst_reads --question-id=01a2bfb2-020
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+文件中只写用户就此事说过的原话，文件末尾的换行不计入。
 
 ### analyst-reads show
 
@@ -1881,9 +1959,16 @@ alphalattice bundle submit --dir=output/review/cro --file=agent-answer.json
 **示例**
 
 ```sh
-alphalattice committee daily --enabled=true "--person-said=<their words>" \
-  --question-code=committee.daily --question-id=01a2bfb2-020
+alphalattice committee daily --enabled=true "--person-said=@said.txt" --question-code=committee.daily --question-id=01a2bfb2-020
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+文件中只写用户就此事说过的原话，文件末尾的换行不计入。
 
 ### committee open
 
@@ -1929,8 +2014,7 @@ alphalattice committee show --update=01a2bfb2-020
 **示例**
 
 ```sh
-alphalattice committee submit --update=01a2bfb2-020 --role=RISK \
-  --key=0123456789abcdef0123456789abcdef --file=committee-message.json
+alphalattice committee submit --update=01a2bfb2-020 --role=RISK --key=0123456789abcdef0123456789abcdef --file=committee-message.json
 ```
 
 `committee-message.json`:
@@ -1953,8 +2037,7 @@ alphalattice committee submit --update=01a2bfb2-020 --role=RISK \
 **示例**
 
 ```sh
-alphalattice committee wait --update=01a2bfb2-020 --role=RISK \
-  --key=0123456789abcdef0123456789abcdef --seen=4
+alphalattice committee wait --update=01a2bfb2-020 --role=RISK --key=0123456789abcdef0123456789abcdef --seen=4
 ```
 
 ### evidence continue
@@ -2095,9 +2178,16 @@ alphalattice evidence show --update=01a2bfb2-020
 **示例**
 
 ```sh
-alphalattice evidence-consent set --per-issuer=3 "--person-said=<their words>" \
-  --question-code=network.daily_updates --question-id=01a2bfb2-020
+alphalattice evidence-consent set --per-issuer=3 "--person-said=@said.txt" --question-code=network.daily_updates --question-id=01a2bfb2-020
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+文件中只写用户就此事说过的原话，文件末尾的换行不计入。
 
 ### evidence-consent show
 
@@ -2157,9 +2247,30 @@ alphalattice review continue --dir=output/review
 **示例**
 
 ```sh
-alphalattice automation set --enabled=false '--packages=["strongest-twenty-f7f044115561"]' \
-  "--person-said=<their words>" "--asked=<the one-line question as you asked it>"
+alphalattice automation set --enabled=false "--packages=@packages.json" "--person-said=@said.txt" "--asked=@asked.txt"
 ```
+
+`packages.json`:
+
+```json
+[
+  "strongest-twenty-f7f044115561"
+]
+```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+`asked.txt`:
+
+```text
+<the one-line question as you asked it>
+```
+
+文件中只写用户就此事说过的原话，文件末尾的换行不计入。
 
 ### automation show
 
@@ -2234,8 +2345,16 @@ alphalattice automation show
 **示例**
 
 ```sh
-alphalattice direction keep "--said=<their words>"
+alphalattice direction keep "--said=@said.txt"
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+文件中只写用户就此事说过的原话，文件末尾的换行不计入。
 
 ### direction list
 
@@ -2262,8 +2381,16 @@ alphalattice direction list
 **示例**
 
 ```sh
-alphalattice direction take-back --direction=01a2bfb2-020 "--said=<their words>"
+alphalattice direction take-back --direction=01a2bfb2-020 "--said=@said.txt"
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+文件中只写用户就此事说过的原话，文件末尾的换行不计入。
 
 ### experience about
 
@@ -2319,8 +2446,7 @@ alphalattice experience recall "--query=does last month's loss turn around the m
 **示例**
 
 ```sh
-alphalattice experience record --reviews=goal:01a2bfb2-020 \
-  "--verdict=<success or failure or inconclusive>" --file=review-note.json
+alphalattice experience record --reviews=goal:01a2bfb2-020 "--verdict=<success or failure or inconclusive>" --file=review-note.json
 ```
 
 `review-note.json`:
@@ -2363,8 +2489,7 @@ alphalattice experience research --goal=01a2bfb2-020
 **示例**
 
 ```sh
-alphalattice experience sql \
-  "--statement=SELECT method, count(*) AS trials FROM experience GROUP BY method ORDER BY trials DESC"
+alphalattice experience sql "--statement=SELECT method, count(*) AS trials FROM experience GROUP BY method ORDER BY trials DESC"
 ```
 
 ### experience weigh
@@ -2419,8 +2544,7 @@ alphalattice experience sql \
 **示例**
 
 ```sh
-alphalattice issue confirm --evidence-hash=blake3:0f93d1c8ab42 "--option=<option_it_offers>" \
-  --option-hash=blake3:4109b7592132 blake3:6be1a2045c7f
+alphalattice issue confirm --evidence-hash=blake3:0f93d1c8ab42 "--option=<option_it_offers>" --option-hash=blake3:4109b7592132 blake3:6be1a2045c7f
 ```
 
 ### issue delegate
@@ -2464,9 +2588,22 @@ alphalattice issue list --limit=10
 **示例**
 
 ```sh
-alphalattice issue reopen "--person-said=<their words>" \
-  "--asked=<the one-line question as you asked it>" RKLB
+alphalattice issue reopen "--person-said=@said.txt" "--asked=@asked.txt" RKLB
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+`asked.txt`:
+
+```text
+<the one-line question as you asked it>
+```
+
+文件中只写用户就此事说过的原话，文件末尾的换行不计入。
 
 ### issue revoke
 
@@ -2478,9 +2615,22 @@ alphalattice issue reopen "--person-said=<their words>" \
 **示例**
 
 ```sh
-alphalattice issue revoke --grant=blake3:9c02e7d1b6a4 "--person-said=<their words>" \
-  "--asked=<the one-line question as you asked it>"
+alphalattice issue revoke --grant=blake3:9c02e7d1b6a4 "--person-said=@said.txt" "--asked=@asked.txt"
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+`asked.txt`:
+
+```text
+<the one-line question as you asked it>
+```
+
+文件中只写用户就此事说过的原话，文件末尾的换行不计入。
 
 ### portfolio-update plan
 
@@ -2539,9 +2689,22 @@ alphalattice issue revoke --grant=blake3:9c02e7d1b6a4 "--person-said=<their word
 **示例**
 
 ```sh
-alphalattice record judge "--word=<adopted or redo or dropped, as they said>" \
-  "--person-said=<their words>" "--asked=<the one-line question as you asked it>" 01a2bfb2-020
+alphalattice record judge "--word=<adopted or redo or dropped, as they said>" "--person-said=@said.txt" "--asked=@asked.txt" 01a2bfb2-020
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+`asked.txt`:
+
+```text
+<the one-line question as you asked it>
+```
+
+文件中只写用户就此事说过的原话，文件末尾的换行不计入。
 
 ### record list
 
@@ -2728,7 +2891,7 @@ alphalattice cpu-budget set --cores=8
 
 开启或关闭这个工作区的联网权限。
 
-开启本工作区的网络访问，或凭本人的原话将其关闭：`network set --enabled false --person-said "<本人的原话>"`。
+开启本工作区的网络访问，或凭本人的原话将其关闭：`network set --enabled false --person-said "@said.txt"`。
 
 - 必填：`--enabled`。
 - 可选：`--person-said`。
@@ -2739,8 +2902,16 @@ alphalattice cpu-budget set --cores=8
 **示例**
 
 ```sh
-alphalattice network set --enabled=false "--person-said=<their words>"
+alphalattice network set --enabled=false "--person-said=@said.txt"
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+文件中只写用户就此事说过的原话，文件末尾的换行不计入。
 
 ### network show
 
@@ -2784,9 +2955,22 @@ alphalattice source forget fed-rates
 **示例**
 
 ```sh
-alphalattice storage confirm --plan=blake3:4109b7592132 "--person-said=<their words>" \
-  "--asked=<the ask_now of that plan, word for word>"
+alphalattice storage confirm --plan=blake3:4109b7592132 "--person-said=@said.txt" "--asked=@asked.txt"
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+`asked.txt`:
+
+```text
+<the ask_now of that plan, word for word>
+```
+
+文件中只写用户就此事说过的原话，文件末尾的换行不计入。
 
 ### storage plan
 
@@ -2846,9 +3030,22 @@ alphalattice upgrade acknowledge blake3:4109b7592132
 **示例**
 
 ```sh
-alphalattice usage-reading set --enabled=true "--person-said=<their words>" \
-  "--asked=<the one-line question as you asked it>"
+alphalattice usage-reading set --enabled=true "--person-said=@said.txt" "--asked=@asked.txt"
 ```
+
+`said.txt`:
+
+```text
+<their words>
+```
+
+`asked.txt`:
+
+```text
+<the one-line question as you asked it>
+```
+
+文件中只写用户就此事说过的原话，文件末尾的换行不计入。
 
 ### usage-reading show
 
@@ -2909,8 +3106,7 @@ alphalattice demo
 **示例**
 
 ```sh
-alphalattice problem report --output output/report.json --sentence \
-  "Report the RESEARCH_UPDATE_RUN problem to the developers."
+alphalattice problem report --output output/report.json --sentence "Report the RESEARCH_UPDATE_RUN problem to the developers."
 ```
 
 ### schema show

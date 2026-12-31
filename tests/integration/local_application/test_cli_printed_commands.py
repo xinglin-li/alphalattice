@@ -19,7 +19,7 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
-from alphalattice.interface.local_application import cli, client
+from alphalattice.interface.local_application import cli, client, tool_lines
 from alphalattice.interface.local_application.cli import request_of
 from alphalattice.interface.local_application.cli_contract import (
     BOUND_WORKSPACE,
@@ -460,6 +460,14 @@ def test_every_printed_command_reads_back_as_the_request_it_came_from(
     assert (
         request_of(["bundle", "prepare", "--role", "@@home", "--dir", "B"])["agent_role"] == "@home"
     )
+    for said in ('Use $USD, a "unit" of `mine`; 100%', "@Ana agreed"):  # whole, by file or by call
+        (tmp_path / "said.txt").write_text(f"{said}\n", encoding="utf-8")
+        by_file = [f"{one}=@{tmp_path / 'said.txt'}" for one in ("--person-said", "--asked")]
+        yes = {"person_confirmation": {"words": said, "question": said}}
+        by_call = tool_lines.line_of("strategy deactivate", yes, None)
+        for line in (["strategy", "deactivate", *by_file], by_call):
+            relayed = request_of([*line, "momentum"])["person_confirmation"]
+            assert (relayed["words"], relayed["question"]) == (said, said)
     listed = tmp_path / "items.yaml"
     listed.write_text("- a\n- b\n", encoding="utf-8")
     assert request_of(["automation", "set", "--enabled", "false", "--packages", "@" + str(listed)])[

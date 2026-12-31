@@ -62,13 +62,15 @@ def handed_over(
     columns: Mapping[str, TableColumn], of: str | Sequence[str], kept: str | None
 ) -> tuple[dict[str, TableColumn], dict[str, Any]]:
     """The one account a file is asked about, and how it was read: its column `of`, or `kept` where
-    that names another; of several columns, a version each, the one `kept`, or the best of them.
+    that names another; of several columns, a version each, the one `kept`, or the best of them. One
+    named twice is one version, and one with nothing in it to compare is none.
 
     Raises:
         NotHeld: As `worth_by_day`, and `table.column_unknown` for a version the file lacks.
     """
-    if isinstance(of, str) or len(of) == 1:
-        return worth_by_day(columns, kept or (of if isinstance(of, str) else of[0]))
+    of = [of] if isinstance(of, str) else list(dict.fromkeys(of))
+    if len(of) == 1:
+        return worth_by_day(columns, kept or of[0])
     for asked, held in ((of, columns), ([kept or of[0]], of)):
         if lacks := [name for name in asked if name not in held]:
             raise NotHeld("table.column_unknown", asked=lacks[0], columns=sorted(held))
@@ -79,10 +81,15 @@ def handed_over(
             return dict(columns), how  # the step itself says what is wrong
         if how["as"] == "RETURN" and any(o["as"] == "RETURN_PERCENT" for _, o in read.values()):
             read[name] = worth_by_day(rows | {name: columns[name]}, name, form="RETURN_PERCENT")
+    compared = [name for name in of if len(read[name][0][name].values) > 1]
     if (shown := kept) is None:
-        shown = max(of, key=lambda name: _for_its_swings(read[name][0][name].values))
+        shown = max(compared or of, key=lambda name: _for_its_swings(read[name][0][name].values))
     account, how = read[shown]
-    return account, how | {"versions": {"count": len(of), "best": kept is None}}
+    if len(compared) > 1:
+        how |= {"versions": {"count": len(compared), "best": kept is None}}
+    if empty := [name for name in of if name not in compared]:
+        how |= {"not_compared": empty}
+    return account, how
 
 
 def _for_its_swings(worth: Array) -> float:
@@ -251,12 +258,13 @@ def beside(
     read: Mapping[str, Any],
     tries: int | None = None,
     counted: Callable[[int | None], int] = lambda tries: tries or 1,
-) -> dict[str, Any]:
+) -> Callable[[], dict[str, Any]]:
     """What the curve in `column` made, and its lead over `index`, a fund or a share whose course
     the Host reads, on the days both have a price and nothing keeps closed. It is told as the best
-    of so many tries where their number is known: `counted` keeps the number of `tries` told now
-    and says the most ever told of this file, and the versions its file holds are tries each.
-    `read` is how its column was read.
+    of so many tries where their number is known: `counted` keeps the number of `tries` told now,
+    of which the versions its file holds are one each, and says the most ever told of this file. It
+    is asked by what is returned, which says the answer: a question that is refused, by this step
+    or a later one, leaves no number behind. `read` is how its column was read.
 
     What it made on its own reads none of our prices, so it is told over every day of the file,
     also where no index can stand beside it.
@@ -276,26 +284,32 @@ def beside(
     worth, at = np.asarray(values, dtype=np.float64), np.asarray(found.places[0])
     if not (over := _over(at)).enough:
         raise NotHeld("analysis.too_few_days", has=over.sessions, needs=LEAST)
-    [course] = courses([index], every=True)  # the last that may refuse, before a count is kept
-    most = max(counted(tries), read.get("versions", {}).get("count", 1))
-    fewer = tries if tries is not None and tries < most else None
-    tries = most if most > 1 else tries
-    made = worth[1:] / worth[:-1] - 1.0
-    told = {
-        "first": str(found.sessions[at[0]]),
-        "last": str(found.sessions[at[-1]]),
-        "sessions": over.sessions,
-        "points": len(at),
-        "sessions_apart": over.apart,
-        "a_year": over.a_year,
-        "curve": over.came(made),
-        "above_cash": over.gained(made, tries, fewer),
-        **_lead(found, worth, at, index, course, tries, fewer),
-        **({} if tries is None else {"tries": tries}),
-        **({} if fewer is None else {"tries_told_now": fewer}),
-        "read": {**read, "sessions_without_a_row": _missing(read, over)},
-    }
-    return told | {"in_words": _words(told, say)}
+    [course] = courses([index], every=True)  # the last that may refuse
+
+    def told() -> dict[str, Any]:
+        now = max(tries or 0, read.get("versions", {}).get("count", 0)) or None
+        most = counted(now)
+        fewer = tries if tries is not None and tries < most else None
+        of = most if most > 1 else tries
+        made = worth[1:] / worth[:-1] - 1.0
+        said = {
+            "first": str(found.sessions[at[0]]),
+            "last": str(found.sessions[at[-1]]),
+            "sessions": over.sessions,
+            "points": len(at),
+            "sessions_apart": over.apart,
+            "a_year": over.a_year,
+            "curve": over.came(made),
+            "above_cash": over.gained(made, of, fewer),
+            **_lead(found, worth, at, index, course, of, fewer),
+            **({} if of is None else {"tries": of}),
+            **({} if fewer is None else {"tries_told_now": fewer}),
+            **({"tries_told_before": most} if tries is None and most > (now or 1) else {}),
+            "read": {**read, "sessions_without_a_row": _missing(read, over)},
+        }
+        return said | {"in_words": _words(said, say)}
+
+    return told
 
 
 def _lead(
@@ -362,6 +376,9 @@ def _words(told: Mapping[str, Any], say: Say) -> list[str]:
     read = told["read"]
     if "as" in read:
         said.append(say(f"curve_read_{read['as'].lower()}", column=read["column"]))
+        if empty := read.get("not_compared"):
+            columns = ", ".join(f"`{name}`" for name in empty)
+            said[-1] = say("curve_left_empty", said=said[-1], columns=columns)
     if read.get("first_begins"):
         said.append(say("curve_first_begins"))
     if missing := read["sessions_without_a_row"]:
@@ -376,6 +393,8 @@ def _words(told: Mapping[str, Any], say: Say) -> list[str]:
     if (needed := (led := told.get("lead", own)).get("needed_as_told_now")) is not None:
         points = {"needed": f"{100 * needed:.1f}", "gain": f"{100 * led['value']:.1f}"}
         said[0] = say("curve_told_fewer", said=said[0], told=told["tries_told_now"], **points)
+    if (before := told.get("tries_told_before")) is not None:
+        said[0] = say("curve_counted_before", said=said[0], tries=before)
     if tries is None:
         return [*said, say("curve_hides")]
     if versions is None or tries != versions["count"]:

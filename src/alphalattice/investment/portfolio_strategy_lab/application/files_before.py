@@ -22,7 +22,7 @@ from alphalattice.capabilities.portfolio_backtesting.contracts import FloatArray
 from alphalattice.capabilities.validation.spanning import added
 
 NAMED: Final = 3
-"""How many of the files that had shown a lead are named."""
+"""How many of the files that had shown a lead, and of those that were left out, are named."""
 _SHARED: Final = 0.5
 """The part of a file's days that must be left once an earlier one's are asked for as well. Over
 five years of made-up days, with five files of the same days and one of a single year, an edge of
@@ -62,7 +62,7 @@ def before_it(own: LedDays, earlier: Sequence[Earlier]) -> dict[str, Any]:
         before it and how many it was set `against`, and the files that had shown most of its
         lead (`shown_by`), each with its try, its name and its part a year. Where some of the
         file's days were not shared, or a file was `left_out`, how many days (`days`) it stands on
-        and how many files were.
+        and how many files were, the first of them by name (`left_out_files`).
     """
     held = [one for one in earlier if one.days is not None]
     judged = np.zeros((own.lead.size, len(held)), dtype=np.bool_)
@@ -75,8 +75,12 @@ def before_it(own: LedDays, earlier: Sequence[Earlier]) -> dict[str, Any]:
         judged[mine, column], leads[mine, column] = True, one.days.lead[theirs]
     shared, compared = _shared(judged)
     found = added(own.lead[shared], leads[np.ix_(shared, compared)])
-    days, left_out = int(shared.sum()), len(held) - compared.size
-    apart = {"days": days, "left_out": left_out} if left_out or days < own.lead.size else {}
+    apart: dict[str, Any] = {}
+    out = [one for at, one in enumerate(held) if at not in compared]
+    if out or shared.sum() < own.lead.size:
+        apart = {"days": int(shared.sum()), "left_out": len(out)}
+    if out:
+        apart["left_out_files"] = [{"trial": one.trial, "name": one.name} for one in out[:NAMED]]
     return {
         "yearly": found.mean * TRADING_SESSIONS_PER_YEAR,
         "error": None if found.error is None else found.error * TRADING_SESSIONS_PER_YEAR,

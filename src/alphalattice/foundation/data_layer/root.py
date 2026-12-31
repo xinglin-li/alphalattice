@@ -29,6 +29,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, closing, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
+from functools import partial
 from importlib import resources
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from stat import S_IMODE, S_ISREG, S_IWUSR
@@ -1454,11 +1455,55 @@ def local_identity(root: Path) -> str:
     return path.read_text(encoding="ascii")
 
 
+def refuse_return(path: Path, *, alone: bool = False, settle: bool = False) -> None:
+    """Refuse a data root that changes places with its backup now, or was left away from its place
+    by a return that was cut: another made there meanwhile would hide it."""
+    why = storage.settle_return(path) if settle else storage.returning(path, alone=alone)
+    if why is not None:
+        said = {
+            storage.RUNNING: "is being put back to a backup now; ask again when that has ended",
+            storage.CUT: "was being put back to a backup and that was cut before it had its place"
+            " again; `alphalattice backup restore --data-root-backup` goes on with it",
+        }
+        raise DataError(f"the data root {path} {said[why]}", code=why)
+
+
+@contextmanager
+def _making(path: Path) -> Iterator[None]:
+    """Make what a data root lacks while no return of it runs: its lock is held meanwhile. A
+    folder no lock can be made beside is one no return can move either."""
+    lock, held = storage.return_lock(path.resolve()), None
+    with suppress(OSError):  # still another's: `_database` tells whose log stands
+        held = storage.hold_soon(lock, MAKING_DELAYS, meanwhile=partial(refuse_return, path))
+    try:
+        refuse_return(path, alone=held is not None)
+        yield
+    finally:
+        if held is not None:
+            storage.drop(held, lock)
+
+
+MAKING_DELAYS: Final = (0.02,) * 250
+"""How long a start waits for another that makes the same data root."""
+
+
 def create_data_root(path: Path, *, before_log_writer: bool = False) -> DataRoot:
     """Make the data root at `path`, or find it whole; running it again changes nothing.
 
     On the Host startup path, the writer reads the live schema before publishing the log.
+    A root that stands is only looked at, and none is made while one is put back to a backup
+    (`refuse_return`).
     """
+    log = path / "machine/log.sqlite"
+    if log.is_file() and all((path / folder).is_dir() for folder in FOLDERS):
+        refuse_return(path)
+        require_log_schema(log, before_writer=before_log_writer)
+        return DataRoot(path=path, created=())
+    with _making(path):
+        return _create_data_root(path, before_log_writer=before_log_writer)
+
+
+def _create_data_root(path: Path, *, before_log_writer: bool) -> DataRoot:
     created = []
     machine = path / "machine"
     if not machine.is_dir():

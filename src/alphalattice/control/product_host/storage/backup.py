@@ -736,6 +736,9 @@ class _Objects:
 
     def __init__(self, root: Path) -> None:
         self.root = root / "objects"
+        self.proves = False
+        """Whether an object held already is read before a backup rests on it: an upgrade's is the
+        way back, so one that was damaged is written again."""
 
     def path(self, digest: str) -> Path:
         return self.root / blake3_hex(digest)[:2] / blake3_filename(digest)
@@ -753,10 +756,12 @@ class _Objects:
         return (digest, size) if self.whole(digest, size) else None
 
     def whole(self, digest: str, size: int) -> bool:
-        """Whether the store holds this object at its size; one a power cut left short is not held,
-        so the next backup writes it again."""
+        """Whether the store holds this object at its size, or `proves` it; one a power cut left
+        short is not held, so the next backup writes it again."""
         target = self.path(digest)
-        return target.is_file() and target.stat().st_size == size
+        if not target.is_file() or target.stat().st_size != size:
+            return False
+        return not self.proves or _digest_file(target, kind="object") == digest
 
     def put_file(self, source: Path, *, exported: bool = False) -> tuple[str, int]:
         """Store a file's bytes under their digest, once. A file the backup `exported` into its

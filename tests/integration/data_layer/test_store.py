@@ -62,6 +62,7 @@ from alphalattice.foundation.data_layer.telemetry import decode
 from alphalattice.foundation.data_layer.world_tables import WORLD
 from alphalattice.kernel.config import Change, override
 from alphalattice.kernel.identity import file_facts
+from alphalattice.kernel.storage import port as port_module
 from alphalattice.protocols.plugin_contract import CatalogRead
 from tests._support.history_fixtures import log_statements, observe_log_open, open_store_fixture
 from tests.pytest_environment import ConfigMonkeyPatch
@@ -912,7 +913,7 @@ def _check_start_collects_orphan_staging(root, monkeypatch):
     )
     assert (sorted((root / "data").rglob("*.parquet")), rows) == (named, 303)
     with HostLog.open(root) as log:
-        starts, lock = [], host.lock_byte
+        starts, lock = [], port_module.lock_byte
 
         def start_then_lock(handle):  # a Host starts while a producer pauses before its lock
             if not starts:
@@ -921,7 +922,7 @@ def _check_start_collects_orphan_staging(root, monkeypatch):
                 starts[0].close()
             lock(handle)
 
-        monkeypatch.setattr(host, "lock_byte", start_then_lock)
+        monkeypatch.setattr(port_module, "lock_byte", start_then_lock)
         try:
             with stage(
                 root, "raw_bar", log.require_lineage("provider", "yf"), bars(1, 3.0, day=3)

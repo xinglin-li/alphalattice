@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from threading import Event
@@ -75,6 +75,7 @@ from alphalattice.protocols.plugin_contract.readers import (
 )
 from alphalattice.tools.book_risk import work
 from devtools.architecture.answer_continuations import request_line
+from tests.integration.market_data_ops.runtime import test_asked_names as kept_prices
 from tests.integration.market_data_ops.runtime.test_asked_names import (
     FIRST,
     FRIDAY,
@@ -609,7 +610,8 @@ def test_a_gap_over_years_the_list_does_not_hold_is_answered(
 def test_a_gap_that_may_not_send_for_the_longer_past_says_so(
     host: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With the network off, or a source that is not reached, that is the reason told."""
+    """With the network off, or a source that is not reached, that is the reason told, and none
+    where older prices that a named list brought stand here before the list's own."""
     source, workspace = host.data_update.provider, host.workspace_session.workspace
     source.cut = {"KO": ["lost"], "PEP": ["lost"]}
     assert _gap(host, "KO", "PEP")["failure_code"] == "asked_names.source_unreached"
@@ -619,6 +621,26 @@ def test_a_gap_that_may_not_send_for_the_longer_past_says_so(
     refused = _gap(host, "KO", "PEP")
     assert refused["failure_code"] == "asked_names.network_not_allowed"
     assert refused["asked"] in {"KO", "PEP"} and len(source.asked) == asked
+
+    monkeypatch.setattr(Source, "since", date(2022, 1, 3))
+    monkeypatch.setattr(kept_prices, "FIRST", date(2022, 1, 3))
+    was = replace(_list_of(("KOWAS", "PEPWAS")), revision_sha256="sha256:" + "2" * 64)
+    _hydrated(MarketDataRepository(workspace), was, date(2026, 6, 30))
+    ids = {one.symbol.removesuffix("WAS"): [one.listing_id] for one in was.listings}
+    monkeypatch.setattr(history, "older_listings", lambda _cutoff: ids)
+    looks = {"pair_look": lambda *_asked: 1}  # how often a pair was looked at is a goal's to say
+    monkeypatch.setattr(tool_calls, "READERS", {**tool_calls.READERS, **looks})
+    answer = _gap(host, "KO", "PEP")
+    assert answer.get("status") != "REFUSED", answer
+    told = {one["name"]: one for one in answer["subjects"]}
+    assert told["KO"]["prices_from"] == "2022-01-03" and not told["KO"]["fetched_now"]
+    assert len(source.asked) == asked and not _why(answer, "KO")
+    listing = AskedNames(workspace, PROFILE).listing_id("KO")
+    span = date.min, date.max
+    (own,) = day_facts.listing_prices(workspace, (listing,), *span, asked_for=()).values()
+    (whole,) = day_facts.listing_prices(workspace, (listing,), *span, asked_for=(listing,)).values()
+    assert own.sessions[0].item() == FIRST and (np.diff(whole.sessions).astype(int) > 0).all()
+    assert [*own.close_split_adjusted] == [*whole.close_split_adjusted][-len(own.sessions) :]
 
 
 @pytest.mark.proves("product_host.a_question_needs_no_list")

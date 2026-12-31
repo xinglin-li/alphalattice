@@ -63,6 +63,7 @@ from alphalattice.control.product_host.composition.evidence_source_ways import (
     quiet_install,
     short_source_action,
     source_ways,
+    stopped_quiet,
 )
 from alphalattice.control.product_host.composition.evidence_source_ways import (
     offered_installs as source_offered_installs,
@@ -2360,7 +2361,8 @@ class EvidenceReviewApplication:
         quiet = [
             task.input.payload["arguments"]
             for task in self.session.task_control_registry.tasks()
-            if task.task_kind == EVIDENCE_INSTALL_TASK_KIND and found_quiet(task.failure_code)
+            if task.task_kind == EVIDENCE_INSTALL_TASK_KIND
+            and stopped_quiet(self.workspace, task.task_id, task.failure_code)
         ]
         return source_offered_installs(self.workspace, self.opened(book), book, quiet)
 

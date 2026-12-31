@@ -15,6 +15,7 @@ from alphalattice.foundation.data_layer.panel_storage import (
     LegacyPanelCleanupFile,
     legacy_panel_cleanup_file,
 )
+from alphalattice.kernel.files import unlink_with_retry
 from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
@@ -169,7 +170,7 @@ class BoundedStorageRetentionOwner:
                     "storage.retention_root_mismatch", "Eviction target escaped the workspace."
                 ) from exc
             if target.is_file():
-                target.unlink()
+                unlink_with_retry(target)
                 deleted += 1
         self.publish_availability(plan)
         return deleted
@@ -308,7 +309,10 @@ class BoundedStorageRetentionOwner:
         for target in targets:
             if not target.exists():
                 continue
-            target.unlink()
+            if isinstance(target, LegacyPanelCleanupFile):
+                target.unlink()
+            else:
+                unlink_with_retry(target)
             deleted += 1
         self._publish_availability(tuple(payload["targets"]), plan_hash)
         if reconcile_panels is not None and panel_files:

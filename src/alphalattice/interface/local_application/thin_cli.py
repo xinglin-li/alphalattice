@@ -24,7 +24,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Buffer, Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -42,6 +42,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     LAUNCH_SETTING,
     DataRootInvalid,
     installation,
+    not_returning,
     own_launch,
     recorded_data_root,
     resolve_workspace_data_root,
@@ -926,13 +927,20 @@ def leaving_hosts() -> bool:
 
 @contextmanager
 def one_command() -> Iterator[None]:
-    """One console command's scope, which the entry holds: it makes one Host start attempt per
-    workspace, whichever of its paths (this one, or the full CLI's) reaches the start first."""
+    """One command's scope, which every caller of one holds, a console and an app's tool server
+    alike. It makes one Host start attempt per workspace, whichever of its paths (this one, or the
+    full CLI's) reaches the start first; and once it is answered its process keeps no file of the
+    data root open. A server lives as long as its app: on Windows a file it kept would hold the
+    folder in its place, and elsewhere it would go on reading one that was set aside."""
     scope = _ATTEMPTS.set(set())
     try:
         yield
     finally:
         _ATTEMPTS.reset(scope)
+        # Only a command that read the data layer in this process has loaded its owner.
+        owner = sys.modules.get("alphalattice.foundation.data_layer.history_runtime")
+        if owner is not None:
+            owner.release_catalog_surfaces()
 
 
 def configured_residency() -> bool | None:
@@ -1264,6 +1272,7 @@ def _retire(
     timeout: float,
     *,
     workspace_key: str | None = None,
+    requested: Callable[[], None] | None = None,
 ) -> float:
     """Ask only the authenticated old Host to stop and return its existing deadline."""
     deadline: float = monotonic() + min(timeout, HOST_STOP_SECONDS)
@@ -1271,11 +1280,14 @@ def _retire(
     if isinstance(transport, _DeadlineSocket):
         deadline = transport.deadline = min(deadline, transport.deadline)
     try:
+        headers = {**_headers(record, workspace_key=workspace_key), "Connection": "close"}
+        if requested is not None:
+            requested()
         exchange.request(
             "POST",
             OPERATIONS_PATH,
             body=b'{"operation":"HOST_STOP"}',
-            headers={**_headers(record, workspace_key=workspace_key), "Connection": "close"},
+            headers=headers,
         )
         response = exchange.getresponse()
         answer = json.loads(response.read())
@@ -1291,16 +1303,38 @@ def _retire(
     return deadline
 
 
-def stop_host_of(root: Path) -> None:
+def stop_host_of(root: Path, requested: Callable[[Path, str], None]) -> None:
     """Ask the Host that serves this data root to stop, whichever workspace of it that is, and wait
-    until it has let the root go. One that does not answer holds it still, as its lease says."""
+    until it has let the root go. Name the workspace at the request, before it acknowledges."""
     contact = _root_contact(root, None, HOST_STOP_SECONDS)
     if contact.status != "SERVING" or contact.record is None or contact.exchange is None:
         return
     record = contact.record
-    with suppress(OSError, ValueError, http.client.HTTPException):
-        deadline = _retire(record, contact.exchange, HOST_STOP_SECONDS)
-        _wait_for_handover(root, Path(record["workspace"]), record["instance"], deadline)
+    workspace = Path(record["workspace"])
+    try:
+        deadline = _retire(
+            record,
+            contact.exchange,
+            HOST_STOP_SECONDS,
+            requested=partial(requested, workspace, record["instance"]),
+        )
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        raise ValueError("data_root_return.still_running") from error
+    if _wait_for_handover(root, workspace, record["instance"], deadline).status != "ABSENT":
+        raise ValueError("data_root_return.still_running")
+
+
+def recover_host_after_stop(root: Path, workspace: Path, departing: str) -> HostStartOutcome:
+    """Start the workspace's Host, or prove that a reused Host is a serving replacement."""
+    started = start_host(workspace)
+    if started is not HostStartOutcome.REUSED:
+        return started
+    contact = _root_contact(root, workspace, HOST_STOP_SECONDS)
+    if contact.exchange is not None:
+        contact.exchange.close()
+    if contact.status == "SERVING" and contact.record and contact.record["instance"] != departing:
+        return HostStartOutcome.REUSED
+    return HostStartOutcome.REFUSED
 
 
 def _wait_for_handover(
@@ -1504,6 +1538,8 @@ def connect_current_host(
                 return HostContact("ABSENT", record)
             return _discover_host(record, exchange)
         may_start = mode in {"retire", "start"} and configured_residency() is not None
+        if may_start:
+            not_returning(root)
         may_retire = may_start and not leaving_hosts()
         pending = named.record
         if found is None and may_start:

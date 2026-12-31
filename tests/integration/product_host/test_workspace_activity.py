@@ -9,6 +9,7 @@ the public observer without admitting or running a scientific Task.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import sqlite3
@@ -1125,7 +1126,9 @@ def test_external_events_carry_the_boundary_assigned_trust_and_refuse_spoofing(
     )
     assert status == 403 and json.loads(body)["refused"].startswith("local_web.external_")
     foreign = LocalResearchClient(live.workspace)
-    foreign.workspace = live.workspace.parent / "another-workspace"
+    foreign.connection = dataclasses.replace(
+        foreign.connection, workspace=str(live.workspace.parent / "another-workspace")
+    )
     assert "refused" in foreign.publish_event(_event(2))
     assert _json(live, "/api/activity")["head"] == page["head"]  # nothing was recorded
 

@@ -1,11 +1,11 @@
 {
  "can_be_here": {
-  "en": "By name, once fetched: each day's open, high, low, close, volume and dividends of listed shares and funds ({held}); returns and the last close of shares ({compared}); the last close alone ({quoted}). Of a company that files with the SEC: {figures} figures it reports in a {forms}, as known on each day, and the text of its {texts} since {since}, for whatever else it states, its own guidance too. The person's own files, data sources and past work, where there are any. `data show` says what is here now. A strategy is a Python file with a rule of any kind, tested on daily prices; it never sells short.",
-  "zh": "按名称获取后可用：上市股票与基金的每日开盘价、最高价、最低价、收盘价、成交量与分红（{held}）；股票的收益与最近收盘价（{compared}）；仅最近收盘价（{quoted}）。向 SEC 提交报告的公司：{forms} 中披露的 {figures} 项财务数据，按当日已公开的口径；{since} 年以来的 {texts} 原文，可查其披露的其他内容（含业绩指引）。用户自己的文件、数据源与过往研究，以实际已有的为准。`data show` 显示目前已有的数据。策略是一个 Python 文件，规则不限，按每日价格检验，不做空。"
+  "en": "By name, once fetched: each day's open, high, low, close, volume and dividends of listed shares and funds ({held}); returns and the last close of shares ({compared}); one close at a time ({quoted}), the last or, by `analyze look --until`, that of a past day. Of a company that files with the SEC: {figures} figures it reports in a {forms}, as known on each day, and the text of its {texts} since {since}, for whatever else it states, its own guidance too. The person's own files, data sources and past work, where there are any: `data show` says what is here now. A strategy is a Python file with a rule of any kind, tested on daily prices; it never sells short.",
+  "zh": "按名称获取后可用：上市股票与基金的每日开盘价、最高价、最低价、收盘价、成交量与分红（{held}）；股票的收益与最近收盘价（{compared}）；每次一个收盘价（{quoted}），最近一日的，或用 `analyze look --until` 查某一日的。向 SEC 提交报告的公司：{forms} 中披露的 {figures} 项财务数据，按当日已公开的口径；{since} 年以来的 {texts} 原文，可查其披露的其他内容（含业绩指引）。用户自己的文件、数据源与过往研究，以实际已有的为准。`data show` 显示目前已有的数据。策略是一个 Python 文件，规则不限，按每日价格检验，不做空。"
  },
- "cannot_be_here": {
-  "en": "{kinds}. In brackets is what comes nearest here. The web or another source has these, and a data source of the person's own can bring some.",
-  "zh": "{kinds}。括号内为这里最接近的数据。这些可从网络或其他来源获得，部分也可通过用户自己的数据源接入。"
+ "not_built_in": {
+  "en": "AlphaLattice brings none of these by itself: {kinds}. In brackets is the nearest of what is built in. A data source or a file of the person's own can bring them, and more of the markets above: `data show` lists the sources held here, `plugin new` writes one. By no source either: {plain}.",
+  "zh": "AlphaLattice 本身不提供：{kinds}。括号内为内置数据中最接近的。用户自己的数据源或文件可以带来这些数据，以及上述市场的更多数据：`data show` 列出已接入的数据源，`plugin new` 可新建一个。通过数据源也没有的：{plain}。"
  },
  "kinds": {
   "economy": {
@@ -13,6 +13,7 @@
     "en": "figures of an economy",
     "zh": "宏观经济数据"
    },
+   "brief": "figures of an economy",
    "said": {
     "en": [
      "gross domestic product, GDP growth of a country",
@@ -37,6 +38,7 @@
     "en": "figures of a whole industry",
     "zh": "行业整体数据"
    },
+   "brief": "a whole industry",
    "said": {
     "en": [
      "cars sold or registered in a country",
@@ -62,6 +64,7 @@
     "en": "bond yields and interest rates",
     "zh": "债券收益率与利率"
    },
+   "brief": "yields and interest rates",
    "said": {
     "en": [
      "yield of a government bond or a treasury bill",
@@ -85,6 +88,7 @@
     "en": "spot prices of commodities",
     "zh": "大宗商品现货价格"
    },
+   "brief": "spot commodity prices",
    "said": {
     "en": [
      "gold, silver, copper or iron ore for delivery now, spot",
@@ -103,9 +107,10 @@
   },
   "contract": {
    "is": {
-    "en": "a single futures contract or an option",
-    "zh": "单个期货合约与期权"
+    "en": "the prices of a single futures contract or of an option",
+    "zh": "单个期货合约或期权的价格"
    },
+   "brief": "one futures contract or option",
    "said": {
     "en": [
      "settlement of the futures contract of one month",
@@ -129,6 +134,7 @@
     "en": "index levels",
     "zh": "指数点位"
    },
+   "brief": "index levels",
    "said": {
     "en": [
      "level of a stock index, the points it stands at",
@@ -152,6 +158,7 @@
     "en": "the figures of a company that files no {forms}, as a foreign one may",
     "zh": "不提交 {forms} 的公司的财务数据（外国公司常属此类）"
    },
+   "brief": "figures of a company that files none with the SEC",
    "said": {
     "en": [
      "revenue, profit or cash of a company listed in Shanghai, Shenzhen or Hong Kong",
@@ -165,8 +172,8 @@
     ]
    },
    "nearest": {
-    "en": "the last close of its share",
-    "zh": "其股票的最近收盘价"
+    "en": "the price of its share, where its market is covered",
+    "zh": "其股票价格（限已覆盖的市场）"
    },
    "by": "analyze look"
   },
@@ -175,6 +182,7 @@
     "en": "the text of any filing but a {texts}",
     "zh": "{texts} 以外的公告原文"
    },
+   "brief": "other filings",
    "said": {
     "en": [
      "prospectus of a listing, proxy statement, pay of the directors",
@@ -200,7 +208,7 @@
    },
    "said": {
     "en": [
-     "a share listed in China, London or Tokyo: its open, its high and low of the day",
+     "a share listed in mainland China, London or Tokyo: its open, its high and low of the day",
      "turnover rate or traded amount of an A-share"
     ],
     "zh": [
@@ -216,8 +224,8 @@
   },
   "past": {
    "is": {
-    "en": "the past prices of {quoted}",
-    "zh": "{quoted}的历史价格"
+    "en": "the whole price history of {quoted}",
+    "zh": "{quoted}的完整历史价格"
    },
    "said": {
     "en": [
@@ -232,39 +240,48 @@
     ]
    },
    "nearest": {
-    "en": "the last close alone",
-    "zh": "仅有最近收盘价"
+    "en": "the last close, or with `--until` that of one past day",
+    "zh": "最近收盘价，或用 `--until` 查某一日的收盘价"
    },
-   "by": "analyze look"
+   "by": "analyze look",
+   "own": {
+    "en": ", for coins through ccxt",
+    "zh": "（加密货币可用 ccxt）"
+   }
   },
   "bars": {
    "is": {
-    "en": "bars of minutes or hours, and live quotes",
-    "zh": "分钟或小时级行情与实时报价"
+    "en": "bars of minutes or hours to test on, live quotes, or a market of options",
+    "zh": "用于检验的分钟或小时级行情、实时报价，以及期权市场"
    },
+   "brief": "bars within a day, live quotes, an options market",
    "said": {
     "en": [
      "a strategy on five-minute or fifteen-minute candles",
      "intraday bars, opening range, VWAP within the day",
-     "a quote that changes as one watches, order book, tick data"
+     "a quote that changes as one watches, order book, tick data",
+     "a strategy that sells options, a whole option chain"
     ],
     "zh": [
      "五分钟, 十五分钟 K 线的策略",
      "日内交易, 开盘区间突破, 日内均价",
-     "盘中实时报价, 盘口, 逐笔成交"
+     "盘中实时报价, 盘口, 逐笔成交",
+     "卖出期权的策略, 期权链"
     ]
    },
    "nearest": {
     "en": "each day's prices and volume",
     "zh": "每日价格与成交量"
    },
-   "by": "data ask"
+   "by": "data ask",
+   "plain": true
   },
   "news": {
    "is": {
     "en": "news and analysts' estimates",
     "zh": "新闻与分析师预测"
    },
+   "brief": "news and analysts' estimates",
    "said": {
     "en": [
      "news about a company, what the papers say",
@@ -288,6 +305,7 @@
     "en": "what a fund holds, its fees and its net asset value",
     "zh": "基金的持仓、费率与净值"
    },
+   "brief": "what a fund holds or charges",
    "said": {
     "en": [
      "holdings of an ETF, its largest positions",
@@ -313,16 +331,16 @@
   "en": "{kind} ({nearest})",
   "zh": "{kind}（{nearest}）"
  },
- "none_near": {
-  "en": "nothing comes near",
-  "zh": "没有接近的数据"
- },
  "if_asked": {
-  "en": "If you ask for {kind}: that cannot be here. Nearest here: {nearest}, by `{by}`.",
-  "zh": "如果问的是{kind}：这里无法提供。最接近的是{nearest}，用 `{by}` 查询。"
+  "en": "If you ask for {kind}: AlphaLattice brings none by itself. A source or a file of your own can{own}: `data show` lists the sources held here.",
+  "zh": "如果问的是{kind}：AlphaLattice 本身不提供。你自己的数据源或文件可以带来{own}，`data show` 列出已接入的数据源。"
  },
- "if_asked_none": {
-  "en": "If you ask for {kind}: that cannot be here, and nothing here comes near it.",
-  "zh": "如果问的是{kind}：这里无法提供，也没有接近的数据。"
+ "if_asked_plain": {
+  "en": "If you ask for {kind}: that is not here, by a source of your own either.",
+  "zh": "如果问的是{kind}：这里没有，通过自己的数据源也没有。"
+ },
+ "nearest": {
+  "en": " Nearest of what is built in: {nearest}, by `{by}`.",
+  "zh": "内置数据中最接近的是{nearest}，用 `{by}` 查询。"
  }
 }

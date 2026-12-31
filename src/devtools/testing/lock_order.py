@@ -177,6 +177,7 @@ AFTER: dict[str, tuple[str, ...]] = {
         "foundation.data_layer.history_runtime._catalog_lock",
         "foundation.data_layer.log._committed_guard",
         "foundation.data_layer.passages.Passages._lock",
+        "foundation.data_layer.reading.CatalogReader._lending",
         "foundation.data_layer.reading.CatalogReader._lock",
         "foundation.data_layer.reading.LogReader._turn",
         "kernel.storage.port._LOCK",

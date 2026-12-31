@@ -1,8 +1,8 @@
 """The goals of a workspace as releases before 0.3.4 kept them: a folder with a file for each thing.
 
-The upgrade reads it once and brings it to the log. Until then the few reads that look into a
-workspace no Host of this release has opened find its goals here, and so do those of a kept run.
-Nothing writes it.
+The upgrade reads it once, brings it to the log and leaves it where it is, for the release before.
+Until then the few reads that look into a workspace no Host of this release has opened find its
+goals here, and so do those of a kept run. Nothing writes it.
 """
 
 from __future__ import annotations
@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any, Final, NamedTuple, Self
 
 from alphalattice.foundation.data_layer.goal_record import Revision
+from alphalattice.foundation.data_layer.history_runtime import log_reader
+from alphalattice.foundation.data_layer.store_move import left
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
 
 FOLDER: Final = Path("product-host") / "goals"
@@ -41,10 +43,16 @@ class GoalFolder:
         self.root = root
 
     @classmethod
-    def standing(cls, artifacts: Path) -> Self | None:
-        """The folder of a workspace that still has one."""
-        root = artifacts / FOLDER
-        return cls(root) if root.is_dir() else None
+    def standing(cls, artifacts: Path, root: Path | None = None) -> Self | None:
+        """The folder of a workspace whose goals still stand there: none once an upgrade told them
+        to the log, which leaves the folder where it is. `root` is the data root whose log is
+        asked, where that is not this process's own."""
+        folder = artifacts / FOLDER
+        if not folder.is_dir():
+            return None
+        with log_reader(root) as (_, read):
+            taken = f"artifacts/{FOLDER.as_posix()}/" in left(artifacts.parent, read)
+        return None if taken else cls(folder)
 
     def files(self, *below: str) -> Iterator[GoalFile]:
         """The files of one kind by name; none where the folder never had one."""

@@ -29,7 +29,7 @@ def test_a_table_takes_its_name_once_whole_and_other_files_stay(tmp_path) -> Non
     kept = sorted([LEFT, ".mine.partial", ".table-of-mine.csv.partial", "table-1.csv"])
     for name in kept:
         (folder / name).write_text("half", encoding="utf-8")
-    with taken.staged(folder, parquet=False) as table:
+    with taken.staged(folder, parquet=False, wait_seconds=0) as table:
         assert sorted(one.name for one in folder.iterdir() if one.is_file()) == kept
         table.staged.write_text("whole", encoding="utf-8")
         assert not table.file.exists() and table.staged.parent.name.startswith(".")
@@ -42,7 +42,7 @@ def test_a_take_that_fails_leaves_nothing_and_its_own_refusal(tmp_path) -> None:
     refusal = DataError("it ran too long", code="experience.sql_too_long")
 
     def stopped() -> None:
-        with taken.staged(tmp_path, parquet=True) as table:
+        with taken.staged(tmp_path, parquet=True, wait_seconds=0) as table:
             table.staged.write_text("half", encoding="utf-8")
             raise refusal
 
@@ -58,19 +58,21 @@ def test_a_take_that_fails_leaves_nothing_and_its_own_refusal(tmp_path) -> None:
         pytest.param("a file where the folder goes", "data_take.not_written", id="no-folder"),
     ],
 )
-def test_a_take_that_cannot_begin_is_told_why(tmp_path, monkeypatch, fault, code) -> None:
+def test_a_take_that_cannot_begin_is_told_why(tmp_path, fault, code) -> None:
     folder = tmp_path / "taken"
-    monkeypatch.setattr(taken, "WAIT_SECONDS", 0.01)
     if fault == "another take":
         with (
-            taken.staged(folder, parquet=False),
+            taken.staged(folder, parquet=False, wait_seconds=0),
             pytest.raises(DataError) as refused,
-            taken.staged(folder, parquet=False),
+            taken.staged(folder, parquet=False, wait_seconds=0),
         ):
             pytest.fail("two takes at once")
     else:
         folder.write_text("in the way", encoding="utf-8")
-        with pytest.raises(DataError) as refused, taken.staged(folder, parquet=False):
+        with (
+            pytest.raises(DataError) as refused,
+            taken.staged(folder, parquet=False, wait_seconds=0),
+        ):
             pytest.fail("a take without a folder")
     assert refused.value.failure.code == code
 
@@ -103,7 +105,7 @@ def test_a_taken_table_keeps_the_file_at_its_first_name(tmp_path, monkeypatch, a
     existing = tmp_path / "table-20261230T121000000000.parquet"
     if not arrives_during_take:
         existing.write_bytes(b"the person owns this")
-    with taken.staged(tmp_path, parquet=True) as table:
+    with taken.staged(tmp_path, parquet=True, wait_seconds=0) as table:
         table.staged.write_bytes(b"the whole answer")
         if arrives_during_take:
             existing.write_bytes(b"the person owns this")

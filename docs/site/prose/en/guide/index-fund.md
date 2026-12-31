@@ -23,7 +23,7 @@ What the answer can compare depends on the strategy:
 
 - **One of yours that is in use:** [the difference, how sure it is](../ask/compare.md), and the days it rests on. Those are the days it has been held, so a recent one has little to tell yet.
 - **One that comes with AlphaLattice and was tested here:** the same, over the years of its last test.
-- **One of yours that was only tested:** the test tells its lead over its own list, and the fund cannot be set beside it yet. A lead over that list is not a lead over the S&P 500.
+- **One of yours that was only tested:** what it and the fund each returned over the days of its test, with no second verdict. Its verdict is about its own list, and a lead over that list is not a lead over the S&P 500.
 
 Before you rely on a test, check three things:
 

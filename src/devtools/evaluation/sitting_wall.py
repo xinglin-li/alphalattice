@@ -6,9 +6,11 @@ runs every shell command and all that it starts, with no command outside it. Wha
 itself runs outside that sandbox, so the product's tool server gets a profile of its own with the
 same limits, and the file tools get the app's permission rules.
 
-Both arms stand behind the same wall. A sitting reads the computer, but of the account only its own
-place and the programs it has; it writes in its own place alone; it ends no program but those it
-started; the network is open. What the app loads (`held`) it can neither read nor change.
+Every arm stands behind the same wall. A sitting reads the computer, but of the account only its own
+place, the programs it has and the one build of the product it was given: one without the product
+reads none, and one with it no other version's. It writes in its own place alone; it ends no program
+but those it started; the network is open. What the app loads (`held`) it can neither read nor
+change.
 """
 
 from __future__ import annotations
@@ -18,8 +20,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-PROGRAMS = ("bin", "python", "share/uv/python", "share/claude", "share/plugins")
-"""What of the account's `.local` a sitting reads: the programs, and the product as installed."""
+PROGRAMS = ("bin", "python", "share/uv/python", "share/claude")
+"""What of the account's `.local` every sitting reads: the programs."""
 ACCOUNTS = ("RemoteTrigger", "PushNotification", "SavePlugin", "ListAgents")
 """The app's tools that act on the account it is signed in to, or see its other conversations."""
 
@@ -27,12 +29,18 @@ ACCOUNTS = ("RemoteTrigger", "PushNotification", "SavePlugin", "ListAgents")
 @dataclass(frozen=True)
 class Wall:
     """Around one sitting, by whole paths of the account: its `home`, the sitting's `place` and
-    `scratch`, and the folder `held` with the settings the app is started with."""
+    `scratch`, the folder `held` with the settings the app is started with, and the folder of the
+    `build` it was given, or none."""
 
     home: str
     place: str
     scratch: str
     held: str
+    build: str = ""
+
+    @property
+    def given(self) -> list[str]:
+        return [self.build] if self.build else []
 
     @property
     def own(self) -> list[str]:
@@ -41,7 +49,7 @@ class Wall:
     @property
     def open(self) -> list[str]:
         """What it may read of the account."""
-        return [*self.own, *(f"{self.home}/.local/{name}" for name in PROGRAMS)]
+        return [*self.own, *(f"{self.home}/.local/{name}" for name in PROGRAMS), *self.given]
 
     @property
     def refused(self) -> list[str]:
@@ -76,8 +84,8 @@ class Wall:
 
     def allowed(self) -> list[str]:
         """The file tools the app may use without a word, each in the sitting's own place; `Edit`
-        is the app's one rule for every tool that writes. The product's own pages may be read."""
-        read = [*self.own, f"{self.home}/.local/share/plugins"]
+        is the app's one rule for every tool that writes. The pages of its own build may be read."""
+        read = [*self.own, *self.given]
         return [f"Read(/{one}/**)" for one in read] + [f"Edit(/{one}/**)" for one in self.own]
 
     def profile(self) -> str:

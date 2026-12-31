@@ -20,6 +20,7 @@ from typing import Any, Final
 from alphalattice.interface.local_application import cli_invocation
 from alphalattice.interface.local_application.cli_contract import (
     LEAD_STEP,
+    as_given,
     entry,
     join,
     refusal_words,
@@ -61,12 +62,20 @@ holds, and the file of the whole answer, which every call gives."""
 _SECONDS: Final = re.compile(r"\d+(?:\.\d+)?")
 
 
-def _line(step: Mapping[str, str], goal: Mapping[str, Any]) -> list[str]:
-    """The step's own command, as the lead would type it; the first use's words are its goal's."""
+def _line(
+    step: Mapping[str, str], goal: Mapping[str, Any], *, for_shell: bool = False
+) -> list[str]:
+    """Build the step from the goal's words, escaping them only for a terminal command."""
     said = goal.get("declaration") or {}
     line = step["command"].split()
     if step["command"] == FIRST_USE:
-        line += ["--sentence", str(said["objective"]), "--date", str(said["target_date"])]
+        objective = str(said["objective"])
+        line += [
+            "--sentence",
+            as_given(objective) if for_shell else objective,
+            "--date",
+            str(said["target_date"]),
+        ]
         line += ["--new-research"] if said.get("scope") == NEW_RESEARCH_SCOPE else []
     for flag in ("package", "dir"):
         if value := step.get(flag):
@@ -90,7 +99,7 @@ def take(
     cover it. ``whole`` takes the whole answer, as the command's `--output` would have saved it.
     It ends within its call's ``deadline``, counted from when that ``arrived``."""
     out, err = io.StringIO(), io.StringIO()
-    call = cli_invocation.Call(Path.cwd(), {**environment}, out, err, whole=whole)
+    call = cli_invocation.Call(Path.cwd(), {**environment}, out, err, whole=whole, typed=True)
     scope = cli_invocation.CLI_CALL.set(call.within(deadline, arrived))
     try:
         # Which goal the step is for: its own, else the session's. A read like any other's.
@@ -129,7 +138,7 @@ def _command(
     whose words only its lead has."""
     if goal is None and step["command"] == FIRST_USE:
         return {}
-    line = _line(step, goal or {})
+    line = _line(step, goal or {}, for_shell=True)
     line += [] if step["command"] == CONTROLS else ["--max-wait", f"{deadline * 0.8:g}"]
     named = ["--goal", step["goal"]] if "goal" in step else []
     return {"next_command": join([*entry(workspace, full=True), *named, *line], shell())}

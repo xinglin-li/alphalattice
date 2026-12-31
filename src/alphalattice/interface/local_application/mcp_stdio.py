@@ -448,7 +448,8 @@ INTRODUCTION: Final = (
     "A question about names needs no setup, no list and no question to the person: the names given "
     "are the yes to read their public prices and reports. The first answer in a folder opens a "
     "research workspace there.\n"
-    f"What cannot be here: {absent_kinds()}."
+    f"Not built in, though a source of your own can bring them: {absent_kinds()[0]}. Not here at "
+    f"all: {absent_kinds()[1]}."
 )
 """What an app tells its agent of this server when a session starts, by the start (`release_boot`)
 and by this server alike: an agent that is shown only the names of the tools has nothing else.

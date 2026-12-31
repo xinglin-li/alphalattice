@@ -7,7 +7,7 @@ read (`reference_reading`). A writer journals a row in the transaction that writ
 speaks of (`record`), so neither stands without the other, and the update's publish takes both to
 the lake (`publish`). A reader is handed them in the words and types of the earlier releases' own
 tables (`placed`), which a store that was not brought over, and a research input frozen from one,
-answers from.
+answers from; those an upgrade left for the release before answer nothing.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from alphalattice.control.workspace_runtime.database import (
     table_columns,
 )
 from alphalattice.foundation.data_layer import world_tables
+from alphalattice.foundation.data_layer.store_move import left
 
 from . import world_reads
 from .listing_ids import ASKED
@@ -59,7 +60,7 @@ def placed(
     there were when it was frozen."""
     kind, kept = KINDS[table], old_schema(table)
     waiting = journaled(connection, table)
-    if table_columns(connection, kind.old):
+    if table_columns(connection, kind.old) and kind.old not in left(database.parent):
         stands = of_old(connection, table, where, params)
     else:
         stands = _of_lake(database, table, where, params)

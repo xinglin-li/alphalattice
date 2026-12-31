@@ -32,7 +32,7 @@ from alphalattice.foundation.data_layer.project import registry_us
 from alphalattice.foundation.data_layer.root import schema_text, statements
 from alphalattice.foundation.data_layer.upgrade import Family
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.files import resolved_path
+from alphalattice.kernel.files import resolved_path, unlink_with_retry
 from alphalattice.kernel.identity import blake3_filename, record_sealed
 
 from .contracts import (
@@ -312,7 +312,7 @@ def carry_tasks(workspace: Path, copy: Path, *, root: Path | None = None) -> int
     # without its telemetry, and the next carry completes what is missing.
     _carry_telemetry(workspace, copy, root)
     filling = target.with_name(f"{target.name}.carrying")
-    filling.unlink(missing_ok=True)
+    unlink_with_retry(filling, missing_ok=True)
     create_0_2_7_store(filling)
     store = open_workspace_database(filling, read_only=False)
     try:
@@ -504,7 +504,7 @@ def set_aside(runtime: Path, paths: Iterable[Path]) -> None:
     for path in paths:
         if path.exists():
             replace_with_retry(path, retired / path.name)
-    record.unlink()
+    unlink_with_retry(record)
 
 
 def _beside(

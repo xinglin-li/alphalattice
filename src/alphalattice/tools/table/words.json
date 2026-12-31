@@ -439,5 +439,14 @@
   "curve_of_a_version": {
     "en": "{version} {said}",
     "zh": "{version}{said}"
+  },
+  "curve_counted_before": {
+    "en": "{said} The {tries} tries were told of this file before, and asking again lowers no count.",
+    "zh": "{said}这 {tries} 次尝试是此前对该文件登记的，再次询问不会减少次数。",
+    "never_one": "Said only where more than one was told before."
+  },
+  "curve_left_empty": {
+    "en": "{said} It holds no number to compare in {columns}, so that is counted as no version.",
+    "zh": "{said}{columns} 列没有可比较的数值，不计为版本。"
   }
 }

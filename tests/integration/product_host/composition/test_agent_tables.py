@@ -15,7 +15,7 @@ import pytest
 
 from alphalattice.control.product_host.composition import agent_tables
 from alphalattice.foundation.data_layer import history, sql_read, table_rows, tables
-from alphalattice.foundation.data_layer.log import HostLog, hold
+from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.root import create_data_root
 from alphalattice.foundation.market_data_ops.storage.duckdb import RawMarket
 from alphalattice.interface.local_application.cli_contract import (
@@ -23,6 +23,7 @@ from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
 )
 from alphalattice.kernel import storage
+from alphalattice.kernel.storage import hold
 from alphalattice.protocols.plugin_contract.readers import ModelOrigin, NotHeld, TableColumn
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/agent_tables.py"

@@ -88,8 +88,17 @@ def test_an_index_read_before_every_form_was_counted_never_says_that_nothing_was
         "its list of filings was read on 2026-12-28 by an earlier version, which did not count "
         "the reports that are not read here"
     )
+    assert read.told_before_count == index_before_count(AT)
     with pytest.raises(ValueError, match="inventory_read_invalid"):
         SecFilingInventoryRead(plan=before, read_hash=newer)
+    # One that names a report under the older key reads back and tells it; a quiet one has no
+    # such key, since that version left out what it had not found.
+    named = planned((3, "6-K", ""))
+    kept = SecFilingInventoryRead(plan=named, read_hash=older)
+    assert kept.told_before_count == named.unread_reports.told and not kept.nothing_filed
+    assert SecFilingInventoryRead(plan=named, read_hash=newer).plan == kept.plan
+    with pytest.raises(ValueError, match="inventory_read_invalid"):
+        SecFilingInventoryRead(plan=now, read_hash=older)
 
 
 @pytest.mark.proves("alternative_evidence.a_form_with_no_reading_here_is_named")

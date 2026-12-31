@@ -30,12 +30,23 @@ def work_of(host: _Host) -> tuple[str | None, str]:
     return None if goal is None else str(goal.goal_id), session
 
 
-def asks() -> bool:
-    """Whether the request is a call a script made: its run is what the call stands under."""
+def asking() -> str | None:
+    """The run whose call the request is, which stands under it; None of any other request."""
     call, opened = REQUEST_CALL.get(), history.opened_log()
     if call is None or call.parent is None or opened is None:
-        return False
-    return scripts.begun(*opened, call.parent)
+        return None
+    return call.parent if scripts.begun(*opened, call.parent) else None
+
+
+def asks() -> bool:
+    """Whether the request is a call a script made."""
+    return asking() is not None
+
+
+def said(host: _Host, tried: int | None) -> scripts.Said | None:
+    """How many versions the request says its scripts compared, and whose; None of one that says
+    none."""
+    return None if tried is None else scripts.Said(*work_of(host), tried, asking())
 
 
 def serve_script_runs(web: LocalWebApplication, host: _Host) -> None:
@@ -68,4 +79,4 @@ def told(host: _Host, payload: Mapping[str, Any]) -> dict[str, object]:
     return {"status": "RECORDED"}
 
 
-__all__ = ["asks", "serve_script_runs", "told", "work_of"]
+__all__ = ["asking", "asks", "said", "serve_script_runs", "told", "work_of"]

@@ -20,7 +20,6 @@ from typing import TYPE_CHECKING, Final
 from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer.asking import WAIT_SECONDS
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.files import (
     DURABLE_REPLACE_DELAYS,
@@ -71,7 +70,7 @@ class Table:
 
 
 @contextmanager
-def staged(folder: Path, *, parquet: bool) -> Iterator[Table]:
+def staged(folder: Path, *, parquet: bool, wait_seconds: float) -> Iterator[Table]:
     """The next file in the folder, with staging private to this take.
 
     Raises:
@@ -80,9 +79,9 @@ def staged(folder: Path, *, parquet: bool) -> Iterator[Table]:
             is made or removed; `data_take.not_written` when the folder or the file's name cannot
             be made.
     """
-    if not _ONE_TAKE.acquire(timeout=WAIT_SECONDS):
+    if not _ONE_TAKE.acquire(timeout=wait_seconds):
         raise DataError(
-            f"another table is being taken and did not end within {WAIT_SECONDS:.0f} s; take it"
+            f"another table is being taken and did not end within {wait_seconds:.0f} s; take it"
             " again",
             code="experience.sql_busy",
         )

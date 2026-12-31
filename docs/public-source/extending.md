@@ -21,13 +21,16 @@ For your own provider, follow [Add a data source](https://alphalattice.dev/docs/
 
 “Build a factor that divides the last month's traded value by the last year's. See whether it predicts next month's returns.”
 
-These commands write down the steps, then make the measure and test it against later returns, on any list.
+Save the steps as `steps.json`:
 
-```powershell
-$rows = 'SELECT symbol, day, sector, close, volume FROM price'
-$ask = '[{"do":"sort","by":"ts_sum(close*volume, 21) / ts_sum(close*volume, 252)","outcome":"after_21"}]'
-Set-Content steps.json $ask
-alphalattice --workspace . analyze table $rows --steps "@steps.json"
+```json
+[{"do":"sort","by":"ts_sum(close*volume, 21) / ts_sum(close*volume, 252)","outcome":"after_21"}]
+```
+
+This command makes the measure and tests it against later returns, on any list:
+
+```sh
+alphalattice --workspace . analyze table "SELECT symbol, day, sector, close, volume FROM price" --steps "@steps.json"
 ```
 
 The answer says whether the measure ranked stocks as their next month did, whether chance would explain that, and what limits the result.

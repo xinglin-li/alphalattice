@@ -310,6 +310,7 @@ LEFT_OUT: Final[Mapping[str, str]] = {
             "knowledge.revision_published",
             "knowledge.source_retired",
             "knowledge.snapshot_published",
+            "data_root.restored",
         ),
         _OWN,
     ),

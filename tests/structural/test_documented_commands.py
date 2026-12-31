@@ -1140,7 +1140,7 @@ def test_kept_facts_follow_the_bytes_read_and_serve_only_sealed_rows(
     assert (beside.hits, beside.misses) == (2, 0)
     # a source-defined pattern is identity, though its class says "re": a pattern-only change,
     # reloaded in place, is a new version, while a value the module rebinds at run time is state
-    import importlib
+    import importlib.util
     import sys
 
     monkeypatch.setattr(sys, "dont_write_bytecode", True)  # a same-size rewrite must recompile
@@ -1158,6 +1158,28 @@ def test_kept_facts_follow_the_bytes_read_and_serve_only_sealed_rows(
     assert structural.loaded_identity(module) == before
     patterned.write_text(patterned.read_text("utf-8").replace('"a"', '"b"'), encoding="utf-8")
     assert structural.loaded_identity(importlib.reload(module)) != before
+    # what a rule reads is its code too: a table, a class it names, a borrowed checker's table
+    rule = (
+        "import ast\nimport threading\nBLOCKING = {{{table}}}\nSPIN = (ast.{node},)\n"
+        "WHY = {{'a': [{why}]}}\n\n\ndef hits(name):\n    return name in BLOCKING\n{more}"
+    )
+    first = dict(table="'join', 'wait'", node="Pass", why="1", more="")
+    seen = set()
+    for change in ({}, {"table": "'join'"}, {"node": "Break"}, {"why": "2"}):
+        patterned.write_text(rule.format(**first | change), encoding="utf-8")
+        seen.add(structural.loaded_identity(importlib.reload(module)))
+        assert structural.loaded_identity(importlib.reload(module)) in seen  # and it holds still
+    assert len(seen) == 4
+    # a value nobody can read as text is served to no other process, which this second load is
+    spec = importlib.util.spec_from_file_location("structural_again", structural.__file__)
+    assert spec is not None and spec.loader is not None
+    again = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "structural_again", again)
+    spec.loader.exec_module(again)
+    assert structural.loaded_identity(module) == again.loaded_identity(module)
+    patterned.write_text(rule.format(**first | {"more": "ODD = threading.Event()\n"}), "utf-8")
+    odd = importlib.reload(module)
+    assert structural.loaded_identity(odd) != again.loaded_identity(odd)
     # a running scan's store serves a per-file fact only when its version covers the code that
     # computes it: that code changed misses, and an uncovered module always computes.
     import types

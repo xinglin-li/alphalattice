@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.control.task_control import plugin_staging
@@ -57,6 +58,7 @@ SPEC = ActionSpec(
     lease=Lease(memory_bytes=1 << 30, threads=2, timeout_ms=60_000),
     input_schema={"type": "object"},
     output_schema={
+        "$schema": Draft202012Validator.META_SCHEMA["$id"],
         "type": "object",
         "properties": {"score": {"type": "number"}},
         "required": ["score"],

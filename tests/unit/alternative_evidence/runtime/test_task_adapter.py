@@ -197,7 +197,8 @@ def test_an_index_an_earlier_version_read_is_as_unknown_as_one_not_read() -> Non
         if unread_counted and entity == "OLD":
             return None
         plan = SimpleNamespace(events=(), deferred=(), nothing_to_read=True, unread_reports=None)
-        return SimpleNamespace(plan=plan, nothing_filed=unread_counted, index_read_at=EARLIER)
+        told = index_before_count(EARLIER)
+        return SimpleNamespace(plan=plan, nothing_filed=unread_counted, told_before_count=told)
 
     readings = SimpleNamespace(read_by=lambda *_, **__: {}, read_at=lambda *_, **__: None)
     adapter = SimpleNamespace(

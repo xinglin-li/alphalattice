@@ -71,9 +71,25 @@ alphalattice --workspace "<workspace>" backup restore --data-root-backup
 ```
 
 It changes nothing yet. It names the backup, says until when it holds your work, and gives the one
-question to answer. After a yes, the same command with `--confirm`, `--person-said` and `--asked`
-stops AlphaLattice, sets the present data folder aside under a new name beside it, and puts the
-backup in its place. Then install the earlier release and start your workspace as before.
+question to answer. After a yes, use the same command with `--confirm`, `--person-said` and `--asked`.
+It verifies and prepares the backup while AlphaLattice is running. Then it stops AlphaLattice,
+sets the present data folder aside under a new name beside it, and puts the backup in its place.
+
+If the return fails after stopping AlphaLattice, the answer reports the restart or gives the
+command to restart it. Keep 0.3.4 installed and do not start another AlphaLattice process while the
+return is in progress. Once the command confirms that the data folder is back, install the earlier
+release and start your workspace as before.
+
+On Windows, a program that has a file of the data folder open can stop the return, and then nothing
+is changed. The answer names the programs that are using its files. Close them, then run the same
+command again.
+
+If this is cut short, by a power failure or a closed window, run the command again without
+`--confirm`. It resumes using the approval you already gave. Your data folder stays whole, in its
+place or beside it. While it is beside it, 0.3.4 refuses to start the workspace. An earlier release
+such as 0.3.3.1 can create an empty data folder in that gap. If that happens, stop the earlier
+release and run the return command with 0.3.4. The return sets the empty folder aside and puts your
+data back.
 
 Know these before you say yes:
 

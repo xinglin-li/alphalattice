@@ -16,15 +16,17 @@ from datetime import date
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Final
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
+import numpy as np
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import waits
 from alphalattice.control.product_host.composition import (
+    agent_tables,
     data_question,
     strategy_documents,
     strategy_judge_task,
@@ -44,12 +46,19 @@ from alphalattice.foundation.data_layer.history_file_results import file_result
 from alphalattice.foundation.data_layer.history_file_sets import read_set
 from alphalattice.foundation.data_layer.history_file_tries import counted, enter, ledger
 from alphalattice.foundation.feature_engine.runtime import file_lists
-from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST, closed_sessions
+from alphalattice.foundation.feature_engine.runtime.strategy_days import (
+    LIST,
+    closed_sessions,
+    sessions_held,
+    workspace_manifest,
+)
 from alphalattice.foundation.market_data_ops.storage import world_reads
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.application.list_book import ListBookRefused
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_run import FileRun
 from alphalattice.kernel.clock import utc_now
+from alphalattice.protocols.plugin_contract.readers import TableColumn
 from tests._support.judged_strategies import (
     ENTRY,
     answered,
@@ -69,6 +78,12 @@ FEW = """    few = day.names[:count]
     return dict.fromkeys(few, share / len(few))
 """
 """The first `count` of the list, with `share` of the money."""
+READS: Final = 'tables = {"Order": ["score"]}\nrows_within = 200\n'
+FIRST = """    score = day.tables["Order"]["score"].dropna()
+    best = score.sort_values(ascending=False, kind="stable").index[:count]
+    return dict.fromkeys(best, share / len(best))
+"""
+"""The `count` that stand first in the kept table `Order`."""
 
 
 DECLARED = {
@@ -121,6 +136,21 @@ def few(
     """A file with lines to vary; `written` keeps its bytes as checked."""
     top += f"count = {count}\nshare = 0.9\n"
     written(live, name, body, above=top)
+
+
+def ordered(live: LocalPortfolioWebSession, by: int) -> None:
+    """The table `Order`, made again: each company scored by its place in the list, times `by`."""
+    workspace, known_us = live.session.workspace, world_reads.cutoff(utc_now())
+    names = [one.symbol for one in workspace_manifest(MarketDataRepository(workspace)).listings]
+    days = closed_sessions(*sessions_held(workspace), known_us=known_us)[::200]
+    columns = {
+        "day": np.repeat(np.array(days, dtype="datetime64[D]"), len(names)),
+        "symbol": np.array(names * len(days), dtype=object),
+        "score": np.tile(np.arange(len(names)) * float(by), len(days)),
+    }
+    held = {name: TableColumn(values, 0) for name, values in columns.items()}
+    steps = {"from": "D:/order.csv", "do": []}
+    agent_tables.keep_table(None, "Order", held, steps, days[-1].isoformat())
 
 
 def table(live: LocalPortfolioWebSession, sent: dict[str, Any]) -> dict[str, Any]:
@@ -214,26 +244,100 @@ class TestOnOneHost:
         assert counted(ledger()[0]).files == tried + 2
 
     @pytest.mark.proves("product_host.a_set_is_judged_anew_from_another_first_day")
+    def test_a_set_is_judged_anew_once_its_table_has_other_rows(
+        self, live: LocalPortfolioWebSession
+    ) -> None:
+        """No verdict on the rows of before is given for those the table has now, though it would
+        begin on the same day: not of the set, nor of one of its files asked for by its name."""
+        ordered(live, 1)
+        names = ["ranked-5", "ranked-6"]
+        for count in (5, 6):
+            few(live, f"ranked-{count}", count=count, body=FIRST, top=READS)
+        sent = judge(live, names, **ENTRY)
+        old = table(live, sent)
+        assert judge(live, names)["set"] == sent["set"]
+        assert judge(live, "ranked-5")["trial"] == old["rows"][0]["trial"]
+        tried = counted(ledger()[0]).files
+
+        ordered(live, -1)
+        for asked in (names, "ranked-5"):
+            bare = judge(live, asked)
+            assert bare["failure_code"] == "strategy_judge.entry_needed", asked
+            assert "ranked-5" in bare["detail"] and "Order" in bare["detail"]
+            shown = bare["next_requests"]["earlier_verdict"]
+            assert shown == {"operation": "RECORD_SHOW", "record_id": old["rows"][0]["trial"]}
+        again = judge(live, names, **ENTRY)
+        new = table(live, again)
+        assert again["set"] != sent["set"]
+        assert {row["trial"] for row in new["rows"]}.isdisjoint(row["trial"] for row in old["rows"])
+        assert counted(ledger()[0]).files == tried + 2
+
+        ordered(live, 1)  # its first rows again: those verdicts are of them, and no try is new
+        assert judge(live, names)["failure_code"] == "strategy_judge.entry_needed"
+        back = table(live, judge(live, names, **ENTRY))
+        assert [row["trial"] for row in back["rows"]] == [row["trial"] for row in old["rows"]]
+        assert counted(ledger()[0]).files == tried + 2
+
+    @pytest.mark.proves("product_host.a_set_is_judged_anew_from_another_first_day")
     def test_a_set_takes_up_a_version_whose_try_is_open(
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Each goes on over the days it was entered with, though years came in since that no file
-        can be judged on."""
+        can be judged on, and though a newer one is open too, on a list that has other names now.
+        So does a file that is asked for by itself."""
         log, held = ledger()
-        workspace, opened = live.session.workspace, []
-        for count in (5, 6):
+        workspace, opened, newer = live.session.workspace, [], []
+        for count in (5, 6, 7):
             few(live, f"open-{count}", count=count)
             file = checked_file(workspace, f"open-{count}", STRATEGY)
             now_us = world_reads.cutoff(utc_now())
             entry = checked_entry(workspace, file, ("Hold a few.", "few", 0.5), None, now_us)
-            opened.append(enter(log, held, entry, actor=("agent", "claude")).trial_id)
+            for names, tries in (("then", opened), ("since", newer)):
+                on_names = replace(entry, window=dict(entry.window) | {"spec": {"members": names}})
+                made = enter(log, held, on_names, actor=("agent", "claude"))
+                tries.append(made.trial_id)
+        assert not {*opened} & {*newer}
+
+        def stands(_workspace: Any, trials: Any, *_: Any, **__: Any) -> bool:
+            return {*trials}.isdisjoint(newer)
 
         def refuses(*_: Any, **__: Any) -> Any:
             raise DataError("an industry lacks the earlier years", code="strategy_judge.refused")
 
         monkeypatch.setattr(strategy_trial, "judged_span", refuses)
+        monkeypatch.setattr(strategy_judge_task, "lists_stand", stands)
         found = table(live, judge(live, ["open-5", "open-6"], **ENTRY))
-        assert [row["trial"] for row in found["rows"]] == opened
+        assert [row["trial"] for row in found["rows"]] == opened[:2]
+        alone = finished(live, judge(live, "open-7", **ENTRY))
+        assert stopped(alone) is None and alone["scorecard"]["trial"] == opened[2]
+
+    @pytest.mark.proves("product_host.a_set_is_judged_anew_from_another_first_day")
+    def test_a_file_asked_for_by_its_name_goes_on_with_its_open_try(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Though a newer one has ended, and stands as well: the name alone and the name with an
+        idea find the same try."""
+        log, held = ledger()
+        workspace = live.session.workspace
+        few(live, "still-open", count=8)
+        file = checked_file(workspace, "still-open", STRATEGY)
+        now_us = world_reads.cutoff(utc_now())
+        entry = checked_entry(workspace, file, ("Hold a few.", "few", 0.5), None, now_us)
+        opened, newer = (
+            enter(
+                *(log, held, replace(entry, window=dict(entry.window) | {"spec": {"members": of}})),
+                actor=("agent", "claude"),
+            ).trial_id
+            for of in ("then", "since")
+        )
+        with monkeypatch.context() as moved:
+            gone = lambda _workspace, trials, *_, **__: opened not in trials
+            moved.setattr(strategy_judge_task, "lists_stand", gone)
+            ended = finished(live, judge(live, "still-open", **ENTRY))["scorecard"]["trial"]
+        assert ended == newer != opened
+
+        monkeypatch.setattr(strategy_judge_task, "lists_stand", lambda *_, **__: True)
+        assert finished(live, judge(live, "still-open"))["scorecard"]["trial"] == opened
 
     @pytest.mark.proves("product_host.a_set_answers_with_one_table_in_the_order_named")
     def test_files_named_together_are_each_checked_first(
@@ -443,7 +547,8 @@ class TestOnOneHost:
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Without the number, or changed from a try nobody made, nothing is sent; with both,
-        every version is held to a bar that has it, and the same number said again adds nothing."""
+        every version is held to a bar that has it, and the same number said again adds nothing,
+        with this set or, while no other script ran, with the next."""
         session = str(uuid4())
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
         monkeypatch.setattr(data_question, "told", lambda *_: None)
@@ -458,11 +563,16 @@ class TestOnOneHost:
         assert owed["failure_code"] == "strategy_judge.script_tries_needed"
         assert unknlive["status"] == "REFUSED" and counted(ledger()[0]).files == before
 
-        found = table(live, client.request(asked | {"tried_in_scripts": 40}))
-        client.request(asked | {"tried_in_scripts": 40})
+        said = {"tried_in_scripts": 40}
+        found = table(live, client.request(asked | said))
+        client.request(asked | said)
         log = ledger()[0]
         bars = [counted(log, row["trial"]).files for row in found["rows"]]
         assert bars == [before + 42] * 2 and counted(log).files == before + 42
+
+        few(live, "three", count=9)
+        table(live, client.request(asked | {"strategy_file": ["two", "three"]} | said))
+        assert counted(log).files == before + 43, "one version more, and no version of the script"
 
     @pytest.mark.proves("product_host.a_set_is_held_to_the_number_its_research_declared")
     def test_a_set_is_held_to_the_number_its_research_declared(

@@ -25,6 +25,7 @@ from typing import Any, Final
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
+import psutil
 import pytest
 from mcp import Client, types
 from mcp.types import CONNECTION_CLOSED
@@ -46,6 +47,10 @@ from alphalattice.control.product_host.composition.portfolio_operations_core imp
 )
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioRunCommand,
+)
+from alphalattice.control.product_host.composition.research_workspace import (
+    ResearchWorkspaceManifest,
+    create_research_workspace_manifest,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.foundation.data_layer import history
@@ -953,6 +958,48 @@ def test_the_start_answers_each_opening_question_as_the_server_does(
     asyncio.run(replay())
 
 
+@pytest.mark.proves("local_application.a_tool_server_keeps_no_file_of_the_data_root")
+def test_a_tool_server_between_two_calls_leaves_the_data_root_free(tmp_path):
+    """The commands that need no Host run in the server's own process, which lives as long as the
+    app that started it. A passed check reads the log; once it is answered the folder can be set
+    aside, as the way back to an earlier release does, while the server stays."""
+    root, workspace, aside = tmp_path / "data", tmp_path / "research", tmp_path / "aside"
+    workspace.mkdir()
+    create_research_workspace_manifest(workspace, ResearchWorkspaceManifest.research_only("test"))
+    with history.own_root(root):
+        history.open_history("w", "w", workspace)
+        history.release_history()
+
+    calls = [
+        ("strategy new", "mine", "WRITTEN"),
+        ("strategy check", "mine", "PASSED"),
+        ("strategy check", "gone", "FAILED"),
+    ]
+
+    def held(pid: int) -> list[str]:
+        """What the server has open under the root, where a renamed folder does not say it."""
+        open_ = [] if os.name == "nt" else psutil.Process(pid).open_files()
+        return [one.path for one in open_ if Path(one.path).is_relative_to(root.resolve())]
+
+    async def asked() -> None:
+        command = [sys.executable, "-m", mcp_entry.__name__]
+        named = {"name": "claude-code", "version": "1"}
+        env = {**os.environ, DATA_ROOT_ENV: str(root)}
+        async with _connected(command, None, tmp_path / "log", cwd=tmp_path, env=env) as wire:
+            opening = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": named}
+            await wire.call("initialize", **opening)
+            await wire.send("notifications/initialized")
+            for line, name, status in calls:
+                called = {"command": line, "fields": {"name": name}, "workspace": str(workspace)}
+                reply = await wire.call("tools/call", name="run", arguments=called)
+                assert reply["result"]["structuredContent"]["status"] == status, reply
+                assert held(wire.process.pid) == []
+                root.rename(aside)  # Windows refuses it while any file below is open
+                aside.rename(root)
+
+    asyncio.run(asked())
+
+
 async def _history_of_wait_arguments(wire) -> None:
     task = str(uuid4())
     await wire.call(
@@ -1260,6 +1307,11 @@ def test_a_yes_sent_wrong_is_offered_again_whole_and_then_admitted(
         tool_lines.documents_read("goal open", named, [project])
     opened = run("goal open", file="goal.json", sentence="Do winners go on?")
     assert "failure_code" not in opened, opened
+    (project / "notes.txt").write_text("not a call's to read", encoding="utf-8")
+    for said in ("@notes.txt", "@@notes.txt"):  # a text that is no document names no file
+        kept = run("direction keep", direction_said=said)
+        assert "failure_code" not in kept and f'"{said}"' in json.dumps(kept), kept
+        assert "not a call's to read" not in json.dumps(kept)
 
     (first,) = run("network set", network_enabled=True)["person_questions"]
     named = {"network_enabled": True, "question_code": first["code"]}
@@ -1552,13 +1604,13 @@ def _concluded(store, goal_id, now, state, *, vendor="codex", session="lead-thre
     return store.publish(Goal.seal(**content), goal.goal_hash)
 
 
-def _led_first_use(goals, now):
+def _led_first_use(goals, now, objective="The positions I'd hold, reviewed."):
     """An open first use, as its command opens it, led by the Codex session `lead-thread`."""
     session = target_sessions(now.date(), now)["entry_session"]
     words = f"The positions for {session}, with their review, stand for the person."
     declaration = {
         "title": "First use",
-        "objective": "The positions I'd hold, reviewed.",
+        "objective": objective,
         "kind": "FIRST_USE",
         "criteria": [{"criterion_id": "positions", "text": words}],
         "target_date": str(session),
@@ -1574,13 +1626,24 @@ def _led_first_use(goals, now):
 @pytest.mark.parametrize("closed", ["OPEN", "ABANDONED", "COMPLETE"])
 @pytest.mark.proves("local_application.a_first_uses_steps_run_under_its_yes")
 def test_a_first_use_that_ends_between_two_requests_stops_its_step_there(live, monkeypatch, closed):
-    """Ended by its hours, given up or finished, it still gives its own lead the command."""
+    """An ended first use leaves its lead a command for the original literal sentence."""
     goals = live.operations.goals
     now, sent = [goals.clock()], []
     monkeypatch.setattr(goals, "clock", lambda: now[0])
     monkeypatch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
     monkeypatch.setattr(plain_agents, "session_reads_only", lambda _environment: True)
-    goal_id = _led_first_use(goals, now[0])
+    source = live.workspace / "objective.txt"
+    source.write_text("Different words for this fixture.\n", encoding="utf-8")
+    objective = f"@{source}"
+    goal_id = _led_first_use(goals, now[0], objective)
+    open_file, file_reads = Path.open, []
+
+    def read(path, *args, **options):
+        if path == source:
+            file_reads.append(path)
+        return open_file(path, *args, **options)
+
+    monkeypatch.setattr(Path, "open", read)
     door = type(live.operations)
     execute = door.execute
 
@@ -1606,11 +1669,16 @@ def test_a_first_use_that_ends_between_two_requests_stops_its_step_there(live, m
         ).answer
 
     answer = step()
+    assert not file_reads
     assert answer["failure_code"] == "goal.lead_step_not_covered", answer
     assert sent == ["GOAL_SHOW", "GOAL_OPEN", "DATA_ISSUES", "WORKSPACE_PREPARE_PLAN"], sent
     kept = goals.store.attributed(goal_id)
     assert not [entry for entry in kept if entry.get("operation")], kept  # no work was done
-    assert " first-use prepare --sentence " in answer["next_command"]
+    fallback = tool_lines.as_call(
+        answer["next_command"], tool_lines.Door(live.workspace, live.workspace)
+    )
+    assert fallback is not None
+    assert fallback["mcp_tool"]["arguments"]["fields"]["objective"] == objective
     if closed != "OPEN":
         _concluded(goals.store, goal_id, now[0], closed)
     sent.clear()  # and one that had ended before its step began

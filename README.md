@@ -214,7 +214,7 @@ The report opens in the Workbench. You can also save it as one HTML file that op
 | **Watch** | Risks in filings, affected weights and source passages |
 | **Disputed** | Who suggested reducing or avoiding a stock and who replied |
 | **All holdings** | Each weight, the top ten combined, and what is new, increased, reduced or exited |
-| **Not read** | Companies with no new filings and files that couldn’t be read |
+| **Not read** | Companies that filed none of the reports read here, and files or filing lists that couldn’t be read |
 
 ## How it works
 
@@ -241,7 +241,7 @@ The report opens in the Workbench. You can also save it as one HTML file that op
 - **Prices have a cutoff.** Each portfolio states the cutoff and uses no later prices. Reports flag any filings used in the review that came out after the holdings date.
 - **Reviewers work independently at first.** Each submits a view before seeing anyone else’s.
 - **Each method change gets a new ID.** Earlier results retain their original data, method and version.
-- **Coverage gaps are listed.** Reports name companies with no new filings and identify unreadable documents.
+- **Coverage gaps are listed.** Reports name the companies that filed none of the reports read here, and the documents and filing lists that could not be read.
 - **Corrections survive upgrades.** The agent saves them in your own words.
 
 See the [design principles](docs/public-source/design-principles.md) for details.

@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import alphalattice.foundation.data_layer.kept_files as kept_files
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.capabilities.domain_contracts.environment import duckdb_thread_config
@@ -40,7 +41,6 @@ from alphalattice.foundation.data_layer.root import (
     catalog,
     catalog_matches,
     copy_body,
-    data_root,
     duckdb_session,
     enable_catalog_wal,
     link_body,
@@ -78,7 +78,6 @@ from alphalattice.foundation.data_layer.upgrade import PROGRESS
 from alphalattice.foundation.data_layer.world_tables import WORLD
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.files import ReplaceBlocked, rename_folder
 from alphalattice.kernel.identity import FileDigestTrust, is_blake3
 from alphalattice.kernel.storage import host_lease_path
 
@@ -189,7 +188,8 @@ def copy_files(
 ) -> tuple[str, ...]:
     """Hold only new immutable files and verify every reused or new body against its owner. A
     backup's pool `link`s each where it can (`link_body`); a restore writes independent copies, so
-    nothing done to a restored root reaches the generation that recovers it. A handle `sources`
+    nothing done to a restored root reaches the generation that recovers it. A body of the pool
+    that was damaged is taken from the root again. A handle `sources`
     names is read there (a body a workspace's door holds, `_owners`), every other under `root`."""
     copied = []
     for entry in files:
@@ -205,8 +205,12 @@ def copy_files(
             )
         source, target = _real((sources or {}).get(handle) or root / handle), _real(pool / handle)
         if target.exists():
-            _verify_file(target, entry, read)
-            continue
+            try:
+                _verify_file(target, entry, read)
+                continue
+            except DataError:
+                if not link:
+                    raise  # else the pool's own was damaged, and the root's takes its place
         place = link_body if link else copy_body
         place(source, target, verify=partial(_verify_file, entry=entry, read=read))
         copied.append(handle)
@@ -530,28 +534,50 @@ def before_the_move(repository: Path, root: Path) -> Path | None:
     named = [Path(one).name.partition(".")[0] for one in json.loads(paths)]
     # One rewritten since goes by the next of its names (`_successor`).
     held = {one.name.partition(".")[0]: one for one in machine_generations(repository)}
-    return next((held[one] for one in named if one in held and _unmoved(held[one])), None)
+    for one in named:
+        if one in held and _unmoved(held[one], required=True):
+            return held[one]
+    return None
 
 
-def _unmoved(generation: Path) -> bool:
+def _unmoved(generation: Path, *, required: bool = False) -> bool:
     """Whether a generation is of a data root the releases before the move open."""
     log = _real(generation / "machine/log.sqlite")
-    return log.is_file() and schema_number(log) == UNMOVED
+    if not required:
+        return log.is_file() and schema_number(log) == UNMOVED
+    try:
+        number = schema_number(log)
+    except OSError as error:
+        raise _refuse(
+            "backup_unreadable", f"could not read the saved log in {generation}"
+        ) from error
+    if number is None:
+        raise _refuse("backup_unreadable", f"could not read the saved log in {generation}")
+    return number == UNMOVED
 
 
-def goes_on(log: Path, generation: Path) -> bool:
-    """Whether a log goes on from the one a generation holds: that one's last event stands in it,
-    at its place. The log of a copy that parted from it before does not."""
-    last = "SELECT seq, event_id FROM event ORDER BY seq DESC LIMIT 1"
+def return_backup_tail(generation: Path, log: Path | None) -> tuple[int, int] | None:
+    """Read the saved tail. When the prior root stands, require that same event in its log."""
     saved = sqlite_read_only_uri(_real(generation / "machine/log.sqlite"))
     try:
-        with closing(sqlite3.connect(sqlite_read_only_uri(_real(log)), uri=True)) as after:
-            after.execute("ATTACH DATABASE ? AS saved", (saved,))
-            stands = f"SELECT count(*) FROM ({last.replace('event ORDER', 'saved.event ORDER')})"
-            ((found,),) = after.execute(f"{stands} JOIN main.event USING (seq, event_id)")
-            return bool(found)
-    except (OSError, sqlite3.Error):
-        return False
+        with closing(sqlite3.connect(saved, uri=True)) as reader:
+            newest = "SELECT seq, event_id, occurred_us FROM event ORDER BY seq DESC LIMIT 1"
+            tail = next(reader.execute(newest), None)
+    except (OSError, sqlite3.Error) as error:
+        raise _refuse(
+            "backup_unreadable", f"could not read the saved log in {generation}"
+        ) from error
+    if tail is None:
+        if log is None:
+            return 0, 0
+        raise _refuse("backup_unreadable", f"the saved log in {generation} has no lineage event")
+    seq, event, occurred = tail
+    if log is not None:
+        with closing(sqlite3.connect(sqlite_read_only_uri(_real(log)), uri=True)) as reader:
+            same = reader.execute("SELECT event_id FROM event WHERE seq = ?", (seq,))
+            if next(same, None) != (event,):
+                return None
+    return int(seq), int(occurred)
 
 
 def _kept_of(named: list[Path], kept: int) -> list[Path]:
@@ -903,29 +929,46 @@ def record_data_root_restored(log: HostLog, backup_cutoff_us: int) -> None:
         log.record(DATA_ROOT_RESTORED, attrs={"backup_cutoff_us": backup_cutoff_us}, durable=True)
 
 
-def restore_data_root(generation: Path, target: Path, *, aside: Path | None = None) -> Path:
+def restore_data_root(generation: Path, target: Path) -> Path:
     """Verify a generation, restore into a fresh root and run the existing owed-event repair.
 
-    Args:
-        generation: The backup's folder.
-        target: Where the data root is to stand.
-        aside: The name for the one that stands there, which takes it once the restored one is
-            whole and gives it back if that cannot take its place; None where none may stand.
+    Raises:
+        DataError: The generation does not verify, or the target stands.
+    """
+    target = Path(os.path.abspath(target))
+    if os.path.lexists(target):
+        raise _refuse("restore_target_exists", f"{target} exists; restore into a fresh root")
+    partial = staging_beside(target)
+    with staged_data_root(generation, target, partial):
+        if os.path.lexists(target):
+            raise _refuse("restore_target_exists", f"{target} exists; restore into a fresh root")
+        os.rename(partial, target)
+    return target
+
+
+def staging_beside(target: Path) -> Path:
+    """A new name beside a data root for one that is restored to take its place."""
+    return target.with_name(f".{target.name}.{uuid.uuid4().hex}.restore")
+
+
+@contextmanager
+def staged_data_root(
+    generation: Path, target: Path, partial: Path, *, live: bool = False
+) -> Iterator[tuple[int, int]]:
+    """A generation, verified and restored whole at `partial`, ready to be renamed to `target`;
+    what is still at `partial` at the end is removed. Yield the copied log's tail before repair or
+    recording the return boundary. A failure inside is told as the restore's.
 
     Raises:
-        DataError: The generation does not verify, or the target stands with no `aside`.
-        ReplaceBlocked: A program holds a file of the one that stands; it is as it was.
+        DataError: The generation does not verify, or could not be copied.
     """
     import duckdb  # lazy: only restore opens the optional data extra's DuckDB reader
 
-    generation, target = generation.resolve(), Path(os.path.abspath(target))
-    if aside is None and os.path.lexists(target):
-        raise _refuse("restore_target_exists", f"{target} exists; restore into a fresh root")
+    generation = generation.resolve()
     doors: dict[str, tuple[str, str]] = {}  # each stays at its door
     manifest = _verified_manifest(generation, doors=doors)
     pool = generation.parent.parent / "files"
-    partial = target.with_name(f".{target.name}.{uuid.uuid4().hex}.restore")
-    live = aside is not None or target.resolve() == data_root().resolve()
+    ready = False
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         partial.mkdir()
@@ -934,20 +977,24 @@ def restore_data_root(generation: Path, target: Path, *, aside: Path | None = No
         for database in DATABASES:
             copy = _snapshot_catalog if database == "catalog.sqlite" else _snapshot
             copy(generation / "machine" / database, partial / "machine" / database)
+        backup_tail = last_event(partial / "machine/log.sqlite")
         with closing(
             sqlite3.connect(
                 sqlite_read_only_uri(_real(generation / "machine/log.sqlite")), uri=True
             )
         ) as saved_log:
-            _, backup_cutoff_us = next(
-                saved_log.execute("SELECT seq, occurred_us FROM event ORDER BY seq DESC LIMIT 1"),
-                (0, 0),
-            )
+
+            def read_owner(sql: str, args: tuple[object, ...]) -> list[Any]:
+                return saved_log.execute(sql, args).fetchall()
+
+            for entry in manifest["files"]:
+                if entry["path"] in doors:
+                    _verify_file(pool / entry["path"], entry, read_owner)
             copy_files(
                 pool,
                 partial,
                 [entry for entry in manifest["files"] if entry["path"] not in doors],
-                read=lambda sql, args: saved_log.execute(sql, args).fetchall(),
+                read=read_owner,
             )
         relocate_catalog(partial / "machine/catalog.sqlite", partial / "data")
         enable_catalog_wal(partial)
@@ -958,22 +1005,13 @@ def restore_data_root(generation: Path, target: Path, *, aside: Path | None = No
             with closing(owner), closing(StorePort.open(partial, log, owner=owner)):
                 pass
             if live:
-                record_data_root_restored(log, backup_cutoff_us)
+                record_data_root_restored(log, backup_tail[1])
         relocate_catalog(partial / "machine/catalog.sqlite", target / "data")
-        if aside is not None:
-            rename_folder(target, aside)
-        if os.path.lexists(target):
-            raise _refuse("restore_target_exists", f"{target} exists; restore into a fresh root")
-        try:
-            os.rename(partial, target)
-        except OSError:
-            if aside is not None:
-                rename_folder(aside, target)
-            raise
-        return target
-    except ReplaceBlocked:
-        raise
+        ready = True
+        yield backup_tail
     except (OSError, sqlite3.Error, duckdb.Error) as error:
+        if ready:
+            raise
         raise _refuse(
             "backup_unreadable",
             f"machine restore from {generation} could not copy {error}; use an intact backup",

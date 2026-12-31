@@ -512,8 +512,9 @@ def test_a_changed_backup_chain_is_refused_before_the_fresh_root_exists(sample, 
                 backup.restore_data_root(changed, target)
             assert not target.exists()
             if damage == "file-bytes":
-                with pytest.raises(DataError):
-                    backup.backup_data_root(repository.parent / "source", damaged)
+                # A new backup takes the body from the root again, so it is one that restores.
+                anew = backup.backup_data_root(repository.parent / "source", damaged)
+                assert body.read_bytes() == original and backup.verify_data_root(anew)
             body.write_bytes(original)
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         if damage == "file-set":

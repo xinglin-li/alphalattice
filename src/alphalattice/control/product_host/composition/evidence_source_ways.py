@@ -362,10 +362,10 @@ ISSUERS_SHORT: Final = (
 
 
 def found_quiet(code: str | None) -> bool:
-    """Whether a stopped install's code says so: one that an earlier version stopped with this code
-    may name indexes that failed, of which nothing is known."""
+    """Whether a stopped install's code says in so many words that no index failed. Without its
+    counts it may stand for some that did, of which nothing is known."""
     reason, _, counts = str(code or "").partition(":")
-    return reason == QUIET_INSTALL and (not counts or counts.endswith(" 0 failed"))
+    return reason == QUIET_INSTALL and counts.endswith(" 0 failed")
 
 
 INSTALL_OUTPUTS: Final = Path("runtime") / "evidence-install"
@@ -381,6 +381,13 @@ def install_stop(workspace: Path, task_id: UUID) -> dict[str, Any]:
     except FileNotFoundError:
         return {}
     return cast(dict[str, Any], kept.get("stopped", {}))
+
+
+def stopped_quiet(workspace: Path, task_id: UUID, code: str | None) -> bool:
+    """Whether an install stopped quiet, by the code it kept whole where its Task's is cut."""
+    if not str(code or "").startswith(QUIET_INSTALL):
+        return False
+    return found_quiet(install_stop(workspace, task_id).get("failure_code", code))
 
 
 SOURCE_MISSING: Final = "REFUSED_NO_ADMITTED_EVIDENCE_AUTHORITY"

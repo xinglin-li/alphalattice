@@ -109,7 +109,7 @@ After the person declines the Daily committee, give the PM view without offering
 follow `install_selected_book` from its published Portfolio study, then follow the offered prepare
 and install requests. The install answer names the sizing and the new package.
 
-A judged strategy file needs none of this: `strategy deploy <file>` asks the person whether it
+A judged strategy file needs none of this: `strategy deploy "<file>"` asks the person whether it
 starts in the place of what runs or beside it, and `--beside true` carries their answer.
 
 A strategy plan without a book selection uses the frozen sizing. A row's `refusal` and `detail` say

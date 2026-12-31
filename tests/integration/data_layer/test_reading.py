@@ -1760,7 +1760,7 @@ def test_the_session_writes_to_no_other_folder(agent_reader, tmp_path, monkeypat
         volume.setattr(Path, "hardlink_to", unsupported)
         for collision in (False, True):
             folder = reader.taken / str(collision)
-            with taken.staged(folder, parquet=True) as table:
+            with taken.staged(folder, parquet=True, wait_seconds=0) as table:
                 if collision:
                     table.file.write_bytes(b"the existing file")
                 table.staged.write_bytes(b"the complete table")

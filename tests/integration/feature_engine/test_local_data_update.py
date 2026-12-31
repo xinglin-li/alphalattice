@@ -429,6 +429,8 @@ def test_a_partial_membership_update_reopens_its_exact_approved_task(
         events = market.membership_events("us-current-index-research")
 
     corrupt = not repair_source
+    # Reopening later lets the source use its remaining attempt in a new observation.
+    changed_at += timedelta(seconds=1)
     with LocalPortfolioWebSession(**settings) as live:
         agent = InstalledAgent(live.operations)
         recovery = json.loads(
