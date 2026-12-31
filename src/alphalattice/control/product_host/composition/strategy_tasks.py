@@ -83,6 +83,7 @@ def strategy_task(
     lookup: Callable[[UUID], TaskRecord],
     task_id: UUID | None,
     package_id: str | None,
+    stands: Callable[[str, TaskRecord], bool] = lambda _package, _task: True,
 ) -> UUID | dict[str, object]:
     """The Task a read names, never another strategy's, or the answer it gives without one.
 
@@ -99,6 +100,8 @@ def strategy_task(
         lookup: The registry's read of one Task by its id.
         task_id: The Task named, if any.
         package_id: The strategy named, if any.
+        stands: Whether a strategy's latest Task is still of its account: one put to work again
+            has another, which none of its earlier Tasks is of.
 
     Returns:
         The Task's id; or the owner's no-Task answer, or the refusal, as the read's answer.
@@ -113,6 +116,7 @@ def strategy_task(
             raise ValueError(f"{read.owner}.task_of_another_strategy:{task_id}")
         return task_id
     latest = latest_by_strategy((task for task in tasks if read.kind(task)), read.path)
+    latest = {package: task for package, task in latest.items() if stands(package, task)}
     if package_id is None and len(latest) > 1:
         packages = sorted(latest)
         return {

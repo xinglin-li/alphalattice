@@ -283,7 +283,7 @@ const I18N = (() => {
       if (!s.startsWith(form.prefix) || !s.endsWith(form.suffix)) continue;
       const parts = sentenceSlots(s, form);
       if (parts) {
-        return fillRegistered(form, parts);
+        return fillRegistered(form, parts.map(slotWords));
       }
       // Older responses can have an empty final subject with its preceding space trimmed.
       if (form.slots.length === 1 && !form.suffix && s === form.prefix.trimEnd()) {
@@ -300,9 +300,8 @@ const I18N = (() => {
       ? unitStop['zh-CN'].replace('{subject}', s.slice(before.length, end)) + tail : null;
   }
 
-  function fillRegistered(form, parts) {
+  function fillRegistered(form, values) {
     const next = new Map();
-    const values = parts.map(slotWords);
     const count = values[form.slots.indexOf(form.by)] ?? (form.single ? '1' : '');
     const chinese = isOne(count) && form.one || form.chinese;
     return joined(chinese.replace(/\{(\w+)\}/g, (slot, name) => {

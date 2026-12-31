@@ -6328,6 +6328,12 @@
       "seconds": 1,
       "lower_layer": "It needs the command line's parse, the refused answer and the printed envelope together, which no unit holds."
     },
+    "local_application.a_program_selector_asks_for_confirmation": {
+      "description": "If a shell command ends programs by name or pattern while the workspace Host serves, the native app asks the person before proceeding.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_published_reviews_next_action_keeps_its_words": {
       "description": "A published review that names its next action from the dated read carries that read's words with it, so the road's end says what to do now.",
       "owner": "alphalattice.interface.local_application",
@@ -6381,7 +6387,7 @@
       "seconds": 1
     },
     "local_application.a_read_opens_the_one_workspace_that_stands": {
-      "description": "If a read only said that nothing served the workspace, every agent would start it and ask again, and in a folder of none or several it would guess.",
+      "description": "If a read that names no workspace guessed among several, kept the one it started, or started one where an earlier build's Host runs, it would answer for another's work or end it.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 2,

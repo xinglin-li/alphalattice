@@ -344,7 +344,7 @@ alphalattice --workspace "<dir>" strategy judge my-idea --vary HOLD=10,20,40 --v
 alphalattice --workspace "<dir>" strategy deploy my-idea
 ```
 
-- **你的同意也会打开那一年（保持关闭的那一年），** 且只打开一次。文件在第一天之前，先在这一年上运行，并向你展示它和其名单在这一年赚了多少。结果不会收回你的同意：由你自己权衡。若要只停止这一个文件，请选择回答中提供的停用选项，或运行 `alphalattice strategy deactivate <package>`，并给出它所指明的策略包名称。不带名称的命令会停止所有正在运行的策略。
+- **你的同意也会打开那一年（保持关闭的那一年），** 且只打开一次。文件在第一天之前，先在这一年上运行，并向你展示它和其名单在这一年赚了多少。结果不会收回你的同意：由你自己权衡。若要只停止这一个文件，请选择回答中提供的停用选项，或运行 `alphalattice strategy deactivate <package>`，并给出它所指明的策略包名称。有多个策略在运行时，不带名称的命令不会停用任何一个，只列出这些策略。其余策略保留各自的账户，每日计划也照常执行。
 
 可加上 `--reason "停用原因"`，将你的原话保存在停用记录中。可在「记录」中查找，也可用
 `strategy show --package <package>` 查看该策略的停用原因。

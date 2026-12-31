@@ -17,7 +17,10 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 )
 from alphalattice.interface.local_application import mcp_stdio
 from alphalattice.interface.local_application.cli_contract import command_table, tool_name
-from alphalattice.interface.local_application.host_lookup import question_workspace
+from alphalattice.interface.local_application.host_lookup import (
+    question_workspace,
+    standing_workspaces,
+)
 from alphalattice.interface.local_application.mcp_stdio import TOOLS, tool_request
 from tests._support.identity_fixtures import fixture_digest
 
@@ -323,6 +326,18 @@ def test_the_tools_are_the_registrys_own_each_named_by_its_command(
     refused = mcp_stdio.serve_target({}, cwd=linked)
     assert isinstance(refused, dict)
     assert refused["failure_code"] == "local_client.research_workspace_record_unreadable"
+    # Nor is a workspace whose own manifest is another's: the data root it names is not read.
+    (borrowed := tmp_path / "borrowed" / "workspaces" / "mine").mkdir(parents=True)
+    record_research_workspace(tmp_path / "borrowed", borrowed)
+    (borrowed / "research-workspace.json").symlink_to(workspace / "research-workspace.json")
+    monkeypatch.setattr(mcp_stdio, "recorded_data_root", Mock(side_effect=AssertionError("read")))
+    for named, code in (
+        ({}, "research_workspace_record_unreadable"),
+        ({"workspace": str(borrowed)}, "workspace_outside_project"),
+    ):
+        refused = mcp_stdio.serve_target(named, cwd=tmp_path / "borrowed")
+        assert isinstance(refused, dict) and refused["failure_code"] == f"local_client.{code}"
+    assert not standing_workspaces(tmp_path / "borrowed")  # nor is the record's own folder one
 
     # Its answer is the launch line and the Workbench step, or the launch's own answer.
     printed = "STARTED: it serves.\nPortfolio Research workspace: http://h/launch?key=k\n"

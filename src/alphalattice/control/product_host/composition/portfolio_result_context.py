@@ -616,6 +616,13 @@ def forward_update_read_requests(
     """
     if operations.updates is None:
         return ()
+    book_of = operations.updates.store.load_decision_checkpoint
+    bound = [
+        book_of(row.checkpoint_hash)
+        for row in operations.updates.manifest.decision_updates or ()
+        if row.strategy_package_id == strategy_package_id and row.runs is None
+    ]
+    account = next((b for b in bound if b.book_task_id == source_book_task_id), None)
     result: list[PortfolioResearchOperationRequest] = []
     tasks = tuple(reversed(operations.workspace_session.task_control_registry.tasks()))
     for operation, owner, kind in (
@@ -641,10 +648,16 @@ def forward_update_read_requests(
                 continue
             if isinstance(plan, DecisionAdvancementPlan) and plan.file_hash is not None:
                 continue  # a file runs from its judge's book, never a study's
-            checkpoint = operations.updates.store.load_decision_checkpoint(plan.checkpoint_hash)
+            checkpoint = book_of(plan.checkpoint_hash)
             if (
                 checkpoint.book_task_id == source_book_task_id
                 and checkpoint.package.strategy_id == strategy_package_id
+                # a day from before the book was put to work again is read by its own name alone
+                and (
+                    update_task_id is not None
+                    or account is None
+                    or account.history_hash == checkpoint.history_hash
+                )
             ):
                 result.append(
                     PortfolioResearchOperationRequest(
@@ -1009,7 +1022,7 @@ def date_risk(
     names why. A file on a list of its own is measured on the workspace's list all the same, since
     a list of its own may be too short for the model: `measured_on` names it. Nothing is written.
     """
-    asked = ((readback.get("publication") or {}).get("pending_proposal") or {}).get("input") or {}
+    asked = _file_asked(readback) or {}
     on = {} if asked.get("judged_on") is None else {"measured_on": LIST}
     try:
         return _evaluated(workspace, manifest, readback, positions) | on
@@ -1133,7 +1146,7 @@ def _dated_book(
         ),
         None,
     )
-    # A file's book is weighed on the file's own list, whatever is installed beside it.
+    # A file's book is weighed on the workspace's own list, whatever is installed beside it.
     of_a_file = _file_asked(readback) is not None or any(
         v.runs is not None
         for v in manifest.decision_updates or ()
@@ -1211,8 +1224,12 @@ def _dated_book(
 
 
 def _file_asked(readback: Mapping[str, Any]) -> Mapping[str, Any] | None:
-    """What a strategy's file was asked for the day of an update; None for any other book."""
-    asked = ((readback.get("publication") or {}).get("pending_proposal") or {}).get("input") or {}
+    """What a strategy's file was asked for the day of an update; None for any other book. A file
+    another strategy replaced is asked for no later day: its last update settles what the one
+    before it had asked, which stands in the same sealed history."""
+    days = (readback.get("publication") or {}, *reversed(readback.get("history") or ()))
+    proposed = (day["pending_proposal"] for day in days if day.get("pending_proposal"))
+    asked = (next(proposed, None) or {}).get("input") or {}
     return asked if asked.get("kind") == "FileDayAnswer" else None
 
 

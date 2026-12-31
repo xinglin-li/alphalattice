@@ -54,8 +54,8 @@ Give the PM view from the positions, Risk and CRO review, and suggest changes fo
 decide.
 
 Report each position with its basis, dates and the publication's `claim`: research positions, not
-trade advice or orders. What limits such a claim is at
-https://alphalattice.dev/docs/guide/handbook/#read-results-within-their-scope.
+trade advice or orders. Read how the dates and inputs limit such a claim at
+https://alphalattice.dev/docs/guide/handbook/temporal-statements/.
 
 On request, convene a later date with `committee open --update <task>`. Complete from the offered
 read or report.

@@ -189,10 +189,12 @@ const LiveToday = (() => {
     : Board.card('day', {name: v.said, tools: ways(v, 'text-btn', 'text-btn')}, html`${reason(v)}${v.ask ? toAsk(v.ask) : ''}`);
   /* A table of the day whose rows are on their way. */
   const awaited = (id) => table(id, say(id === 'held' ? 'all_held' : 'changes'), null, [names(), industry(), {key: 'weight', word: say('weight'), say: () => '', width: 'number'}, change(null)], id === 'held' ? 'weight' : 'change');
-  /* A later day still under review, or an older one in view. */
+  /* A later day still under review, or an older one in view; a strategy's own last day is no older one, whatever
+   * another strategy delivered since. */
   function near(v) {
+    const last = v.running && !v.earlier_update && v.days?.[0] === v.date;
     const other = (words, date) => btn(words, 'today-day', date, 'text-btn');
-    const words = v.newer ? other(say(v.newer.review_begun === false ? 'newer_pending' : 'newer', {date: dayOnly(v.newer.date)}), v.newer.date) : v.latest === false ? link(say('older'), 'overview', 'text-btn', {date: '', forward_update: '', performance: '', book: ''}) : '';
+    const words = v.newer ? other(say(v.newer.review_begun === false ? 'newer_pending' : 'newer', {date: dayOnly(v.newer.date)}), v.newer.date) : v.latest === false && !last ? link(say('older'), 'overview', 'text-btn', {date: '', forward_update: '', performance: '', book: ''}) : '';
     return words ? html`<p class="page-way">${words}</p>` : '';
   }
   const set = (name) => (value) => { S[name] = value; patchMain(); };

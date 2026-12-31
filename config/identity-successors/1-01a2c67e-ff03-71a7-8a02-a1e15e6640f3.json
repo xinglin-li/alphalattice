@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:2dbf5c4021ef2a95c2e579f463155f052b1d68397f15da74c1eb704d110eb49a",
+   "successor": "blake3:642ba46740e2fa2b2b1b0a8312f6d90b06b55ce984076a894a09dcfb237147bc",
+   "change": "Identify unsupported strategy files and read fund names in Chinese",
+   "reason": "A question about a kind that takes no strategy says so at once, and a fund with a name of two words reads rightly in Chinese"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:289d3ff900d0b6b7b92e5a94efbcda2b685b597f33e73102ddec3f5edf81a5a1",
+   "successor": "blake3:f7c4eb069a42f3682e9ee7614f48848dc10d045e75cbdffb3236c9d84d561516",
+   "change": "Identify unsupported strategy files and read fund names in Chinese",
+   "reason": "A question about a kind that takes no strategy says so at once, and a fund with a name of two words reads rightly in Chinese"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:2033976944f4d427fe53e4f33df3c2b21fecee1ab4ec061b965823ec0785b30c",
+   "successor": "blake3:5b444462d1bbf8cebca204f01e61d02d61c326e0ea317db741c16168ebee1d73",
+   "change": "Identify unsupported strategy files and read fund names in Chinese",
+   "reason": "A question about a kind that takes no strategy says so at once, and a fund with a name of two words reads rightly in Chinese"
+  }
+ ]
+}

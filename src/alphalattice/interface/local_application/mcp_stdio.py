@@ -36,7 +36,9 @@ from pydantic import AnyUrl, ValidationError
 
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.domain_contracts.project_layout import (
+    RECORD_UNREADABLE,
     RESEARCH_WORKSPACE_MANIFEST_NAME,
+    DataRootInvalid,
     WorkspaceDataRootRefusal,
     held_serve_data_root,
     keep_release_files,
@@ -50,6 +52,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 from alphalattice.kernel.config import TERMINAL_SETUP_APP, data_root, mcp_client_app
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import ThreadWork, execution_port
+from alphalattice.kernel.storage import host_lease_held
 
 from . import answer_heads, call_span, cli_invocation, tool_forms, tool_lines
 from .cli import _workspace, needs, workspace_data_root_refusal
@@ -107,6 +110,7 @@ from .failure_codes import (
 )
 from .host_lookup import (
     LATE_HOST_PROBE_SECONDS,
+    holds_its_manifest,
     question_workspace,
     serving_answer,
     standing_workspaces,
@@ -415,8 +419,8 @@ _READS: Final = frozenset(
     - QUESTIONS
     - {"wait_task"}
 )
-"""The other tools that read the workspace: its Host, where it has ended, is started for them as for
-a question. A wait has a deadline of its own, which a start would pass."""
+"""The other tools that read the workspace (`opened_by_a_read`). A wait has a deadline of its own,
+which a start would pass."""
 _AT_HAND: Final = QUESTIONS - {"data_ask"} | {"search_docs"}
 """The tools an app that shows only names until it searches keeps before its agent whole."""
 INTRODUCTION: Final = (
@@ -891,6 +895,9 @@ def _command_call(
             return _OwnerReply(at)
         workspace: Path | None = at[0]
         went = workspace if at[1] and tool_lines.effect_of(words) != "reads" else None
+        if at[1] and workspace is not None and went is None and not _may_read(workspace, bind):
+            # its line would start a Host, or retire one
+            raise LocalResearchClientError("local_client.workspace_unbound")
     except LocalResearchClientError as error:
         if str(error) != _UNBOUND:
             asked_at = chosen or named
@@ -1012,7 +1019,9 @@ def _command_answer(
         reply = reply._replace(answer={**reply.answer, "person_questions": put})  # a print cuts it
     if (code := refusal_code(reply.answer)) is None:
         return reply
-    if code == _UNBOUND and name == "read" and (told := _none_to_read()):
+    if code == _UNBOUND and name == "read":
+        unbound = LocalResearchClientError("local_client.workspace_unbound")
+        told = _none_to_read() or _local_refusal(unbound, {"operation": None}, None)
         return _OwnerReply(told, door=reply.door)
     same = {key: arguments[key] for key in ("workspace", "deadline_seconds") if key in arguments}
 
@@ -1104,7 +1113,7 @@ def _request(
     wait whose Session has no binding at all waits there: a Codex turn's sandbox keeps its
     Session from binding, and the 12-14 Luna lead's `wait_task` was refused unbound on both days
     and polled a CLI wait instead. An unbound read uses the workspace this server served
-    or the one the project recorded, whose Host its call has started (`opened_by_a_question`); an
+    or the one the project recorded, whose Host its call may have started (`opened_by_a_read`); an
     unbound change does where the two can only mean one (`_change_workspace`)."""
     workspace: Path | None = None
     recorded_read = False
@@ -1468,7 +1477,7 @@ def _serve_location(
         if recorded is None:  # its launch takes the project's own first use, or refuses
             return project, None
         workspace = recorded
-    if not workspace_in_project(workspace, project):
+    if not (workspace_in_project(workspace, project) and holds_its_manifest(workspace)):
         words = refusal_words(WORKSPACE_OUTSIDE_PROJECT)
         return {
             "status": "REFUSED",
@@ -1488,9 +1497,13 @@ def _serve_location(
 
 def _recorded_workspace(project: Path) -> Path | dict[str, Any] | None:
     """The research workspace the project recorded when its first use opened, None where it
-    recorded none, or the refusal of a record this product cannot read."""
+    recorded none, or the refusal of a record this product cannot read or whose workspace's own
+    manifest is reached by a link."""
     try:
-        return recorded_research_workspace(project)
+        recorded = recorded_research_workspace(project)
+        if recorded is None or holds_its_manifest(recorded):
+            return recorded
+        code = RECORD_UNREADABLE
     except ValueError as error:
         code = str(error)
     words = refusal_words(code)
@@ -1552,18 +1565,8 @@ def serve_workspace(
     if isinstance(target, dict):
         return target
     workspace, root = target
-    status, printed = serve_held(
-        workspace,
-        root,
-        port=arguments.get("port", 0),
-        resident=arguments.get("resident", False),
-        no_resident=arguments.get("no_resident", False),
-        may_leave=leaves,
-    )
-    answer = served_answer(workspace, status, printed)
-    if answer["status"] == "STARTED":
-        with_us = not leaves or status == HostStartOutcome.HELD
-        answer["lives"] = str(worded(f"host.lives.{'with' if with_us else 'after'}_the_app"))
+    settings = {name: arguments[name] for name in _START_SETTINGS if name in arguments}
+    answer = _launched(workspace, root, leaves, **settings)
     project = cwd.resolve()
     if answer["status"] != "STARTED" or FIRST_USE_NOTICE in answer or _recorded_workspace(project):
         return answer
@@ -1573,6 +1576,19 @@ def serve_workspace(
     return {**answer, **begins, "detail": f"{begins['detail']} {answer['detail']}"}
 
 
+_START_SETTINGS: Final = ("port", "resident", "no_resident")
+
+
+def _launched(workspace: Path, root: Path | None, leaves: bool, **settings: Any) -> dict[str, Any]:
+    """Start this workspace's Host, and say with a start how long it goes on."""
+    status, printed = serve_held(workspace, root, may_leave=leaves, **settings)
+    answer = served_answer(workspace, status, printed)
+    if answer["status"] == "STARTED":
+        with_us = not leaves or status == HostStartOutcome.HELD
+        answer["lives"] = str(worded(f"host.lives.{'with' if with_us else 'after'}_the_app"))
+    return answer
+
+
 def _reuse_serving_host(workspace: Path, root: Path | None) -> dict[str, Any] | None:
     """Read the authenticated Host of this workspace without launching or retiring one."""
     contact = connect_current_host(workspace, LATE_HOST_PROBE_SECONDS, root=root)
@@ -1580,13 +1596,61 @@ def _reuse_serving_host(workspace: Path, root: Path | None) -> dict[str, Any] | 
     return serving_answer(verified)
 
 
+def opened_by_a_read(
+    named: Path | None, served: _Served | None, client: str | None
+) -> dict[str, Any] | None:
+    """What a read that names no workspace does first: start the Host of the one workspace that
+    stands inside the project, where it is the one read and no Host of any build has it or its data
+    root. None where nothing is started, and the read says itself what it finds. What was started is
+    no choice: the next call that names none looks again."""
+    with suppress(LocalResearchClientError, DataRootInvalid, OSError):  # the read says it itself
+        at = _read_workspace(named, served=served)
+        if isinstance(at, dict) or not at[1] or not _stands_alone(at[0]):
+            return None
+        leaves = not holds_its_host(client)
+        target = serve_target({"workspace": str(at[0])}, cwd=Path.cwd(), leaves=leaves)
+        if not isinstance(target, dict) and _host_found(*target) == "ABSENT":
+            return _launched(*target, leaves)
+    return None
+
+
+def _may_read(workspace: Path, bind: Callable[[Path], AbstractContextManager[None]]) -> bool:
+    """Whether the line of a read that names no workspace may run in the one it found: this build's
+    Host serves it, or none has it and it stands alone (`opened_by_a_read`)."""
+    try:
+        with bind(workspace):
+            found = _host_found(workspace, None)
+    except DataRootInvalid:
+        return True  # the line refuses it by name before it asks for a Host
+    except OSError:
+        return False
+    return found == "SERVING" or (found == "ABSENT" and _stands_alone(workspace))
+
+
+def _stands_alone(workspace: Path) -> bool:
+    """Whether this is the one workspace that stands, inside the project and not the project's own
+    folder, whose start would be a first use's."""
+    project = Path.cwd().resolve()
+    inside = workspace_in_project(workspace.resolve(), project)
+    return inside and standing_workspaces(project) == [workspace.resolve()]
+
+
+def _host_found(workspace: Path, root: Path | None) -> str:
+    """How this workspace's Host answers, of this build or another: it is asked and never retired.
+    One that has only the data root holds it as well."""
+    at = (data_root() if root is None else root).resolve()
+    contact = connect_current_host(workspace, LATE_HOST_PROBE_SECONDS, root=at)
+    if contact.exchange is not None:
+        contact.exchange.close()
+    return "OCCUPIED" if contact.status == "ABSENT" and host_lease_held(at) else contact.status
+
+
 def opened_by_a_question(
-    named: Path | None, served: _Served | None, client: str | None, *, makes: bool = True
+    named: Path | None, served: _Served | None, client: str | None
 ) -> dict[str, Any] | None:
     """What a question about names does first in a folder nobody has opened: start or reuse the Host
-    of its project's own workspace, and make it where there is none (`question_workspace`). A read
-    makes none (`makes`): it starts the one that stands. None where the server or the session names
-    a workspace, or where the call answers by itself."""
+    of its project's own workspace, and make it where there is none (`question_workspace`). None
+    where the server or the session names a workspace, or where the question refuses by itself."""
     if named is not None:
         return None
     try:
@@ -1601,8 +1665,6 @@ def opened_by_a_question(
     if at is None or isinstance(at, dict):
         return at
     new = not (at / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()
-    if new and not makes:
-        return None
     answer = serve_workspace({"workspace": str(at)}, cwd=project, client=client)
     if new and answer["status"] in _SERVING:
         said = str(worded("local_client.workspace_opened")).format(workspace=at)
@@ -2031,12 +2093,11 @@ def _server(
                         serve_workspace, arguments, cwd=Path.cwd(), client=asker
                     )
                 else:
-                    started = await grant.run(
-                        opened_by_a_question, named, served, asker, makes=name in QUESTIONS
-                    )
+                    opens = opened_by_a_question if name in QUESTIONS else opened_by_a_read
+                    started = await grant.run(opens, named, served, asker)
             if started is not None:
                 going = started.get("status") in _SERVING
-                if going and isinstance(started.get("workspace"), str):
+                if going and name not in _READS and isinstance(started.get("workspace"), str):
                     # What an unbound call falls back on, never a choice.
                     at = Path(started["workspace"])
                     served = (

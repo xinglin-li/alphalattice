@@ -35,6 +35,254 @@
       ]
     }
   },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(pkill *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(killall *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(killall5 *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(taskkill *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(taskkill.exe *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(tskill *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(tskill.exe *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(Stop-Process *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(spps *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(*/pkill *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(*/killall *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(*/killall5 *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(*/taskkill.exe *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(*/tskill.exe *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(xargs* kill*)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(kill *pgrep*)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(kill *pidof*)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(powershell* *Stop-Process*)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(powershell* *stop-process*)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(powershell* *spps*)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(pwsh* *Stop-Process*)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(pwsh* *stop-process*)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(pwsh* *spps*)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "Bash(cmd* *taskkill*)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          }
+        ]
+      },
+      {
+        "matcher": "PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "PowerShell(pkill *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(killall *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(killall5 *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(taskkill *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(taskkill.exe *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(tskill *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(tskill.exe *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(Stop-Process *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(*\\taskkill.exe *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(*\\tskill.exe *)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(powershell* *Stop-Process*)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(powershell* *spps*)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(pwsh* *Stop-Process*)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(pwsh* *spps*)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(cmd* *taskkill*)",
+            "command": "uv run --no-project --no-config --offline --no-python-downloads --managed-python --python 3.14 python -ISB -c \"import os, runpy; runpy.run_path(os.path.join(os.environ['CLAUDE_PLUGIN_ROOT'], 'src/alphalattice/interface/local_application/process_ask.py'), run_name='__main__')\"\nexit 0",
+            "timeout": 1
+          }
+        ]
+      }
+    ]
+  },
   "skills": [
     "./.agents/skills/alphalattice-research"
   ],

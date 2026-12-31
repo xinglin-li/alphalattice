@@ -299,7 +299,7 @@ In the Workbench, the Research log shows the set as one entry, which opens on it
 alphalattice --workspace "<dir>" strategy deploy my-idea
 ```
 
-- **Your yes also opens the year that stayed shut, once.** The file is run over it before its first day, and you are shown what it and its list earned there. The result does not take your yes back: it is yours to weigh. To stop this file alone, take the deactivation your answer offers, or run `alphalattice strategy deactivate <package>` with the package it names; without a name the command stops every strategy at work.
+- **Your yes also opens the year that stayed shut, once.** The file is run over it before its first day, and you are shown what it and its list earned there. The result does not take your yes back: it is yours to weigh. To stop this file alone, take the deactivation your answer offers, or run `alphalattice strategy deactivate <package>` with the package it names; where several strategies are at work, the command without a name stops none of them and lists them. The others keep their accounts and their place on the daily schedule.
 
 Add `--reason "why you stopped it"` to keep your words with the stop. You can
 find them in the Record and see them with the stopped strategy using

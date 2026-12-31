@@ -735,6 +735,9 @@ class TestOnOneHost:
         assert {row["strategy_package_id"] for row in today["at_work"]} == {own, beside}
         reason = "\u6362\u624b\u8d85\u8fc7\u7ea6\u5b9a\u4e0a\u9650"
         route = "/api/strategy/deactivate"
+        unnamed = _json(live, route, method="POST", payload={"change_reason": reason})
+        assert unnamed["failure_code"] == "strategy_activation.strategy_package_required", unnamed
+        assert set(owner.running()) == {own, beside} == set(unnamed["strategy_package_ids"])
         stopped = _json(
             live,
             route,
@@ -763,7 +766,9 @@ class TestOnOneHost:
         assert repeated["failure_code"] == "strategy_activation.not_active"
         automation = live.operations.automation
         assert automation is not None
-        daily = SimpleNamespace(content_hash=fixture_digest("daily"), enabled=True, package_ids=())
+        daily = SimpleNamespace(
+            content_hash=fixture_digest("daily"), enabled=True, package_ids=(), rows=None
+        )
         monkeypatch.setattr(automation, "settings", lambda: daily)
         agent, relayed = Agent(live), {"operation": "STRATEGY_DEPLOY", "strategy_name": "largest"}
         [waits] = agent.send(**relayed)["person_questions"]
@@ -790,7 +795,8 @@ class TestOnOneHost:
         assert refused["failure_code"] == "strategy_deploy.list_falls_short", refused
         assert "4 names" in refused["detail"] and set(owner.running()) == {own, beside}
         filtered = "sk-" + "a" * 24
-        ended = _json(live, route, method="POST", payload={"change_reason": filtered})
+        last = {"strategy_package_id": beside, "change_reason": filtered}
+        ended = _json(live, route, method="POST", payload=last)
         assert ended["status"] == "DEACTIVATED" and ended["stop_reason_withheld"]
         notice = worded("strategy_activation.stop_reason_withheld")
         assert notice and notice in ended["detail"] and filtered not in str(ended)

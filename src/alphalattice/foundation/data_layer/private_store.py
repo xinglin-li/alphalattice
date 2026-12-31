@@ -15,8 +15,6 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Final
 
-from alphalattice.foundation.data_layer.root import sqlite_read_only_uri
-
 FILE: Final = "private.sqlite"
 SEED: Final = "committee_seed"
 """The seed of an update's committee or a review's thread, by its id."""
@@ -51,11 +49,14 @@ def keep(root: Path, workspace: str, kind: str, values: Mapping[str, str]) -> No
 
 
 def kept(root: Path, workspace: str, kind: str, name: str) -> str | None:
-    """The value under a name; None where this store has none."""
+    """The value under a name; None where this store has none, or its first write was cut before
+    its table was made. It may undo a write that was cut, which a read-only open refuses to do."""
     if not _file(root).is_file():
         return None
-    uri = sqlite_read_only_uri(_file(root))
-    with closing(sqlite3.connect(uri, uri=True)) as connection:
+    with closing(sqlite3.connect(_file(root))) as connection:
+        made = "SELECT 1 FROM sqlite_schema WHERE name = 'private'"
+        if connection.execute(made).fetchone() is None:
+            return None
         row = connection.execute(
             "SELECT value FROM private WHERE workspace_id = ? AND kind = ? AND name = ?",
             (workspace, kind, name),

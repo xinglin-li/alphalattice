@@ -139,12 +139,12 @@
    "en": [
     "Did my strategy really do better than the S&P 500?",
     "Which swings more, Nvidia or Tesla?",
-    "Which gained more, Apple or Microsoft, from 2025-03-01 through 2025-07-31?"
+    "From 2024-04-01 through 2024-09-30, which gained more in its local currency, Vodafone in London or Verizon in New York? Does converting both returns to US dollars reverse the order?"
    ],
    "zh": [
     "我的策略真的比标普 500 好吗？",
     "英伟达和特斯拉，谁的波动更大？",
-    "2025 年 3 月 1 日至 7 月 31 日，苹果与微软哪只涨得更多？"
+    "2024 年 4 月 1 日至 9 月 30 日，伦敦上市的沃达丰和纽约上市的威瑞森，按各自本币计算哪只涨得更多？都换算成美元后，收益排名是否改变？"
    ],
    "tasks": [
     "compare the returns of two or more stocks, funds or an index since a date and test whether the difference is real",
@@ -155,11 +155,11 @@
    "example": {
     "fields": {
      "names": [
-      "JPM",
-      "BAC"
+      "VOD.L",
+      "VZ"
      ],
-     "since": "2023-12-22",
-     "until": "2026-06-30"
+     "since": "2024-04-01",
+     "until": "2024-09-30"
     }
    },
    "instead": {
@@ -282,12 +282,12 @@
    "en": [
     "If I had put $10,000 in Microsoft three months ago, what is it worth?",
     "Is Nvidia more volatile than usual?",
-    "How much did Nvidia gain from 2025-05-01 to 2025-09-20?"
+    "What would $25,000 put in the Utilities sector at the close on 2024-04-01 have been worth at the close on 2024-09-30?"
    ],
    "zh": [
     "三个月前买一万美元微软，现在值多少？",
     "英伟达最近的波动比平时大吗？",
-    "英伟达从 2025 年 5 月 1 日到 9 月 20 日涨了多少？"
+    "若于 2024 年 4 月 1 日收盘时在公用事业行业组合投入 25,000 美元，至 9 月 30 日收盘的价值是多少？"
    ],
    "tasks": [
     "one stock's total return, volatility and maximum drawdown this year or since a date",
@@ -298,10 +298,11 @@
    "example": {
     "fields": {
      "names": [
-      "NVDA"
+      "sector:Utilities"
      ],
-     "since": "2025-12-24",
-     "until": "2026-06-30"
+     "since": "2024-04-01",
+     "until": "2024-09-30",
+     "amount": 25000
     }
    },
    "instead": {
@@ -339,12 +340,12 @@
    "en": [
     "Does Exxon follow the market or the energy industry?",
     "How much does Nvidia fall on the market's worst days?",
-    "How closely did Nvidia move with the market from 2024-07-01 until 2024-12-31?"
+    "After accounting for the market and the energy sector, how much more of Exxon's daily moves did the Utilities Select Sector fund explain from 2024-04-01 through 2024-09-30?"
    ],
    "zh": [
     "埃克森美孚跟着大盘走，还是跟着能源板块走？",
     "大盘大跌的那几天，英伟达平均跌多少？",
-    "2024 年 7 月 1 日至 12 月 31 日，英伟达和大盘的走势有多接近？"
+    "在计入大盘和能源行业后，2024 年 4 月 1 日至 9 月 30 日，公用事业行业 ETF 还能解释埃克森美孚多少日收益波动？"
    ],
    "tasks": [
     "beta and correlation of a stock with the market, a sector or another stock, and whether they changed",
@@ -353,10 +354,11 @@
    "example": {
     "fields": {
      "names": [
-      "XOM"
+      "XOM",
+      "XLU"
      ],
-     "since": "2025-02-03",
-     "until": "2026-06-30"
+     "since": "2024-04-01",
+     "until": "2024-09-30"
     }
    },
    "reference": {
@@ -7958,7 +7960,7 @@
     },
     {
      "asks": "Stop this strategy.",
-     "route": "Name what runs from the current intent, then on yes send `alphalattice strategy deactivate --person-said \"YES_AS_SAID\" --asked \"QUESTION_AS_ASKED\"`; it stops whatever runs, or the package you name.",
+     "route": "Name what runs from the current intent, then on yes send `alphalattice strategy deactivate --person-said \"YES_AS_SAID\" --asked \"QUESTION_AS_ASKED\"`; it stops the only one that runs, or the package you name.",
      "note": "Always the person's decision: one question naming the strategy, then its actual yes and the exact question. With nothing running there is no daily update; history remains readable."
     },
     {

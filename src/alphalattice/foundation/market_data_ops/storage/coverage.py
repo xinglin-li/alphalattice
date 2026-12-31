@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from alphalattice.foundation.market_data_ops.sources.manifest import id_of_ticker
 
 from . import listing_quality, market_snapshots, own_records, world_reads
+from .duckdb import asked_store
 from .listing_ids import ASKED
 
 if TYPE_CHECKING:
@@ -72,8 +73,14 @@ def written_names(
     if not names:
         return {}
     held = by_ticker(names, market, manifest, standing)
-    there = market.listings_held(manifest, listing_ids=held.values())
-    return {listing: name for name, listing in held.items() if listing in there}
+    asked: set[str] = set()
+    if any(one.startswith(ASKED) for one in held.values()) and (store := asked_store(market)):
+        asked = {ASKED + one for one in every_listing(store, manifest.profile).values()}
+    return {
+        listing: name
+        for name, listing in held.items()
+        if listing in asked or not listing.startswith(ASKED)
+    }
 
 
 def written(market: MarketDataRepository) -> tuple[object, ...]:

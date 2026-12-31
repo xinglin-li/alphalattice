@@ -42,7 +42,10 @@ from alphalattice.control.product_host.composition.day_facts import told_industr
 from alphalattice.control.product_host.composition.portfolio_operations_installs import (
     PortfolioOperationsInstalls,
 )
-from alphalattice.control.product_host.composition.portfolio_result_context import position_rows
+from alphalattice.control.product_host.composition.portfolio_result_context import (
+    dated_risk,
+    position_rows,
+)
 from alphalattice.control.product_host.composition.portfolio_updates import (
     PortfolioUpdateApplication,
 )
@@ -104,6 +107,10 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRep
 from alphalattice.investment.portfolio_strategy_lab.application import (
     decision_updates,
     strategy_trial,
+)
+from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+    PortfolioUpdatePublication,
+    portfolio_update_positions,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
     PortfolioFileCheckpoint,
@@ -383,6 +390,15 @@ def daily(qualified: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> C
     for part in (log, history_runtime, project):
         monkeypatch.setattr(part, "wall_time_ns", lambda: wall_time_ns() - earlier)
     return lambda *of, **more: Daily(copy_workspace(qualified, tmp_path / "workspace"), *of, **more)
+
+
+def _risk(daily: Daily, read: dict[str, Any]) -> dict[str, Any]:
+    """The risk of a day's positions as the workspace stands."""
+    publication = PortfolioUpdatePublication.model_validate(read["publication"])
+    earlier = tuple(map(PortfolioUpdatePublication.model_validate, read["history"]))
+    positions = portfolio_update_positions(publication, earlier)
+    manifest = read_research_workspace_manifest(daily.workspace)
+    return dated_risk(daily.workspace, manifest, read, positions)
 
 
 def _worker_died(_: object, request: Any, **_more: object) -> FeatureBuildOutcome:
@@ -1285,7 +1301,9 @@ def test_a_replaced_file_settles_what_it_decided_while_the_new_one_is_asked(
     with _host(here) as session:
         app = here.open(session)
         thursday = _run(app).task_id
-        published = app.readback(thursday)["publication"]
+        running = app.readback(thursday)
+        published = running["publication"]
+        risk = _risk(here, running)
     here.now = evening
     here.replaced_by("its-successor", SOURCE.replace(b"The first names", b"The same names"))
 
@@ -1303,6 +1321,13 @@ def test_a_replaced_file_settles_what_it_decided_while_the_new_one_is_asked(
         old = stopping["publication"]
         formed = old["book"]["schedule"]["formation_session"]
         told = told_industries(here.workspace, stopping, formed)
+        assert _risk(here, stopping) == risk, "the day it was asked for, by the file's own way"
+        manifest = read_research_workspace_manifest(here.workspace)
+        rows = [r for r in manifest.decision_updates or () if r.strategy_package_id != STRATEGY]
+        publish_research_workspace_manifest(
+            here.workspace, manifest.with_bindings(decision_updates=tuple(rows))
+        )
+        assert _risk(here, stopping) == risk, "and once it is bound no more"
     weights = zip(stopping["listing_labels"], old["book"]["weights"], strict=True)
 
     assert asked == [("its-successor", day) for day in (THURSDAY, FRIDAY)]

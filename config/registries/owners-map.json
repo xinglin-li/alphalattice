@@ -4921,6 +4921,7 @@
       "owner": "alphalattice.kernel.identity",
       "defined_by": [
         "alphalattice.kernel.identity",
+        "alphalattice.kernel.identity._digest_tags",
         "alphalattice.kernel.identity._digests",
         "alphalattice.kernel.identity.file_facts"
       ],

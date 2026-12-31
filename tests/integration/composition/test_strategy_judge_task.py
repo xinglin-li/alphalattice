@@ -80,7 +80,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBa
 from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.interface.local_application import cli, cli_contract, cli_profile
+from alphalattice.interface.local_application import cli, cli_contract, cli_profile, request_offers
 from alphalattice.interface.local_application.answers import answer_problem
 from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.client import LocalResearchClient
@@ -1269,13 +1269,18 @@ class TestOnOneHost:
         sent = agent.request(asked | ENTRY | {"person_sentence": QUESTION})
         finished(live, sent)
         goal = sent["attributed_goal_id"]
-        page = live.session.workspace / "output" / goal / "ending-1.yaml"
         offered = agent.request({"operation": "STATUS", "task_id": sent["task_id"]})
-        assert str(page) in offered["next_commands"]["close"]
+        close = request_offers.split(offered["next_commands"]["close"], request_offers.shell())
+        assert close is not None
+        command = close[close.index("goal") :]
+        assert command[:4] == ["goal", "show", goal, "--save-declaration"]
+        page = Path(command[4])
+        assert page.parent == live.session.workspace / "output" / goal
+        assert page.name.startswith("ending-") and page.suffix == ".yaml"
 
-        assert _cli(live, "goal", "show", goal, "--save-declaration", str(page))[0] == 0
+        assert _cli(live, *command)[0] == 0
         ending = yaml.safe_load(page.read_text("utf-8"))
-        ((lesson,),) = ending["goal_submission"]["taught"].values()
+        (lesson,) = ending["goal_submission"]["taught"]["lessons"]
         assert lesson["tries"] == [
             one["trial"] for one in research(live, f"goal_id={goal}")["tries"]
         ]

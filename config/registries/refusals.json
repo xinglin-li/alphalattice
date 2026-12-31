@@ -19679,6 +19679,10 @@
 "owner": "strategy_activation",
 "category": "FAILED_PRECONDITION"
 },
+"strategy_activation.strategy_package_required": {
+"owner": "strategy_activation",
+"category": "FAILED_PRECONDITION"
+},
 "strategy_deploy.refused": {
 "owner": "strategy_deploy",
 "category": "FAILED_PRECONDITION"

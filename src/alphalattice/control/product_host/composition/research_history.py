@@ -178,15 +178,47 @@ def longest_running(
     return dict(sorted(books.items(), key=lambda one: (started_at(one[1]) or before_any, one[0])))
 
 
-def lost_to(listing: Mapping[str, Any], package: str) -> dict[str, Any]:
-    """The listing as one strategy's day is chosen from it: a record that cannot be read and says
-    it is another strategy's hides nothing of this one."""
-    lost = [
-        one
-        for one in listing["blocked_entries"]
-        if one.get("strategy_package_id") in (None, package)
-    ]
-    return {**listing, "blocked_entries": lost}
+def at_work(operations: Any, history: ResearchHistory) -> dict[str, RunningBook]:
+    """The strategies at work by their running books, the one that has run longest first. A book's
+    `history_hash` is the strategy's account: one put to work again has another.
+
+    Args:
+        operations: The Host's operations owner: its activations and workspace manifest.
+        history: The reader of the bound books.
+    """
+    activations = operations.activations
+    if activations is None or not (running := activations.running()):
+        return {}
+    rows = operations.workspace_manifest.decision_updates or ()
+    return longest_running(rows, running, history.checkpoint)
+
+
+def lost_to(
+    listing: Mapping[str, Any],
+    package: str,
+    account: str,
+    checkpoint: Callable[[str], RunningBook],
+) -> dict[str, Any]:
+    """The listing as the day of one account of a strategy is chosen from it: a record that cannot
+    be read and says it is another strategy's, or another account's of this one, hides nothing.
+
+    Args:
+        listing: What `ResearchHistory.listing` answered.
+        package: The strategy.
+        account: Its account, by the history its running book goes on from (`history_hash`).
+        checkpoint: The reader of a bound book.
+    """
+
+    def its(one: Mapping[str, Any]) -> bool:
+        if one.get("strategy_package_id") not in (None, package):
+            return False
+        try:
+            sealed = one.get("checkpoint_hash")
+            return sealed is None or checkpoint(sealed).history_hash == account
+        except (ValueError, OSError, KeyError):
+            return True  # whose it is cannot be read either
+
+    return {**listing, "blocked_entries": [one for one in listing["blocked_entries"] if its(one)]}
 
 
 def damaged_days(listing: Mapping[str, Any]) -> list[dict[str, Any]]:

@@ -1718,6 +1718,12 @@ def market_store(repository: MarketDataRepository) -> MarketDataRepository | Non
     return repository if holds_market(repository) else None
 
 
+def asked_store(market: MarketDataRepository) -> MarketDataRepository | None:
+    """The store of the names that were asked about, beside this workspace's own; None before."""
+    beside = WorkspaceDatabase(market.path.parent, filename=ASKED_NAMES_DATABASE_FILENAME)
+    return market_store(MarketDataRepository(beside))
+
+
 class MarketDataRepository(WorkspaceRepository):
     """A single-process, single-workspace owner of mutable provider observations.
 
@@ -6958,34 +6964,24 @@ class MarketDataRepository(WorkspaceRepository):
 
         The caller's frozen Panel/holding authority supplies the scope. Data
         resolves identifiers only within the bound market/provider; it does not
-        manufacture a larger current Universe manifest to make a consumer pass.
+        manufacture a larger current Universe manifest to make a consumer pass. A name that was
+        asked about is resolved in the store of its own, under the id its prices stand by.
         """
         requested = tuple(sorted(set(listing_ids)))
-        known = self.listings_held(manifest, listing_ids=requested)
-        if not requested or set(requested) - known.keys():
-            raise ValueError("market_data.covered_listing_identity_unavailable")
-        return tuple(known[item] for item in requested)
-
-    def listings_held(
-        self, manifest: UniverseManifest, *, listing_ids: Collection[str]
-    ) -> dict[str, ManifestListing]:
-        """Those of these securities this workspace holds, by id: of the manifest, or of its
-        market and provider though they left it. A name that was asked about is resolved in the
-        store of its own, under the id its prices stand by."""
-        requested = sorted(set(listing_ids))
         known = {item.listing_id: item for item in manifest.listings}
         missing = [item for item in requested if item not in known]
         apart = [item.removeprefix(ASKED) for item in missing if item.startswith(ASKED)]
         if own := [item for item in missing if not item.startswith(ASKED)]:
             known |= {item.listing_id: item for item in self._identities(manifest, own)}
-        store = WorkspaceDatabase(self.path.parent, filename=ASKED_NAMES_DATABASE_FILENAME)
-        if apart and (asked := market_store(MarketDataRepository(store))) is not None:
+        if apart and (asked := asked_store(self)) is not None:
             named = (
                 replace(item, listing_id=ASKED + item.listing_id)
                 for item in asked._identities(manifest, apart)
             )
             known |= {item.listing_id: item for item in named}
-        return {item: known[item] for item in requested if item in known}
+        if not requested or set(requested) - known.keys():
+            raise ValueError("market_data.covered_listing_identity_unavailable")
+        return tuple(known[item] for item in requested)
 
     def _identities(
         self, manifest: UniverseManifest, listing_ids: Sequence[str]

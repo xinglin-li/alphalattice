@@ -146,7 +146,10 @@ def _unread(error: OSError) -> None:
 
 def twins(root: Path) -> dict[str, str]:
     """Each page with the one that says the same in the other language."""
-    pairs = [READMES]
+    pairs = [
+        READMES,
+        ("docs/public-source/README.md", "docs/public-source/README.zh-CN.md"),
+    ]
     layout = tomllib.loads((root / NAVIGATION).read_text(encoding="utf-8"))
     for page in layout["pages"]:
         if page["kind"] == "prose":

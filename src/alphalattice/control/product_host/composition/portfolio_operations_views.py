@@ -23,6 +23,7 @@ from alphalattice.control.product_host.composition.research_review_outcome impor
 )
 from alphalattice.control.product_host.composition.strategy_tasks import (
     latest_by_strategy,
+    planned,
     strategy_task,
     task_absent,
 )
@@ -53,7 +54,6 @@ from alphalattice.interface.local_application.today_page import day_without, tod
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.committee import Floor
-    from alphalattice.control.product_host.composition.research_history import ResearchHistory
     from alphalattice.control.product_host.composition.work_notes import DayWord
     from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
         RunningBook,
@@ -82,20 +82,6 @@ def _without(
 
 _Stands = tuple[dict[str, Any], str, dict[str, Any] | None]
 """A computed book as History lists it, how it stands and its review."""
-
-
-def _several_at_work(
-    operations: _PortfolioOperationsCore, history: ResearchHistory
-) -> dict[str, RunningBook]:
-    """Two or more strategies at work by their running books, the one that has run longest first;
-    none where one runs or no one does."""
-    from .research_history import longest_running  # lazy: with the History it reads
-
-    activations = operations.activations
-    if activations is None or len(running := activations.running()) < 2:
-        return {}
-    rows = operations.workspace_manifest.decision_updates or ()
-    return longest_running(rows, running, history.checkpoint)
 
 
 def _at_work_row(
@@ -441,6 +427,9 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         `review_begun` where that is a review) and no verdict. A later date that has a book and no
         delivery yet is named beside it (`newer`).
 
+        A strategy at work is told by its own account's days, never by those of an earlier account
+        of it. Where none at work has a day yet, that is what an ask that names nothing is told.
+
         Args:
             day: The holding day, or None for the latest delivered.
             language: The language of the page's own words; an author's stay as written.
@@ -457,6 +446,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         """
         from . import committee  # lazy: this read asks whether a committee closed
         from .research_history import (  # lazy: a dated read opens History
+            at_work,
             damaged_days,
             lost_to,
             refuse_unread,
@@ -480,6 +470,10 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 """The strategy an update is of, as the running book its plan sealed names it."""
                 return strategy_key(history.checkpoint(update["checkpoint_hash"]))
 
+            def account(update: Mapping[str, Any]) -> str:
+                """The account of that strategy the update is a day of."""
+                return str(history.checkpoint(update["checkpoint_hash"]).history_hash)
+
             computed = [
                 e for e in listed if e["kind"] == "CONTINUOUS_UPDATE" and e["final_delivery"]
             ]
@@ -487,43 +481,62 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             dated = sorted(computed, key=lambda e: str(e["positions_session"]), reverse=True)
             # With several at work each stands by itself. Where nothing names one, the page tells
             # the one that has run longest of those with a day that can be read.
-            several = _several_at_work(self, history)
+            running_books = at_work(self, history)
             own_days = {
                 package: [
                     e
                     for e in dated
-                    if e["strategy_package_id"] == package and extends(e) == strategy_key(running)
+                    if e["strategy_package_id"] == package and account(e) == running.history_hash
                 ]
-                for package, running in several.items()
+                for package, running in running_books.items()
             }
+            whole = listing
+
+            def lost(package: str, of: str) -> dict[str, Any]:
+                return lost_to(whole, package, of, history.checkpoint)
 
             def unreadable(package: str) -> str | None:
                 """The code of a record that may hold a later day of this strategy than it shows."""
-                own = own_days[package]
+                own, running = own_days[package], running_books[package]
                 after = str(own[0]["recorded_at"]) if own else None
                 try:
-                    refuse_unread(lost_to(whole, package), "update", after=after)
+                    refuse_unread(lost(package, running.history_hash), "update", after=after)
                 except ValueError as error:
                     return str(error)
                 return None
 
-            whole, with_days = listing, [package for package, own in own_days.items() if own]
+            with_days = [package for package, own in own_days.items() if own]
             leading = next((one for one in with_days if unreadable(one) is None), None)
             leading = leading or next(iter(with_days), None)
-            theirs = dated if leading is None else own_days[leading]
+            theirs = dated if not running_books else own_days[leading] if leading else []
             unnamed = book is None and update is None
             if leading is not None and unnamed:
                 if day is None or any(e["positions_session"] == day for e in theirs):
-                    listing = lost_to(whole, leading)
+                    listing = lost(leading, running_books[leading].history_hash)
                 else:
                     leading = None
+            at_book = next(
+                (p for p, one in running_books.items() if strategy_key(one) == book), None
+            )
+            choice = dated
+            if unnamed and (leading is not None or day is None):
+                choice = theirs
+            elif at_book is not None and update is None:  # a day of its earlier account by its date
+                own = own_days[at_book]
+                if day is None or any(e["positions_session"] == day for e in own):
+                    choice = own
             books = [
                 e
-                for e in (theirs if leading is not None and unnamed else dated)
+                for e in choice
                 if day in (None, e["positions_session"])
                 and update in (None, e["book"]["update_task_id"])
                 and (book is None or extends(e) == book)
             ]
+            # each at work has a row where there are several, and where the only one has no day yet
+            # and another's, or its own earlier account's, could be taken for it
+            listed_apart = unnamed and (
+                len(running_books) > 1 or bool(running_books and dated and not with_days)
+            )
             damage = (
                 damaged_days(listing)
                 if listing["blocked_entries"] and book is None and update is None
@@ -546,11 +559,11 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             if not books:
                 unread("update")
                 none: dict[str, object] = {"status": "NO_BOOK", "date": day}
-                if several and unnamed:
+                if listed_apart:
                     none["at_work"] = [
                         _at_work_row(self, package, running, language)
                         | {"unread": unreadable(package)}
-                        for package, running in several.items()
+                        for package, running in running_books.items()
                     ]
                 if damage:
                     none["damage"] = damage
@@ -628,33 +641,45 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             own = [
                 e
                 for e in computed
-                if e["strategy_package_id"] == package and extends(e) == extends(shown)
+                if e["strategy_package_id"] == package and account(e) == account(shown)
             ]
             days = sorted({str(e["positions_session"]) for e in own}, reverse=True)
             answer["days"] = sorted(set(days) | dates, reverse=True) if damage else days
             if damage:
                 answer["damage"] = damage
-            running = () if self.activations is None else self.activations.running()
-            answer["running"] = package in running
+            at = running_books.get(package)
+            answer["running"] = at is not None and at.history_hash == account(shown)
             if shown is not own[0] or shown["positions_session"] < days[0]:
                 answer["earlier_update"] = shown["book"]["update_task_id"]
                 if answer.get("waits"):  # an update came since, and its own page says what waits
                     answer |= {"waits": "", "owed": False}
             try:  # a record the unnamed ask cannot read leaves the day standing under its own name
-                answer["latest"] = shown is newest_and_latest(theirs)[1][0]
+                answer["latest"] = bool(theirs) and shown is newest_and_latest(theirs)[1][0]
             except ValueError:
                 answer["latest"] = False
             planned = answer.pop("planned_under", None)
-            if answer["latest"] and answer["running"]:  # outside the kept page: settings move
+
+            def its_last() -> bool:
+                """Whether the day shown is the last delivered one of its own strategy, whatever
+                another delivered since."""
+                nonlocal listing
+                listing = lost(package, account(shown))
+                last_first = sorted(own, key=lambda e: str(e["positions_session"]), reverse=True)
+                try:
+                    return shown is newest_and_latest(last_first)[1][0]
+                except ValueError:
+                    return False
+
+            if answer["running"] and its_last():  # outside the kept page: settings move
                 from ..limits.owner_limits import moved_since  # lazy: on a day's read
 
                 answer["limits_moved"] = moved_since(planned, language)
             if chosen is not newest:
                 answer["newer"] = {"date": newest[0]["positions_session"], **awaited(*newest[:2])}
-            if several and unnamed:
+            if listed_apart:
                 answer["at_work"] = [
                     _at_work_row(self, package, running, language) | newest_day(package)
-                    for package, running in several.items()
+                    for package, running in running_books.items()
                 ]
             return answer
 
@@ -797,9 +822,24 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 registry.task,
                 request.task_id,
                 request.strategy_package_id,
+                self._of_its_account,
             )
         except TaskNotFoundError as error:
             return task_absent(error.task_id)
+
+    def _of_its_account(self, package: str, task: TaskRecord) -> bool:
+        """Whether an update Task is of the account its strategy runs on now; so is any of a
+        strategy that does not run, and one whose book cannot be read, which its own read says."""
+        sealed = planned(task, "checkpoint_hash")
+        rows = self.workspace_manifest.decision_updates or ()
+        bound = next((r.checkpoint_hash for r in rows if r.strategy_package_id == package), None)
+        if self.activations is None or not isinstance(sealed, str) or bound in (None, sealed):
+            return True
+        try:
+            books = map(self.activations.ledger.load_running_book, (sealed, str(bound)))
+            return len({one.history_hash for one in books}) == 1
+        except (ValueError, OSError, KeyError):
+            return True
 
     def _automation_answer(self, body: dict[str, object]) -> dict[str, object]:
         """The daily update with the strategies it runs forward, and a person's two requests
@@ -832,6 +872,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 "latest_update": (
                     None
                     if (task := latest.get(package_id)) is None
+                    or not self._of_its_account(package_id, task)
                     else {
                         **(_latest_update(task) or {}),
                         **(

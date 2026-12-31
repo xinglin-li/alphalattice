@@ -644,11 +644,17 @@ def test_what_only_a_list_gives_is_refused_with_the_first_use(bare: Any) -> None
 
 
 @pytest.mark.proves("product_host.a_question_needs_no_list")
-@pytest.mark.parametrize("tool", ["compare", "relate", "foretell"])
-def test_the_book_has_no_performance_without_a_running_strategy(bare: Any, tool: str) -> None:
-    """An inactive book does not ask for prices or register a forecast."""
+@pytest.mark.parametrize(
+    ("tool", "why"),
+    [("compare", "nothing_at_work"), ("relate", "nothing_at_work"), ("foretell", "kind_not_taken")],
+)
+def test_the_book_has_no_performance_without_a_running_strategy(
+    bare: Any, tool: str, why: str
+) -> None:
+    """An inactive book does not ask for prices or register a forecast, and a tool that takes no
+    book at all says that, not that one is to be put to work."""
     refused = _ask(bare, tool, "book", "KO")
-    assert refused["failure_code"] == "analysis.nothing_at_work"
+    assert refused["failure_code"] == f"analysis.{why}"
     assert not bare.done and not bare.data_update.provider.asked
 
 

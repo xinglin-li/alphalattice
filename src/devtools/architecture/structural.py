@@ -2373,7 +2373,12 @@ _FILE_TRUST_OWNERS = {
     "alphalattice.control.workspace_runtime.verified_facts",
 }
 _IDENTITY_OWNERS = frozenset(
-    {_FILE_TRUST_ROOT, f"{_FILE_TRUST_ROOT}._digests", f"{_FILE_TRUST_ROOT}.file_facts"}
+    {
+        _FILE_TRUST_ROOT,
+        f"{_FILE_TRUST_ROOT}._digest_tags",
+        f"{_FILE_TRUST_ROOT}._digests",
+        f"{_FILE_TRUST_ROOT}.file_facts",
+    }
 )
 _TRANSACTION_OWNERS: Final = frozenset(
     {
@@ -4329,7 +4334,7 @@ def content_store_absence_violations(sources: Mapping[str, str]) -> tuple[str, .
 def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str, int, str]]:
     """Evaluation imports past its forms, stdlib, YAML, the kernel's files owner, the
     observation digest's pure aggregation seam, the product's process-tree
-    owner (`spawn` from the domain contracts, which reaps a child's whole tree), the digest door's
+    owner (`spawn`), the shell process syntax also read by the plugin, the digest door's
     change digest (`change_xxh3_128_hex`), the open-file integrity check (`whole_digest`), the
     CLI's own search of an answer for its offers (`found_offers`), and the `module:name` entry.
     Dynamic imports are also refused."""
@@ -4352,6 +4357,14 @@ def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str
                     or (
                         node.module == "alphalattice.capabilities.domain_contracts"
                         and all(alias.name == "spawn" for alias in node.names)
+                    )
+                    or (
+                        node.module == "alphalattice.capabilities.domain_contracts.process_commands"
+                        and all(
+                            alias.name
+                            in {"ENDS", "IN_PYTHON", "LISTS", "NAME_COMMAND", "shell_targets"}
+                            for alias in node.names
+                        )
                     )
                     or (
                         node.module == "alphalattice.interface.local_application.request_offers"

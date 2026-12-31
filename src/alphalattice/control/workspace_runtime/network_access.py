@@ -133,9 +133,7 @@ class NetworkAccess:
                 f"Tell the person in one line that the operator's {NETWORK_SWITCH}=1 "
                 "setting keeps network off and blocks network-dependent work."
                 if for_refusal
-                else f"{NETWORK_SWITCH}=1 keeps this process offline. "
-                "Network-dependent steps refuse; steps with already admitted recorded "
-                "or captured sources may proceed. Workspace settings cannot lift the switch."
+                else message_entries()["network_access.operator_switch_offline"]["words"]["en"]
             ),
             "WORKSPACE_CONTROL": (
                 "The person turned this workspace's network off, and only they turn it on. SEC "

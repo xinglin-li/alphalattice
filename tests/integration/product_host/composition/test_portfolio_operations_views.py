@@ -99,7 +99,7 @@ def _asked(
     refused=(),
 ):
     """Ask for a day over what History lists; the first screen is its book's. `begun` names the
-    updates whose review road was approved, `at_work` the strategies that run, the one that has run
+    updates whose review road was approved, `at_work` the accounts that run, the one that has run
     longest last, and `refused` those of them whose schedule could not run a day."""
     lost = [book for book in books if "kind" in book]
     books = [book for book in books if "kind" not in book]
@@ -127,13 +127,14 @@ def _asked(
         roads=SimpleNamespace(
             ledger=SimpleNamespace(update_road=lambda task: object() if task in begun else None)
         ),
-        activations=SimpleNamespace(running=lambda: at_work) if at_work else None,
+        activations=SimpleNamespace(running=lambda: [*map(_of, at_work)]) if at_work else None,
         automation=SimpleNamespace(
             refused_days=lambda: {name: {"outcome": {}} for name in refused}
         ),
         workspace_manifest=SimpleNamespace(
             decision_updates=[
-                SimpleNamespace(strategy_package_id=name, checkpoint_hash=name) for name in at_work
+                SimpleNamespace(strategy_package_id=_of(name), checkpoint_hash=name)
+                for name in at_work
             ]
         ),
         _research_history=lambda: SimpleNamespace(
@@ -166,8 +167,15 @@ def _asked(
     return answer
 
 
+def _of(account):
+    """The strategy an account is of: `old#2` is the second one of `old`."""
+    return account.partition("#")[0]
+
+
 def _sealed(checkpoint, activated_at=None):
-    return SimpleNamespace(book_task_id=checkpoint, activated_at=activated_at)
+    return SimpleNamespace(
+        book_task_id=_of(checkpoint), history_hash=checkpoint, activated_at=activated_at
+    )
 
 
 def _counted(read, reads, asking):
@@ -319,7 +327,7 @@ def test_a_day_without_its_review_says_whether_one_was_begun(day, begun, monkeyp
 
 
 def _by(name, session):
-    return _book(f"{name}-{session[-2:]}", session, of=name) | {"strategy_package_id": name}
+    return _book(f"{name}-{session[-2:]}", session, of=name) | {"strategy_package_id": _of(name)}
 
 
 @pytest.mark.proves("product_host.every_strategy_at_work_stands_on_the_first_page")
@@ -336,16 +344,27 @@ def _by(name, session):
             "old-14",
             {"old": MON, "new": TUE, "third": WED},
         ),
+        (("new", "old#2"), [("new", TUE), ("old", WED)], "new-15", {"old": None, "new": TUE}),
+        (("new#2", "old#2"), [("new", TUE), ("old", MON)], None, {"old": None, "new": None}),
+        (("old#2",), [("old", MON)], None, {"old": None}),
+        (("old#2",), [("old#2", TUE), ("old", MON)], "old#2-15", None),
     ],
-    ids=["the later one first", "one waits", "both wait", "one alone", "three and one stopped"],
+    ids=[
+        *("the later one first", "one waits", "both wait", "one alone", "three and one stopped"),
+        *("one put to work again", "both put to work again", "the only one put to work again"),
+        "the only one with a day since",
+    ],
 )
 def test_the_first_page_lists_every_strategy_at_work(running, books, shown, days, monkeypatch):
-    """The longest at work first, and the day below is its own whatever another published since."""
+    """The longest at work first, and the day below is its own whatever another published since. A
+    strategy put to work again has another account: a day of its earlier one is none of its own."""
     answer = _asked([_by(*one) for one in books], (), (), None, monkeypatch, at_work=running)
     assert answer.get("book") == shown
     rows = answer.get("at_work")
     assert (rows and {row["strategy_package_id"]: row["date"] for row in rows}) == days
-    assert days is None or [row["strategy_package_id"] for row in rows] == [*running[::-1]]
+    assert days is None or [row["strategy_package_id"] for row in rows] == [
+        *map(_of, running[::-1])
+    ]
 
 
 @pytest.mark.proves("product_host.every_strategy_at_work_stands_on_the_first_page")
@@ -359,6 +378,35 @@ def test_what_holds_one_strategy_back_stands_in_its_own_row(monkeypatch):
     assert (old["unread"], old["date"]) == (f"store.lost_{UPDATE}", None) and old["refused_day"]
     assert (new["unread"], new["date"], new["review"]) == (None, TUE, "DELIVERED")
     assert new["refused_day"] is None and answer["book"] == "new-15"
+
+
+@pytest.mark.proves("product_host.every_strategy_at_work_stands_on_the_first_page")
+@pytest.mark.parametrize(
+    ("asked", "days", "running", "told"),
+    [
+        ({"update": "new-16"}, [WED, TUE], True, True),
+        ({"of": "new"}, [WED, TUE], True, True),
+        ({"update": "new-15"}, [WED, TUE], True, False),
+        ({"of": "old"}, [TUE], True, True),
+        ({"update": "old-14"}, [MON], False, False),
+    ],
+    ids=[
+        *("its last day", "by its name", "a day before it", "the other by its name"),
+        "a day of its earlier account",
+    ],
+)
+def test_a_strategys_day_is_told_by_its_own_account(asked, days, running, told, monkeypatch):
+    """A limit moved since is told on each one's own last day, whatever another delivered later."""
+    moved = "alphalattice.control.product_host.limits.owner_limits.moved_since"
+    monkeypatch.setattr(moved, lambda _planned, _language: ["a limit"])
+    books = [_by("new", WED), _by("new", TUE), _by("old#2", TUE), _by("old", MON)]
+    names = [str(b["book"]["update_task_id"]) for b in books]
+    answer = _asked(
+        *(books, names, (), None, monkeypatch, asked.get("of"), asked.get("update")),
+        at_work=("new", "old#2"),
+    )
+    assert (answer["days"], answer["running"]) == (days, running)
+    assert ("limits_moved" in answer) is told
 
 
 TWO_BOOKS = [

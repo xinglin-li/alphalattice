@@ -603,9 +603,3 @@ path = "examples/0.2.13/positions-2026-12-08.md"
 group = "releases"
 kind = "prose"
 legacy = {zh = "examples/0.2.13/codex-luna/positions-2026-12-08.md"}
-
-[[pages]]
-path = "guide/handbook/README.md"
-group = "releases"
-kind = "prose"
-legacy = {en = "README.md"}

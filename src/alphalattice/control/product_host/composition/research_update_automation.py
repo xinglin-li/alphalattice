@@ -756,8 +756,40 @@ class ResearchUpdateAutomation:
         with self._authority:
             self.index.commit(_AUTOMATION_SETTINGS, _after(previous), value)
 
+    def _without_the_stopped(self, value: ResearchUpdateAutomationSettings) -> None:
+        """Take the strategies the person has stopped off the schedule. The others go on under the
+        yes they were given, over the very rows it was given on: one that moved still asks again.
+        A schedule none is left on stays as it was, until another strategy takes it over."""
+        bound = {row.strategy_package_id for row in self.manifest.decision_updates or ()}
+        gone = {
+            package
+            for package, held in (value.rows or {}).items()
+            if held.get("decision_updates") and package not in bound
+        }
+        stay = tuple(package for package in value.package_ids if package not in gone)
+        if not gone or not stay:
+            return
+        kept = {
+            package: held for package, held in (value.rows or {}).items() if package not in gone
+        }
+        self._commit(value, package_ids=stay, rows=kept)
+        self._go_on(stay)
+
+    def _go_on(self, packages: tuple[str, ...], begun: str | None = None) -> None:
+        """Cycle a schedule that changed, with nothing said of a strategy that is off it or of an
+        earlier account of the one that has `begun`."""
+        self._attempts = {
+            package: held
+            for package, held in self._attempts.items()
+            if package in packages and package != begun
+        }
+        self._pending = list(packages)
+        self._attend_afresh()
+        self._arm(self.clock())
+
     def follow(self) -> None:
-        """Move the schedule to the strategy that took it over, as the person said yes to.
+        """Move the schedule as the person's own stop or start of a strategy does: off the one
+        stopped, and to the one that took it over, as they said yes to.
 
         The manifest's row names the very setting their yes moved. It is moved once, only while
         that setting is still the newest: a later choice of theirs stands, and a second call, or
@@ -776,8 +808,10 @@ class ResearchUpdateAutomation:
                 ),
                 None,
             )
-            if value is None or not value.enabled or taken is None:
+            if value is None or not value.enabled:
                 return
+            if taken is None:
+                return self._without_the_stopped(value)
             package, takeover = taken
             runs = {row.strategy_package_id for row in rows if row.closes_after is None}
             packages = tuple(sorted((set(value.package_ids) & runs) | {package}))
@@ -789,9 +823,7 @@ class ResearchUpdateAutomation:
                 approval=_approval(takeover.approved_at, takeover.relayed),
                 resumed_from=None,
             )
-            self._pending = list(packages)
-            self._attend_afresh()
-            self._arm(self.clock())
+            self._go_on(packages, package)
 
     def follow_soon(self) -> None:
         """Have the schedule read the person's answer again, at once and on its own thread.

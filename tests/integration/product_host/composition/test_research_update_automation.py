@@ -10,7 +10,7 @@ from functools import partial
 from pathlib import Path
 from threading import Thread
 from types import SimpleNamespace
-from typing import Any, Literal, get_args
+from typing import Any, Literal, cast, get_args
 from uuid import UUID
 
 import pytest
@@ -740,7 +740,9 @@ SAID_YES = datetime(2026, 9, 9, 21, tzinfo=UTC)
 
 
 def _swapped(schedule: str | None) -> ResearchWorkspaceManifest:
-    """The one write of a swap: the drafted strategy runs in the installed book's place."""
+    """The one write of a swap: the drafted strategy runs in the installed book's place, which
+    stays bound until what it decided has settled."""
+    closing = book(BOOK, "first").model_copy(update={"closes_after": date(2026, 9, 8)})
     row = book(DRAFTED, "second").model_copy(
         update={
             "takeover": ResearchWorkspaceTakeover(
@@ -754,7 +756,7 @@ def _swapped(schedule: str | None) -> ResearchWorkspaceManifest:
     return workspace(
         research_strategies=(drafted("ACTIVE"),),
         score_inputs=(score(DRAFTED, "G9"),),
-        decision_updates=(row,),
+        decision_updates=(closing, row),
     )
 
 
@@ -834,6 +836,36 @@ def test_a_swap_beside_another_keeps_the_one_that_stays_on_the_schedule(tmp_path
     running.follow()
     settings = running.settings()
     assert settings is not None and settings.package_ids == tuple(sorted(("other", DRAFTED)))
+
+
+@pytest.mark.parametrize("stopped", [False, True], ids=("the-same-host", "stopped-between"))
+@pytest.mark.parametrize("moved", [False, True], ids=("nothing-else", "the-data-moved-too"))
+def test_a_stop_takes_its_own_strategy_off_the_schedule_and_nothing_of_anothers(
+    tmp_path: Path, moved: bool, stopped: bool
+) -> None:
+    """The other's day goes on under the yes it was given. What else moved still waits for one."""
+    hosts = _Hosts(tmp_path)
+    running = hosts.host(BOTH)
+    running.configure(enabled=True, package_ids=(BOOK, DRAFTED), chosen_by="HUMAN")
+    agreed = running.settings()
+    assert agreed is not None and hosts.next_day(running) == [BOOK, DRAFTED]
+    installed = {"research_strategies": (drafted("INSTALLED"),)}
+    after = workspace(**installed, **({"data_update": data("another-catalog")} if moved else {}))
+    if stopped:
+        hosts.next_start(after)
+        running = hosts.host(after)
+    else:
+        running.manifest = after
+        running.follow()
+    settings, read = running.settings(), running.readback()
+    assert settings is not None and settings.approval == agreed.approval
+    assert (settings.package_ids, settings.enabled) == ((BOOK,), True)
+    if moved:
+        assert read["changed"] == [{"strategy_package_id": None, "rows": ["data_update"]}]
+        return
+    assert read["status"] == "ENABLED_SERVICE_LIFETIME"
+    assert DRAFTED not in cast("dict[str, object]", read["last_attempts"])
+    assert hosts.next_day(running) == [BOOK]
 
 
 @pytest.mark.proves("product_host.one_yes_moves_the_schedule_with_the_strategy")

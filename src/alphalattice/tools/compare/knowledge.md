@@ -12,10 +12,10 @@ It answers:
 
 - Did my strategy really do better than the S&P 500?
 - Which swings more, Nvidia or Tesla?
-- Which gained more, Apple or Microsoft, from 2025-03-01 through 2025-07-31?
+- From 2024-04-01 through 2024-09-30, which gained more in its local currency, Vodafone in London or Verizon in New York? Does converting both returns to US dollars reverse the order?
 - 我的策略真的比标普 500 好吗？
 - 英伟达和特斯拉，谁的波动更大？
-- 2025 年 3 月 1 日至 7 月 31 日，苹果与微软哪只涨得更多？
+- 2024 年 4 月 1 日至 9 月 30 日，伦敦上市的沃达丰和纽约上市的威瑞森，按各自本币计算哪只涨得更多？都换算成美元后，收益排名是否改变？
 <!-- /use -->
 
 ## What its answer means

@@ -38,8 +38,6 @@
     "docs/site/prose/en/guide/what-it-does.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/site/prose/zh/index.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/site/prose/zh/guide/what-it-does.md": "A page of the documentation, whose sections `search_docs` reads.",
-    "docs/public-source/README.md": "A page of the documentation, whose sections `search_docs` reads.",
-    "docs/site/prose/zh/guide/handbook/README.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/public-source/agents.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/site/prose/zh/guide/handbook/agents.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/public-source/getting-started.md": "A page of the documentation, whose sections `search_docs` reads.",

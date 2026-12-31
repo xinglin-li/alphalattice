@@ -51,6 +51,7 @@ from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.foundation.data_layer import history
 from alphalattice.interface.local_application import (
     cli,
+    cli_invocation,
     lead_steps,
     mcp_stdio,
     native_bridge,
@@ -939,51 +940,95 @@ def test_a_question_opens_its_folder_and_says_how_long_the_host_goes_on(
 
 
 @pytest.mark.proves("local_application.a_read_opens_the_one_workspace_that_stands")
-def test_a_read_starts_the_one_workspace_that_stands_and_is_told_of_none_or_several(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("found", ["ABSENT", "OCCUPIED", "SERVING", "REFUSED"])
+def test_a_read_starts_the_one_workspace_that_stands_and_remembers_no_choice(
+    found: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A folder with none is made none by a read, and of several each is named with its call."""
+    """On one open connection: only what a link leads to, one, a second beside it, whose next read
+    is told of both and a change goes to neither, the first alone and recorded, then the project
+    itself, which no read starts. A Host of any build is asked and left as it is."""
     for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.chdir(tmp_path)
-    started: list[Path] = []
+    (project := tmp_path.resolve() / "project").mkdir()
+    monkeypatch.chdir(project)
+    started, went, ran = [], [], []
+
+    def line(typed: list[str]) -> int:
+        named = typed[1] if typed[0] == thin_cli.WORKSPACE_OPTION else None
+        ran.append(named)
+        unbound = {"status": "REFUSED", "failure_code": "local_client.workspace_unbound"}
+        cli_invocation.cli_print(json.dumps({"status": "OK"} if named else unbound))
+        return 0
 
     def launch(workspace: Path, *_: object, **__: object) -> tuple[int, str]:
         started.append(workspace)
         return 0, "the launch line"
 
+    def reached(workspace: Path, **_: object) -> Mock:
+        went.append(workspace)
+        return Mock(exchange=lambda _: ({"status": "OK"}, b"{}"))
+
+    def stand(folder: Path) -> None:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text("{}", encoding="utf-8")
+
+    mine, other = project / "mine", project / "workspaces" / "other"
+    stand(tmp_path / "theirs")
+    if os.name == "nt":
+        __import__("_winapi").CreateJunction(str(tmp_path / "theirs"), str(project / "theirs"))
+    else:
+        (project / "theirs").symlink_to(tmp_path / "theirs", target_is_directory=True)
+    contact = Mock(return_value=thin_cli.HostContact(found))
+    monkeypatch.setattr(mcp_stdio, "connect_current_host", contact)
     monkeypatch.setattr(mcp_stdio, "serve_held", launch)
-    host = Mock(exchange=lambda _: ({"status": "OK"}, b"{}"))
-    monkeypatch.setattr(mcp_stdio, "LocalResearchClient", lambda *_, **__: host)
+    monkeypatch.setattr(mcp_stdio, "LocalResearchClient", reached)
     monkeypatch.setattr(mcp_stdio, "workspace_connection_key", str)
-
     work = execution_port().open_threads("mcp-stdio-reads", workers=CONNECTION_WIDTH + 1)
+    kept, grant = mcp_stdio._Resources(tmp_path), ConnectionGrant(work)
+    server = mcp_stdio._server(None, lambda _: nullcontext(), line, kept, grant)
+    show, by_line = ("workspace_show", {}), ("read", {"command": "workspace show"})
+    change = ("task_cancel", {"task_id": str(uuid4())})
 
-    async def shown(name: str) -> dict[str, Any]:
-        kept, grant = mcp_stdio._Resources(tmp_path), ConnectionGrant(work)
-        server = mcp_stdio._server(None, lambda _: nullcontext(), Mock(), kept, grant)
+    async def told() -> list[dict[str, Any]]:
+        said = []
         async with Client(server) as app:
-            return json.loads((await app.call_tool(name, {})).content[0].text)
+            for stands, calls in (
+                (None, [show]),
+                (mine, [show, by_line]),
+                (other, [show, by_line, change]),
+                (project / ".alphalattice", [("goal_show", {})]),
+                (project, [show]),
+            ):
+                if stands is not None:
+                    stand(stands)
+                if stands == project / ".alphalattice":  # the first alone again, and recorded
+                    (other / RESEARCH_WORKSPACE_MANIFEST_NAME).unlink()
+                    record_research_workspace(project, mine)
+                elif stands is project:
+                    for one in (mine, project / ".alphalattice"):
+                        (one / RESEARCH_WORKSPACE_MANIFEST_NAME).unlink()
+                for name, arguments in calls:
+                    answer = await app.call_tool(name, arguments)
+                    said.append(json.loads(answer.content[0].text))
+        return said
 
-    held: list[str] = []
-    for name, status in (
-        (None, "NO_WORKSPACE"),
-        ("mine", "OK"),
-        ("workspaces/other", "SEVERAL_WORKSPACES"),
-    ):
-        if name is not None:
-            (tmp_path / name).mkdir(parents=True)
-            (tmp_path / name / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text("{}", encoding="utf-8")
-            held.append(name)
-        for tool in ("workspace_show", "goal_show"):
-            told = asyncio.run(shown(tool))
-            assert told["status"] == status, told
-            if status != "OK":
-                assert told["workspaces"] == [str(tmp_path / one) for one in held]
-            if status == "SEVERAL_WORKSPACES":
-                assert {*told["next_requests"]} == {*held}
+    none, one, one_by_line, several, several_by_line, changed, again, _ = asyncio.run(told())
     work.close()
-    assert started == [tmp_path / "mine"] * 2
+    assert (none["status"], none["workspaces"]) == ("NO_WORKSPACE", [])
+    assert one["status"] == again["status"] == "OK"
+    assert started == ([mine, mine] if found == "ABSENT" else [])
+    assert went == [mine, mine, project]
+    assert all("mode" not in asked.kwargs for asked in contact.call_args_list)  # never to retire
+    if found in ("ABSENT", "SERVING"):  # a line starts a Host itself, and would retire another
+        assert (one_by_line["status"], ran) == ("OK", [str(mine), None])
+    else:
+        assert ran == [None, None]
+        serve = one_by_line["next_requests"]["serve"]["mcp_tool"]
+        assert serve["arguments"] == {"workspace": str(mine)}
+    assert several["status"] == several_by_line["status"] == "SEVERAL_WORKSPACES"
+    assert several["workspaces"] == [str(mine), str(other)]
+    assert {*several["next_requests"]} == {"mine", "workspaces/other"}
+    assert changed["failure_code"] == "local_client.workspace_unbound"
 
 
 _ASKED: dict[str, dict[str, Any]] = {

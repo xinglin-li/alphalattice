@@ -2,6 +2,7 @@
 
 import pytest
 
+from alphalattice.interface.local_application import process_ask
 from devtools.evaluation import address_fence, process_fence
 
 TEST_SOURCE = "src/devtools/evaluation/process_fence.py"
@@ -104,3 +105,43 @@ def test_a_shell_ends_what_it_started_and_may_speak_of_the_rest(tool, command):
 def test_a_search_for_how_to_end_one_ends_none():
     asked = {"tool_name": "WebSearch", "tool_input": {"query": "how to taskkill /IM python.exe"}}
     assert address_fence.refusal(asked) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ENDED_ALL,
+        'powershell -Command "Get-Process python | Stop-Process -Force"',
+        "Stop-Process -Name python",
+        "taskkill /IM python.exe",
+        "pkill -f backtest",
+        "killall python",
+        "ps aux | grep python | xargs kill",
+    ],
+    ids=["exam", "exam-wrapped", "name", "image", "pattern", "killall", "pipeline"],
+)
+@pytest.mark.proves("local_application.a_program_selector_asks_for_confirmation")
+def test_a_shell_asks_about_programs_selected_by_name(command, tmp_path):
+    host_runs = lambda directory: directory == tmp_path
+    event = {"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": command}}
+    result = process_ask.decision(event, host_runs=host_runs)
+    assert result["hookSpecificOutput"]["permissionDecision"] == "ask"
+    assert process_ask.decision(event | {"cwd": str(tmp_path / "other")}, host_runs=host_runs) == {}
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "kill 4242",
+        "Stop-Process -Id $PID",
+        "taskkill /PID 4242",
+        "Get-Process python",
+        "echo 'pkill python'",
+    ],
+    ids=["pid", "self", "taskkill-pid", "listed", "quoted-text"],
+)
+@pytest.mark.proves("local_application.a_program_selector_asks_for_confirmation")
+def test_the_persons_other_shell_calls_keep_the_apps_normal_flow(command, tmp_path):
+    host_runs = lambda _: pytest.fail("looked for a Host")
+    event = {"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": command}}
+    assert process_ask.decision(event, host_runs=host_runs) == {}

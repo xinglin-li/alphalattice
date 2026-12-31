@@ -10,6 +10,7 @@ from typing import Any, Final
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
+    RESEARCH_WORKSPACE_RECORD,
     WORKSPACE_LOCK_NAME,
     WorkspaceDataRootRefusal,
     recorded_research_workspace,
@@ -174,21 +175,34 @@ def may_open(workspace: Path) -> bool:
 def question_workspace(project: Path) -> Path | None:
     """The workspace of a question asked in a project that recorded none: the one research
     workspace that stands in it, else `workspaces/my-research`, which the question opens where it
-    may (`may_open`); None where several stand, where the one or its record leads out of the
-    project by a link, or where the folder is not one to open."""
+    may (`may_open`); None where several stand, or where the folder is not one to open."""
     if standing := standing_workspaces(project):
-        (one, *others), root = standing, project.resolve()
-        own = (one, one / RESEARCH_WORKSPACE_MANIFEST_NAME)  # the record says where its data is
-        inside = all(each.resolve().is_relative_to(root) for each in own)
-        return one if inside and not others else None
+        return standing[0] if len(standing) == 1 else None
     workspace = project / OWN_WORKSPACE
     return workspace if may_open(workspace) else None
 
 
 def standing_workspaces(project: Path) -> list[Path]:
-    """The research workspaces of a project: itself, its folders and those of `workspaces/`."""
-    folders = [project, *_folders(project), *_folders(project / "workspaces")]
-    return [one for one in folders if (one / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()]
+    """The research workspaces of a project: itself, its folders and those of `workspaces/`. One
+    reached by a link is none of them, whatever it leads to, nor is the folder of the project's
+    own record, whose file goes by a manifest's name."""
+    root = project.resolve()
+    beside = root / "workspaces"
+    folders = [root, *_folders(root), *(_folders(beside) if beside.resolve() == beside else ())]
+    return [
+        one
+        for one in folders
+        if one != root / RESEARCH_WORKSPACE_RECORD.parent
+        and (one / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()
+        and holds_its_manifest(one)
+    ]
+
+
+def holds_its_manifest(folder: Path) -> bool:
+    """Whether no link leads to the folder or to its manifest, which says where its data is; one
+    that is not made yet is reached by none."""
+    manifest = folder / RESEARCH_WORKSPACE_MANIFEST_NAME
+    return manifest.resolve() == manifest
 
 
 def _folders(folder: Path) -> list[Path]:

@@ -95,4 +95,4 @@ Yahoo Finance 暂时无法回答美股价格问题时，Host 会向 `getmarkethi
 
 ## 香港交易所上市资料 {#hong-kong-exchanges-and-clearing}
 
-本产品从您提供的工作簿读取港股每手股数及股票印花税标志。请在浏览器中打开[证券名单](https://www.hkex.com.hk/eng/services/trading/securities/securitieslists/ListOfSecurities.xlsx)，将下载的工作簿保存为工作区内的 `data/ListOfSecurities.xlsx`。每日更新和独立数据更新均从本机读取当前工作区的文件。若成交当日的已记录条款没有提供每手股数，结果会注明按单股计算并计收股票印花税。若更新无法打开工作簿，请在 Excel 中关闭它后重试。若更新提示工作簿无效，请更换文件。
+本产品从你提供的工作簿读取港股每手股数及股票印花税标志。请在浏览器中打开[证券名单](https://www.hkex.com.hk/eng/services/trading/securities/securitieslists/ListOfSecurities.xlsx)，将下载的工作簿保存为工作区内的 `data/ListOfSecurities.xlsx`。每日更新和独立数据更新均从本机读取当前工作区的文件。若成交当日的已记录条款没有提供每手股数，结果会注明按单股计算并计收股票印花税。若更新无法打开工作簿，请在 Excel 中关闭它后重试。若更新提示工作簿无效，请更换文件。

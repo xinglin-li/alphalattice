@@ -10,6 +10,7 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -41,6 +42,7 @@ from alphalattice.interface.local_application.goals import (
 from alphalattice.kernel.door import DECISIONS_DATABASE, Decisions
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.old_goal_folder import OldGoals, moving, on_the_log
+from tests.integration.product_host.upgrades.test_store_move import Cut
 from tests.integration.product_host.upgrades.test_store_move import backed_up as backed_up
 from tests.portfolio_strategy_lab.goal_support import DECLARATION, NOW, _submission
 
@@ -375,3 +377,71 @@ def test_a_private_value_that_meets_another_ends_the_road_by_its_name(
     assert stands["words"] == other
     assert not {kind_of for kind_of, _ in events(held())} & {*goals_move.EVENTS}
     assert old.folder.files("committees") and old.folder.files("relays")
+
+
+@pytest.mark.usefixtures("backed_up")
+@pytest.mark.parametrize("store", ["private", "decision"])
+def test_a_first_private_write_cut_before_its_table_is_gone_on_from(
+    served: Path, old: OldGoals, monkeypatch: pytest.MonkeyPatch, store: str
+) -> None:
+    """The computer stops when the store's file stands and its table does not: the next start reads
+    it as empty, ends the road whole, and each value is where it belongs."""
+
+    class Stopping(sqlite3.Connection):
+        def execute(self, sql: str, *given: Any) -> sqlite3.Cursor:
+            if sql.startswith(f"CREATE TABLE IF NOT EXISTS {store} "):
+                raise Cut
+            return super().execute(sql, *given)
+
+    file = served / DECISIONS_DATABASE if store == "decision" else data_root() / "machine"
+    file = file if store == "decision" else file / private_store.FILE
+    move = the_road(served)
+    assert move is not None and move.plan is not None and not file.exists()
+    move.admit(move.plan.plan_hash)
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite3, "connect", partial(sqlite3.connect, factory=Stopping))
+        with pytest.raises(Cut):
+            move.run()
+    assert file.is_file()
+
+    again = the_road(served)
+    assert again is not None and again.state == "RUNNING"
+    again.run()
+
+    assert again.state == "COMPLETED" and the_road(served) is None
+    assert private_store.kept(data_root(), "w", private_store.SEED, UPDATE) == "5" * 64
+    door = Decisions(served / DECISIONS_DATABASE, uuid4)
+    assert (door.relay(fixture_digest("yes")) or {})["nonce"] == "n"
+
+
+def test_a_private_write_cut_inside_is_undone_by_the_next_read(workspace: Path) -> None:
+    """The computer stops in the middle of a write: the journal it leaves is rolled back, and what
+    stood before is read."""
+    root = data_root()
+    private_store.keep(root, "w", private_store.SEED, {UPDATE: "5" * 64})
+    file = root / "machine" / private_store.FILE
+    with closing(sqlite3.connect(file, isolation_level=None)) as writing:
+        writing.execute("PRAGMA cache_size = 1")
+        writing.execute("BEGIN IMMEDIATE")
+        rows = [("w", private_store.SEED, str(n), "6" * 9000) for n in range(50)]
+        writing.executemany("INSERT INTO private VALUES (?, ?, ?, ?)", rows)
+        left = {one: one.read_bytes() for one in (file, Path(f"{file}-journal"))}
+    for one, bytes_ in left.items():
+        one.write_bytes(bytes_)
+
+    assert private_store.kept(root, "w", private_store.SEED, UPDATE) == "5" * 64
+    assert private_store.kept(root, "w", private_store.SEED, "0") is None
+
+
+def test_a_private_store_that_is_no_database_stays_a_fault(workspace: Path) -> None:
+    """Only a store whose table is yet to be made reads as empty."""
+    file = data_root() / "machine" / private_store.FILE
+    door = Decisions(workspace / DECISIONS_DATABASE, uuid4)
+    for one in (file, door.path):
+        one.parent.mkdir(parents=True, exist_ok=True)
+        one.write_bytes(b"no database" * 100)
+
+    with pytest.raises(sqlite3.DatabaseError, match="not a database"):
+        private_store.kept(data_root(), "w", private_store.SEED, UPDATE)
+    with pytest.raises(sqlite3.DatabaseError, match="not a database"):
+        door.relay("one")

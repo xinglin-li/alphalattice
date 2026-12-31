@@ -4112,7 +4112,7 @@
   "STRATEGY_CALIBRATION_READBACK": "Shows a calibration Task, or a strategy's latest, and the Portfolio input it published.",
   "STRATEGY_CALIBRATION_RUN": "Prepares a package's Portfolio input from a calibration plan as a Task, or reuses it.",
   "STRATEGY_DAYS": "Writes what a strategy's file is given on each day of a span to a folder of Parquet files, for your own research; it ends a year before the last session.",
-  "STRATEGY_DEACTIVATE": "Stops the named or running strategy and records the person's optional reason.",
+  "STRATEGY_DEACTIVATE": "Stops the named or only running strategy and records the person's optional reason.",
   "STRATEGY_DEPLOY": "Asks the person one question about putting a strategy to work: what starts, what it takes the place of or, for a judged file, whether it runs beside what runs, from which session and what the daily schedule does; their yes starts it.",
   "STRATEGY_JUDGE": "Judges a checked strategy or model file, or up to thirty versions of a strategy as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.",
   "STRATEGY_LIMITS": "Shows the owner's limits on every strategy's book, with each one's last change, and the strategies that buy nothing because of a fall.",

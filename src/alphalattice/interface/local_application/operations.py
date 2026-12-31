@@ -1187,7 +1187,7 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STRATEGY_DEACTIVATE": Command(
         "strategy",
         "deactivate",
-        "Stops the named or running strategy and records the person's optional reason.",
+        "Stops the named or only running strategy and records the person's optional reason.",
         "strategy_package_id",
     ),
     "RESEARCH_STRATEGY_INSTALL": Command(

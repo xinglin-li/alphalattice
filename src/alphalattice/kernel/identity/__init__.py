@@ -1,14 +1,17 @@
 """Canonical identity and digest operations."""
 
-from ._digests import (
+from ._digest_tags import (
     BLAKE3_PATTERN,
     BLAKE3_TAG,
-    Blake3Digest,
-    blake3_digest,
     blake3_filename,
     blake3_from_filename,
     blake3_from_hex,
     blake3_hex,
+    is_blake3,
+)
+from ._digests import (
+    Blake3Digest,
+    blake3_digest,
     canonical_hash,
     canonical_json,
     change_blake3,
@@ -22,7 +25,6 @@ from ._digests import (
     integrity_sha256_browser_style,
     integrity_sha256_lock,
     integrity_sha256_model_release,
-    is_blake3,
     legacy_host_endpoint_sha256,
     provider_adjusted_close_wire_hash,
     sec_campaign_line_hash,

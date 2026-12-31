@@ -7160,6 +7160,7 @@
       }
     },
     "network_access.off_but_for_a_question": {"owner": "alphalattice.control.workspace_runtime", "kind": "MESSAGE", "arguments": [], "words": {"en": "No workspace control is set, so the network stays off but for what a question names: its own companies' public prices and reports.", "zh-CN": "尚未设置联网权限，因此仅可为所提问题读取其中点名公司的公开行情与财务数据，其余联网均关闭。"}},
+    "network_access.operator_switch_offline": {"owner": "alphalattice.control.workspace_runtime", "kind": "MESSAGE", "arguments": [], "words": {"en": "ALPHALATTICE_NETWORK_DISABLED=1 keeps this process offline. Network-dependent steps refuse; steps with already admitted recorded or captured sources may proceed. Workspace settings cannot lift the switch.", "zh-CN": "设置 ALPHALATTICE_NETWORK_DISABLED=1 后，本进程保持离线。依赖网络的步骤将被拒绝；使用已接纳的记录来源或采集来源的步骤仍可执行。工作区设置无法解除此限制。"}},
     "network_use.asked": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Network used for your question alone", "zh-CN": "网络仅用于本次提问"}},
     "network_use.meaning": {
       "owner": "alphalattice.interface.local_application",
@@ -11898,6 +11899,9 @@
       }
     },
     "strategy_activation.stop_reason_withheld": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "The strategy stopped. Its reason was not kept because it resembled a credential.", "zh-CN": "策略已停用。原因看起来包含凭据，因此未保存。"}},
+    "strategy_activation.state_closing": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Stopping after settlement", "zh-CN": "结算完成后停用"}},
+    "strategy_activation.state_inactive": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Inactive", "zh-CN": "未启用"}},
+    "strategy_activation.state_moved": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Strategy changed", "zh-CN": "策略已变更"}},
     "strategy_activation.stop_record_missing": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "The strategy stopped. Its completed stop record could not be saved.", "zh-CN": "策略已停用。停用记录未能保存。"}},
     "strategy_activation.nothing_runs": {
       "owner": "alphalattice.control.product_host.composition",
@@ -12204,6 +12208,7 @@
         "zh-CN": "策略只有经用户确认后才会启用。"
       }
     },
+    "strategy_activation.strategy_package_required": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "Several strategies are at work, each with its own account, and a stop is for one of them. Nothing was stopped. Which one is the person's to say; each request here names one.", "zh-CN": "当前有多个策略在运行，各有独立账户，每次只停用其中一个。未停用任何策略。停用哪一个由用户决定；所附的每个请求各指明一个。"}},
     "strategy_activation.not_active": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
@@ -14438,8 +14443,8 @@
     "workbench.tools.table_model_through_knowledge": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "The model may have read about these dates. Treat these results as descriptive.", "zh-CN": "模型可能已经读到过这些日期的信息，这部分结果只作描述，不作结论。"}},
     "workbench.tools.table_model_after_knowledge": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": [], "words": {"en": "The evaluation uses sessions after the declared knowledge date.", "zh-CN": "评估只使用所申报的知识截止日之后的交易日。"}},
     "workbench.tools.table_model_after_knowledge_short": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["missing", "retry_on"], "words": {"en": "The sample after the cutoff is too short for a verdict. The number of additional usable sessions needed is {missing}. The earliest date their outcomes could be available is {retry_on}.", "zh-CN": "知识截止后的样本尚不足以下结论。仍缺 {missing} 个可用交易日，最早可在 {retry_on} 取得对应结果。"}},
-    "workbench.tools.table_curve_made_a_year": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["beside", "curve", "first", "last", "name"], "words": {"en": "From {first} to {last} the curve made {curve} a year and {name} {beside}, its dividends put back in.", "zh-CN": "自 {first} 至 {last}，该曲线年化收益为 {curve}，{name} 为 {beside}（含分红再投资）。"}},
-    "workbench.tools.table_curve_made_over_the_days": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["beside", "curve", "first", "last", "name"], "words": {"en": "From {first} to {last} the curve made {curve} and {name} {beside}, its dividends put back in.", "zh-CN": "自 {first} 至 {last}，该曲线收益为 {curve}，{name} 为 {beside}（含分红再投资）。"}},
+    "workbench.tools.table_curve_made_a_year": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["beside", "curve", "first", "last", "name"], "words": {"en": "From {first} to {last} the curve made {curve} a year, and {name} made {beside}, its dividends put back in.", "zh-CN": "自 {first} 至 {last}，该曲线年化收益为 {curve}，{name} 为 {beside}（含分红再投资）。"}},
+    "workbench.tools.table_curve_made_over_the_days": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["beside", "curve", "first", "last", "name"], "words": {"en": "From {first} to {last} the curve made {curve}, and {name} made {beside}, its dividends put back in.", "zh-CN": "自 {first} 至 {last}，该曲线收益为 {curve}，{name} 为 {beside}（含分红再投资）。"}},
     "workbench.tools.table_curve_led_a_year": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["error", "lead"], "words": {"en": "Its lead is {lead}% a year on the average day, give or take {error}%.", "zh-CN": "按日均计算，年化超额收益为 {lead}%，误差为 {error}%。"}},
     "workbench.tools.table_curve_led_over_the_days": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["error", "lead"], "words": {"en": "Its lead is {lead}% over these days, give or take {error}%.", "zh-CN": "区间内超额收益为 {lead}%，误差为 {error}%。"}},
     "workbench.tools.table_curve_borne": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["borne"], "words": {"en": "As the best of {borne} tries at the most it would still pass the mark for a lead above luck; only leading counts here, not trailing.", "zh-CN": "该超额收益最多在尝试 {borne} 个版本时仍能通过检验。此处只检验是否跑赢，不检验是否跑输。"}, "one": {"by": "borne", "en": "It would pass the mark for a lead above luck only if no other was tried; only leading counts here, not trailing."}},

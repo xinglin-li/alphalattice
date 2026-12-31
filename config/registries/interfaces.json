@@ -5780,7 +5780,7 @@
       "consumers": [
         "cli:strategy deactivate"
       ],
-      "description": "Stops the named or running strategy and records the person's optional reason.",
+      "description": "Stops the named or only running strategy and records the person's optional reason.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_research_operations:route_host"
       ],

@@ -2298,7 +2298,7 @@ alphalattice strategy days --first-day=2020-01-02 --last-day=2025-06-30
 
 Stops a strategy that is at work; its history stays readable.
 
-Stops the named or running strategy and records the person's optional reason.
+Stops the named or only running strategy and records the person's optional reason.
 
 - Optional `--reason`, `--person-said`, `<id>`.
 

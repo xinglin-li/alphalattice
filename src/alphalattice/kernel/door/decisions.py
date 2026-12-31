@@ -437,11 +437,15 @@ class Decisions:
         return self._used("nonce", nonce)
 
     def _used(self, column: str, value: str) -> dict[str, object] | None:
+        """None too where the store's first write was cut before its table was made."""
         if not self.path.is_file():
             return None
         from sqlite3 import connect  # lazy: most workspaces never open a decision file
 
         with closing(connect(self.path, timeout=1)) as connection:
+            made = "SELECT 1 FROM sqlite_schema WHERE name = 'decision'"
+            if connection.execute(made).fetchone() is None:
+                return None
             row = connection.execute(
                 f"SELECT request FROM decision WHERE {column} = ?", (value,)
             ).fetchone()

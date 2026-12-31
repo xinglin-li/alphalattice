@@ -13,6 +13,8 @@ from types import MappingProxyType
 from typing import Protocol, overload
 
 from .agent_hosts import AGENT_HOSTS
+from .data_paths import DATA_ROOT_ENV as DATA_ROOT_ENV
+from .data_paths import default_data_root
 
 CPU_SHARE = "OMP_NUM_THREADS"
 NETWORK_DISABLED = "ALPHALATTICE_NETWORK_DISABLED"
@@ -300,10 +302,6 @@ def pinned_root(name: str) -> Path | None:
     return Path(named)
 
 
-DATA_ROOT_ENV = "ALPHALATTICE_DATA_ROOT"
-"""Names the folder of this process's data root; unset, the application data folder."""
-
-
 def data_root() -> Path:
     """The process's data root: `ALPHALATTICE_DATA_ROOT`, else the application data folder.
 
@@ -311,12 +309,7 @@ def data_root() -> Path:
     data root's Host (kernel.data_layer.root re-exports it for the data layer)."""
     if (pinned := pinned_root(DATA_ROOT_ENV)) is not None:
         return pinned
-    values = current()
-    if os.name == "nt":
-        local = values.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        return Path(local) / "AlphaLattice"
-    data = values.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    return Path(data) / "alphalattice"
+    return default_data_root(current().public)
 
 
 CACHE_ROOT_ENV = "ALPHALATTICE_CACHE_ROOT"

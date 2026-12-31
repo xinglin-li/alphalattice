@@ -438,7 +438,7 @@ run('workbench_today',async()=>{
     const later=await reader({hash:HELD,day:{...RAN,newer:{date:'2026-12-24',review:'REVIEW_UNFINISHED'}}}).open();assert.deepEqual(markupNodes(later).filter(n=>n.attrs['data-action']==='today-day'&&n.attrs['data-value']==='2026-12-24').length,1);
     for(const [begun,key,mine] of [[false,'newer_pending','review_pending'],[true,'newer','review_unfinished'],[undefined,'newer','review_unfinished']]) { const waits={review:'REVIEW_UNFINISHED',review_begun:begun},r=reader({hash:HELD,day:{...RAN,newer:{date:'2026-12-24',...waits}}}),said=words(await r.open());assert.ok(said.includes(r.word('today_'+key,{date:'Dec 24'})),key+': '+said.slice(0,200));
       const own=reader({day:{...RAN,verdict:null,reviewed:null,reviewed_as:null,...waits}});assert.ok(own.card(await own.open(),'review').includes(own.word('today_'+mine)),'and its own page says the same: '+mine); }
-    const early=reader({hash:HELD,day:{...RAN,latest:false}});assert.ok(words(await early.open()).includes(early.word('today_older')));
+    for(const [of,older] of [[{running:false},true],[{running:true,days:['2099-01-01',RAN.date]},true],[{running:true,days:[RAN.date]},false]]){const early=reader({hash:HELD,day:{...RAN,latest:false,earlier_update:null,...of}});assert.equal(words(await early.open()).includes(early.word('today_older')),older,JSON.stringify(of));}
   });
   await check('a day not read says so in one sentence with the way to read it again, and shows no code of the program',async()=>{
     for(const hash of ['#page=overview',HELD,REBALANCE]){const failed=words(await reader({hash,day:null,state:{error:Error('fixture.unreadable: Not read.')}}).open());assert.ok(failed.includes("Positions unavailable Try again")&&!failed.includes('fixture'),failed);}

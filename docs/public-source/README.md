@@ -1,12 +1,8 @@
 # All guides
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
 
-Give your Claude Code or Codex agent one research intent and the repository link.
-It sets AlphaLattice up in your folder. With the Claude Code plugin it continues in the
-same session; otherwise it asks you to open a new one there. You can follow Tasks,
-results and reviews in Local Web. [Getting started](getting-started.md) covers
-first use. The [agent guide](../../AGENTS.md) names the page of each procedure
-and lists what only you decide.
+[简体中文](README.zh-CN.md)
+
+Open an empty folder in your agent app, follow the setup for that app, and ask your first research question in one sentence. You can use Claude Code, Codex, OpenCode, DeepSeek Harness, Cursor, VS Code, or an agent in Orca’s terminal. See [Install](install.md) and [Getting started](getting-started.md).
 
 AlphaLattice calculates local equity research and records its evidence. Studies
 report historical research; an activated installed strategy can publish dated

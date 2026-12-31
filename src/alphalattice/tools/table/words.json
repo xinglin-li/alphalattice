@@ -238,11 +238,11 @@
     "zh": "知识截止后的样本尚不足以下结论。仍缺 {missing} 个可用交易日，最早可在 {retry_on} 取得对应结果。"
   },
   "curve_made_a_year": {
-    "en": "From {first} to {last} the curve made {curve} a year and {name} {beside}, its dividends put back in.",
+    "en": "From {first} to {last} the curve made {curve} a year, and {name} made {beside}, its dividends put back in.",
     "zh": "自 {first} 至 {last}，该曲线年化收益为 {curve}，{name} 为 {beside}（含分红再投资）。"
   },
   "curve_made_over_the_days": {
-    "en": "From {first} to {last} the curve made {curve} and {name} {beside}, its dividends put back in.",
+    "en": "From {first} to {last} the curve made {curve}, and {name} made {beside}, its dividends put back in.",
     "zh": "自 {first} 至 {last}，该曲线收益为 {curve}，{name} 为 {beside}（含分红再投资）。"
   },
   "curve_led_a_year": {

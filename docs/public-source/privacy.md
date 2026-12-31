@@ -6,6 +6,8 @@ AlphaLattice sends nothing to its makers. Your workspace, prices, research and b
 
 AlphaLattice sends nothing to a data source when the answer has current local data, while it computes a study, or while its network is off.
 
+While the local Host serves this folder, the AlphaLattice plugin in Claude Code asks before a shell command would end programs by name or pattern. That command can stop the local service, its running work, and other programs of yours. The prompt is Claude Code’s own. The hook reads the command locally and leaves commands aimed at a process ID to the app’s usual permissions. If the hook fails, the app’s permissions continue to apply. In this release only Claude Code offers this confirmation.
+
 <a id="workspace-network-and-consent"></a>
 <a id="a-question-that-names-its-companies"></a>
 <a id="what-it-still-asks"></a>
@@ -14,13 +16,11 @@ AlphaLattice sends nothing to a data source when the answer has current local da
 
 ## What leaves my computer, and when?
 
-| What | Recipient | When | How to stop |
-| --- | --- | --- | --- |
-| Questions<br>and context | App model | With each chat | App settings |
-| Public data<br>requests | [Data sources](third-party-and-data.md) | Named query<br>or consent | Network off |
-| Program files | [Install sources](#connection-host-names) | Install or upgrade | Stop install |
-| Model files | Hugging Face | First use<br>after consent | Network off<br>before start |
-| Traces<br>and metrics | Your receiver | If set up | Clear<br>endpoints<br>and restart |
+- **Questions and context.** Your app sends them to its model with each chat. Use the app’s settings to stop it.
+- **Public data requests.** [Data sources](third-party-and-data.md) receive them when your query names the data or you give consent. Turn off the workspace network to stop them.
+- **Program files.** AlphaLattice downloads them from the [install sources](#connection-host-names) during installation or an upgrade. Stop the installation or upgrade to cancel the download.
+- **Model files.** AlphaLattice downloads them from Hugging Face at first use after consent. Turn off the workspace network before the download starts.
+- **Traces and metrics.** If you configure export, your receiver gets them. Clear the endpoints and restart the workspace service to stop sending them.
 
 <a id="connection-host-names"></a>
 
