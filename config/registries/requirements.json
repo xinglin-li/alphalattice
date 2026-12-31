@@ -4196,6 +4196,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.a_kept_candidate_is_no_release": {
+      "description": "If one kept candidate among the archived releases ended the reading of them all, no upgrade from any release would be walked that night.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_native_command_never_starts_unowned": {
       "description": "A native command whose owner is missing, or refuses to hold it, is never started.",
       "owner": "devtools.evaluation",
