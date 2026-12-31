@@ -112,23 +112,25 @@ def raw_prices(
 
 
 def whole_prices(
-    market: MarketDataRepository, listing: str, older: Sequence[str], first: date, through: date
+    market: MarketDataRepository,
+    listing: str,
+    parts: Sequence[tuple[str, date]],
+    first: date,
+    through: date,
 ) -> dict[str, ProjectedColumns]:
-    """A listing's prices with those of its company's `older` listings before them, as `price` joins
-    them: of a day that two have, the newer one's, each with the payments and splits of its days."""
+    """A listing's prices with its company's older `parts` before them (`OlderPrices`), each with
+    the payments and splits of its own days, as `price` joins them."""
 
     def joined() -> RawMarket:
-        held = market.raw_market([listing, *older], first=first, through=through)
-        spans = {
-            one: (bars.column("session_date")[0].as_py(), bars.column("session_date")[-1].as_py())
-            for one, bars in held.bars.items()
-            if bars.num_rows
-        }
-        bars, actions, before = [], [], date.max
-        for one in sorted(spans, key=lambda one: (one == listing, spans[one][1]), reverse=True):
-            if (since := spans[one][0]) >= before:
-                continue
+        held = market.raw_market(
+            [listing, *(one for one, _ in parts)], first=first, through=through
+        )
+        bars, actions = [], []
+        for one, before in ((listing, date.max), *parts):
             own = held.bars[one].filter(pc.less(held.bars[one].column("session_date"), before))
+            if not own.num_rows:
+                continue
+            since = own.column("session_date")[0].as_py()
             named = pa.repeat(pa.scalar(listing, own.schema.field("listing_id").type), own.num_rows)
             place = own.schema.get_field_index("listing_id")
             bars.insert(0, own.set_column(place, own.schema.field(place), named))
@@ -137,7 +139,6 @@ def whole_prices(
                 for action in held.actions[one]
                 if since <= action.effective_date < before
             ]
-            before = since
         if not bars:
             return RawMarket({}, {}, held.revision)
         actions.sort(key=lambda action: action.effective_date)

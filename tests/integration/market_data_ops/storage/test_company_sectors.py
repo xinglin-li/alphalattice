@@ -30,6 +30,8 @@ from alphalattice.foundation.market_data_ops.storage import (
     world_reads,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.listing_ids import world_listing
+from alphalattice.kernel import storage
 from tests._support import sector_tables
 from tests._support.frozen_inputs import frozen_copy
 from tests._support.identity_fixtures import fixture_digest
@@ -151,12 +153,33 @@ def _joined() -> list[dict[str, Any]]:
     return [json.loads(text) for (text,) in found]
 
 
+def _shown_by_the_release_before(**sectors: str) -> None:
+    """The machine's own rows of sectors, which that release wrote and this one only reads."""
+    port = history.store()
+    assert port is not None
+    with storage.cursor(port.lake) as lake:
+        for listing, sector in sectors.items():
+            lake.execute(
+                "INSERT INTO lake.world.sector BY NAME SELECT uuid() AS version_id, 'yf' AS"
+                " scheme_id, ? AS listing_id, ? AS sector_code, DATE '2026-01-02' AS valid_from,"
+                " now() AS known_asof, false AS retracted, 'earlier' AS admission_id",
+                [world_listing(f"listing-{listing}"), sector],
+            )
+
+
+def _shown() -> dict[str, str | None]:
+    """Each company's sector as anybody who asks the machine is shown it."""
+    return dict(history.read_sql(statement="SELECT symbol, sector FROM company")["rows"])
+
+
 @pytest.mark.proves("market_data_ops.each_answer_of_a_sector_is_kept")
 def test_two_workspaces_of_earlier_releases_come_to_one_history(stores: dict[str, Path]) -> None:
-    """The past of each reads as it did before, where they were told the same; where one had been
-    told another sector first, the companies whose earlier days now read it are named once. What an
-    earlier release writes after that comes at the next move, by itself and once."""
+    """Each past reads as before where both were told the same; one told otherwise is named once.
+    A later writing of an earlier release comes at the next move, and a company of a workspace not
+    opened yet is shown as before."""
     first, second = stores.values()
+    _shown_by_the_release_before(aapl="Software", msft="Technology")
+    assert _shown() == {"AAPL": "Software", "MSFT": "Technology"}
     later = NOW + timedelta(days=3)
     _old_store(first, (NOW, "Technology", {}), (later, "Energy", {APPLE: FROM}))
     _old_store(second, (NOW + timedelta(days=1), "Technology", {}))
@@ -165,6 +188,7 @@ def test_two_workspaces_of_earlier_releases_come_to_one_history(stores: dict[str
 
     sector_tables.bring(first, "first")
     assert _said(first, *moments) == before[0] and _joined() == []
+    assert _shown() == {"AAPL": "Energy", "MSFT": "Technology"}
     sector_tables.bring(second, "second")
     after = _said(second, *moments)
     assert after[1:3] == before[1][1:3] and after[3:] == before[0][3:]
@@ -190,6 +214,9 @@ def test_two_workspaces_of_earlier_releases_come_to_one_history(stores: dict[str
     sector_tables.bring(second, "second")
     assert sector_readings.taken(second, [APPLE])[APPLE].observation(APPLE) == then
     assert then["sector_key"] and company_sectors.count(first, [APPLE]) == held
+    unknown = [_answer(None, "listing-msft")]
+    company_sectors.tell(second, "fixture", unknown, said_at=NOW, from_session={})
+    assert _shown() == {"AAPL": "Utilities", "MSFT": None}
 
 
 @pytest.mark.proves("market_data_ops.each_answer_of_a_sector_is_kept")

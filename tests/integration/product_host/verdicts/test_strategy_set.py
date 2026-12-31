@@ -248,11 +248,13 @@ class TestOnOneHost:
         self, live: LocalPortfolioWebSession
     ) -> None:
         """No verdict on the rows of before is given for those the table has now, though it would
-        begin on the same day: not of the set, nor of one of its files asked for by its name."""
+        begin on the same day: not of the set, nor of one of its files asked for by its name. Nor
+        does the name go on with a try that is open on them."""
         ordered(live, 1)
         names = ["ranked-5", "ranked-6"]
-        for count in (5, 6):
+        for count in (5, 6, 7):
             few(live, f"ranked-{count}", count=count, body=FIRST, top=READS)
+        _left_open(live, ["ranked-7", "ranked-6"])
         sent = judge(live, names, **ENTRY)
         old = table(live, sent)
         assert judge(live, names)["set"] == sent["set"]
@@ -266,17 +268,24 @@ class TestOnOneHost:
             assert "ranked-5" in bare["detail"] and "Order" in bare["detail"]
             shown = bare["next_requests"]["earlier_verdict"]
             assert shown == {"operation": "RECORD_SHOW", "record_id": old["rows"][0]["trial"]}
+        assert judge(live, "ranked-7")["failure_code"] == "strategy_judge.entry_needed"
+        # On the rows of now, which are one try more of the first; and they change once more.
+        _left_open(live, ["ranked-7", "ranked-5"])
+        ordered(live, 2)
+        bare = judge(live, "ranked-5")
+        assert bare["next_requests"]["earlier_verdict"] == shown, "the one that ended, not that one"
+        ordered(live, -1)
         again = judge(live, names, **ENTRY)
         new = table(live, again)
         assert again["set"] != sent["set"]
         assert {row["trial"] for row in new["rows"]}.isdisjoint(row["trial"] for row in old["rows"])
-        assert counted(ledger()[0]).files == tried + 2
+        assert counted(ledger()[0]).files == tried + 3
 
         ordered(live, 1)  # its first rows again: those verdicts are of them, and no try is new
         assert judge(live, names)["failure_code"] == "strategy_judge.entry_needed"
         back = table(live, judge(live, names, **ENTRY))
         assert [row["trial"] for row in back["rows"]] == [row["trial"] for row in old["rows"]]
-        assert counted(ledger()[0]).files == tried + 2
+        assert counted(ledger()[0]).files == tried + 3
 
     @pytest.mark.proves("product_host.a_set_is_judged_anew_from_another_first_day")
     def test_a_set_takes_up_a_version_whose_try_is_open(
@@ -547,8 +556,8 @@ class TestOnOneHost:
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Without the number, or changed from a try nobody made, nothing is sent; with both,
-        every version is held to a bar that has it, and the same number said again adds nothing,
-        with this set or, while no other script ran, with the next."""
+        every version is held to a bar that has it. Said again with this set it adds nothing; a
+        number of another comparison counts whole, and is told of while the set has not begun."""
         session = str(uuid4())
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
         monkeypatch.setattr(data_question, "told", lambda *_: None)
@@ -563,16 +572,31 @@ class TestOnOneHost:
         assert owed["failure_code"] == "strategy_judge.script_tries_needed"
         assert unknlive["status"] == "REFUSED" and counted(ledger()[0]).files == before
 
-        said = {"tried_in_scripts": 40}
-        found = table(live, client.request(asked | said))
-        client.request(asked | said)
-        log = ledger()[0]
+        def full(*_: Any, **__: Any) -> Any:
+            raise StrategyRefused(NO_ROOM, "not now")
+
+        said, others = {"tried_in_scripts": 40}, {"tried_in_scripts": 5}
+        with monkeypatch.context() as busy:
+            busy.setattr(strategy_set, "checked_entry", full)
+            sent = client.request(asked | said)
+            assert (stopped(finished(live, sent)) or [])[:2] == ["BLOCKED", NO_ROOM]
+            waiting = client.request(asked | others)
+            finished(live, waiting)
+            (late,) = waiting["warnings"]
+            assert late["code"] == "strategy_set.count_not_recorded" and " 5 " in late["detail"]
+            assert counted(ledger()[0]).files == before, "it is not entered yet"
+        again = client.request(asked | said)
+        found, log = table(live, again), ledger()[0]
+        assert "warnings" not in again
         bars = [counted(log, row["trial"]).files for row in found["rows"]]
         assert bars == [before + 42] * 2 and counted(log).files == before + 42
 
+        assert "warnings" not in client.request(asked | others)
+        assert counted(log).files == before + 47, "the number that was not recorded then"
+        client.request(asked | others)
         few(live, "three", count=9)
         table(live, client.request(asked | {"strategy_file": ["two", "three"]} | said))
-        assert counted(log).files == before + 43, "one version more, and no version of the script"
+        assert counted(log).files == before + 88, "one version more, and those it was chosen from"
 
     @pytest.mark.proves("product_host.a_set_is_held_to_the_number_its_research_declared")
     def test_a_set_is_held_to_the_number_its_research_declared(
@@ -670,7 +694,8 @@ class TestOnOneHost:
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """What never began counts no more; asked again, each version is judged under its first
-        try. The one under way is asked in its own process, which is what a cancel ends."""
+        try. The one under way is asked in its own process, which is what a cancel ends. A number
+        said while it goes on is counted, though its list comes to other names by then."""
         names = ["long-1", "long-2"]
         few(live, "long-1", body=f"    time.sleep(0.05)\n{FEW}", top="import time\n\n")
         few(live, "long-2", count=2)
@@ -681,6 +706,9 @@ class TestOnOneHost:
         at_work = _json(live, "/api/status?task_id=" + sent["task_id"])["versions"]
         assert states(at_work) == ["running", "waiting"]
         assert counted(ledger()[0]).files == before + 1, "a file judged alone now is one more"
+        with monkeypatch.context() as moved:
+            moved.setattr(strategy_set, "lists_stand", lambda *_: False)
+            assert "warnings" not in judge(live, names, **ENTRY, tried_in_scripts=3)
         _json(live, "/api/cancel", method="POST", payload={"task_id": sent["task_id"]})
         ended = finished(live, sent)
 
@@ -691,7 +719,7 @@ class TestOnOneHost:
         assert "files_counted" not in never
         said = ended["versions"]["in_words"][-1]
         assert str(before + 1) in said and str(before + 2) in said
-        assert counted(ledger()[0]).files == before + 1
+        assert counted(ledger()[0]).files == before + 1 + 3
         waiting = live.session.workspace / "strategies" / ".named"
         shutil.rmtree(waiting)
         ends = live.session.task_control_registry.task(sent["task_id"])
@@ -705,7 +733,7 @@ class TestOnOneHost:
         assert states(found) == ["judged"] * 2
         assert [row["trial"] for row in found["rows"]] == [r["trial"] for r in at_work["rows"]]
         bars = [row["files_counted"] for row in found["rows"]]
-        assert bars == [before + 1, before + 2], "each by its own start"
+        assert bars == [before + 1, before + 2 + 3], "each by its own start"
         (first,) = _json(live, "/api/workbench/record?id=" + sent["set"])["sets"]
         assert first == ended["versions"], "what came later is the later set's"
 
@@ -795,6 +823,18 @@ def _checked(live: LocalPortfolioWebSession, name: str) -> list[Path]:
     folder = live.session.workspace / "strategies"
     digest = identity((folder / f"{name}.py").read_bytes()).rpartition(":")[2]
     return list((folder / ".checked").glob(f"*{digest}*"))
+
+
+def _left_open(live: LocalPortfolioWebSession, names: list[str]) -> None:
+    """These files are entered on what their tables hold now, and stop with no room to run."""
+
+    def full(*_: Any, **__: Any) -> Any:
+        raise StrategyRefused(NO_ROOM, "not now")
+
+    with pytest.MonkeyPatch.context() as busy:
+        busy.setattr(strategy_trial, "FileRun", full)
+        blocked = finished(live, judge(live, names, **ENTRY))
+    assert (stopped(blocked) or [])[:2] == ["BLOCKED", NO_ROOM]
 
 
 def _first(live: LocalPortfolioWebSession, sent: dict[str, Any]) -> str:

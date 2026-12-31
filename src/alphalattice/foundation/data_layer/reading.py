@@ -499,11 +499,11 @@ def _outlasting(name: str) -> Iterator[None]:
 
 
 def _read(session: Any, root: Path, name: str, filters: dict[str, Any]) -> Any:
-    if name == "older_listings":
+    if name == "older_pieces":
         if not past_members.older_prices(session):
             return {}  # none was settled by any moment
         with closing(_session(root, cutoff_us=filters["cutoff_us"])) as known:
-            return past_members.older_listings(known)
+            return past_members.older_pieces(known)
     return answer(session, name, filters)
 
 

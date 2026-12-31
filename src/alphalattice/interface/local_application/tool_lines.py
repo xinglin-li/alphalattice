@@ -347,6 +347,8 @@ def line_of(name: str, fields: Mapping[str, Any], scratch: Path | None) -> list[
         if value is None:
             continue
         if given == "person_confirmation" and isinstance(value, Mapping):
+            if printed and "words" in value and value["words"] is None:
+                value = {**value, "words": "<their words>"}
             after += _relayed(value, spelled)
             continue
         one = own.get(given) or Field(f"--{given.replace('_', '-')}")

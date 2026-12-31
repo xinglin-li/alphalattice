@@ -16,7 +16,7 @@ import sqlite3
 import subprocess
 import sys
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, closing, contextmanager, suppress
 from functools import partial
 from pathlib import Path
@@ -431,7 +431,9 @@ def _files(root: Path, machine: Path, owner: Any) -> tuple[list[dict[str, Any]],
     return files, housed
 
 
-def backup_data_root(root: Path, repository: Path) -> Path:
+def backup_data_root(
+    root: Path, repository: Path, *, written: Callable[[int], None] | None = None
+) -> Path:
     """Snapshot index, log, catalog and admitted files; return the published generation. No
     collection removes a body the snapshot names while it copies (governance.COPYING)."""
     with COPYING, ExitStack() as writer:
@@ -458,12 +460,16 @@ def backup_data_root(root: Path, repository: Path) -> Path:
             for folder in ("data", "blobs"):
                 make_body_directory(_real(pool / folder))
             make_body_directory(partial / "machine")
+            snapshot_bytes = 0
             for database in DATABASES:
                 saved = partial / "machine" / database
                 copy = _snapshot_apart if database == "catalog.sqlite" else _snapshot
                 copy(root / "machine" / database, saved)
                 if os.name != "nt":
                     sync_body(saved)
+                if written is not None:
+                    snapshot_bytes += saved.stat().st_size
+                    written(snapshot_bytes)
             head = _head(partial / "machine/log.sqlite")
             _consistent(partial / "machine")
             files, sources = _files(root, partial / "machine", owner)

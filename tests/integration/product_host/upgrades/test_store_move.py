@@ -243,7 +243,7 @@ def backed_up(monkeypatch: pytest.MonkeyPatch) -> Iterator[pytest.MonkeyPatch]:
         machine = {"generation": "kept", "head": {"seq": sys.maxsize}}
         kept: dict[str, Any] = {"machine": machine, "workspaces": []}
         patch.setattr(WorkspaceBackups, "create", lambda *_, **__: None)
-        patch.setattr(owed_upgrade, "backup_data_root", lambda root, _: root)
+        patch.setattr(owed_upgrade, "backup_data_root", lambda root, _, **_options: root)
         for owner in (owed_upgrade, store_move):
             patch.setattr(owner, "verify_upgrade_backups", lambda *_, **__: kept)
         patch.setattr(store_move, "read_manifest", lambda _: kept["machine"])
@@ -491,7 +491,9 @@ def test_room_gone_since_the_yes_ends_the_run_before_its_first_backup(
         return
     with full(monkeypatch), monkeypatch.context() as patch:
         patch.setattr(WorkspaceBackups, "create", lambda *_, **__: pytest.fail("a backup began"))
-        patch.setattr(owed_upgrade, "backup_data_root", lambda *_: pytest.fail("a backup began"))
+        patch.setattr(
+            owed_upgrade, "backup_data_root", lambda *_, **_options: pytest.fail("a backup began")
+        )
         with pytest.raises(DataError) as short:
             move.run()
     assert short.value.failure.code == "upgrade.backup_space"

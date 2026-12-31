@@ -19,7 +19,8 @@ from alphalattice.capabilities.data import market_days
 from alphalattice.control.data_platform.readiness import daily_source_ready_at
 from alphalattice.control.product_host.composition.data_question import (
     asked_names,
-    older_pieces,
+    fetched_reach_further,
+    older_prices,
 )
 from alphalattice.control.product_host.verdicts.index_days import (
     index_prices,
@@ -655,24 +656,23 @@ def listing_prices(
     about changes no figure of it."""
     market = market_store(MarketDataRepository(workspace))
     held = {} if market is None else market.listing_raw_ranges(listings, through=through)
+    older = {}
+    if market is not None:
+        since = {one: held[one][0] for one in asked_for if one in held}
+        older = older_prices(workspace, market, since, through)
+    spans = held | {one: (past.days[0], held[one][1]) for one, past in older.items()}
     found = {}
     if asked_for and (apart := asked_names(workspace).store()) is not None:
-        spans = apart.listing_raw_ranges(tuple(asked_for), through=through)
+        fetched = apart.listing_raw_ranges(tuple(asked_for), through=through)
         asked = [
             one
-            for one, (began, last) in spans.items()
-            if one not in held
-            or last > held[one][1]
-            or (last == held[one][1] and began < held[one][0])
+            for one, span in fetched.items()
+            if one not in held or fetched_reach_further(span, spans[one])
         ]
         found = raw_prices(apart, asked, first, through) if asked else {}
-    if market is not None and (
-        short := [one for one in asked_for if one in held and one not in found]
-    ):
-        pieces = older_pieces(workspace)
-        for one in short:
-            if one in pieces:
-                found |= whole_prices(market, one, pieces[one], first, through)
+    if market is not None:
+        for one in older.keys() - found.keys():
+            found |= whole_prices(market, one, older[one].parts, first, through)
     own = [one for one in held if one not in found]
     if market is not None and own:
         found |= raw_prices(market, own, first, through)

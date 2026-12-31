@@ -449,11 +449,32 @@ def test_each_road_status_waits_only_where_the_host_moves_it_next(
             }
             assert lifted == offer, ended
         return
+    if row == "briefs awaiting an answer":  # another of them is in: its reader is not sent again
+        read = tmp_path / "analyst-u00"
+        read.mkdir()
+        (read / "answer.json").write_text(json.dumps({"findings": []}), encoding="utf-8")
+        packs = [[str(read)], [str(read), str(folder)]]
+        both = {"answer_folders": [str(read), str(folder)], "analyst_packs": packs}
+        seq = roads.ledger.checkpoint(road_id, kind, step, both)
+        held = folder_answer(str(read))
+        assert held is not None
+        roads.ledger.answered(road_id, os.path.normcase(os.path.abspath(read)), held[1], {})
+        told, _ = run(None)
+        assert told["checkpoint"]["analyst_packs"] == [[str(folder)]], told
     owed = {"PERSON_DECISION": "relay"}.get(kind, "answer_1")
     again, seconds = run(seq)
     if mover == "HOST":
         assert seconds >= 2.5, (row, seconds, again)
         assert again["status"] == "STILL_RUNNING", (row, again)
+        if row == "briefs with every answer in":  # its walk is slow: no call is told to read again
+            told, seconds = run(None)
+            assert seconds >= 2.5 and told["status"] == "STILL_RUNNING", (seconds, told)
+            behind, seconds = run(seq - 1)  # one that holds an earlier checkpoint
+            assert seconds >= 2.5 and behind["status"] == "STILL_RUNNING", (seconds, behind)
+            woken, _ = run(None, wake={"thread": "t-1"})
+            assert (woken["status"], woken["wake"]) == ("STILL_RUNNING", "REGISTERED"), woken
+            for each in (told, behind, woken):
+                assert not each.keys() & {"checkpoint", "next_action", "detail"}, each
         return
     assert seconds < 1, (row, seconds, again)
     assert (again["status"], again["failure_code"]) == ("REFUSED", "road.caller_step_owed"), again

@@ -171,8 +171,11 @@ def test_an_app_is_added_by_the_one_file_its_page_shows(
     monkeypatch.setattr(agent_hosts, "AGENT_HOSTS", found)
     for name, hints_expected in (("Fixture App 1.0", True), ("undeclared", False)):
         hints = {tool.name: tool.annotations for tool in mcp_stdio.tools_for(name)}
-        assert (hints["run"] == hints["serve_workspace"]) is hints_expected
-        assert all((hints[answer] is not None) is hints_expected for answer in mcp_stdio.ANSWERS)
+        told = [hints[one] for one in ("run", *mcp_stdio.ANSWERS)]
+        unasked = [one is not None and one.destructive_hint is False for one in told]
+        assert unasked == [hints_expected] * 3
+        again = {one for one, hint in hints.items() if hint and hint.idempotent_hint}
+        assert again == {"serve_workspace", "committee_submit"}
     workspace, data_root = project / "workspaces" / "my-research", tmp_path / "data"
     assert mcp_stdio.holds_its_host("Fixture App 1.0") is (sys.platform == "win32")
     assert mcp_stdio.member_session(

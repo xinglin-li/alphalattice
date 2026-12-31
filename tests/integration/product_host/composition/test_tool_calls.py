@@ -626,8 +626,8 @@ def test_a_gap_that_may_not_send_for_the_longer_past_says_so(
     monkeypatch.setattr(kept_prices, "FIRST", date(2022, 1, 3))
     was = replace(_list_of(("KOWAS", "PEPWAS")), revision_sha256="sha256:" + "2" * 64)
     _hydrated(MarketDataRepository(workspace), was, date(2026, 6, 30))
-    ids = {one.symbol.removesuffix("WAS"): [one.listing_id] for one in was.listings}
-    monkeypatch.setattr(history, "older_listings", lambda _cutoff: ids)
+    ids = {one.symbol.removesuffix("WAS"): [([one.listing_id], None)] for one in was.listings}
+    monkeypatch.setattr(history, "older_pieces", lambda _cutoff: ids)
     looks = {"pair_look": lambda *_asked: 1}  # how often a pair was looked at is a goal's to say
     monkeypatch.setattr(tool_calls, "READERS", {**tool_calls.READERS, **looks})
     answer = _gap(host, "KO", "PEP")
@@ -641,6 +641,24 @@ def test_a_gap_that_may_not_send_for_the_longer_past_says_so(
     (whole,) = day_facts.listing_prices(workspace, (listing,), *span, asked_for=(listing,)).values()
     assert own.sessions[0].item() == FIRST and (np.diff(whole.sessions).astype(int) > 0).all()
     assert [*own.close_split_adjusted] == [*whole.close_split_adjusted][-len(own.sessions) :]
+
+    # what was fetched once and begins later than what is held is not read in its place
+    ends = whole.sessions[-1].item()
+    later = {listing: (date(2025, 1, 2), ends)}
+    fetched = SimpleNamespace(listing_raw_ranges=lambda *_, **__: later)
+    monkeypatch.setattr(AskedNames, "store", lambda _self: fetched)
+    (again,) = day_facts.listing_prices(workspace, (listing,), *span, asked_for=(listing,)).values()
+    assert (again.sessions == whole.sessions).all()
+
+    # of two older pieces the newer one's holes stay, as `price` keeps them
+    days = [date(2022, 1, day) for day in range(1, 8)]
+    shown = {"newer": (days[2], days[4]), "older": (days[0], days[1], days[3], days[6])}
+    market = SimpleNamespace(raw_bar_sessions_by_listing=lambda *_, **__: shown)
+    held = {"KO": [(["newer"], None), (["gone", "older"], days[2])]}
+    monkeypatch.setattr(history, "older_pieces", lambda _cutoff: held)
+    past = data_question.older_prices(workspace, market, {listing: days[5]}, date.max)[listing]
+    assert past.parts == [("newer", days[5]), ("older", days[2])]
+    assert past.days == [days[0], days[1], days[2], days[4]]
 
 
 @pytest.mark.proves("product_host.a_question_needs_no_list")

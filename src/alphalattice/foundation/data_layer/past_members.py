@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Collection, Iterator
+from datetime import date
 from typing import Any, Final
 
 from alphalattice.foundation.data_layer.root import schema_text, statements
@@ -37,18 +38,23 @@ def past_statements(con: Any) -> Iterator[str]:
         yield from statements(schema_text("market_past.sql"))
 
 
-def older_listings(con: Any) -> dict[str, list[str]]:
-    """Each symbol of `price` that older prices stand under, with the ids the market's readers
-    take for the listings that hold them."""
-    symbols, listings = storage.first(
+def older_pieces(con: Any) -> dict[str, list[tuple[list[str], date | None]]]:
+    """Each symbol of `price` that older prices stand under, with its older pieces, the newest
+    first: the ids the market's readers take for the listing that holds it, and the day from which
+    `price` shows a newer piece in its place (none where no newer one has a day)."""
+    symbols, listings, ends = storage.first(
         con.execute(
-            "SELECT list(symbol), list(held) FROM (SELECT m.symbol,"
+            "SELECT list(symbol), list(held), list(before) FROM (SELECT m.symbol, m.before,"
             " list(DISTINCT a.symbol ORDER BY a.symbol) AS held FROM market_piece m"
             " JOIN market_alias a ON a.listing_id = m.listing_id AND NOT a.shown"
-            " WHERE NOT m.own GROUP BY m.symbol)"
+            " WHERE NOT m.own GROUP BY m.symbol, m.listing_id, m.before"
+            " ORDER BY m.symbol, m.before DESC NULLS FIRST, held)"
         )
     )
-    return dict(zip(symbols or (), listings or (), strict=True))
+    found: dict[str, list[tuple[list[str], date | None]]] = {}
+    for symbol, held, before in zip(symbols or (), listings or (), ends or (), strict=True):
+        found.setdefault(symbol, []).append((held, before))
+    return found
 
 
 def bore_before(
@@ -76,4 +82,4 @@ def bore_before(
     ]
 
 
-__all__ = ["bore_before", "known_until", "older_listings", "older_prices", "past_statements"]
+__all__ = ["bore_before", "known_until", "older_pieces", "older_prices", "past_statements"]

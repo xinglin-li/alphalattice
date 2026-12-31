@@ -172,8 +172,8 @@ STARTS: Final = (
     f" WHERE type = '{scripts.COMPARED}' AND {scripts.COUNTS.format(said='attrs')} > 0"
 )
 """What a bar counts, by where it began: a file is one, and a try whose agent chose it among
-versions it compared in scripts of its own brings those too, as its agent said them, but for any it
-had said before (`scripts.adds`). They count from where they were said, whether or not that file
+versions it compared in scripts of its own brings those too, as its agent said them, but for a
+number sent again (`scripts.speaks`). They count from where they were said, whether or not that file
 ever runs; ones said before a saying told what is `counted`, from the start of their file."""
 HELD_FIRST: Final = (
     "(SELECT json_extract(b.attrs, '$.files') FROM event b WHERE b.type = 'trial'"
@@ -605,8 +605,7 @@ def _compared(
     *,
     actor: tuple[str, str],
 ) -> None:
-    """Keep what an agent said of its scripts with a try that stands, where it adds to what was
-    said or settles what a run owed: the same command is given again when it goes on."""
+    """Keep what an agent said of its scripts with a try that stands (`compared_in`)."""
     if said is not None:
         compared_in(log, con, workspace, trial, said, actor=actor)
 
@@ -621,8 +620,9 @@ def compared_in(
     actor: tuple[str, str],
 ) -> None:
     """Keep what an agent said of its scripts, in `log`'s open unit `con`, with what it is of and
-    how many versions count from here (`scripts.speaks`); nothing where it says nothing new."""
-    spoken = scripts.speaks(log.read, workspace, said, trial)
+    how many versions count from here (`scripts.speaks`). Nothing where it adds none and settles
+    none: the same command is given again when it goes on."""
+    spoken = scripts.speaks(log.read, workspace, said)
     if not spoken.counts and not spoken.settles:
         return
     spec = {"work": False, "subject": "trial", "required": ["goal", "session", "tried"]}
@@ -755,7 +755,7 @@ def require_room(entry: FileEntry) -> None:
     """Refuse an entry whose bytes, as they are written, pass what the log holds: a text within
     its characters can still take six bytes for one, a control character's escape."""
     most = (
-        scripts.Spoken(entry.scripts.tried, _UNMADE["renews"], True, True)
+        scripts.Spoken(entry.scripts.tried, _UNMADE["renews"], settles=True)
         if entry.scripts
         else None
     )

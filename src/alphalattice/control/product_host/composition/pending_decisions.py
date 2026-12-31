@@ -24,6 +24,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, Final
 from uuid import UUID
 
+from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.task_recovery import (
     TaskAttentionFact,
     task_attention,
@@ -310,21 +311,52 @@ def _previews(previews: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def plugin_activation_question(decision: Decision) -> dict[str, Any]:
+def plugin_activation_question(decision: Decision, *, relay: bool = False) -> dict[str, Any]:
     """Present the exact activation question and the two bound ways to answer it."""
     identifier = str(decision.id)
+    choices = ("approve", "decline")
+    words = catalog_words()
+    requests: dict[str, dict[str, Any]] = {
+        choice: {
+            "operation": "DECISION_ANSWER",
+            "decision_id": identifier,
+            "decision_answer": choice,
+        }
+        for choice in choices
+    }
+    if relay:
+        requests = {
+            choice: request
+            | {
+                "person_confirmation": {
+                    "question": decision.words,
+                    "words": None,
+                }
+            }
+            for choice, request in requests.items()
+        }
     return {
         "kind": "PLUGIN_ACTIVATION",
         "decision_id": identifier,
         "detail": decision.words,
-        "next_requests": {
-            choice: {
-                "operation": "DECISION_ANSWER",
-                "decision_id": identifier,
-                "decision_answer": choice,
-            }
-            for choice in ("approve", "decline")
-        },
+        "choices": {choice: words[f"plugin_activation.{choice}"] for choice in choices},
+        "next_requests": requests,
+    }
+
+
+def plugin_activation_refusal(
+    code: str, decision: Decision | None, *, attended: bool
+) -> dict[str, Any]:
+    """Carry the pending plugin question, or say why there is no decision to answer."""
+    if decision is not None:
+        return refused(code) | plugin_activation_question(decision, relay=True)
+    key = "plugin_activation.declined" if attended else "plugin_activation.unattended"
+    words = catalog_words()[key]
+    return refused(code) | {
+        "message_id": key,
+        "detail": words["en"],
+        "detail_zh": words["zh-CN"],
+        "next_requests": {},
     }
 
 

@@ -1360,6 +1360,8 @@ class StrategySetAnswer(_Answer):
     """The set, by its id."""
     versions: VersionsJudged | None = None
     """Its table; absent until its versions are checked and entered."""
+    warnings: list[AnswerWarning] | None = None
+    """That a number of versions scripts compared, said with this request, is not counted yet."""
     detail: str | None = None
     """Where the open question the versions are of stands."""
     next_commands: dict[str, str] | None = None

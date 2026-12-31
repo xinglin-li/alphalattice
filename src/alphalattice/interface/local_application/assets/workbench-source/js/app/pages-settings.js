@@ -223,7 +223,7 @@ const Settings = (() => {
   let upgrade = {value: null, refused: '', read: false, sending: false};
   async function readUpgrade(again = false) {
     if (upgrade.read && !again) return; upgrade.read = true;
-    const was = upgrade.value?.first_start;
+    const was = upgrade.value?.first_start || Data.workspaceFacts()?.upgrade;
     try { upgrade = {...upgrade, value: await Data.readShared('/api/upgrade'), refused: ''}; }
     catch (e) { upgrade = {...upgrade, refused: String(e?.message || e)}; }
     finally { repaint(); followFirstStart(was); }
@@ -232,20 +232,24 @@ const Settings = (() => {
    * again each FIRST_START_FOLLOW; once the answer has no first start, the Host composed in full on the same socket and session, and the Workbench loads it. */
   const FIRST_START_FOLLOW = 2000; // ms
   function followFirstStart(was) {
-    const first = upgrade.value?.first_start;
-    if (was && !first && !upgrade.refused) return void location.replace(location.pathname + location.search);
+    const first = upgrade.value?.first_start || (upgrade.refused ? was : null);
     if (upgrade.follow) clearTimeout(upgrade.follow);
+    if (was && !first && !upgrade.refused) {
+      replaceHash({lang: I18N.locale});
+      return void location.reload();
+    }
     // Host timer: first-start progress has no wait on the upgrade route. Follow only until the Host has opened.
     if (['RUNNING', 'COMPLETED'].includes(first?.state) && typeof setTimeout === 'function') upgrade.follow = setTimeout(() => void readUpgrade(true), FIRST_START_FOLLOW);
   }
   async function acknowledge() {
     const hash = upgrade.value?.next_requests?.acknowledge?.upgrade_set_hash;
     if (!hash || upgrade.sending) return;
+    const first = upgrade.value.first_start;
     upgrade.sending = true; repaint();
     try {
       upgrade = {...upgrade, value: await Data.post('/api/upgrade/acknowledge', {upgrade_set_hash: hash}), refused: ''};
-      notify('Upgrade acknowledged'); // notify says its English source through t()
-      void Data.refreshDecisions().then(repaint); // Home's decision leaves with the Host's next answer
+      notify(first ? 'upgrade.first_start.started' : 'upgrade.results_reviewed');
+      if (!first) void Data.refreshDecisions().then(repaint);
     } catch (e) { upgrade = {...upgrade, refused: String(e?.message || e)}; }
     finally { upgrade.sending = false; repaint(); followFirstStart(null); }
   }
@@ -253,20 +257,47 @@ const Settings = (() => {
   const upgradeMark = (state) => UPGRADE_MARKS[state] ? badge(UPGRADE_MARKS[state][0], t(UPGRADE_MARKS[state][1])) : badge('metadata', codeWords(state));
   const studyWhy = (x) => html`${t('Its sealed evidence did not verify when the studies were last checked; it refuses when read.')} · ${coded(x.failure_code)}`;
   const REVIEW_WHY = {UNREADABLE: 'Its analyses do not verify under any Evidence binding this build reads, so it does not read back here.'};
-  const upgradeGroup = (title, rows) => rows.length ? plainRows(title, html`<div class="card-list lines slotted settings-moved">${rows}</div>`, {n: rows.length}) : '';
+  const upgradeGroup = (title, rows, slotted = true) => rows.length ? plainRows(title, html`<div class="card-list lines settings-moved${slotted ? ' slotted' : ''}">${rows}</div>`, {n: rows.length}) : '';
   /* The first 0.2.8 start's plan, read before it is acknowledged: each old workspace, each declared family
    * with its progress, and each backup the Host keeps (an existing verified generation) or writes (its
    * repository, about how much, and the space left after). Its refusal says why nothing moves. */
-  const FAMILY_MARKS = {done: ['verified', 'Done'], failed: ['failed', 'Stopped'], waiting: ['metadata', 'Waiting']};
+  const FAMILY_MARKS = {done: ['verified', 'Done'], failed: ['failed', 'Stopped'], running: ['running', 'Running'], waiting: ['metadata', 'Waiting']};
   const FAMILY_WORDS = {'market-data': 'upgrade.first_start.family.market_data', 'execution-outcomes': 'upgrade.first_start.family.execution_outcomes', 'strategy-lab-lanes': 'upgrade.first_start.family.strategy_lab_lanes', 'alpha-arrays': 'upgrade.first_start.family.alpha_arrays', 'protected-validation': 'upgrade.first_start.family.protected_validation', 'risk-covariance': 'upgrade.first_start.family.risk_covariance', 'sector-results': 'upgrade.first_start.family.sector_results', 'portfolio-benchmark': 'upgrade.first_start.family.portfolio_benchmark', 'portfolio-results': 'upgrade.first_start.family.portfolio_results', 'panel-closure': 'upgrade.first_start.family.panel_closure', 'panel-availability': 'upgrade.first_start.family.panel_availability', 'panel-names': 'upgrade.first_start.family.panel_names', 'factor-rows': 'upgrade.first_start.family.factor_rows', 'research-inputs': 'upgrade.first_start.family.research_inputs', 'research-input-copies': 'upgrade.first_start.family.research_input_copies', 'listing-quality': 'upgrade.first_start.family.listing_quality', 'list-updates': 'upgrade.first_start.family.list_updates', 'list-decisions': 'upgrade.first_start.family.list_decisions', 'list-work': 'upgrade.first_start.family.list_work', 'list-changes': 'upgrade.first_start.family.list_changes', 'company-audits': 'upgrade.first_start.family.company_audits', 'company-sectors': 'upgrade.first_start.family.company_sectors', 'list-sectors': 'upgrade.first_start.family.list_sectors', 'own-records': 'upgrade.first_start.family.own_records', 'proof-documents': 'upgrade.first_start.family.proof_documents', goals: 'upgrade.first_start.family.goals'}; // every family first_start_families and store_move_families declare; an undeclared one says its name
   const folder = (path) => String(path || '').split(/[/\\]/).filter(Boolean).pop() || String(path || '');
+  const familyName = (name) => FAMILY_WORDS[name] ? t(FAMILY_WORDS[name]) : name;
+  const backupName = (name) => name === 'machine' ? t('upgrade.first_start.machine_backup') : folder(name);
+  const UPGRADE_STAGES = {preparing: 'upgrade.first_start.preparing', checking_backups: 'upgrade.first_start.checking_backups', finishing: 'upgrade.first_start.finishing'};
+  function remaining(f) {
+    const began = Date.parse(f?.started_at), seconds = Number(f?.seconds);
+    if (!Number.isFinite(began) || !(seconds > 0)) return '';
+    const minutes = Math.ceil((seconds - Math.max(0, Date.now() - began) / 1000) / 60);
+    return minutes > 0 ? durationText(minutes * 60000) : '';
+  }
+  function upgradeNotice() {
+    if (!upgrade.read) queueMicrotask(() => void readUpgrade());
+    const f = upgrade.value?.first_start || Data.workspaceFacts()?.upgrade;
+    const time = f?.state === 'RUNNING' ? remaining(f) : '';
+    const words = time ? t('upgrade.first_start.notice_estimate', {time}) : t(f?.state === 'RUNNING' ? 'upgrade.first_start.notice_running' : 'upgrade.first_start.notice_pending');
+    return html`<section data-upgrade-notice>${noteLine(words, '', 'neutral', link(t('upgrade.first_start.view_progress'), 'upgrade', 'text-btn'))}</section>`;
+  }
+  function firstStartActive(f) {
+    const active = f.active;
+    if (!active) return '';
+    const title = active.stage === 'backup' ? t('upgrade.first_start.writing_backup_named', {name: backupName(active.backup)}) : active.stage === 'family' ? t('upgrade.first_start.moving_family', {name: familyName(active.family)}) : t(UPGRADE_STAGES[active.stage]);
+    return plainRow({name: title, line: t('upgrade.first_start.since', {when: when(active.since)})});
+  }
   function firstStartBody(f) {
     const done = new Set(f.families_done || []);
-    const family = (name) => { const [tone, word] = FAMILY_MARKS[done.has(name) ? 'done' : f.family_failed === name ? 'failed' : 'waiting']; return objectRow({lead: tile('task', 'neutral'), name: FAMILY_WORDS[name] ? t(FAMILY_WORDS[name]) : name, why: ''}, {key: 'family:' + name, props: [badge(tone, t(word))]}); };
-    const backup = (b) => objectRow({lead: tile('file', 'neutral'), name: b.kind === 'machine' ? t('upgrade.first_start.machine_backup') : folder(b.workspace), why: b.generation ? t('upgrade.first_start.backup_kept') : t('upgrade.first_start.backup_written', {size: size(b.bytes), free: size(b.free_after)})}, {key: 'backup:' + (b.workspace || 'machine')});
+    const family = (name) => { const [tone, word] = FAMILY_MARKS[f.active?.family === name ? 'running' : done.has(name) ? 'done' : f.family_failed === name ? 'failed' : 'waiting']; return objectRow({lead: tile('task', 'neutral'), name: familyName(name)}, {key: 'family:' + name, props: [badge(tone, t(word))]}); };
+    const backup = (b) => {
+      const name = b.workspace || 'machine';
+      const why = b.writing && b.written_bytes != null ? t('upgrade.first_start.backup_progress', {written: size(b.written_bytes), total: size(b.bytes)}) : b.generation ? t('upgrade.first_start.backup_kept') : b.written || b.writing ? '' : t('upgrade.first_start.backup_written', {size: size(b.bytes), free: size(b.free_after)});
+      const mark = b.writing ? badge('running', t('upgrade.first_start.writing_backup')) : b.written ? badge('verified', t('Done')) : '';
+      return objectRow({lead: tile('file', 'neutral'), name: backupName(name), why}, {key: 'backup:' + name, props: [mark]});
+    };
     const workspaces = (f.workspaces || []).map((w) => objectRow({lead: tile('file', 'neutral'), name: folder(w), why: ''}, {key: 'workspace:' + w}));
     const stopped = f.refusal ? noteLine(t('upgrade.first_start.not_moving'), f.refusal, 'warning') : '';
-    return html`${stopped}${upgradeGroup(t('upgrade.first_start.workspaces'), workspaces)}${upgradeGroup(t('upgrade.first_start.families'), (f.families || []).map(family))}${upgradeGroup(t('Backups'), (f.backups || []).map(backup))}`;
+    return html`${stopped}${upgradeGroup(t('Backups'), (f.backups || []).map(backup), false)}${upgradeGroup(t('upgrade.first_start.workspaces'), workspaces, false)}${upgradeGroup(t('upgrade.first_start.families'), (f.families || []).map(family), false)}`;
   }
   /* What it takes, said before it begins: its time in whole minutes, rounded up, the space on each drive, and what
    * going back to an earlier release would be. */
@@ -285,8 +316,11 @@ const Settings = (() => {
     if (!v) return drawn(refused || skeleton('rows'));
     const ack = v.acknowledged, current = ack && ack.set_hash === v.installed?.set_hash;
     const moving = first && FIRST_START_STATES[first.state];
-    const state = moving ? stateLine(moving[0], {word: t(moving[1])}) : current ? stateLine('verified', {word: html`${t('Acknowledged')} ${when(ack.acknowledged_at)}`}) : v.show ? stateLine('review_pending', {word: t('Not acknowledged'), next: ''}) : '';
-    const primary = v.show && v.next_requests?.acknowledge ? btn(t(upgrade.sending ? 'Acknowledging' : 'Acknowledge'), 'upgrade-acknowledge', '', 'button primary') : '';
+    const again = (v.studies || []).filter((x) => x.state === 'CHANGED').length + (v.reviews || []).filter((x) => x.state === 'CHANGED').length;
+    const unconfirmed = first ? 'upgrade.first_start.awaiting_confirmation' : again ? 'upgrade.results_review_pending' : 'Not acknowledged';
+    const state = moving ? stateLine(moving[0], {word: t(moving[1])}) : current ? stateLine('verified', {word: html`${t('Acknowledged')} ${when(ack.acknowledged_at)}`}) : v.show ? stateLine('review_pending', {word: t(unconfirmed), next: ''}) : '';
+    const action = first ? 'upgrade.first_start.begin' : again ? 'upgrade.acknowledge_older_results' : 'Acknowledge';
+    const primary = v.show && v.next_requests?.acknowledge ? btn(t(upgrade.sending ? 'Acknowledging' : action), 'upgrade-acknowledge', '', 'button primary') : '';
     // what only has to run again is the sentence above, never a list
     const listed = (all) => (all || []).filter((x) => !['CURRENT', 'CHANGED'].includes(x.state));
     const studies = listed(v.studies).map((x) => objectRow({lead: tile('lab', 'warning'), name: LiveViews.nameOf({task_id: x.task_id, task_kind: 'research_experiment'}).name, why: studyWhy(x), to: {action: 'task-result', value: x.task_id}}, {key: 'study:' + x.task_id, props: [upgradeMark(x.state)]}));
@@ -296,11 +330,11 @@ const Settings = (() => {
     const taskRefusals = (v.refusals || []).map(r=>refusal(r,'warning',{catalog:true,more:html`<p>${t('Task')} ${hashCell(r.task_id)}</p>`,next:prerequisiteWays(r.next_requests)}));
     const none = !studies.length && !reviews.length && !tasks.length;
     const body = none ? '' : html`${upgradeGroup(t('Studies'), studies)}${upgradeGroup(t('Reviews'), reviews)}${upgradeGroup(t('Waiting Tasks'), tasks)}`;
-    if (first) return drawn(html`${refused}${stands(html`<p class="sheet-body">${t('upgrade.first_start.lede')}</p>${firstStartTakes(first)}`, state, primary)}${firstStartBody(first)}`);
+    if (first) return drawn(html`${refused}${stands(html`${first.state === 'RUNNING' ? firstStartActive(first) : html`<p class="sheet-body">${t('upgrade.first_start.lede')}</p>${firstStartTakes(first)}`}`, state, primary)}${firstStartBody(first)}`);
     // what the new version asks of the person, before the records: what runs again, what only reads back
-    const again = (v.studies || []).filter((x) => x.state === 'CHANGED').length + (v.reviews || []).filter((x) => x.state === 'CHANGED').length, broken = [...(v.studies || []), ...(v.reviews || [])].filter((x) => ['INTEGRITY_FAILED', 'UNREADABLE'].includes(x.state)).length, held = (v.tasks || []).filter((x) => x.state !== 'RESUMABLE').length;
+    const broken = [...(v.studies || []), ...(v.reviews || [])].filter((x) => ['INTEGRITY_FAILED', 'UNREADABLE'].includes(x.state)).length, held = (v.tasks || []).filter((x) => x.state !== 'RESUMABLE').length;
     const impact = broken ? t('workbench.page.settings_impact_broken', {n: count(broken)}) : held ? t('workbench.page.settings_impact_held', {n: count(held)}) : again ? t('workbench.page.settings_impact_again', {n: count(again)}) : say('impact_none');
-    return drawn(html`${refused}${unread}${taskRefusals}${stands(plainRow({name: impact, line: say(primary ? 'version_confirm' : 'version_kept')}), state, html`${notes}${primary}`)}${body}`);
+    return drawn(html`${refused}${unread}${taskRefusals}${stands(plainRow({name: impact, line: primary && again ? t('upgrade.older_results_confirmation') : say(primary ? 'version_confirm' : 'version_kept')}), state, html`${notes}${primary}`)}${body}`);
   }
   function page() {
     const row = hashParams().get('row'), asked = ASKED[row];
@@ -311,5 +345,5 @@ const Settings = (() => {
     const groups = [asked && ['', asked()], [say('runs'), html`${updateRow()}${noticeRow()}${networkRow()}`, 'clock'], [say('limits'), limitRows(), 'measure', say('limits_each')], [say('workspace'), workspaceRow(), 'cube'], [say('look'), look(), 'sun']].filter(Boolean);
     return html`${objectHead(t('Settings'), '', '', '', [], {plain: true})}${rooms(groups.map(([title, rows, ic, foot]) => plainRows(title, rows, {ic, foot})))}`;
   }
-  return {page, rooms, size, version, setStorageCap, editStorageCap, observeStorageCap, setNetwork, setUsage, rereadUsage, observeUsage, readLimits, observeLimits, setUpdate, upgrade: upgradePage, readUpgrade, acknowledge, dailyUpdate, rereadUpdate, observeUpdate, told, updateState};
+  return {page, rooms, size, version, setStorageCap, editStorageCap, observeStorageCap, setNetwork, setUsage, rereadUsage, observeUsage, readLimits, observeLimits, setUpdate, upgrade: upgradePage, upgradeNotice, readUpgrade, acknowledge, dailyUpdate, rereadUpdate, observeUpdate, told, updateState};
 })();

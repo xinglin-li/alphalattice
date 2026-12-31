@@ -213,8 +213,9 @@ class Asked(NamedTuple):
     reader: Any
     then: Mapping[str, Sequence[float]]
     """The closes a table made as of the moment before has of each symbol."""
-    older: Mapping[str, Sequence[str]]
-    """The listings a judge finds the older prices of each symbol under."""
+    older: Mapping[str, Sequence[tuple[Sequence[str], date | None]]]
+    """The older pieces of each symbol, the newest first: the listings a judge finds it under, and
+    the day from which a newer piece stands in its place."""
 
 
 @pytest.fixture(scope="module")
@@ -226,8 +227,8 @@ def asked(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Asked]:
         assert reader.read("sql", statement=many)["rows"] == [[sum(map(bool, HELD.values()))]]
         moment = settled(root)
         with closing(LogReader(root)) as host:
-            assert host.read("older_listings", cutoff_us=moment) == {}
-            older = host.read("older_listings", cutoff_us=2**62)
+            assert host.read("older_pieces", cutoff_us=moment) == {}
+            older = host.read("older_pieces", cutoff_us=2**62)
         every, to = "SELECT symbol, close FROM price ORDER BY symbol, day", root / "staging" / "t"
         reader.read("table", statement=every, file=to, at_most=10**6, cutoff_us=moment)
         rows = pq.read_table(to).to_pylist()
@@ -287,5 +288,8 @@ def test_a_company_has_every_day_held_here_once_under_one_symbol(asked: Asked, s
         f"HAND was another company's symbol from {DAYS[0]} to {DAYS[3]}: its rows are {EARLIER}'s."
     )
     assert said["notes"] == [ONE_DAYS, *([bore] if symbol == "HAND" else [])]
-    numbers = [one.split("/", 3)[3] for one in asked.older.get(symbol, ())]
+    pieces = asked.older.get(symbol, ())
+    numbers = sorted(one.split("/", 3)[3] for held, _ in pieces for one in held)
     assert numbers == [NUMBER[name] for name in older]
+    first = next((DAYS[5] for close in HELD.get(symbol, ()) if close), None)  # the own piece's
+    assert [end for _, end in pieces] == [first, DAYS[3]][: len(older)]

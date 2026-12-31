@@ -49,12 +49,19 @@ def _run(opened: Any, run: str, *calls: str, by: str = "g1", goal: str | None = 
 
 
 def _said(
-    log: HostLog, file: str, tried: int, *, run: str | None = None, goal: str | None = "g1"
+    log: HostLog,
+    file: str,
+    tried: int,
+    *,
+    run: str | None = None,
+    goal: str | None = "g1",
+    costs: int = 5,
 ) -> str:
     """An agent said with a file, outside its scripts or from a run of one, how many versions they
     compared. The try it is said with."""
-    said = scripts.Said(goal, SESSION, tried, run)
+    said = scripts.Said(goal, SESSION, tried, file, run)
     entry = replace(FILE_ENTRY, file=f"blake3:{file}", label=file, scripts=said)
+    entry = replace(entry, costs={"bps_per_side": costs})
     return history_file_tries.enter(log, "w1", entry, **AGENT).trial_id
 
 
@@ -115,12 +122,14 @@ def test_prices_a_script_read_are_owed_a_number_until_one_is_said(opened, comman
     _run(opened, "a", "data ask")
     _run(opened, "b", "data ask")
     before = history_file_tries.counted(log).files
-    _said(log, "first", 3, run="a")
-    repeated = _said(log, "same-comparison", 3, run="a")
-    assert history_file_tries.counted(log).files == before + 3
-    assert history_file_tries.said_in_scripts(log, repeated) == 3
+    first = _said(log, "first", 3, run="a")
+    assert _said(log, "first", 3, run="a") == first != _said(log, "first", 3, run="a", costs=10)
+    assert history_file_tries.counted(log).files == before + 3, "the same number sent again"
+    second = _said(log, "second-inside-it", 3, run="a")
+    assert history_file_tries.counted(log).files == before + 6, "another comparison of that run"
+    assert history_file_tries.said_in_scripts(log, second) == 3
     assert owed("g1"), "run b still has no count of its own"
 
     _said(log, "own-comparison", 3, run="b")
-    assert history_file_tries.counted(log).files == before + 6
+    assert history_file_tries.counted(log).files == before + 9
     assert not owed("g1")

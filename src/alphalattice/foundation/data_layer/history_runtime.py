@@ -35,7 +35,7 @@ import sqlite3
 import threading
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, closing, contextmanager, nullcontext
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -1998,15 +1998,25 @@ def read_table(
     )
 
 
-def older_listings(cutoff_us: int) -> dict[str, list[str]]:
+def older_pieces(cutoff_us: int) -> dict[str, list[tuple[list[str], date | None]]]:
     """Each symbol of `price` as known at a cutoff that a named list's older prices stand under,
-    with their listings (`past_members.older_listings`); none while the history is not open."""
+    with its older pieces (`past_members.older_pieces`); none while the history is not open."""
     opened = _reader()
     if opened is None:
         return {}
     opened[1].flush()
-    found: dict[str, list[str]] = opened[0].read("older_listings", cutoff_us=cutoff_us)
+    found: dict[str, list[tuple[list[str], date | None]]] = opened[0].read(
+        "older_pieces", cutoff_us=cutoff_us
+    )
     return found
+
+
+def older_listings(cutoff_us: int) -> dict[str, list[str]]:
+    """The same with the listings alone."""
+    return {
+        symbol: sorted({one for held, _ in pieces for one in held})
+        for symbol, pieces in older_pieces(cutoff_us).items()
+    }
 
 
 def read_surface(

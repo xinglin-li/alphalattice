@@ -168,7 +168,8 @@ _NEWEST: Final = (
     " JOIN selection s ON s.selection_id = t.selection_id"
     " JOIN definition_name n ON n.definition_id = r.method_id"
     " WHERE n.family = 'method' AND n.name = ? AND json_extract(r.params, '$.file') = ?"
-    " AND s.workspace_id = ? AND t.state <> 'cancelled' ORDER BY t.registered_seq DESC LIMIT 1"
+    " AND s.workspace_id = ? AND t.state <> 'cancelled'"
+    " AND NOT (? AND t.state IN ('registered', 'running')) ORDER BY t.registered_seq DESC LIMIT 1"
 )
 _STRATEGY_ENTRIES: Final = (
     "SELECT t.trial_id, json_extract(t.context, '$.label'),"
@@ -572,9 +573,10 @@ def year_shown(log: HostLog, trial: str, through: date, list_revision: str) -> s
     return str(found[0][0]) if found else None
 
 
-def newest_try(log: HostLog, workspace: str, file: str) -> str | None:
-    """The newest try of these bytes in a workspace, open or ended; None when none was entered."""
-    found = log.read(_NEWEST, (METHOD, file, workspace))
+def newest_try(log: HostLog, workspace: str, file: str, *, ended: bool = False) -> str | None:
+    """The newest try of these bytes in a workspace, open or ended, or the newest that has `ended`;
+    None where there is none."""
+    found = log.read(_NEWEST, (METHOD, file, workspace, ended))
     return str(found[0][0]) if found else None
 
 

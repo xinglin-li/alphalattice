@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -42,6 +42,10 @@ class OwedUpgrade:
         self.failure_code: str | None = None
         self.plan: _planning.Plan | None = None
         self.state: State = "PENDING"
+        self._began = utc_now()
+        self._backing_up: tuple[str, datetime, int | None] | None = None
+        self._backed_up: frozenset[str] = frozenset()
+        self._checking_backups: datetime | None = None
 
     @property
     def reads_again(self) -> bool:
@@ -80,7 +84,16 @@ class OwedUpgrade:
         if self.plan.refusal is not None:
             raise DataError(self.plan.refusal, code="upgrade.backup_space")
         self.failure, self.failure_code = None, None
+        self._began = utc_now()
+        self._backing_up, self._backed_up = None, frozenset()
+        self._checking_backups = None
         self.state = "RUNNING"
+
+    def _backup_bytes(self, written: int) -> None:
+        """Keep the machine backup's writes in memory while its log is being copied."""
+        assert self._backing_up is not None
+        name, since, _ = self._backing_up
+        self._backing_up = name, since, written
 
     def _machine_anew(self) -> None:
         """Refresh the machine generation in the repository the person acknowledged."""
@@ -120,14 +133,22 @@ class OwedUpgrade:
                     )
                     if row["generation"] is None:
                         backups.objects.proves = True
+                        self._backing_up = str(workspace), utc_now(), None
                         backups.create(reason="REQUEST")
+                        self._backed_up |= {str(workspace)}
+                        self._backing_up = None
                     kept.append(backups)
                 self.log.flush()  # the machine generation holds every event the run starts from
-                generation = (
-                    Path(machine["generation"])
-                    if machine["generation"] is not None
-                    else backup_data_root(self.root, Path(machine["repository"]))
-                )
+                if machine["generation"] is None:
+                    self._backing_up = "machine", utc_now(), None
+                    generation = backup_data_root(
+                        self.root, Path(machine["repository"]), written=self._backup_bytes
+                    )
+                    self._backed_up |= {"machine"}
+                else:
+                    generation = Path(machine["generation"])
+                self._checking_backups = utc_now()
+                self._backing_up = None
                 return verify_upgrade_backups(
                     root,
                     workspaces,
@@ -148,8 +169,11 @@ class OwedUpgrade:
         acknowledgement it offers carries the plan hash as its `upgrade_set_hash`."""
         assert self.plan is not None
         done, failed, upgrade_seconds = [], None, None
-        for (attrs,) in self.log.read(
-            "SELECT attrs FROM event WHERE type = ? AND subject_id = ? ORDER BY seq",
+        checking = self._checking_backups
+        stage = "checking_backups" if checking is not None else "preparing"
+        since, family = checking or self._began, None
+        for at, attrs in self.log.read(
+            "SELECT occurred_us, attrs FROM event WHERE type = ? AND subject_id = ? ORDER BY seq",
             (PROGRESS, self.plan.subject),
         ):
             event = json.loads(attrs)
@@ -159,6 +183,20 @@ class OwedUpgrade:
                 failed = event["family"]
             elif event["kind"] == "completed":
                 upgrade_seconds = event.get("upgrade_seconds")
+            if event["kind"] in {"family_started", "family_done"}:
+                recorded = datetime.fromtimestamp(at / 1_000_000, UTC)
+                if recorded >= self._began:
+                    since = recorded
+                    stage = "family" if event["kind"] == "family_started" else "finishing"
+                    family = event["family"] if stage == "family" else None
+        writing = self._backing_up if self.state == "RUNNING" else None
+        if writing:
+            stage, since = "backup", writing[1]
+        active = {"stage": stage, "since": since.isoformat()}
+        if writing:
+            active["backup"] = writing[0]
+        if family is not None and stage == "family":
+            active["family"] = family
         pending = self.state in {"PENDING", "ENDED"}
         return {
             "status": "UPGRADE_OVERVIEW",
@@ -178,7 +216,9 @@ class OwedUpgrade:
                 "families_done": done,
                 "family_failed": failed,
                 "upgrade_seconds": upgrade_seconds,
-                "backups": list(self.plan.backups),
+                "backups": [self._backup_status(row, writing) for row in self.plan.backups],
+                "started_at": self._began.isoformat() if self.state == "RUNNING" else None,
+                "active": active if self.state == "RUNNING" else None,
                 "refusal": self.failure or self.plan.refusal,
                 **({"failure_code": self.failure_code} if self.failure_code is not None else {}),
                 **self._told(),
@@ -194,3 +234,14 @@ class OwedUpgrade:
                 else {}
             ),
         }
+
+    def _backup_status(
+        self, row: dict[str, Any], writing: tuple[str, datetime, int | None] | None
+    ) -> dict[str, Any]:
+        """Distinguish the backup being written from those already present or still waiting."""
+        name = row.get("workspace", "machine")
+        if writing and writing[0] == name:
+            return row | {"writing": True, "written_bytes": writing[2]}
+        if name in self._backed_up:
+            return row | {"written": True}
+        return row

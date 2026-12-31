@@ -38,22 +38,18 @@ _CALLED_FOR: Final = (
 COUNTS: Final = "coalesce(json_extract({said}, '$.counted'), json_extract({said}, '$.tried'))"
 """How many versions of a saying a bar counts: those no earlier saying had, where it says so."""
 _SAYINGS: Final = (
-    "SELECT seq, trial, goal = ?2 AS of_goal, session = ?3 AS of_session, run, shown, old,"
-    " iif(counted IS NULL AND NOT EXISTS (SELECT 1 FROM event b WHERE b.type = 'trial'"
-    " AND b.subject_id = trial AND b.phase = 'started') AND entered, 0, coalesce(counted, tried))"
-    " AS counts FROM (SELECT seq, trial, entered, json_extract(said, '$.goal') AS goal,"
-    " json_extract(said, '$.session') AS session, json_extract(said, '$.tried') AS tried,"
-    " json_extract(said, '$.counted') AS counted, json_extract(said, '$.run') AS run,"
-    " coalesce(json_extract(said, '$.shown'), 0) AS shown, json_type(said, '$.run') IS NULL AS old"
-    " FROM (SELECT seq, subject_id AS trial, 1 AS entered,"
-    " json_extract(attrs, '$.context.scripts') AS said FROM event"
-    " WHERE type = 'trial.registered' AND +workspace_id = ?1 UNION ALL"
-    f" SELECT seq, subject_id, 0, attrs FROM event WHERE type = '{COMPARED}'"
+    "SELECT seq, goal = ?2, session = ?3, run, by, chose, tried, old FROM (SELECT seq,"
+    " json_extract(said, '$.goal') AS goal, json_extract(said, '$.session') AS session,"
+    " json_extract(said, '$.run') AS run, json_extract(said, '$.by') AS by,"
+    " json_extract(said, '$.chose') AS chose, json_extract(said, '$.tried') AS tried,"
+    " json_type(said, '$.run') IS NULL AS old"
+    " FROM (SELECT seq, json_extract(attrs, '$.context.scripts') AS said"
+    " FROM event WHERE type = 'trial.registered' AND +workspace_id = ?1 UNION ALL"
+    f" SELECT seq, attrs FROM event WHERE type = '{COMPARED}'"
     " AND +workspace_id = ?1) WHERE said IS NOT NULL) WHERE goal = ?2 OR session = ?3 ORDER BY seq"
 )
 """Each time an agent said how many versions its scripts compared, with a new file or another, for
-a goal or in a session. An `old` one is of before a saying said which run it is of; one of before
-it said what is `counted` counts nothing until its file is started."""
+a goal or in a session. An `old` one is of before a saying said which run it settles."""
 _CALLS: Final = (
     f"c.trace_id = b.trace_id AND +c.type = '{telemetry.SPAN_CLI_CALL}' AND c.phase = 'started'"
     " AND c.parent_span_id = b.subject_id AND +c.workspace_id = b.workspace_id"
@@ -191,48 +187,45 @@ class Said(NamedTuple):
     goal: str | None
     session: str
     tried: int
+    chose: str
+    """The file it was said with, by its bytes, or the set, by its key."""
     run: str | None = None
     """The run that said it itself; None of one said outside any."""
 
 
 class Spoken(NamedTuple):
-    """What a saying is of, and how many of its versions no bar counts yet."""
+    """How many versions a saying adds, and the run that is owed no number after it."""
 
     counts: int
     run: str | None
-    shown: bool
-    """Whether it is shown to be of that run, and not only taken to settle what it owed."""
     settles: bool
-    """Whether nobody had said a number since the run read prices."""
+    """Whether that run was owed one until now."""
 
     def kept(self, said: Said) -> dict[str, Any]:
         """What an event keeps of `said`."""
         whose = {"goal": said.goal, "session": said.session, "tried": said.tried}
-        return whose | {"counted": self.counts, "run": self.run, "shown": self.shown}
+        of = {"chose": said.chose, "by": said.run}
+        return whose | of | {"counted": self.counts, "run": self.run}
 
 
 class _Saying(NamedTuple):
     """A row of `_SAYINGS`."""
 
     seq: int
-    trial: str
     of_goal: int | None
     of_session: int
     run: str | None
-    shown: int
+    by: str | None
+    chose: str | None
+    tried: int
     old: int
-    counts: int
 
 
-class _Heard(NamedTuple):
-    sayings: list[_Saying]
-    read_at: dict[str, int]
-    """Where each run that read prices last did."""
-    unsaid: list[str]
-    """Those since whose last read no number was said for them, the oldest first."""
-
-
-def _heard(read: Read, workspace: str, goal: str | None, session: str) -> _Heard:
+def _heard(
+    read: Read, workspace: str, goal: str | None, session: str
+) -> tuple[list[_Saying], list[str]]:
+    """What was said for a goal or in a session, and the runs that read prices there since whose
+    last read no number was said for them, the oldest first."""
     sayings = [_Saying(*row) for row in read(_SAYINGS, (workspace, goal, session))]
     settled: dict[str | None, int] = {}
     of_all = {True: 0, False: 0}  # an old one settled all its goal had read, and its session
@@ -241,47 +234,34 @@ def _heard(read: Read, workspace: str, goal: str | None, session: str) -> _Heard
         for whose, its in ((True, one.of_goal), (False, one.of_session)):
             if one.old and its:
                 of_all[whose] = one.seq
-    read_at: dict[str, int] = {}
-    unsaid: list[str] = []
+    owed: list[str] = []
     for run, of_goal, at in read(_READ_BY, (workspace, goal, session)):
-        read_at[run] = max(at, read_at.get(run, 0))
-        if at > max(of_all[bool(of_goal)], settled.get(run, 0)) and run not in unsaid:
-            unsaid.append(run)
-    return _Heard(sayings, read_at, unsaid)
+        if at > max(of_all[bool(of_goal)], settled.get(run, 0)) and run not in owed:
+            owed.append(run)
+    return sayings, owed
 
 
 def unsaid(read: Read, workspace: str, goal: str | None, session: str) -> bool:
     """Whether a run read prices for a goal, or in a session, and nobody said since how many
     versions it compared: a number said settles one run, as it is of one comparison."""
-    return bool(_heard(read, workspace, goal, session).unsaid)
+    return bool(_heard(read, workspace, goal, session)[1])
 
 
-def speaks(read: Read, workspace: str, said: Said, trial: str | None = None) -> Spoken:
-    """What a number said with a file, the one of `trial` where it stands already, is of and adds.
+def speaks(read: Read, workspace: str, said: Said) -> Spoken:
+    """What a number said with a file or a set adds to those said before.
 
-    It is of the comparison that made it, never of all that its goal or its session did. Two are of
-    one comparison only where both are shown to be of one run: the run said them itself, or no
-    other read prices for that goal or in that session. Then the second counts what passes the
-    first. Else each counts whole, the higher reading, but for the same file's own number, given
-    again with its command when nothing is owed; and it settles the oldest run that is owed one.
+    It counts whole, the higher reading, since each is of a comparison of its own: nothing shows
+    that two are of one, not that they are of one goal, of one session or of one run, which can
+    compare twice. Only the same declaration sent again adds none: the same number, said by the
+    same run or outside any, with the same file or set, and nothing is owed that it could settle.
+    It settles the run that said it, else the oldest that is owed a number.
     """
-    sayings, read_at, owed = _heard(read, workspace, said.goal, said.session)
-    alone = next(iter(read_at)) if len(read_at) == 1 else None
-    run, shown = said.run or alone, (said.run or alone) is not None
-    if run is None and owed:
-        run = owed[0]
-    if run in owed:
-        return Spoken(said.tried, run, shown, settles=True)
-    if shown:
-        since = read_at.get(str(run), 0)
-        same = [
-            one for one in sayings if (one.run == run and one.shown) or (one.old and run == alone)
-        ]
-    else:
-        since = max(read_at.values(), default=0)
-        same = [one for one in sayings if one.trial == trial]
-    before = sum(one.counts for one in same if one.seq > since)
-    return Spoken(max(0, said.tried - before), run, shown, settles=False)
+    sayings, owed = _heard(read, workspace, said.goal, said.session)
+    run = said.run or next(iter(owed), None)
+    settles = run in owed
+    sent = (said.run, said.chose, said.tried)
+    again = not settles and any((one.by, one.chose, one.tried) == sent for one in sayings)
+    return Spoken(0 if again else said.tried, run, settles)
 
 
 __all__ = [

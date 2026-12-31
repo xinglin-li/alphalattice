@@ -1343,9 +1343,8 @@ def _checkout_serving_reply(tmp_path, monkeypatch):
     contact = thin_cli.HostContact("SERVING", record, exchange)
     observe = Mock(return_value=contact)
     monkeypatch.setattr(mcp_stdio, "connect_current_host", observe, raising=False)
-    monkeypatch.setattr(
-        mcp_stdio, "serve_target", partial(mcp_stdio.serve_target, installation=inside)
-    )
+    outside = mcp_stdio.serve_target
+    monkeypatch.setattr(mcp_stdio, "serve_target", partial(outside, installation=inside))
     start = Mock(side_effect=AssertionError("A serving workspace must never be started again."))
     monkeypatch.setattr(mcp_stdio, "serve_held", start)
     answer = mcp_stdio.serve_workspace(named, cwd=project)
@@ -1363,6 +1362,18 @@ def _checkout_serving_reply(tmp_path, monkeypatch):
     assert "your own terminal" in refused["detail"]
     assert "--workspace" in refused["detail"] and str(workspace) in refused["detail"]
     start.assert_not_called()
+
+    # The tool says that its call may be sent again: sent twice, it starts one Host.
+    monkeypatch.setattr(mcp_stdio, "serve_target", outside)
+
+    def stands(*_: object, **__: object) -> tuple[int, str]:
+        observe.return_value = contact
+        return 0, "started"
+
+    start.side_effect = stands
+    twice = [mcp_stdio.serve_workspace(named, cwd=project)["status"] for _ in range(2)]
+    assert twice == ["STARTED", "ALREADY_SERVING"]
+    start.assert_called_once()
 
 
 @pytest.mark.proves("local_application.mcp_stdio_reaches_the_workspace_door")

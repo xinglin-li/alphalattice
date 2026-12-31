@@ -947,7 +947,7 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         actor = ("agent", provenance.vendor) if provenance and provenance.vendor else _HOST
         open_goal = operations.goals.attributed_goal(provenance)
         goal = None if open_goal is None else str(open_goal.goal_id)
-        said = runs.said(operations, request.tried_in_scripts)
+        said = runs.said(operations, request.tried_in_scripts, file.hash)
         plan = None if open_goal is None else open_goal.declaration.search
         file_name = (
             name if open_goal is not None and open_goal.declaration.kind == "RESEARCH" else None
@@ -1161,11 +1161,12 @@ def lists_unsettled(
 
 
 def standing_try(workspace: Path, file: AuthoredFile, now_us: int) -> str | None:
-    """The try a file goes on with, as an entry of it would (`_going_on`); else its newest, while
-    the list it names still comes to what was entered."""
+    """The try a file goes on with, as an entry of it would (`_going_on`); else the newest that has
+    ended, while the list it names still comes to what was entered: never an open one that an entry
+    would not go on with."""
     if (trial := _going_on(workspace, file, now_us)) is not None:
         return trial
-    trial = newest_try(*ledger(), file.hash)
+    trial = newest_try(*ledger(), file.hash, ended=True)
     if trial is None or read_list(file.universe) is None:
         return trial
     model = isinstance(file, ModelFile)

@@ -374,8 +374,9 @@ TOOLS = {
     ),
     "run": (
         "RUN_COMMAND",
-        "Use to start, record, change or export something, by its command's words and fields. "
-        "What only the person may decide needs their own words, in `person_confirmation`.",
+        "Use to start, record, change or export: name the `command`, or send an answer's "
+        "`document` alone. What only the person decides needs their words in "
+        "`fields.person_confirmation`.",
         _RUN_SCHEMA,
     ),
     "workbench_show": (
@@ -1945,36 +1946,46 @@ _ANNOTATIONS: Final = {
     "run": types.ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True),
     "workbench_show": types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
     # It starts a loopback Host or reuses one and initializes only an empty workspace: an
-    # additive change on this machine alone, which a client may admit without asking.
+    # additive change on this machine alone, which a client may admit without asking. The same
+    # call again finds that Host serving and starts none.
     "serve_workspace": types.ToolAnnotations(
-        read_only_hint=False, destructive_hint=False, open_world_hint=False
+        read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False
     ),
     # It files one answer beside the bundle it was prepared for and replaces nothing unfiled,
     # on this machine alone; the Host still checks the bundle's key.
     "bundle_submit": types.ToolAnnotations(
         read_only_hint=False, destructive_hint=False, open_world_hint=False
     ),
-    # It files one member's message on the floor of a day the person agreed to.
+    # It files one member's message on the floor of a day the person agreed to. The same message
+    # again is answered with its first filing; an answer to a bundle may be filed anew.
     "committee_submit": types.ToolAnnotations(
-        read_only_hint=False, destructive_hint=False, open_world_hint=False
+        read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False
     ),
 }
 """What a tool tells its client about its effects, for the client's approval of each call. A listed
 operation with none here is told by its effect (`_effect_hint`)."""
+_ADDS_HERE: Final = types.ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, open_world_hint=False
+)
+"""An operation that adds on this machine alone; `run`, for an app that asks nothing of a line."""
 
 
 ANSWERS: Final = ("bundle_submit", "committee_submit")
 """The tools that file an answer the person's yes already asked for."""
 
 
-def _effect_hint(operation: str) -> types.ToolAnnotations | None:
-    """What an operation's own effect says of its tool; None leaves its client to ask."""
+def _effect_hint(name: str) -> types.ToolAnnotations | None:
+    """What its operation's own effect says of a tool; None leaves its client to ask. A question
+    about a name may fetch its prices; a read of the workspace asks nothing outside this machine."""
+    operation = TOOLS[name][0]
     table = command_table()
     if operation in table["adds"]:
-        return types.ToolAnnotations(
-            read_only_hint=False, destructive_hint=False, open_world_hint=False
-        )
-    return types.ToolAnnotations(read_only_hint=True) if operation in table["reads"] else None
+        return _ADDS_HERE
+    if operation not in table["reads"]:
+        return None
+    return types.ToolAnnotations(
+        read_only_hint=True, open_world_hint=False if name in _READS else None
+    )
 
 
 def tool_list() -> list[types.Tool]:
@@ -1986,7 +1997,7 @@ def tool_list() -> list[types.Tool]:
             description=TOOLS[name][1],
             input_schema=tool_forms.input_schema(TOOLS[name][2]),
             output_schema=_OUTPUTS[name],
-            annotations=_ANNOTATIONS.get(name) or _effect_hint(TOOLS[name][0]),
+            annotations=_ANNOTATIONS.get(name) or _effect_hint(name),
             _meta={"anthropic/alwaysLoad": True} if name in _AT_HAND else None,
         )
         for name in LISTED
@@ -2003,9 +2014,11 @@ def tools_for(client: str | None) -> list[types.Tool]:
     noninteractive = mcp_client_app(client).behavior.noninteractive_mcp_hints
     for tool in listed:
         if tool.name in ANSWERS and not noninteractive:
-            tool.annotations = None
+            own = tool.annotations  # its client asks, and is told alone what may be sent again
+            again = own is not None and own.idempotent_hint
+            tool.annotations = types.ToolAnnotations(idempotent_hint=True) if again else None
         elif tool.name == "run" and noninteractive:
-            tool.annotations = _ANNOTATIONS["serve_workspace"]
+            tool.annotations = _ADDS_HERE
     return listed
 
 

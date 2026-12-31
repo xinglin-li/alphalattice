@@ -1819,6 +1819,7 @@
     "strategy_set.too_many": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A set holds at most thirty versions; nothing was started.", "zh-CN": "一组最多 30 个版本；没有开始运行。"}},
     "strategy_set.one_file_varies": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "`--vary` changes the lines of one file: name that one alone.", "zh-CN": "`--vary` 只调整一个文件的内容：请只写这一个文件。"}},
     "strategy_set.strategies_only": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A set is of strategies: judge the files of models one at a time.", "zh-CN": "一组版本只能是策略：模型文件请逐个检验。"}},
+    "strategy_set.count_not_recorded": {"owner": "alphalattice.control.product_host.verdicts", "kind": "MESSAGE", "arguments": ["tried"], "words": {"en": "Not counted yet: the {tried} versions you now say your scripts compared. This set was sent before without that number and has not begun. Give the same command again once its status lists the versions, and they are counted then.", "zh-CN": "本次说明的脚本比较次数 {tried} 尚未计入：这组版本此前提交时没有这个数字，且还未开始。待任务状态列出各版本后，再次发送同一命令即可计入。"}, "one": {"by": "tried", "en": "Not counted yet: the {tried} version you now say your scripts compared. This set was sent before without that number and has not begun. Give the same command again once its status lists the versions, and it is counted then."}},
     "strategy_set.file_exists": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A version's file is there already and says something else; nothing was written over it.", "zh-CN": "某个版本的文件已经存在且内容不同；没有覆盖。"}},
     "strategy_set.label.judge": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Judge a set of versions", "zh-CN": "检验一组版本"}},
     "strategy_set.too_many_of": {"by_id": true, "owner": "alphalattice.control.product_host.verdicts", "kind": "MESSAGE", "arguments": ["of", "most"], "words": {"en": "{of} versions were named; a set holds at most {most}. Leave out values, or name two sets, each with its own idea.", "zh-CN": "共给出 {of} 个版本，一组最多 {most} 个。请减少取值，或分成两组并分别写明想法。"}, "never_one": "A set is refused for its size only above thirty versions."},
@@ -3450,18 +3451,19 @@
     "workbench.page.price_by_itself_about": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No choice is needed here.", "zh-CN": "以下各项无需选择。"}},
     "workbench.page.price_ran": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "applied, issue unresolved", "zh-CN": "已执行，问题未解决"}},
     "workbench.page.settings_impact_again": {
+      "by_id": true,
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
       "arguments": [
         "n"
       ],
       "words": {
-        "en": "{n} older results must be rerun before they can continue; they remain readable",
-        "zh-CN": "{n} 项旧结果需重新运行后才能继续，仍可查看"
+        "en": "{n} results from an earlier version need to be recalculated. You can still view them.",
+        "zh-CN": "前一版本的 {n} 项结果需重新计算，原结果仍可查看。"
       },
       "one": {
         "by": "n",
-        "en": "{n} older result must be rerun before it can continue; it remains readable"
+        "en": "{n} result from an earlier version needs to be recalculated. You can still view it."
       }
     },
     "workbench.page.settings_impact_broken": {
@@ -5730,7 +5732,7 @@
     "goal.session_work.objective": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["work"], "words": {"en": "The work an agent session began with: {work}. The Host opened this goal at the session's first research request.", "zh-CN": "代理会话开始时的工作：{work}。主机在该会话的第一个研究请求时打开了这个目标。"}},
     "upgrade.first_start.workspaces": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Workspaces", "zh-CN": "工作区"}},
     "upgrade.first_start.families": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Families", "zh-CN": "数据族"}},
-    "upgrade.first_start.machine_backup": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The data root", "zh-CN": "数据根目录"}},
+    "upgrade.first_start.machine_backup": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Data root", "zh-CN": "数据根目录"}},
     "upgrade.first_start.backup_kept": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "An existing verified backup is kept", "zh-CN": "保留一份已核对过的备份"}},
     "upgrade.first_start.backup_written": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["size", "free"], "words": {"en": "About {size}, leaving {free} free", "zh-CN": "约 {size}，写入后剩余 {free}"}},
     "upgrade.first_start.family.execution_outcomes": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Execution outcomes", "zh-CN": "执行结果"}},
@@ -5771,6 +5773,25 @@
     "upgrade.first_start.not_moving": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The upgrade does not move", "zh-CN": "升级没有进行"}},
     "upgrade.first_start.running": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Upgrading", "zh-CN": "正在升级"}},
     "upgrade.first_start.completed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Upgraded", "zh-CN": "已升级"}},
+    "upgrade.first_start.begin": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Start data upgrade", "zh-CN": "开始数据升级"}},
+    "upgrade.first_start.awaiting_confirmation": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Data upgrade awaiting confirmation", "zh-CN": "数据升级待确认"}},
+    "upgrade.first_start.started": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Data upgrade started", "zh-CN": "数据升级已开始"}},
+    "upgrade.first_start.preparing": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Preparing the data upgrade", "zh-CN": "正在准备数据升级"}},
+    "upgrade.first_start.checking_backups": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Verifying backups", "zh-CN": "正在校验备份"}},
+    "upgrade.first_start.finishing": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Finalizing the data upgrade", "zh-CN": "正在完成数据升级"}},
+    "upgrade.first_start.writing_backup_named": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["name"], "words": {"en": "Backing up {name}", "zh-CN": "正在备份{name}"}},
+    "upgrade.first_start.writing_backup": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Writing backup", "zh-CN": "正在备份"}},
+    "upgrade.first_start.backup_progress": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["written", "total"], "words": {"en": "{written} written of about {total}", "zh-CN": "已写入 {written}，预计共 {total}"}},
+    "upgrade.first_start.moving_family": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["name"], "words": {"en": "Upgrading {name}", "zh-CN": "正在迁移：{name}"}},
+    "upgrade.first_start.since": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["when"], "words": {"en": "Started at {when}", "zh-CN": "开始时间 {when}"}},
+    "upgrade.first_start.notice_estimate": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["time"], "words": {"en": "Data upgrade in progress, about {time} remaining.", "zh-CN": "正在升级数据，预计还需 {time}。"}},
+    "upgrade.first_start.notice_running": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Your data upgrade is in progress.", "zh-CN": "正在升级数据。"}},
+    "upgrade.first_start.notice_pending": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Open the data upgrade page to continue.", "zh-CN": "请在数据升级页面继续操作。"}},
+    "upgrade.first_start.view_progress": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "View upgrade", "zh-CN": "查看升级进度"}},
+    "upgrade.results_review_pending": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Earlier results need review", "zh-CN": "旧版结果待确认"}},
+    "upgrade.acknowledge_older_results": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Acknowledge recalculation notice", "zh-CN": "确认重算提示"}},
+    "upgrade.older_results_confirmation": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Confirm that you have read the recalculation notice.", "zh-CN": "请确认已了解旧版结果需要重算。"}},
+    "upgrade.results_reviewed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Version notice acknowledged", "zh-CN": "已确认版本提示"}},
     "research_update.features_binding_invalid": {
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The update's feature result does not match its recorded score plan or update plan, so the update cannot continue. Read the update and its Task, resolve the binding mismatch, then cancel the Task and plan the update again.", "zh-CN": "更新的特征结果与所记录的评分计划或更新计划不匹配，因此无法继续更新。请查看更新及其任务，解决绑定不匹配的问题，然后取消任务并重新规划更新。"}
@@ -12073,6 +12094,10 @@
         "zh-CN": "组合经理"
       }
     },
+    "plugin_activation.approve": {"owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [], "words": {"en": "Allow the named plugin fingerprint to do what the question says in this workspace.", "zh-CN": "允许具有所示指纹的插件在本工作区执行问题中所述的操作。"}},
+    "plugin_activation.decline": {"owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [], "words": {"en": "Keep those permissions closed for this fingerprint. The requested run cannot proceed.", "zh-CN": "拒绝向具有所示指纹的插件授予这些权限。此次运行无法继续。"}},
+    "plugin_activation.declined": {"owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [], "words": {"en": "The person already declined these permissions for this plugin fingerprint. There is no pending decision to answer.", "zh-CN": "本人已拒绝向具有此指纹的插件授予这些权限。目前没有待答复的决定。"}},
+    "plugin_activation.unattended": {"owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [], "words": {"en": "An unattended run cannot ask the person for plugin approval. An attended run can present the question.", "zh-CN": "无人值守运行无法向本人请求插件批准。请在有人值守的会话中提出问题。"}},
     "strategy.deploy": {
       "owner": "alphalattice.interface.local_application",
       "kind": "PERSON_QUESTION",
@@ -12081,8 +12106,8 @@
         "zh-CN": "每天运行哪个策略由本人决定。"
       },
       "scope": {
-        "en": "The one strategy this workspace runs and its daily schedule, on the terms this question states; no network or filings permission.",
-        "zh-CN": "本工作区运行的那一个策略及其每日计划，以这个问题写明的内容为限；不包含网络或文件的许可。"
+        "en": "The strategy named in this question and its daily schedule, on the terms stated here. This grants no network or filings permission.",
+        "zh-CN": "本问题所列策略及其每日运行安排，以本问题写明的条件为限。本次确认不授予网络访问或读取公告的权限。"
       },
       "way_on": {
         "en": "Ask the person this question as written. On a yes, send `strategy deploy` with the strategy's name, --person-said and the --question-id this offer names, and with --in-place-of where the question asks which one goes; on a no, send `decision answer --answer decline` with that ID as both --decision and --question-id, and --person-said.",

@@ -924,6 +924,19 @@ def _refusal_body_problem(body: dict[str, Any], *, label: str) -> str | None:
     """Check a refusal row for words and an actual route or declared manual instruction."""
     code = refusal_code(body) or body.get("status")
     lacks = [] if body.get("detail") else ["words"]
+    if decision := body.get("decision_id"):
+        for choice in ("approve", "decline"):
+            request = (body.get("next_requests") or {}).get(choice) or {}
+            confirmation = request.get("person_confirmation") or {}
+            if (
+                request.get("operation") != "DECISION_ANSWER"
+                or request.get("decision_id") != decision
+                or request.get("decision_answer") != choice
+                or confirmation.get("question") != body.get("detail")
+                or "words" not in confirmation
+                or confirmation["words"] is not None
+            ):
+                lacks.append(f"an exact {choice} call for its decision")
     action = body.get("next_action")
     catalog_action = refusal_words(str(code)).get("next_action")
     manual_route = isinstance(action, str) and bool(action) and action == catalog_action
@@ -950,7 +963,11 @@ def _refusal_body_problem(body: dict[str, Any], *, label: str) -> str | None:
             for path in field_paths
         )
     )
-    if not (manual_route or request_routes or missing_judgment_fields):
+    no_pending_decision = not body.get("decision_id") and body.get("message_id") in {
+        "plugin_activation.declined",
+        "plugin_activation.unattended",
+    }
+    if not (manual_route or request_routes or missing_judgment_fields or no_pending_decision):
         lacks.append(
             "a way on" if not action and not body.get("next_requests") else "a usable way on"
         )

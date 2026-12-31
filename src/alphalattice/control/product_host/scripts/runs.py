@@ -43,10 +43,10 @@ def asks() -> bool:
     return asking() is not None
 
 
-def said(host: _Host, tried: int | None) -> scripts.Said | None:
-    """How many versions the request says its scripts compared, and whose; None of one that says
-    none."""
-    return None if tried is None else scripts.Said(*work_of(host), tried, asking())
+def said(host: _Host, tried: int | None, chose: str) -> scripts.Said | None:
+    """How many versions the request says its scripts compared, and whose, before they `chose` the
+    file or the set it names; None of one that says none."""
+    return None if tried is None else scripts.Said(*work_of(host), tried, chose, asking())
 
 
 def serve_script_runs(web: LocalWebApplication, host: _Host) -> None:

@@ -162,12 +162,15 @@ def _reads_a_named_end_before_retry(tmp_path, monkeypatch, *, before_backup):
     )
     old = _held_family([])()
     refusing = True
+    writing = []
 
     if before_backup:
         backup = owed.backup_data_root
 
         def named_backup(*args, **kwargs):
             if refusing:
+                kwargs["written"](4096)
+                writing.append(_json(host, "/api/upgrade")["first_start"])
                 raise DataError(name, code=code)
             return backup(*args, **kwargs)
 
@@ -195,6 +198,13 @@ def _reads_a_named_end_before_retry(tmp_path, monkeypatch, *, before_backup):
     assert before[0]["kind"] == "accepted" and before[0]["plan"] == acknowledge["upgrade_set_hash"]
     assert any(e["kind"] == "started" for e in before) is not before_backup
     assert before[-1] == {"kind": "ended", "reason": name, "failure_code": code}
+    if before_backup:
+        [booking] = writing
+        assert booking["active"]["stage"] == "backup"
+        assert booking["active"]["backup"] == "machine"
+        assert booking["active"]["since"] >= booking["started_at"]
+        [current] = [row for row in booking["backups"] if row.get("writing")]
+        assert (current["kind"], current["written_bytes"]) == ("machine", 4096)
 
     refusing = False
     host = _started(workspace)

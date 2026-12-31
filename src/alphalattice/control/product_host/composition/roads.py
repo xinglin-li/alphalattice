@@ -1266,7 +1266,12 @@ class Roads:
                 return self._ended(state)  # ended: no wake or decision, and it starts none
             if (elsewhere := self._held_elsewhere(state)) is not None:
                 return elsewhere
-            if past is not None and state.checkpoint and state.checkpoint[0] > past:
+            if (
+                past is not None
+                and state.checkpoint
+                and state.checkpoint[0] > past
+                and not self._all_in(state)
+            ):
                 return _answer(
                     state, state.checkpoint, self.specs.get(state.road)
                 )  # already past it: no wake to hold
@@ -1314,7 +1319,13 @@ class Roads:
                 if next_mover(self.specs.get(state.road), state) == "CALLER":
                     return self._owed(state, held_at, past)
             held_now = state.checkpoint if not new_decision and self._holds(state) else None
-            if wake and decision is None and past is None and held_now is not None:
+            if (
+                wake
+                and decision is None
+                and past is None
+                and held_now is not None
+                and not self._all_in(state)
+            ):
                 return _answer(
                     state, held_now, self.specs.get(state.road)
                 )  # held now: the wake is for the next one
@@ -2011,7 +2022,8 @@ class Roads:
         checkpoint it holds (`past`) is answered only past it: a walk that answers that
         checkpoint again does not end it, unless that walk, or the one a ticketless call joined,
         settles there with the next move its caller's (a step that refuses the same way again):
-        that call answers the stall at once (`_owed`).
+        that call answers the stall at once (`_owed`). Briefs whose every answer is in are no
+        answer to any call: the walk that files them is still to come or to end (`_all_in`).
 
         The road and the walks' cover are one observation under the owner's lock: a covering walk
         records its answer before it raises the cover, so a covered call reads that answer."""
@@ -2037,7 +2049,10 @@ class Roads:
                 and state is not None
                 and state.checkpoint is not None
             )
-            return state, covered or stalled or _moved_past(state, seen), stalled
+            done = covered or stalled or _moved_past(state, seen)
+            if done and state is not None and self._all_in(state):
+                done = state.checkpoint is not None and state.checkpoint[1] == "REFUSED"
+            return state, done, stalled
 
         with EVENTS.subscribed((_SUBJECT, road_id)) as moved:
             heard, (state, done, stalled) = 0, observed()
@@ -2051,11 +2066,30 @@ class Roads:
             return self._owed(state, state.checkpoint, past)
         if state is not None and state.checkpoint and done:
             return _answer(state, state.checkpoint, self.specs.get(state.road))
-        if past is None and state is not None and state.checkpoint and self._holds(state):
+        if (
+            past is None
+            and state is not None
+            and state.checkpoint
+            and self._holds(state)
+            and not self._all_in(state)
+        ):
             return _answer(
                 state, state.checkpoint, self.specs.get(state.road)
             )  # still there: its briefs and what came in
         return self._still_running(road_id, past=past)
+
+    def _all_in(self, state: RoadState) -> bool:
+        """Whether every answer the checkpoint names is in, so that the work it offers is done
+        and paid for, and the Host files it."""
+        held, spec = state.checkpoint, self.specs.get(state.road)
+        return (
+            state.ended is None
+            and held is not None
+            and spec is not None
+            and _resumes_at(spec, held) is not None
+            and bool((held[3] or {}).get("answer_folders"))
+            and not _awaited_folders(state, held)
+        )
 
     def _holds(self, state: RoadState) -> bool:
         """The road waits at its checkpoint for the agent: a decision, or answers to file."""
@@ -2541,6 +2575,10 @@ def _answer(
         if spec is not None and _resumes_at(spec, held_at) is not None
         else []
     )
+    if awaited and (packs := checkpoint.get("analyst_packs")):  # of these alone a reader is owed
+        out = {_folder_key(folder) for folder in awaited}
+        left = [[one for one in pack if _folder_key(str(one)) in out] for pack in packs]
+        checkpoint = {**checkpoint, "analyst_packs": [pack for pack in left if pack]}
     requests = _next_requests(state, held_at, spec, awaited, missing)
     answer: dict[str, Any] = {
         "status": kind,

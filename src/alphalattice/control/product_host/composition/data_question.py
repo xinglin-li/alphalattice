@@ -634,12 +634,48 @@ def asked_names(workspace: Path) -> AskedNames:
     return AskedNames(workspace, PROFILE, {INDEX: index})
 
 
-def older_pieces(workspace: Path) -> dict[str, list[str]]:
-    """By a company's listing in the lists here, the listings its older prices stand under, which
-    a list read from a fund's filings brought: `price` shows them all as the one company's."""
-    apart, held = asked_names(workspace), history.older_listings(world_reads.LATEST)
-    symbols = {_symbol(one): one for one in held if _SYMBOL.fullmatch(_symbol(one))}
-    return {apart.listing_id(symbol): held[one] for symbol, one in symbols.items()}
+class OlderPrices(NamedTuple):
+    """What `price` shows of a company before its list's own first day, as a named list's filings
+    brought it."""
+
+    parts: list[tuple[str, date]]
+    """The listing of each piece and the day from which a newer one stands in its place, the
+    newest first."""
+    days: list[date]
+
+
+def older_prices(
+    workspace: Path, market: MarketDataRepository, since: Mapping[str, date], through: date
+) -> dict[str, OlderPrices]:
+    """The older prices of companies, each by its listing in the lists here, whose own first day
+    `since` gives; none of a company that has none. Whoever counts the days and whoever reads the
+    prices takes both from here."""
+    if not since:
+        return {}
+    apart, pieces = asked_names(workspace), history.older_pieces(world_reads.LATEST)
+    symbols = {_symbol(one): one for one in pieces if _SYMBOL.fullmatch(_symbol(one))}
+    of = {apart.listing_id(symbol): pieces[one] for symbol, one in symbols.items()}
+    wanted = {one for own in since.keys() & of.keys() for held, _ in of[own] for one in held}
+    days = market.raw_bar_sessions_by_listing(sorted(wanted), through=through)
+    found = {}
+    for own in since.keys() & of.keys():
+        parts, shown = [], []
+        for held, before in of[own]:
+            end = min(before or since[own], since[own])
+            if one := next((name for name in held if days.get(name)), None):
+                mine = [day for day in days[one] if day < end]
+                if mine:
+                    parts.append((one, end))
+                    shown = [*mine, *shown]
+        if parts:
+            found[own] = OlderPrices(parts, shown)
+    return found
+
+
+def fetched_reach_further(fetched: tuple[date, date], held: tuple[date, date]) -> bool:
+    """Whether the prices that were fetched for a company are read, and not those held of it: they
+    end later, or on the same day and begin earlier."""
+    return fetched[1] > held[1] or (fetched[1] == held[1] and fetched[0] < held[0])
 
 
 def without_a_list(workspace: Path) -> dict[str, object]:
@@ -810,12 +846,18 @@ class _Asked:
         """The days of each company a list has too few of, with those its older prices add."""
         if self.market is None or not self.short:
             return {}
-        pieces, found = older_pieces(self.workspace), {}
-        for one in self.short & {symbol for symbol in held if self.ids[symbol] in pieces}:
-            past = self.market.raw_bar_sessions_by_listing(pieces[self.ids[one]])
-            older = {day for days in past.values() for day in days if day < held[one][0]}
-            if len(older) + len(held[one]) >= _LEAST_DAYS.get():
-                found[one] = [*sorted(older), *held[one]]
+        store = self.apart.store()
+        ids = {self.ids[one]: one for one in self.short}
+        since = {listing: held[one][0] for listing, one in ids.items()}
+        fetched = {} if store is None else store.listing_raw_ranges(tuple(ids))
+        found = {}
+        for listing, older in older_prices(self.workspace, self.market, since, date.max).items():
+            whole = [*older.days, *held[ids[listing]]]
+            span = whole[0], whole[-1]
+            if len(whole) >= _LEAST_DAYS.get() and not (
+                listing in fetched and fetched_reach_further(fetched[listing], span)
+            ):
+                found[ids[listing]] = whole
         return found
 
     @property

@@ -389,6 +389,7 @@ const LiveViews = (() => {
       return html`${skeleton('head')}${skeleton('rows')}`;
     }
     if (Data.workspaceStatus === 'error') return notRead(t('workbench.page.workspace_not_read'), Data.workspaceError, '', btn(t('Try again'), 'workspace-refresh'));
+    if (app.page !== 'upgrade' && Data.workspaceFacts()?.execution_mode === 'UPGRADE') return Settings.upgradeNotice();
     if (LiveGoals.pages.has(app.page)) return LiveGoals.page() || '';
     if (LiveRanking.shows()) return LiveRanking.page();
     if (LiveFeatureResearch.pages.has(app.page)) return LiveFeatureResearch.page() || '';

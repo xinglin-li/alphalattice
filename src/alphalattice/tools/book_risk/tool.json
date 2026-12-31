@@ -292,7 +292,8 @@
       "uncovered",
       "without_a_sector",
       "not_held",
-      "beside"
+      "beside",
+      "warnings"
     ],
     "glyph": "risk",
     "picture": "loss",

@@ -105,7 +105,7 @@ def test_every_version_is_held_to_the_bar_of_its_whole_set(log, compared):
     before = _alone(log, "before")
     versions = [_version(name) for name in ("before", "10", "20", "30")]
     named = [*versions, _version("40", refused=REFUSED)]
-    said = {"scripts": Said(None, "claude-code:s1", compared)}
+    said = {"scripts": Said(None, "claude-code:s1", compared, "the set")}
     set_id = _enter(log, *named, **said)
     _enter(log, *named, set_id=set_id, **said)
     assert tries.counted(log).files == 1 + compared
