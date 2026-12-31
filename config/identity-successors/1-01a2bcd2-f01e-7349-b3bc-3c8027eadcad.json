@@ -1,0 +1,48 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:89627157d3fa10fa6df7521071aa5cfd2a903db18cdd52b73b92c098c5ac1e80",
+   "successor": "blake3:efdd9be7f2e3addaaf1ae54d35f03098ee4bda6501070868bb45626561c37e1f",
+   "change": "What was decided of a list is told by events",
+   "reason": "A list's life stood in eleven tables of the workspace's own database"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:7de658755ad81633e74dbd0c0978f7e00044c678bcff07b8be1ccc142e37d9e2",
+   "successor": "blake3:9fe94eebfae308239b69fe713d32a0187e2e9de4d55dddb648060b0705321907",
+   "change": "What was decided of a list is told by events",
+   "reason": "A list's life stood in eleven tables of the workspace's own database"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:e3a483824621eb9ab19279a5de88f3ffaf2d531348b0b9214b21288ddaeaa221",
+   "successor": "blake3:588c85cf2fae03a4d2084302215cb813eb880690e4cc06a696a482adf18580b9",
+   "change": "What was decided of a list is told by events",
+   "reason": "A list's life stood in eleven tables of the workspace's own database"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:d3ad1e7503bc468fe390a582ae6a17dc326262298b07096efe082982b6c4c419",
+   "successor": "blake3:5667af9884b191ed9476251cb93172cbb33db66518d605be1437eae89279be2f",
+   "change": "What was decided of a list is told by events",
+   "reason": "A list's life stood in eleven tables of the workspace's own database"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:94a21bdc62587d16ffa10a638d7f5db0cca1f52e95437d08fd3945b3bc0830a2",
+   "successor": "blake3:e5c0905c4e6f2086d56efb3afad7142e019294aea3a436a35d6a1177ed28c77f",
+   "change": "What was decided of a list is told by events",
+   "reason": "A list's life stood in eleven tables of the workspace's own database"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:988145d70ce236f3ebcc2b9e6f7d4a651f2ea500dd98f7643acc45bdb4215c32",
+   "successor": "blake3:d77cedd35bf25fd9d8aa43cb4d79929a819d431c07a2020edb6eb4cff8f65ad2",
+   "change": "What was decided of a list is told by events",
+   "reason": "A list's life stood in eleven tables of the workspace's own database"
+  }
+ ]
+}

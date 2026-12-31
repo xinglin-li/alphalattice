@@ -39,8 +39,13 @@ from alphalattice.control.workspace_runtime.database import (
 )
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.history import catalog_session as session
-from alphalattice.foundation.data_layer.history_runtime import catalog_root
-from alphalattice.foundation.data_layer.root import WorldCatalog, world_table_ids
+from alphalattice.foundation.data_layer.history_runtime import (
+    catalog_root,
+    read_by_name,
+    workspace_folder_key,
+)
+from alphalattice.foundation.data_layer.input_decisions import InputDecisions
+from alphalattice.foundation.data_layer.root import WorldCatalog, data_root, world_table_ids
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import blake3_from_filename
 
@@ -388,11 +393,19 @@ def workspace(database: Path) -> str | None:
         return None
     rows = _log_rows(
         "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
-        (str(folder.resolve()),),
+        (workspace_folder_key(folder),),
     )
     if len(rows) > 1:
         raise ValueError("market_data.workspace_identity_ambiguous: repair the workspace registry")
     return str(rows[0][0]) if rows else None
+
+
+def decisions(database: Path) -> InputDecisions:
+    """What was decided of the inputs of the workspace owning this database; for a research input's
+    copy, as of the moment its research may see. A log that cannot be read is said by name."""
+    with read_by_name(data_root()):
+        whose, seen = workspace(database), selected(database)
+    return InputDecisions(whose) if seen is None else InputDecisions(whose, seen)
 
 
 def _folder(workspace_id: str) -> Path | None:

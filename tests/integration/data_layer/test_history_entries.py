@@ -10,7 +10,13 @@ import pytest
 
 from alphalattice.foundation.data_layer import experiences
 from alphalattice.foundation.data_layer import history_file_tries as tries
-from alphalattice.foundation.data_layer.history_entries import done, entries, tried_for
+from alphalattice.foundation.data_layer.history_entries import (
+    done,
+    entries,
+    idea_of,
+    title_of,
+    tried_for,
+)
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from tests.integration.data_layer.test_experiences import REQUESTED
 from tests.integration.data_layer.test_history_file_research import judged
@@ -118,8 +124,10 @@ def test_only_a_work_of_its_own_is_an_entry(worked: tuple[HostLog, dict[str, str
 @pytest.mark.proves("data_layer.a_page_of_entries_is_one_read")
 def test_a_page_holds_what_the_log_says_of_each(worked: tuple[HostLog, dict[str, str]]) -> None:
     """The last moved stands first; a review moves its goal and brings its words, and a file shows
-    what its word is worked out from."""
+    what its word is worked out from. A page that is only counted is the same without the words."""
     log, held = worked
+    ended = {"state": "done", "outcome": "ACHIEVED"}
+    log.record("goal.closed", ("goal", FIRST), ended, text="Calm it is.", workspace="w1")
     note = experiences.note_text("Calm pays", "Two files", "It did not", ["Costs ate it"])
     experiences.record_note(log, "goal", FIRST, "failure", note, workspace="w1", actor=AGENT)
     experiences.render_pending(log, Path(log.read("PRAGMA database_list")[0][2]).parent)
@@ -142,3 +150,19 @@ def test_a_page_holds_what_the_log_says_of_each(worked: tuple[HostLog, dict[str,
     assert loose.ended_us is not None and loose.ended_us >= loose.opened_us
     assert (day.source, day.title, day.asked, day.state) == ("day", None, None, "requested")
     assert day.task is not None and day.task.lifecycle == "QUEUED"
+
+    (tried,) = first.tries
+    assert first.came and tried.idea and idea_of(log, FIRST, tried.trial) == tried.idea
+    assert idea_of(log, SECOND, tried.trial) is None
+    bare = [
+        one._replace(
+            title=None,
+            asked=None,
+            came=None,
+            note=None,
+            tries=tuple(each._replace(idea=None) for each in one.tries),
+        )
+        for one in page.entries
+    ]
+    assert entries(log, workspace="w1", told=False) == page._replace(entries=tuple(bare))
+    assert [title_of(log, one) for one in bare] == [one.title for one in page.entries]

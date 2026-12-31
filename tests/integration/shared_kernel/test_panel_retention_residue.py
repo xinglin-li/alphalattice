@@ -171,19 +171,21 @@ def _seed_database(
         connection.close()
 
 
-@pytest.mark.parametrize("store", ("absent", "corrupt"))
+@pytest.mark.parametrize("log", ("absent", "corrupt"))
 def test_retention_decision_discovery_is_empty_only_before_a_store_exists(
-    tmp_path: Path, store
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, log: str
 ) -> None:
-    "regression: optional first-use discovery never hides an existing unreadable store."
-    import duckdb
-
+    "regression: optional first-use discovery never hides an existing unreadable log."
+    monkeypatch.setenv("ALPHALATTICE_DATA_ROOT", str(tmp_path / "data"))
     panel = PanelStateRepository(tmp_path / "workspace")
     assert not panel.path.exists()
-    if store == "absent":
+    if log == "absent":
         assert panel.feature_input_decisions(effect_status="raw_value_retained_with_caveat") == ()
         assert not panel.path.exists()
     else:
-        panel.path.write_bytes(b"synthetic invalid database")
-        with pytest.raises(duckdb.IOException):
+        panel.path.write_bytes(b"synthetic store")
+        machine = tmp_path / "data" / "machine"
+        machine.mkdir(parents=True)
+        (machine / "log.sqlite").write_bytes(b"synthetic invalid database" * 100)
+        with pytest.raises(ValueError, match=r"feature_input\.case_store_unavailable"):
             panel.feature_input_decisions(effect_status="raw_value_retained_with_caveat")

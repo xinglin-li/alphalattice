@@ -1,9 +1,9 @@
 # Where a change goes
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
+Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
 
 Find what you want to add or change, open the example, copy its form and run the check. This page is for the person, or the agent, who changes AlphaLattice. To use it, read the [request index](../../.agents/skills/alphalattice-research/references/intents.md).
 
-A strategy, a model, a factor or a source of data of your own needs no change of the product: it stands in your workspace. Everything else is changed in a source checkout with its [locked environment](../../CONTRIBUTING.md#first-run-from-a-source-checkout).
+A strategy, a model, a factor or a source of data of your own needs no change of the product: it stands in your workspace. Everything else is changed in a source checkout with its [locked environment](getting-started.md#first-run-from-a-source-checkout).
 
 | To add or change | Where it stands | Copy | Run | What refuses a mistake |
 |---|---|---|---|---|

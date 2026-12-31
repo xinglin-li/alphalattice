@@ -284,8 +284,8 @@ class WireReplay:
                 if event.on is not None and self.today >= event.on:
                     sessions = []
                 elif event.ex in sessions:
-                    for field in ("open", "high", "low", "close", "adjclose"):
-                        bars[event.ex][field] = event.amount
+                    for price in ("open", "high", "low", "close", "adjclose"):
+                        bars[event.ex][price] = event.amount
         fault = next(
             (
                 event

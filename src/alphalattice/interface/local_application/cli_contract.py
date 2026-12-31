@@ -45,7 +45,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspacePurpose as WorkspacePurpose,
 )
-from alphalattice.interface.local_application import cli_invocation
+from alphalattice.interface.local_application import cli_invocation, message_catalog
 from alphalattice.interface.local_application.cli_invocation import (
     ANSWER_USES_UTF8,
     CLI_CALL,
@@ -1052,9 +1052,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "READ_THE_LISTED_SAVED_SECTIONS",
-            "The saved answer has no part at the path named after the colon. The sections "
-            "field lists paths where reading stopped; --list-sections lists the root paths. "
-            "Read one of those paths from the same file. No Host request was sent.",
+            "local_client.saved_answer_section_unknown",
         ),
     ),
     (
@@ -2005,6 +2003,16 @@ def client_refusal(code: str) -> ClientRefusal:
     return _OTHER
 
 
+def refusal_says(code: str) -> str | None:
+    """What an agent was told by a refusal of this code: the Host's words, else the command line's
+    own; None where neither has any."""
+    if detail := refusal_words(code).get("detail"):
+        return str(detail)
+    base = code.partition(":")[0]
+    own = (client_refusal(one) for one in (base, f"{base}:"))  # some are named with a subject alone
+    return next((one.detail for one in own if one is not _OTHER), None)
+
+
 type Effect = Literal["reads", "adds", "changes"]
 """What a command leaves behind: nothing; a note of its own on this machine that replaces nothing (a
 kept forecast, a kept table); or anything more."""
@@ -2447,6 +2455,7 @@ def envelope(
 
         # What it installs, named by the label table beside the ids the answer keeps.
         titles = titles_in(body, chinese=ANSWER_LANGUAGE.get() == "zh")
+    code = failure_code or refusal_code(owner) or owner.get("latest_failure_code")
     answer = cli_answer(
         operation=operation,
         outcome=outcome,
@@ -2460,7 +2469,7 @@ def envelope(
         titles=titles,
         launches=SESSION_LAUNCHES.get(),
         owner_refusal=refusal_code(owner),
-        present=worded,
+        present=functools.partial(_refusal_sentence, code),
         project_error=error_projection,
         notices=deprecation_notices,
         extra=extra
@@ -2600,8 +2609,37 @@ def worded(detail: str | None, *, slots: Mapping[str, object] | None = None) -> 
     words = catalog_words().get(detail)
     if words is not None:
         locale: Literal["en", "zh-CN"] = "zh-CN" if ANSWER_LANGUAGE.get() == "zh" else "en"
+        if slots is None and locale == "zh-CN":
+            one = catalog_words("one").get(detail)
+            if one and detail == one.get("en") and detail != words["en"] and "{" not in detail:
+                return filled(detail, {one["by"]: 1}, locale=locale)
         return words[locale] if slots is None else filled(detail, slots, locale=locale)
     return _chinese(detail) if ANSWER_LANGUAGE.get() == "zh" else detail
+
+
+def _refusal_sentence(code: str | None, detail: str | None) -> str | None:
+    """Read a recorded refusal under its own code if that code still accounts for its words."""
+    if ANSWER_LANGUAGE.get() == "zh" and detail and isinstance(code, str):
+        key, _, subject = code.partition(":")
+        if key in message_catalog.id_only_messages():
+            row = catalog_words()[key]
+            if message_catalog.sentence_parts(row["en"])[1] == ("subject",):
+                for value in dict.fromkeys(
+                    (subject, subject.replace("..", " to ") or "its components")
+                ):
+                    english = filled(key, {"subject": value}, locale="en")
+                    if detail == english:
+                        return worded(key, slots={"subject": value})
+                    # Task Control keeps only the first 500 characters of a stop's words.
+                    # A final subject can therefore be shorter in the recorded text.
+                    if (
+                        len(detail) == 500
+                        and row["en"].endswith("{subject}")
+                        and english.startswith(detail)
+                    ):
+                        width = len(english) - len(detail)
+                        return worded(key, slots={"subject": value[:-width]})
+    return worded(detail)
 
 
 def _chinese(detail: str) -> str:
@@ -2611,11 +2649,12 @@ def _chinese(detail: str) -> str:
     table = _zh()
     if detail in table:
         return table[detail]
-    # A filled sentence reads through its template, as the page does.
-    for template, slots, words in _zh_templates():
+    forms, legacy = _zh_templates()
+    if (sentence := _registered_chinese(detail, table, forms)) is not None:
+        return sentence
+    for template, slots, words in legacy:
         found = template.fullmatch(detail)
         if found is not None:
-            # Each slot in its turn, as the page fills them (a second slot read English).
             for slot, part in zip(slots, found.groups(), strict=True):
                 subject = "\uff1b".join(_chinese(need) for need in part.split("; "))
                 words = words.replace(slot, subject, 1)
@@ -2623,23 +2662,108 @@ def _chinese(detail: str) -> str:
     return detail
 
 
-_FILLED_BY_NAME: Final = ("data.issues.decided_by_rule",)
-"""The registered sentences an answer carries filled whose slots have names of their own. Each is
-listed, as the page lists them (`i18n.js`): "{n} running" would match any sentence that ends so."""
+class _Sentence(NamedTuple):
+    fixed: tuple[str, ...]
+    slots: tuple[str, ...]
+    chinese: str
+    count_slot: str | None
+    one: str | None
+    implicit_one: bool
+
+
+def _registered_chinese(
+    detail: str, table: Mapping[str, str], forms: tuple[_Sentence, ...]
+) -> str | None:
+    words = catalog_words()
+    for form in forms:
+        prefix, suffix = form.fixed[0], form.fixed[-1]
+        if not detail.startswith(prefix) or not detail.endswith(suffix):
+            continue
+        if len(form.slots) == 1 and not suffix and detail == prefix.rstrip():
+            # Older responses can end with an empty subject whose preceding space was trimmed.
+            return form.chinese.replace("{" + form.slots[0] + "}", "").strip()
+        parts = _sentence_slots(detail, form.fixed)
+        if parts is not None:
+            seen: dict[str, list[str]] = {}
+            for name, value in zip(form.slots, parts, strict=True):
+                reading = table.get(value) or words.get(value, {}).get("zh-CN", value)
+                seen.setdefault(name, []).append(reading)
+            if form.implicit_one and form.count_slot is not None:
+                seen.setdefault(form.count_slot, ["1"])
+            count = seen.get(form.count_slot or "", [""])[0]
+            chinese = (
+                form.one if form.one and count.strip().lower() in ("1", "one") else form.chinese
+            )
+            return _place_readings(chinese, seen)
+    return None
+
+
+def _sentence_slots(detail: str, fixed: tuple[str, ...]) -> tuple[str, ...] | None:
+    """An anchored sentence's slots. Take the earliest literal that leaves its suffix intact."""
+    if len(fixed) == 1:
+        return () if detail == fixed[0] else None
+    left, end = len(fixed[0]), len(detail) - len(fixed[-1])
+    values = []
+    if left > end:
+        return None
+    for part in fixed[1:-1]:
+        right = detail.find(part, left, end)
+        if right < 0:
+            return None
+        values.append(detail[left:right])
+        left = right + len(part)
+    values.append(detail[left:end])
+    return None if any("\r" in one or "\n" in one for one in values) else tuple(values)
+
+
+def _place_readings(chinese: str, seen: dict[str, list[str]]) -> str:
+    """Fill each named occurrence once, preserving reordered or repeated Chinese slots."""
+    positions: dict[str, int] = {}
+
+    def reading(match: re.Match[str]) -> str:
+        name = match[1]
+        values = seen.get(name)
+        if not values:
+            return match[0]
+        at = positions.get(name, 0)
+        positions[name] = at + 1
+        return "\0" + values[min(at, len(values) - 1)] + "\0"
+
+    return message_catalog.joined_words(re.sub(r"\{(\w+)\}", reading, chinese))
+
+
+def _registered_sentences() -> tuple[_Sentence, ...]:
+    """Cache the catalog's filled forms, including the text of previously stored replies."""
+    words, ones = catalog_words(), catalog_words("one")
+    only = message_catalog.id_only_messages()
+    forms: dict[str, _Sentence] = {}
+    for key, row in words.items():
+        if key in only or " " in key or "{" in key:
+            continue
+        one = ones.get(key, {})
+        for english, single in ((one.get("en", ""), True), (row["en"], False)):
+            if not english or english in forms or ("{" not in english and not single):
+                continue
+            parts, slots = message_catalog.sentence_parts(english)
+            if slots and not message_catalog.sentence_anchor(parts):
+                continue
+            forms[english] = _Sentence(
+                parts, slots, row["zh-CN"], one.get("by"), one.get("zh-CN"), single
+            )
+    return tuple(sorted(forms.values(), key=lambda form: -sum(map(len, form.fixed))))
 
 
 @functools.cache
-def _zh_templates() -> tuple[tuple[re.Pattern[str], tuple[str, ...], str], ...]:
-    """Registered and legacy subject templates, one group per slot, with the slots in order."""
-    registered = catalog_words()
-    named = {registered[code]["en"] for code in _FILLED_BY_NAME}
-    templates = []
-    for key, value in (dict(_zh()) | {k: v["zh-CN"] for k, v in registered.items()}).items():
-        slot = r"\{\w+\}" if key in named else r"\{subject\}"
-        if slots := tuple(re.findall(slot, key)):
-            fixed = map(re.escape, re.split(slot, key))
-            templates.append((re.compile("(.+?)".join(fixed)), slots, value))
-    return tuple(templates)
+def _zh_templates() -> tuple[
+    tuple[_Sentence, ...], tuple[tuple[re.Pattern[str], tuple[str, ...], str], ...]
+]:
+    """Read the catalog's filled forms and the remaining legacy subject keys once."""
+    legacy = tuple(
+        (re.compile("(.+?)".join(map(re.escape, key.split("{subject}")))), slots, value)
+        for key, value in _zh().items()
+        if (slots := tuple(re.findall(r"\{subject\}", key)))
+    )
+    return _registered_sentences(), legacy
 
 
 def schema_request(operation: str | None = None) -> dict[str, str]:

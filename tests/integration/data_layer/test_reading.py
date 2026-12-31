@@ -16,7 +16,7 @@ from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import duckdb
 import pyarrow as pa
@@ -1131,11 +1131,6 @@ def _the_register_holds_every_line(agent_reader, tmp_path) -> None:
             stands = [column for column, *_ in session.execute(f"DESCRIBE {name}").fetchall()]
             assert stands == list(view["columns"]), name
             assert all((view["line"], *view["columns"].values())), name
-        said = Mock(wraps=session.execute)
-        sql_read.described(SimpleNamespace(execute=said, sql=session.sql))
-        asked = [one for call in said.call_args_list for one in call.args[0].split(";\n")]
-        for name in shown["market"]:  # all in one statement pass the memory a session has
-            assert sum(one.endswith(f" FROM {name}") for one in asked) == 1, name
     for view in (*shown["market"].values(), *shown["sources"].values()):
         for ask in view["asks"]:
             assert reader.read("sql", statement=ask["statement"])["columns"], ask

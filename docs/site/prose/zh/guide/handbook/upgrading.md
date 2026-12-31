@@ -1,57 +1,80 @@
-# 升级
+# 升级工作区
 
-本页说明如何将已有工作区升级到 0.3.3.1。首次安装见[安装与启动](install.md)。
-
-## 升级到 0.3.3.1 {#upgrade-to-0331}
-
-0.3.3.1 可直接打开 0.2.13 及更高版本的数据与工作区，无需迁移数据；更早版本见[更早版本的升级（英文）](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md)。已有工作区沿用原有方法，每日更新照常进行。
-
-1. **备份并记录路径。** 备份项目中的 `.alphalattice/user/` 文件夹，并记录工作区与数据文件夹的完整路径，详见[升级前的准备](#before-you-upgrade)。也可由智能体代为完成：
-
-    ```text
-    我要升级 AlphaLattice。先备份工作区，再告诉我工作区和数据文件夹的完整路径。
-    ```
-
-2. **停止旧版本。** 在运行 `alphalattice serve` 的终端中按 Ctrl+C，或运行 `alphalattice --workspace <workspace> host stop`，并等待其完全停止。
-3. **安装 0.3.3.1。** 使用[安装页](install.md#in-a-terminal)中对应系统的命令。旧版程序会被替换，工作区与数据不受影响。
-4. **重新启动。** 在工作区所在的文件夹中运行：
-
-    ```text
-    alphalattice --workspace <workspace> serve
-    ```
-
-    0.2.10 及更高版本创建的工作区会记录其数据文件夹；更早的工作区需通过 `--data-root <data-folder>` 指定原数据文件夹。
-
-通过插件使用 Claude Code 或 Codex 时，插件自带程序副本，需单独更新：Claude Code 在 `/plugin` 中更新 AlphaLattice；Codex 重新运行 `codex plugin add alphalattice@alphalattice-tools`。更新后在同一文件夹中新建会话。
-
-## 升级前的准备 {#before-you-upgrade}
-
-1. 将项目中的 `.alphalattice/user/` 文件夹备份到安装目录之外。其中保存智能体的经验、更正与笔记，新版本不会覆盖该文件夹。
-2. 记录工作区与数据文件夹的完整路径。相对路径在更换启动位置后可能指向其他文件夹。
-3. 停止 AlphaLattice。程序会为进行中的任务预留 30 秒，并保留已完成的部分。待终端退出，或停止命令确认已释放工作区后，再安装新版本。
-
-## 恢复每日更新 {#continue-your-daily-update}
-
-使用已记录的工作区路径启动 AlphaLattice：
+升级到新版本，继续使用原来的工作区、数据和每日更新。0.2.13 及更新版本的工作区可以直接打开，已有结果不会重新计算。先请智能体备份：
 
 ```text
-alphalattice --workspace <workspace> serve --no-browser --detach
+我要升级 AlphaLattice。先备份工作区，再告诉我工作区和数据文件夹的完整路径。
 ```
 
-如启动时提示需要由本人操作的终端，请在该终端中运行所给出的命令，并告知智能体继续。随后打开所显示的工作台链接，在原项目中照常提出每日更新的请求：
+回答应包括三项：备份已完成、工作区的绝对路径、数据根目录的绝对路径。记下两个路径，升级后要用它们打开原来的工作区。
+
+## 升级之前 {#before-you-upgrade}
+
+1. 备份工作区，并确认新备份出现在列表里：
+
+    ```powershell
+    alphalattice --workspace "<existing-workspace-path>" backup run --keep 7
+    alphalattice --workspace "<existing-workspace-path>" backup list
+    ```
+
+2. 把智能体项目中的 `.alphalattice/user/` 文件夹复制到安装目录以外。其中是你的经验、更正和对指南的补充，新版本不会覆盖它。
+3. 用**旧版本**的启动命令停止服务，把 `serve` 及其后面的选项换成 `host stop`。正在运行的任务会停在安全的位置，已完成的部分保留。看到工作区已释放后，再安装新版本。
+
+## 安装新版本 {#release-wheel}
+
+| 原来的安装方式 | 怎样升级 |
+| --- | --- |
+| 从 PyPI 启动 | 从[安装说明](https://alphalattice.dev/docs/guide/handbook/install/)复制新版本的启动命令，把其中的数据文件夹和工作区换成记下的绝对路径 |
+| 源码 | 在源码目录运行 `git pull`，再按[英文说明](https://alphalattice.dev/docs/guide/handbook/upgrading/#source-checkout)同步依赖 |
+| `uv tool install` | 下载新版本的 wheel，按[英文说明](https://alphalattice.dev/docs/guide/handbook/upgrading/#release-wheel)用 `--force` 重新安装 |
+
+路径必须写绝对路径。写相对路径时，换一个目录启动就会打开另一个工作区。路径中有空格时加引号。
+
+不同版本的工作区这样处理：
+
+| 工作区版本 | 处理方式 |
+| --- | --- |
+| 0.2.13 或更新 | 直接用新版本打开 |
+| 0.2.10 至 0.2.12 | [先升级到 0.2.13](https://alphalattice.dev/docs/guide/handbook/upgrading/#upgrade-from-0212)，再升级到新版本 |
+| 0.2.10 之前 | 新版本不能打开。旧工作区仍用原版本，新研究另建文件夹 |
+
+## 打开原来的工作区 {#continue-your-daily-update}
+
+用记下的路径启动服务：
+
+```powershell
+alphalattice --workspace "<existing-workspace-path>" serve --no-browser --detach
+```
+
+打开终端显示的工作台链接，在原来的智能体项目里照常提出请求：
 
 ```text
 给我下一个交易日的持仓，要复核过的。
 ```
 
-升级后的首次每日更新可能需要重新计算部分中间数据，仅此一次。原有的目标、报告与研究记录均保留在工作区中。
+首次每日更新可能需要重新生成一次中间数据，用时比平常长，请等它完成。之后的更新会重复使用这些数据。原来的研究、报告和目标都在**研究记录**里。
 
-## 命令被拒绝时 {#if-a-command-refuses}
+要确认升级成功，看三处：
 
-请先阅读拒绝原因，并按所给出的步骤处理。如问题仍然存在，可生成一份问题报告：
+- **设置**中显示的是新版本号。
+- **策略**页仍列出原来运行的策略。
+- **数据**页的行情日期在更新后前进到最近的交易日。
 
-```text
-alphalattice --workspace <workspace> problem report --output "<workspace>/output/report.json"
+## 升级被拒绝时 {#refused}
+
+先看回答中的原因，再运行它给出的下一步。常见的有：
+
+| 代码 | 怎样处理 |
+| --- | --- |
+| `data_layer.schema_mismatch` | 数据文件夹来自 0.2.10 之前。用原版本打开，新版本另建数据文件夹 |
+| `research_workspace.manifest_before_blake3` | 工作区来自 0.2.10 之前，处理方式相同 |
+| `research_workspace.data_root_conflict` | 指定的数据文件夹与工作区记录的不同。去掉 `--data-root`，并取消环境变量 `ALPHALATTICE_DATA_ROOT`，再试 |
+| `data_layer.host_running` | 旧版本的服务还没有停止。先停止它 |
+
+问题仍未解决时，生成一份报告：
+
+```powershell
+alphalattice --workspace "<workspace>" problem report --output "<workspace>/output/<session>/report.json"
 ```
 
-该命令仅写入本机文件。分享前请完整检查报告内容，然后[在 GitHub 提交 issue](https://github.com/xinglin-li/alphalattice/issues)，写明所用命令、预期结果与拒绝信息，并附上报告。智能体在发送任何内容之前均会征得同意。报告包含的内容见[问题报告说明（英文）](https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/operating.md#report-a-problem)。
+报告已去除敏感内容，发送前仍请通读一遍，再到 [GitHub](https://github.com/xinglin-li/alphalattice/issues) 提交，附上运行的命令、预期结果和拒绝原因。智能体代为提交前，会先征得你的同意。各版本的变化见[发布记录](release-notes.md)。

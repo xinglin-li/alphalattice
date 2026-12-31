@@ -329,6 +329,7 @@ class _Step:
         self.asks = ""
         """What was asked, by its key among the catalogue's words (`_asked_for`)."""
         self.ran: list[tuple[int, int]] = [] if ended is None else [(began, ended)]
+        self.refused: list[dict[str, str | None]] = []
 
     def spans(self) -> list[tuple[int, int]]:
         """When it and what stands under it ran."""
@@ -567,6 +568,9 @@ class ProcessPage:
         step.ran = [(call["started_us"], call["ended_us"]) for call in calls if call["ended_us"]]
         own = [call["span_id"] for call in calls]
         refused = [call for call in calls if call["exit_code"] in _REFUSED]
+        step.refused = [
+            {"call": call["span_id"], "code": call.get("failure_code")} for call in refused
+        ]
         if refused and calls[-1]["exit_code"] in _REFUSED:
             step.state = "failed"
         again = {call["span_id"] for one in self.lost for call in one.refused}
@@ -961,6 +965,7 @@ class ProcessPage:
             "paused": paused,
             "state": step.state,
             "more": step.more,
+            "refused": step.refused,
             "takes": [_part(one, cut) for one in step.takes],
             "gives": [_part(one, cut) for one in step.gives],
         }

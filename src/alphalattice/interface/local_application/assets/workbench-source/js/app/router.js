@@ -155,6 +155,7 @@ const STUDY_OBJECT = {kind: 'study', ids: ['study'], clears: ['study'], chooser:
 const BOOK_OBJECT = {kind: 'book', ids: ['book'], clears: ['book', 'strategy', 'compare', 'performance', 'date', 'forward_update'], chooser: true};
 const GOAL_OBJECT = {kind: 'goal', ids: ['goal', 'case'], clears: ['goal', 'case'], chooser: true};
 const OBJECT_KEYS = {
+  'tool-counts': {kind: 'tool', ids: ['card'], clears: ['card'], chooser: true}, // one tool's calls
   requests: {kind: 'work', ids: ['card'], clears: ['card', 'part', 'step', 'day'], chooser: true}, // a work of the log, on a page of its own
   goals: GOAL_OBJECT, goal: GOAL_OBJECT, 'goal-conversation': GOAL_OBJECT, 'goal-results': GOAL_OBJECT, cases: GOAL_OBJECT,
   foundation: {kind: 'foundation', ids: ['foundation'], clears: ['foundation'], chooser: true},

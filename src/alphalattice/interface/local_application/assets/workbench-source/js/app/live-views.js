@@ -1,6 +1,6 @@
 /* Backend-connected content in the supplied presentation components. No execution owner. */
 const LiveViews = (() => {
-  const mapped = new Set([...TOOL_PAGES.map((x) => x.id), 'overview', 'settings', 'advanced', 'requests', 'evaluation', 'members', 'strategies', 'history', 'portfolio', 'compare', 'alpha-compare', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade', 'performance', 'portfolio-studies']);
+  const mapped = new Set([...TOOL_PAGES.map((x) => x.id), 'overview', 'settings', 'advanced', 'requests', 'work-counts', 'tool-counts', 'evaluation', 'experience', 'members', 'strategies', 'history', 'portfolio', 'compare', 'alpha-compare', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade', 'performance', 'portfolio-studies']);
   /* The two execution modes the service states, and its one verification policy, in words. */
   const MODES = {RESEARCH_PREPARATION: 'Research preparation: no strategy package is installed; inputs, Features and research are maintained without activation.', DEVELOPMENT_REPLAY: 'Development replay: an installed strategy package is replayed for development; nothing is activated or traded.'};
   const VERIFICATION = {DISCOVERY_ONLY_SELECTED_OPERATIONS_REVALIDATE: 'Discovery reads are not re-validated; the selected operations re-validate what they use before running.'};
@@ -397,6 +397,8 @@ const LiveViews = (() => {
     if (LiveVerdict.shows()) return LiveVerdict.page();
     if (LiveRecord.shows()) return LiveRecord.page();
     if (LiveEvaluation.shows()) return LiveEvaluation.page();
+    if (LiveLearned.shows()) return LiveLearned.page();
+    if (LiveCounts.shows()) return LiveCounts.page();
     if (LiveMembers.shows()) return LiveMembers.page();
     if (LiveShelf.shows()) return LiveShelf.page();
     if (LiveStrategies.shows()) return LiveStrategies.page();
@@ -617,7 +619,7 @@ const LiveViews = (() => {
   }
   /* The search names each page of the side, in its order, by its icon, its name and one line on what it holds; and, to words
    * that ask for them, the pages behind Data and Settings. A page that has left the side is not offered. */
-  const PAGE_LINES = {overview: 'find_overview', requests: 'requests_line', evaluation: 'evaluation_line', strategies: 'strategies_line', data: 'find_data', factor: 'find_factor', alpha: 'find_alpha', portfolio: 'holdings_line', changes: 'find_changes',
+  const PAGE_LINES = {overview: 'find_overview', requests: 'requests_line', 'work-counts': 'work_counts_line', 'tool-counts': 'tool_counts_line', evaluation: 'evaluation_line', experience: 'learned_line', strategies: 'strategies_line', data: 'find_data', factor: 'find_factor', alpha: 'find_alpha', portfolio: 'holdings_line', changes: 'find_changes',
     'portfolio-studies': 'find_studies', evidence: 'find_evidence', settings: 'find_settings', inputs: 'find_inputs', issues: 'find_issues', storage: 'find_storage', upgrade: 'find_upgrade'};
   function quickEntries() {
     const side = [...SIDE.flatMap(([, part]) => part), ...SIDE_FOOT], behind = [['inputs', 'cube'], ['issues', 'warning'], ['storage', 'archive'], ['upgrade', 'info']];

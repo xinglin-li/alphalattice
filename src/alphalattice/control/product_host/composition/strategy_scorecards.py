@@ -22,10 +22,7 @@ from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.interface.local_application.goals import SearchReading, planned_search
 from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.strategy_lines import change_said, titled
-from alphalattice.investment.portfolio_strategy_lab.reporting import (
-    model_scorecard,
-    strategy_scorecard,
-)
+from alphalattice.investment.portfolio_strategy_lab.reporting import strategy_scorecard
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.publication.goals import GoalStore
@@ -35,11 +32,17 @@ if TYPE_CHECKING:
 _LINES_HELD: Final = 1024
 """How many tries' lines the Host keeps read, each a few hundred bytes of a 100 KB scorecard, a
 model's with its months 16 KB."""
-_LINE_OF: Final[Mapping[str, Callable[[Mapping[str, Any]], dict[str, Any]]]] = {
-    STRATEGY.noun: strategy_scorecard.line_of,
-    MODEL.noun: model_scorecard.line_of,
-}
-"""What is read of a scorecard whose file ran, by the kind it is of."""
+
+
+def _line_of(kind: str, scorecard: Mapping[str, Any]) -> dict[str, Any]:
+    """What is read of a scorecard whose file ran, by the kind it is of."""
+    if kind != MODEL.noun:
+        return strategy_scorecard.line_of(scorecard)
+    from alphalattice.investment.portfolio_strategy_lab.reporting import (  # lazy: a model's own
+        model_scorecard,
+    )
+
+    return model_scorecard.line_of(scorecard)
 
 
 @lru_cache(maxsize=_LINES_HELD)
@@ -51,7 +54,7 @@ def kept_line(workspace: Path, digest: str) -> dict[str, Any]:
     named = {"kind": scorecard["kind"]} if "kind" in scorecard else {}  # a strategy's says none
     if "failed" in scorecard:
         return named | {name: scorecard[name] for name in ("span", "failed")}
-    return named | _LINE_OF[named.get("kind", STRATEGY.noun)](scorecard)
+    return named | _line_of(named.get("kind", STRATEGY.noun), scorecard)
 
 
 def kept_file[F: AuthoredFile](workspace: Path, file: str | None, kind: Kind[F]) -> F | None:

@@ -45,6 +45,7 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import (
 )
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.database import (
+    ASKED_NAMES_DATABASE_FILENAME,
     WorkspaceConnection,
     WorkspaceDatabase,
     WorkspaceRepository,
@@ -79,9 +80,7 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
-    DataHealthReport,
     FailureEvidence,
-    HealthSubject,
     ProviderAdjustedClosePoint,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import (
@@ -102,7 +101,11 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import (
     SanitizedColumns,
     raw_bar_columns,
 )
-from alphalattice.foundation.market_data_ops.storage import market_snapshots, world_reads
+from alphalattice.foundation.market_data_ops.storage import (
+    listing_quality,
+    market_snapshots,
+    world_reads,
+)
 from alphalattice.foundation.market_data_ops.storage import world as world_tables
 from alphalattice.foundation.market_data_ops.storage.action_audit import (
     ActionAuditObservation,
@@ -137,7 +140,7 @@ from alphalattice.foundation.market_data_ops.storage.universe_workspace import (
     membership_values,
 )
 from alphalattice.kernel import storage
-from alphalattice.kernel.clock import observation_time, utc_now
+from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import (
     blake3_digest,
     canonical_json,
@@ -378,8 +381,6 @@ def _manifest_registered(
                     AND m.effective_from = $as_of::DATE
                     ANTI JOIN ({_STANDING_MAPPINGS}) k
                     ON k.listing_id = s.listing_id AND k.provider_symbol = s.provider_symbol
-                ) AND NOT EXISTS (
-                    SELECT 1 FROM {member} s ANTI JOIN data_quality q USING (listing_id)
                 ) AND ($selected OR NOT EXISTS (
                     SELECT 1 FROM {member} s ANTI JOIN universe_manifest_listing u
                     ON u.manifest_id = $manifest AND u.listing_id = s.listing_id
@@ -470,14 +471,8 @@ MARKET_TABLES: Final = (
     "provider_adjusted_close_current",
     "provider_adjusted_series_revision",
     "verified_year_fact",
-    "data_quality",
     "provider_attempt",
     "remediation_execution",
-    "feature_input_admission",
-    "listing_quarantine",
-    "listing_quarantine_withdrawal",
-    "feature_input_agent_case",
-    "feature_input_provider_deferred",
     "current_universe_onboarding",
     "current_universe_onboarding_listing",
     "current_universe_hydration_deferred",
@@ -1300,13 +1295,6 @@ def create_market_profile(connection: Any) -> None:
     )
 
 
-def declare_quarantine_withdrawals(connection: duckdb.DuckDBPyConnection) -> None:
-    """Allow existing quarantine rows to carry the person's withdrawal record."""
-    connection.execute(
-        "ALTER TABLE listing_quarantine ADD COLUMN IF NOT EXISTS withdrawal_json VARCHAR"
-    )
-
-
 def ensure_market_schema(connection: duckdb.DuckDBPyConnection) -> None:
     """Declare each table of the market store beside its profile's, by which a workspace is
     made and a backup of one is restored.
@@ -1632,17 +1620,6 @@ def ensure_market_schema(connection: duckdb.DuckDBPyConnection) -> None:
     )
     connection.execute(
         """
-        CREATE TABLE IF NOT EXISTS data_quality (
-            listing_id VARCHAR PRIMARY KEY,
-            latest_session DATE,
-            quality_state VARCHAR NOT NULL,
-            summary VARCHAR NOT NULL,
-            updated_at TIMESTAMP NOT NULL
-        )
-        """
-    )
-    connection.execute(
-        """
         CREATE TABLE IF NOT EXISTS provider_attempt (
             attempt_id VARCHAR PRIMARY KEY,
             listing_id VARCHAR NOT NULL,
@@ -1660,98 +1637,6 @@ def ensure_market_schema(connection: duckdb.DuckDBPyConnection) -> None:
             proposal_hash VARCHAR PRIMARY KEY,
             option_id VARCHAR NOT NULL,
             executed_at TIMESTAMP NOT NULL
-        )
-        """
-    )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS feature_input_admission (
-            admission_hash VARCHAR PRIMARY KEY,
-            candidate_manifest_revision VARCHAR NOT NULL,
-            research_manifest_id VARCHAR NOT NULL,
-            research_manifest_revision VARCHAR NOT NULL,
-            quality_policy_hash VARCHAR NOT NULL,
-            temporal_identity_hash VARCHAR NOT NULL,
-            market_as_of_session DATE NOT NULL,
-            knowledge_cutoff_at TIMESTAMP NOT NULL,
-            admitted_listing_count INTEGER NOT NULL,
-            quarantined_listing_count INTEGER NOT NULL,
-            admission_json VARCHAR NOT NULL,
-            created_at TIMESTAMP NOT NULL
-        )
-        """
-    )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS listing_quarantine (
-            quarantine_hash VARCHAR PRIMARY KEY,
-            candidate_manifest_revision VARCHAR NOT NULL,
-            listing_id VARCHAR NOT NULL,
-            reason_codes_json VARCHAR NOT NULL,
-            evidence_hash VARCHAR NOT NULL,
-            agent_proposal_hash VARCHAR,
-            execution_receipt_hash VARCHAR NOT NULL,
-            recheck_after_at TIMESTAMP NOT NULL,
-            lifecycle VARCHAR NOT NULL,
-            created_at TIMESTAMP NOT NULL,
-            cleared_at TIMESTAMP,
-            qualification_receipt_hash VARCHAR
-        )
-        """
-    )
-    for definition in (
-        "effective_session DATE",
-        "cleared_effective_session DATE",
-        # A row continuing a standing quarantine names the row it
-        # continues and carries the typed continuation record; rows
-        # written before continuation existed read back with both
-        # absent.
-        "continued_from_quarantine_hash VARCHAR",
-        "continuation_json VARCHAR",
-    ):
-        connection.execute(f"ALTER TABLE listing_quarantine ADD COLUMN IF NOT EXISTS {definition}")
-    declare_quarantine_withdrawals(connection)
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS feature_input_agent_case (
-            case_token VARCHAR PRIMARY KEY,
-            manifest_revision VARCHAR NOT NULL,
-            case_kind VARCHAR NOT NULL,
-            failure_code VARCHAR NOT NULL,
-            evidence_hash VARCHAR NOT NULL,
-            listing_ids_json VARCHAR NOT NULL,
-            option_catalog_hash VARCHAR NOT NULL,
-            rediagnosis_count INTEGER NOT NULL,
-            lifecycle VARCHAR NOT NULL,
-            created_at TIMESTAMP NOT NULL
-        )
-        """
-    )
-    for definition in (
-        "case_json VARCHAR",
-        "case_record_hash VARCHAR",
-        "resolution_json VARCHAR",
-        "resolution_hash VARCHAR",
-    ):
-        connection.execute(
-            f"ALTER TABLE feature_input_agent_case ADD COLUMN IF NOT EXISTS {definition}"
-        )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS feature_input_provider_deferred (
-            deferred_retry_id VARCHAR PRIMARY KEY,
-            manifest_revision VARCHAR NOT NULL,
-            provider VARCHAR NOT NULL,
-            failure_code VARCHAR NOT NULL,
-            affected_listing_ids_json VARCHAR NOT NULL,
-            retry_after_at TIMESTAMP NOT NULL,
-            observed_workers INTEGER NOT NULL,
-            next_workers INTEGER NOT NULL,
-            evidence_hash VARCHAR NOT NULL,
-            policy_hash VARCHAR NOT NULL,
-            lifecycle VARCHAR NOT NULL,
-            created_at TIMESTAMP NOT NULL,
-            resolved_at TIMESTAMP
         )
         """
     )
@@ -2480,22 +2365,6 @@ def holds_market(workspace: Path | WorkspaceRepository) -> bool:
         return _market_stands(connection)
 
 
-def awaits_first_data(store: WorkspaceRepository, own: str) -> bool:
-    """Whether the tables that stand here prove a workspace before its first data: some do, and
-    neither the market's nor `own`, the asker's. A file with no table at all proves nothing."""
-    if not store.path.is_file():
-        return False
-    with store.database.connect(read_only=True) as connection:
-        row = storage.first(
-            connection.execute(
-                "SELECT count(*) > 0 AND NOT bool_or(list_contains(?, table_name))"
-                " FROM information_schema.tables WHERE table_catalog = current_database()",
-                [[*MARKET_TABLES, own]],
-            )
-        )
-    return row is not None and bool(row[0])
-
-
 def market_store(repository: MarketDataRepository) -> MarketDataRepository | None:
     """The store once a market was written in it; None before."""
     return repository if holds_market(repository) else None
@@ -2657,6 +2526,21 @@ class MarketDataRepository(WorkspaceRepository):
         finally:
             connection.close()
 
+    def _judging_workspace(self) -> str | None:
+        """The workspace whose checks speak here. None in the store of the companies asked about:
+        the checks are of a list's companies, and prices that were asked for lift no refusal."""
+        if self.path.name == ASKED_NAMES_DATABASE_FILENAME:
+            return None
+        return self._universe_writer_workspace()
+
+    def _refuse(self, state: str, companies: Sequence[tuple[Any, ...]]) -> None:
+        """Keep that the workspace's checks refuse each company: its listing, why and when."""
+        if companies and (workspace_id := self._judging_workspace()) is not None:
+            listing_quality.record(
+                workspace_id,
+                [listing_quality.Judged(one, state, why, at) for one, why, at in companies],
+            )
+
     def writing(self) -> AbstractContextManager[None]:
         """One market data update of this workspace: its reads take the workspace's tables, the
         stage's buffer, and when the outermost update ends the Host publishes into world what its
@@ -2750,10 +2634,6 @@ class MarketDataRepository(WorkspaceRepository):
                 )
                 mapping_rows = _first_by_key(
                     [(listing.listing_id, listing.provider_symbol) for listing in manifest.listings]
-                )
-                quality_at = _utc_naive(observation_time())
-                quality_rows = _first_by_key(
-                    [(listing.listing_id, quality_at) for listing in manifest.listings]
                 )
                 _membership_rows = _first_by_key(
                     [(listing.listing_id,) for listing in manifest.listings]
@@ -2924,25 +2804,6 @@ class MarketDataRepository(WorkspaceRepository):
                             """,
                                 {"provider": profile.provider, "as_of": profile.manifest_as_of},
                             ).fetchnumpy()["listing_id"]
-                        )
-                    with _staged_rows(
-                        connection,
-                        "data_quality_stage",
-                        {
-                            "listing_id": pa.array([str(row[0]) for row in quality_rows]),
-                            "observed_at": pa.array(
-                                [row[1] for row in quality_rows], pa.timestamp("us")
-                            ),
-                        },
-                    ) as stage:
-                        connection.execute(
-                            f"""
-                        INSERT INTO data_quality
-                        SELECT listing_id, NULL, 'DATA_UNREADY', 'no validated bar yet',
-                               observed_at
-                        FROM {stage}
-                        ON CONFLICT (listing_id) DO NOTHING
-                        """
                         )
                     with _staged_rows(
                         connection,
@@ -3413,14 +3274,11 @@ class MarketDataRepository(WorkspaceRepository):
             root_row = self._source_admission_identity(connection, market_profile_id)
             if root_row is None:
                 return None
-            admissions = connection.execute(
+            kept = connection.execute(
                 """
-                SELECT candidate_manifest_revision, research_manifest_id,
-                       research_manifest_revision, created_at, admission_hash
-                FROM feature_input_admission
-                UNION ALL
-                SELECT t.next_manifest_revision, u.manifest_id, t.prior_manifest_revision,
-                       t.created_at, t.transition_id
+                SELECT t.next_manifest_revision AS parent, u.manifest_id AS child,
+                       t.prior_manifest_revision AS revision,
+                       epoch_us(t.created_at) AS created_us, t.transition_id AS name
                 FROM manifest_transition t
                 JOIN workspace_readiness r USING (market_profile_id)
                 JOIN universe_manifest u ON u.revision_sha256 = t.prior_manifest_revision
@@ -3429,7 +3287,6 @@ class MarketDataRepository(WorkspaceRepository):
                   AND t.approved_at IS NOT NULL AND t.removals_json = '[]'
                   AND t.additions_json <> '[]'
                   AND t.next_manifest_revision <> t.prior_manifest_revision
-                ORDER BY created_at DESC, admission_hash DESC
                 """,
                 [market_profile_id],
             ).fetchnumpy()
@@ -3447,14 +3304,14 @@ class MarketDataRepository(WorkspaceRepository):
             connection.close()
 
         root_id, root_revision = str(root_row[0]), str(root_row[1])
+        named = ("created_us", "name", "parent", "child", "revision")
+        edges = [*zip(*(kept[name].tolist() for name in named), strict=True)]
+        for one in world_reads.decisions(self.path).admissions():
+            checked = (one.candidate_revision, one.manifest_id, one.manifest_revision)
+            edges.append((one.created_us, one.admission_hash, *checked))
         edges_by_parent: dict[str, list[tuple[str, str]]] = {}
-        for parent, child, revision in zip(
-            admissions["candidate_manifest_revision"],
-            admissions["research_manifest_id"],
-            admissions["research_manifest_revision"],
-            strict=True,
-        ):
-            edges_by_parent.setdefault(str(parent), []).append((str(child), str(revision)))
+        for _created, _name, parent, child, revision in sorted(edges, reverse=True):
+            edges_by_parent.setdefault(parent, []).append((child, revision))
 
         if readiness_row is not None and readiness_row[0] is not None:
             selected = (str(readiness_row[0]), str(readiness_row[1]))
@@ -4478,23 +4335,12 @@ class MarketDataRepository(WorkspaceRepository):
                     observed_at=evaluated_at,
                     _connection=connection,
                 )
-                if ineligible:
-                    connection.execute(
-                        """
-                    UPDATE data_quality SET quality_state = 'QUALITY_INELIGIBLE',
-                        summary = given.summary, updated_at = ?
-                    FROM (
-                        SELECT unnest(?::VARCHAR[]) AS listing_id,
-                               unnest(?::VARCHAR[]) AS summary
-                    ) AS given
-                    WHERE data_quality.listing_id = given.listing_id
-                    """,
-                        [
-                            observed,
-                            [item.listing_id for item in ineligible],
-                            ["; ".join(item.reasons) for item in ineligible],
-                        ],
-                    )
+                # Before this transaction ends: a stop between the two leaves a refusal that the
+                # rerun writes again as the same, never an admission nobody refused.
+                self._refuse(
+                    listing_quality.INELIGIBLE,
+                    [(item.listing_id, "; ".join(item.reasons), observed) for item in ineligible],
+                )
         finally:
             connection.close()
 
@@ -6165,25 +6011,11 @@ class MarketDataRepository(WorkspaceRepository):
                     )
                 """
                 )
-                connection.execute(
-                    f"""
-                INSERT INTO data_quality
-                SELECT
-                    listing_id,
-                    max(session_date),
-                    'READY',
-                    'validated raw payload',
-                    max(observed_at)
-                FROM {stage_name}
-                GROUP BY listing_id
-                ON CONFLICT (listing_id) DO UPDATE SET
-                    latest_session = greatest(
-                        data_quality.latest_session, excluded.latest_session
-                    ),
-                    quality_state = 'READY',
-                    summary = excluded.summary,
-                    updated_at = excluded.updated_at
-                """
+                (validated,) = storage.first(
+                    connection.execute(
+                        "SELECT map(list(listing_id), list(seen)) FROM (SELECT listing_id,"
+                        f" max(observed_at) AS seen FROM {stage_name} GROUP BY listing_id)"
+                    )
                 )
                 owner = {
                     action.listing_id: index
@@ -6214,6 +6046,8 @@ class MarketDataRepository(WorkspaceRepository):
                 """,
                     [ids, listings, starts, ends, [write.observed_at for write in writes]],
                 )
+            if (workspace_id := self._judging_workspace()) is not None:
+                listing_quality.lift(workspace_id, validated or {})
             return counts
         finally:
             with suppress(duckdb.Error):
@@ -8550,80 +8384,10 @@ class MarketDataRepository(WorkspaceRepository):
                         f" range_start, range_end, 'FAILURE', observed_at FROM {staged}"
                         " ON CONFLICT DO NOTHING"
                     )
-                with _staged_rows(
-                    connection,
-                    "listings_under_review",
-                    {
-                        "listing_id": pa.array([row[0] for row in reviews], pa.string()),
-                        "summary": pa.array([row[1] for row in reviews], pa.string()),
-                        "updated_at": pa.array([row[2] for row in reviews], pa.timestamp("us")),
-                    },
-                ) as staged:
-                    connection.execute(
-                        "UPDATE data_quality SET quality_state = 'LISTING_REQUIRES_REVIEW',"
-                        " summary = given.summary, updated_at = given.updated_at"
-                        f" FROM {staged} AS given WHERE data_quality.listing_id = given.listing_id"
-                    )
+                self._refuse(listing_quality.UNDER_REVIEW, reviews)
         finally:
             if _connection is None:
                 connection.close()
-
-    def health_report(
-        self, manifest: UniverseManifest, *, run_id: str, case_token: str, as_of_session: date
-    ) -> DataHealthReport:
-        """Build a typed health report for the manifest's listing scope.
-
-        Args:
-            manifest: Frozen listings and profile to report.
-            run_id: Identifier of the requesting maintenance run.
-            case_token: Related maintenance case identifier.
-            as_of_session: Session whose readiness is reported.
-
-        Returns:
-            Health findings for the manifest's listings.
-
-        """
-        connection = self._connect(read_only=True)
-        try:
-            with (
-                closing(
-                    connection.sql(
-                        """
-                    SELECT l.listing_id, l.display_symbol, q.latest_session, q.quality_state,
-                        (SELECT CASE WHEN p.outcome = 'FAILURE' THEN p.failure_code ELSE NULL END
-                         FROM provider_attempt p WHERE p.listing_id = l.listing_id
-                         ORDER BY p.observed_at DESC LIMIT 1) AS provider_failure
-                    FROM listing l JOIN data_quality q USING (listing_id)
-                    WHERE l.market_profile_id = ? ORDER BY l.display_symbol
-                    """,
-                        params=[manifest.profile.market_profile_id],
-                    )
-                ) as relation,
-                relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
-            ):
-                subjects = tuple(
-                    _read_market_records(
-                        reader,
-                        lambda row: HealthSubject(
-                            listing_id=str(row[0]),
-                            symbol=str(row[1]),
-                            latest_session=row[2],
-                            expected_session=as_of_session,
-                            quality_state=str(row[3]),
-                            provider_failure=str(row[4]) if row[4] is not None else None,
-                        ),
-                    )
-                )
-        finally:
-            connection.close()
-        return DataHealthReport(
-            run_id=run_id,
-            case_token=case_token,
-            market_profile_id=manifest.profile.market_profile_id,
-            manifest_revision=manifest.revision_sha256,
-            as_of_session=as_of_session,
-            subjects=subjects,
-        )
 
     @overload
     def raw_bar_tables(
@@ -9530,56 +9294,6 @@ class MarketDataRepository(WorkspaceRepository):
             return int(
                 storage.first(connection.execute("SELECT count(*) FROM remediation_execution"))[0]
             )
-
-    def prove_atomic_rollback(self, listing_id: str) -> None:
-        """Fixture-only proof that a failed batch cannot leave a quality update behind."""
-        connection = self._connect()
-        try:
-            before = storage.first(
-                connection.execute(
-                    "SELECT quality_state FROM data_quality WHERE listing_id = ?", [listing_id]
-                )
-            )[0]
-            row = storage.first(
-                connection.execute(
-                    """
-                SELECT listing_id, provider, session_date, open, high, low, close, volume,
-                       payload_hash, observed_at
-                FROM raw_daily_bar_current WHERE listing_id = ? LIMIT 1
-                """,
-                    [listing_id],
-                )
-            )
-            assert row is not None
-            try:
-                with storage.transaction(connection):
-                    connection.execute(
-                        "UPDATE data_quality SET quality_state = 'DATA_UNREADY'"
-                        " WHERE listing_id = ?",
-                        [listing_id],
-                    )
-                    connection.execute(
-                        """
-                    INSERT INTO raw_daily_bar_current (
-                        listing_id, provider, session_date, open, high, low, close, volume,
-                        payload_hash, observed_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                        list(row),
-                    )
-            except duckdb.ConstraintException:
-                pass  # the owner rolled the failed transaction back
-            else:
-                raise AssertionError("duplicate raw bar unexpectedly committed")
-            after = storage.first(
-                connection.execute(
-                    "SELECT quality_state FROM data_quality WHERE listing_id = ?", [listing_id]
-                )
-            )[0]
-            if before != after:
-                raise AssertionError("failed transaction changed data_quality")
-        finally:
-            connection.close()
 
     def prove_same_issuer_can_have_multiple_listings(self, market_profile_id: str) -> None:
         """Fixture-only proof that issuer identifiers are never the listing primary key."""

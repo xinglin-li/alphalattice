@@ -1,118 +1,7 @@
 # AlphaLattice release notes
+Last checked: 2026-12-28 against 0.3.2
 
-Last checked: 2026-12-29 against 0.3.3.1
-
-Latest released version: [0.3.3.1](#0331). Earlier measurements describe their own versions.
-
-## 0.3.3.1
-
-**AlphaLattice 0.3.3.1 answers your first question. Install it, open an empty folder, ask how a share has done, and the answer comes with its figures.**
-
-**One rule has changed, so read this first: asking is the yes.**
-- Up to 0.3.3, AlphaLattice asked once before it read anything from the network. Now a question that names its companies, funds or indexes is itself the yes to read their public data, for that question alone: daily prices from Yahoo Finance and, where it asks what a company has reported or filed, that company's reported figures and its list of filings from the SEC.
-- What goes out is the names, symbols and dates of the question. The permission is not saved, and no daily update or background work runs on it. The answer says what was read.
-- A network you turned off stays off, and so does one where you had answered no. A first use, a whole list, the daily update, a source that needs a key and anything of yours that would be sent out are asked as before.
-- To stop all of it, tell your agent to turn AlphaLattice's network off. It stays off until you turn it on again.
-- [Privacy](privacy.md) says what leaves your computer, to whom, when nothing does, and how to turn it all off.
-
-0.3.3 promised this and did not keep it on Claude Code: the agent searched the web instead, or was refused and sent you to a terminal. A slow first start could also leave a whole session without our tools.
-
-**Your first question.**
-- Your agent now learns at the start of a session what AlphaLattice is for, and shows five tools from the start: a share's course, a comparison, how names move together, a range ahead, and `search_docs`.
-- A question about a share, a fund or an index opens its own folder and answers. Nothing is set up first, and nothing is asked first.
-- Where something is still asked, your yes is passed on in one step. Before, an agent could be refused many times while it relayed it.
-- The first start may take its time. Before, one slower than about three seconds broke every tool of that session.
-
-**One line installs it, one command starts it.**
-- On Windows: `irm https://alphalattice.dev/install.ps1 | iex`. On a Mac or Linux: `curl -LsSf https://alphalattice.dev/install.sh | sh`. It brings everything it needs, asks nothing, and replaces an older version only when nothing of it runs.
-- Then `alphalattice serve` in a new, empty folder makes the workspace there and opens the Workbench. Before, this took a command of some twenty lines.
-- The [install page](install.md) and the [upgrade page](upgrading.md) now hold the steps of a user alone.
-
-**Ask the product about itself.**
-- The tool `lookup` is now called `search_docs` (`alphalattice search docs "..."`), and it reads the documents too, in English and Chinese. Your agent finds the page that answers "what can this do" or "where is my data kept", quotes it and gives its address.
-- Every guide your agent reads begins with where to ask.
-- The documents answer what a newcomer asks first: whom it is for, which computers it runs on, whether a business may use it, what it does about other markets, and [whether it beats an index fund](https://alphalattice.dev/docs/guide/index-fund/). It needs an Apple silicon Mac; an Intel Mac cannot install it.
-
-**Mended.**
-- The backup before each day's update no longer grows with the days. On a small workspace it read 12.5 GB on day 14 in 0.3.3 and reads 1.0 GB now; 0.3.2 has the same fault. No data was at risk.
-- A day's update no longer waits for the backup of the one before it, so a question about its progress is answered within seconds.
-- A first use that was interrupted during its first update goes on. Before, its next step was refused and named itself again.
-- A review of filings goes on after AlphaLattice restarts. Before, its own folder could be taken for a changed one, and the review stopped there.
-- A plan asked for while that day's update is running is answered with that update. Before, it could say the update had changed.
-- Two agents that save the same report's name at the same moment on Windows both get their file.
-- A research log names each step by what it did, and every row says something when it is opened.
-
-**Known limits.**
-- In VS Code, Cursor and DeepSeek Harness your agent works through AlphaLattice's commands: setup does not connect its tools there yet. 0.3.4 does.
-- A company that moved its figures to a second number at the SEC is still read under one of them. 0.3.4 mends it.
-- After a backup that failed, the next day's update takes it again first. Until it ends, a question about that update's progress can take half a minute or ask you to try again. Nothing is lost. 0.3.4 mends it.
-
-## 0.3.3
-
-**AlphaLattice 0.3.3 tries thirty versions of an idea in one request, on the list you name, and holds every strategy's trades to limits you set once.**
-
-You name what should vary; the versions run one after another, also while your coding app is closed, and one table answers. Each version is judged as one of all that were tried, so the more there are, the more it takes to pass.
-
-**Many versions, one answer.**
-- "Does it hold with 10 names as with 40, weekly as monthly?" One request writes and judges up to thirty versions. It goes on after a stop, in any app, and the table shows each finished one's lead with its error, its deepest fall, its trading cost and its cash, and the reason beside any that was refused or could not be judged.
-- A research can say before its first look how many versions it will try, what lead would matter and what would end it. The end is then read beside the plan, and going past the number needs a reason.
-- Before a file is judged, your agent sees the tries that came before it on the same list, the failures first.
-
-**A list of its own.**
-- A strategy names its list in one line, out of the data your workspace holds: an index, an industry, 30 to 400 companies you write, or the most traded. It is judged against that list and goes to work on it, beside the strategies you already run. The scorecard says on which days the members were not yet known and what stood in for them.
-- A question about prices now sees the companies that have left a list, as the judge does.
-
-**From a table to a strategy.**
-- A column your agent worked out becomes a strategy by one command, with no code: how many names, when it trades, how long a name stays, the largest share. It is judged on the rows the table had. To work each day, the table must be one its own steps can make again: a table from a file or a script can be judged and not put to work.
-- A table can say when a language model's knowledge ended. The steps sort and test and the judge of a strategy then read later days alone; regress does not split them.
-- Three questions more: does the gap between two prices close, what is left of a signal once other things are held fixed, and how far the data of a question holds.
-
-**Your limits.**
-- Say once how large one company or one sector may be, how much may change hands in a day and how deep a book may fall. Every strategy's trades are held to it, and a day that met a limit says which one and what it changed. What stands past a limit already, as after a price rose, is not added to and is not sold for it. Past the deepest fall a strategy only sells until you let it buy again.
-- An agent may make a limit narrower by itself. Setting one, widening it or taking it away needs your yes.
-
-**Your word on finished work.**
-- The new page **Evaluation** holds the research, factor tests and backtests that wait for you. Adopt one, ask for it again or drop it, with a sentence if you like. Your agent is told in your words, and a later research near a work you dropped begins with it.
-
-**What you see.**
-- **Strategies** answers first: the figures and the whole return curve beside the index on one screen, over the last three months, the last year or all of it.
-- **Strategies**, **Models**, **Plugins** and **Risk analysis** took in what four older pages showed; those pages are gone, and a saved address opens the one that took its place.
-- Every page reads whole in the narrow pane beside a conversation, from 360 pixels up.
-
-**Your backup.**
-- A backup holds the tables your strategies were made from. Restored on another computer, its verdict can be worked out again with no network, and it goes on to later days once their prices are there. A table that was gone, damaged or past the bound of 512 MB is named.
-- A company you set aside over its price can be taken in again, from **Data** or with `issue reopen`.
-
-**Checked by another engine.** Zipline worked two strategies again from the same prices and target weights, over 1,334 trading days. On no day were the two apart by more than 0.0083 of a basis point. The [method and its scripts](methods.md#zipline) are public.
-
-**One page of every function.** [What AlphaLattice can do](https://alphalattice.dev/docs/guide/what-it-does/) lists each function, how to ask for it, how far it goes and what it cannot do yet, in English and Chinese. The Chinese guides are whole now, and every statement of the guides was read against the code.
-
-**After an upgrade.** A first use that 0.3.1 or an earlier version stopped for good now names the two steps that begin its review again, on the data already there.
-
-**How long it takes and what it costs.** One Windows desktop, one run a row, each from an empty folder, by the first sentence a newcomer would type, beside other work on the same computer. The clock runs from that sentence to the committee's report on the first day, and to the reviewed positions on the next.
-
-| | 0.3.3 | 0.3.2 |
-| --- | --- | --- |
-| First use to the reviewed report, Claude Code with Haiku | 9.6 min, $0.48 | 9.0 min, $0.49 |
-| The next day, Claude Code with Haiku | 2.7 min, $0.26 | 3.5 min, $0.30 |
-| First use to the reviewed report, Codex with GPT-6 Luna | 17.0 min, $0.15 | 14.5 min, $0.11 |
-| The next day, Codex with GPT-6 Luna | 5.9 min, $0.07 | 5.2 min, $0.06 |
-| Disk after both days, Claude Code | 0.44 GB | 0.44 GB |
-
-**Known limits.**
-- What a source of your own brings is kept with your workspace and can be asked about. Research, models and strategies do not read it yet.
-- No factor or model study starts on the Nasdaq-100 yet. There, your agent tries the idea as a strategy file. Studies run on the S&P 500 list.
-- The versions of a set run one after another. A large set on a long list takes hours, and the table says when it should end.
-- A filing larger than 20 MB is not read. The report names the company.
-- `analyze gap` needs three years of prices the two share. A company of your list is read from the two years and more the workspace prepared, so two of those are refused; a stock or fund outside the list comes with ten.
-
-Before you upgrade, make a backup and follow the [upgrade guide](upgrading.md). 0.3.3 opens a 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root in place. A workspace whose older market tables are not whole is asked to restore them first.
-
-For those who build on it: `strategy judge --vary`, `strategy new --from-table`, `strategy limits` and `strategy set-limit`, `analyze gap`, `regress` and `check` in `analyze table`, `issue reopen`, `tables` and `rows_within` in a strategy file, `search` in a goal's file.
-
-### Corrected
-
-- `answer:EXPERIENCE_RECORD.cost_usd`, `answer:EXPERIENCE_RECORD.input_tokens`, `answer:EXPERIENCE_RECORD.output_tokens`. Usage the run did not report is now null. Reported zero values stay zero.
+Latest released version: [0.3.2](#032). Earlier measurements describe their own versions.
 
 ## 0.3.2
 
@@ -188,6 +77,12 @@ No list has to be chosen first and nothing has to be prepared. You ask; after yo
 Before you upgrade, make a backup and follow the [upgrade guide](upgrading.md). 0.3.2 opens a 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root in place. A workspace whose older market tables are not whole is asked to restore them first.
 
 For those who build on it: `strategy reproduce`, `analyze table` with `--save-as`, `script run`, `source forget`, `plugin new --kind data`, the SQL views `source_price` and `source_value`, the tools `read` and `run`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `agent_apps/opencode.json`; the documents' site is built by `docs/generate_reference.py` and `docs/verify_reference.py`.
+
+## 0.3.3 (unreleased)
+
+### Corrected
+
+- `answer:EXPERIENCE_RECORD.cost_usd`, `answer:EXPERIENCE_RECORD.input_tokens`, `answer:EXPERIENCE_RECORD.output_tokens`. Usage the run did not report is now null. Reported zero values stay zero.
 
 ## 0.3.1
 
@@ -271,6 +166,8 @@ For those who build on it: `strategy new --like`, `model new|check|judge`, `stra
 
 > **Known problems in 0.3.0.** `strategy judge` measures past years on today's companies, so please do not rely on the "better" it gives yet. A workspace backup does not include price history: restoring on another computer means downloading prices again. Both are fixed in 0.3.1.
 >
+> **0.3.0 已知问题：** `strategy judge` 用今天的成分股去算过去，它给出的“更好”请先不要当真。工作区备份不含行情，换电脑恢复时需要重新下载。两处都已在 0.3.1 修复。
+
 **AlphaLattice 0.3.0 gives your agent's research a finished interface. You ask the question. Your agent runs the research.**
 
 You talk to Claude Code or Codex as before. What your agent finishes now stands beside the conversation, as a report: done, with its figures, its picture and its conclusion.
@@ -339,7 +236,7 @@ You talk to Claude Code or Codex as before. What your agent finishes now stands 
 - A filing larger than 20 MB is not read, and the report names the company.
 - The longer notes on a filing, which open under a headline, may still be in English in a Chinese report.
 
-0.3.0 opens a 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0216).
+0.3.0 opens a 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see [Upgrading](upgrading.md#upgrade-from-0216).
 
 <details><summary>For those who build on it</summary>
 
@@ -419,7 +316,7 @@ You talk to Claude Code or Codex as before. What your agent finishes now stands 
 - With Claude Code, first use's three questions reach you about nine minutes after you begin, because the agent waits for its first step before it speaks. Your data is being prepared in the meantime. Codex asks within about two minutes. 0.2.15.2 does the same.
 - If the background Host is stopped by force while a first use prepares, its answer may not name the next command. Ask your agent to go on, and the first use continues from what it has.
 
-**Removing AlphaLattice** is described in [Install and start](install.md#remove-alphalattice), with what stays on your computer.
+**Removing AlphaLattice** is described in [Install and start](install.md#remove-alphalattice--卸载-alphalattice), with what stays on your computer.
 
 <details><summary>For those who build on it</summary>
 
@@ -477,7 +374,7 @@ This release is about reaching the end, and it is not faster than 0.2.15. The ne
 
 **On PyPI,** the project page now shows its pictures, and its links open the release you are looking at.
 
-0.2.15.2 opens a 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-02151).
+0.2.15.2 opens a 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see [Upgrading](upgrading.md#upgrade-from-02151).
 A finished 0.2.15 or 0.2.15.1 workspace opens in place, and its next daily update runs without replanning or retraining.
 
 ## 0.2.15.1
@@ -487,7 +384,7 @@ A finished 0.2.15 or 0.2.15.1 workspace opens in place, and its next daily updat
 - Your yes to the daily question now covers both things it asks for, the network and the default SEC budget. 0.2.15's notes said the Daily no longer asks again for SEC filings; that held only when the agent had recorded your yes for each one, and otherwise the next Daily asked again. A workspace that already holds your yes needs nothing from you.
 - Your answer about who reads the filings counts in whatever language the agent asked you. Before, an agent that asked in Chinese could have your answer refused, and first use stopped there.
 
-0.2.15.1 opens a 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0215). The measurements in the 0.2.15 notes below were taken with 0.2.15.
+0.2.15.1 opens a 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see [Upgrading](upgrading.md#upgrade-from-0215). The measurements in the 0.2.15 notes below were taken with 0.2.15.
 
 ## 0.2.15
 
@@ -506,7 +403,7 @@ These runs used the 0.2.15 release candidate on 2026-12-21, for the trade date 2
 Memory: read with one sampler on both versions, first use's peak committed memory is no higher than 0.2.14's (9.59 GB against 9.57 GB), and 0.2.15 keeps it within the Host's 10 GB budget by starting only the study workers that fit beside what the Host already holds; this release's measured first use peaked at 7.44 GB of sampled resident memory with Claude Code. 0.2.14's table printed 5.2 GB and 4.9 GB from a reading whose records are gone.
 
 AlphaLattice 0.2.15 opens a 0.2.14 or 0.2.13 data root and research workspace in place.
-See [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0214) for the steps.
+See [Upgrading](upgrading.md#upgrade-from-0214) for the steps.
 
 ### What changed for you
 
@@ -579,7 +476,7 @@ See [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/publ
 These runs used release-candidate builds of 0.2.14, online, in a new folder, with no outside help, one host at a time on a machine also running other work (processors 29 to 38% busy on average). Both hosts keep their reasoning effort as shipped.
 
 AlphaLattice 0.2.14 opens a 0.2.13 or 0.2.12 data root and research workspace in place.
-See [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0213) for the steps.
+See [Upgrading](upgrading.md#upgrade-from-0213) for the steps.
 
 ### What changed for you
 
@@ -646,7 +543,7 @@ See [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/publ
 These runs used release-candidate builds of 0.2.13, online, in a new folder, with no outside help. Choose Claude Code with Haiku for speed, or Codex with GPT-6 Luna for price; both keep their reasoning effort as shipped.
 
 AlphaLattice 0.2.13 opens a 0.2.12 or 0.2.11 data root and research workspace in place.
-See [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0212) for the steps.
+See [Upgrading](upgrading.md#upgrade-from-0212) for the steps.
 
 ### What changed for you
 
@@ -731,7 +628,7 @@ Both runs ended with the committee's PROCEED_WITH_NOTES. In run 1, three Analyst
 - Evidence still parses each SEC filing twice, once for the download summary and once for the reviewed document, about 50 s of a first day. Combining them changes stored seals, so it waits for 0.2.13.
 - This release's full-scale runs used Claude Code. The Codex run was not repeated; 0.2.10's notes give its last measurement.
 
-**Upgrade in place.** 0.2.12 opens a 0.2.11 or 0.2.10 data root and workspace as they are; no data moves. Stop the old Host, install 0.2.12, and start it on the same workspace; see [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0211).
+**Upgrade in place.** 0.2.12 opens a 0.2.11 or 0.2.10 data root and workspace as they are; no data moves. Stop the old Host, install 0.2.12, and start it on the same workspace; see [Upgrading](upgrading.md#upgrade-from-0211).
 
 ## 0.2.11
 
@@ -778,7 +675,7 @@ The run ended with 80 positions and the committee's PROCEED_WITH_NOTES. AlphaLat
 - This release's full-scale run used Claude Code. The Codex run was not repeated; 0.2.10's notes give its last measurement.
 - When Claude Haiku waits on a subagent, it can schedule its next check later than needed; in this run that idled about 9 minutes of the 40.7.
 
-**Upgrade in place.** 0.2.11 opens a 0.2.10 data root and workspace as they are; no data moves. Stop the 0.2.10 Host, install 0.2.11, and start it on the same workspace; see [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0210).
+**Upgrade in place.** 0.2.11 opens a 0.2.10 data root and workspace as they are; no data moves. Stop the 0.2.10 Host, install 0.2.11, and start it on the same workspace; see [Upgrading](upgrading.md#upgrade-from-0210).
 
 ## 0.2.10
 
@@ -847,6 +744,7 @@ On a Windows desktop with four cores, both versions installed from their wheels,
 - On Codex, start the Host once from your terminal, and note that Codex keeps AlphaLattice's data root inside its own sandbox's package folder.
 - A Host trial's review can stay awaiting with no result body stored.
 - Opening Evidence's history reads 0.93 to 0.99 s against 0.2.9's 0.66 s on the same desktop. Both versions take the same steps; the versions run on different Python interpreters, and the remaining share of each is being measured.
+
 
 **Start with a fresh data root and research workspace.** AlphaLattice now uses
 BLAKE3 for internal identities and verification. It opens only data created in
@@ -1066,7 +964,6 @@ launch, or set `ALPHALATTICE_HOST_RESIDENT=1` for future launches.
 - `view:full` full stdout is deprecated (`read.legacy_full_deprecated`); use `--view summary --output PATH` for bounded display and the complete saved answer. Full stdout remains available; earliest removal is 0.3.0.
 
 ## 0.1.0
-
 Date: 2026-10-08
 
 The `0.1.0` first release is a local equity research workstation for a person and a Claude Code or Codex agent. Factor evidence and curation lead to Alpha; Risk runs on the same input. Portfolio consumes Alpha and only uses Risk when its allocation reads it. Evidence and the CRO review the exact book and retain coverage gaps. A report-only Risk association does not mean weights used a Risk model.

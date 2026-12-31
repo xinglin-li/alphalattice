@@ -269,7 +269,7 @@ library.tasksPage = function(appDir, recovery) {
     openDialog:(kind,title,body)=>{state.dialog={kind,title,body:String(body)};},
     Settings:{...emptyPage,dailyUpdate:()=>({value:null,refused:''})}, LiveTeam:emptyPage, LiveGoals:emptyPage, LivePlugins:emptyPage,
     LiveFeatureResearch:emptyPage, LiveReview:emptyPage, LiveVerdict:{...emptyPage,shows:()=>false}, LiveHistory:{...emptyPage,shows:()=>false}, LiveStrategies:{...emptyPage,shows:()=>false}, LiveStudy:emptyPage,
-    LiveOverview:emptyPage, LiveRanking:{...emptyPage,shows:()=>false}, LiveRecord:{...emptyPage,shows:()=>false}, LiveMembers:{...emptyPage,shows:()=>false}, LiveEvaluation:{...emptyPage,shows:()=>false}, LiveShelf:{...emptyPage,shows:()=>false}, LivePrices:{late:()=>null,loaded:()=>'',read(){},report:()=>''}, LiveTries:{...emptyPage,shows:()=>false}, LiveBeside:{...emptyPage,shows:()=>false}, LiveFactors:{...emptyPage,shows:()=>false},
+    LiveOverview:emptyPage, LiveRanking:{...emptyPage,shows:()=>false}, LiveRecord:{...emptyPage,shows:()=>false}, LiveMembers:{...emptyPage,shows:()=>false}, LiveEvaluation:{...emptyPage,shows:()=>false}, LiveLearned:{...emptyPage,shows:()=>false}, LiveCounts:{...emptyPage,shows:()=>false}, LiveShelf:{...emptyPage,shows:()=>false}, LivePrices:{late:()=>null,loaded:()=>'',read(){},report:()=>''}, LiveTries:{...emptyPage,shows:()=>false}, LiveBeside:{...emptyPage,shows:()=>false}, LiveFactors:{...emptyPage,shows:()=>false},
     LiveResearch:emptyPage,
     LiveActivity:{refresh:async()=>{},markSeen(){},starterOf:()=>'',logLines:()=>[],retained:()=>[]},
     Inspect:{focus:false,selectAddressMode:(_mode,keys)=>c.replaceHash(keys),

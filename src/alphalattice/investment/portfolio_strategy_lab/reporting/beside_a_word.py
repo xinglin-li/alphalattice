@@ -14,6 +14,7 @@ from typing import Any, Final, NamedTuple
 
 import numpy as np
 
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     TRADING_SESSIONS_PER_YEAR,
 )
@@ -86,9 +87,14 @@ def since_words(said: Mapping[str, Any], came: str | None) -> str:
         f"The file has stood here as it is since {said['written']} at the latest; {passed} closed"
         " after that day, which nobody could have fitted it to"
     )
+    messages = message_entries()
     if came is None:
-        return f"{known}. How it did on them is said once it is judged on {said['needed']:,}."
-    return f"{known}: on the {said['judged']:,} it was judged on {came}."
+        return str(messages["report.strategy.since_short"]["words"]["en"]).format(
+            since=known, needed=f"{said['needed']:,}"
+        )
+    return str(messages["report.strategy.since_judged"]["words"]["en"]).format(
+        since=known, judged=f"{said['judged']:,}", came=came
+    )
 
 
 __all__ = [

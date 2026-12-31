@@ -12,7 +12,7 @@ from typing import Any, Final
 from alphalattice.control.product_host.composition.committee import reads_bundles
 from alphalattice.control.product_host.composition.local_web_query import _optional
 from alphalattice.control.product_host.composition.plain_refusals import refused
-from alphalattice.control.product_host.composition.record_operations import listed_works
+from alphalattice.control.product_host.goals.standing import listed_works
 from alphalattice.foundation.data_layer.chain import digest
 from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.foundation.data_layer.root import data_root

@@ -121,7 +121,8 @@ def test_two_open_works_are_named_the_last_worked_first_and_none_is_bound(
     goals: GoalApplication,
 ) -> None:
     """Each by the person's sentence, the app that worked it and its next step, with its take ready
-    to send; the end of its id is enough. With one open there is one."""
+    to send; the end of its id is enough. With one open there is one. The goal's own sessions are
+    the one that opened it, those that worked on it and the one that took it on, no other."""
     calm = _opened(goals, CLAUDE, person_sentence="Find calm names.")["goal_id"]
     alone = _take(goals)
     small = _opened(goals, CODEX, person_sentence="Look at small companies.")["goal_id"]
@@ -140,7 +141,12 @@ def test_two_open_works_are_named_the_last_worked_first_and_none_is_bound(
     other = RequestProvenance(vendor="codex", session=str(uuid4()))
     _take(goals, who=other)
     assert goals.attributed_goal(other) is None
+    asked = [goals.own_session(who, calm) for who in (CLAUDE, other, None)]
+    assert asked == [True, False, False] and goals.own_session(CODEX, small)
     taken = _take(goals, calm[-8:], other)
+    assert goals.own_session(other, calm) and not goals.own_session(other, small)
+    unnamed = _opened(goals, None)["goal_id"]
+    assert not goals.own_session(None, unnamed), "nothing says whose call it is"
     held = goals.attributed_goal(other)
     assert held is not None and str(held.goal_id) == calm == taken["goal_id"]
     first = goals.attributed_goal(CLAUDE)

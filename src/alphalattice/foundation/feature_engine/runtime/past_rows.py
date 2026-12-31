@@ -80,22 +80,20 @@ class ReadAt(NamedTuple):
 
 
 def builds(
-    connection: Any, now_us: int, *, of: tuple[str, Collection[str]] | None = None
+    connection: Any,
+    now_us: int,
+    *,
+    published: Sequence[int],
+    of: tuple[str, Collection[str]] | None = None,
 ) -> Builds:
     """The workspace's completed factor builds; `of` a catalog, by its hash, and these listings
     alone where they are given. One was published by the first data update to complete, or the first
-    panel to begin, after it began; one no record shows done counts as published now."""
+    panel to begin, after it began; one no record shows done counts as published now. `published`
+    holds the hours its updates completed (`list_updates.published_hours`)."""
     catalog, listings = of or (None, ())
     alone = " AND catalog_hash = ? AND listing_id IN (SELECT unnest(?::VARCHAR[]))" if of else ""
-    (updated,) = storage.first(
-        connection.execute(
-            "SELECT count(*) FROM information_schema.tables"
-            " WHERE table_name = 'workspace_data_update_receipt'"
-        )
-    )
-    updates = "SELECT published_at, true FROM workspace_data_update_receipt UNION ALL"
     rows = connection.execute(
-        f"WITH done(ended, itself) AS ({updates if updated else ''}"
+        "WITH done(ended, itself) AS (SELECT make_timestamp(unnest(?::BIGINT[])), true UNION ALL"
         " SELECT observed_at, false FROM panel_materialization_receipt),"
         " wrote AS (SELECT DISTINCT observed_at AS began, range_start, range_end"
         f" FROM feature_materialization_receipt WHERE work_status = 'COMPLETED'{alone}),"
@@ -105,7 +103,7 @@ def builds(
         " SELECT epoch_us(began) AS began, range_start, range_end,"
         " greatest(epoch_us(began), coalesce(published, ?)) AS published"
         " FROM wrote JOIN shown USING (began)",
-        [*((catalog, sorted(listings)) if of else ()), now_us],
+        [list(published), *((catalog, sorted(listings)) if of else ()), now_us],
     ).fetchnumpy()
     first, last = (rows[name].astype("datetime64[D]") for name in ("range_start", "range_end"))
     return Builds(rows["began"], rows["published"], first, last)
@@ -168,11 +166,10 @@ def rows_held(
     parts: Sequence[str],
     known: Mapping[date, int],
     now_us: int,
-    made: Builds | None = None,
+    made: Builds,
 ) -> NDArray[np.bool_]:
     """On which of `known`'s sessions, which rise, each listing had its factor rows of every
-    catalog part, as the workspace held them at the session's own moment. The builds `made` are
-    read where they are not given."""
+    catalog part, as the workspace held them at the session's own moment, by the builds `made`."""
     axis = np.asarray(list(known), dtype="datetime64[D]")
     row, lane = ({name: at for at, name in enumerate(names)} for names in (listings, parts))
     held = np.zeros((len(parts), len(listings), len(axis)), dtype=np.bool_)
@@ -206,7 +203,6 @@ def rows_held(
     # What was written after a session's own moment is not what it held, unless a build published
     # by then had written it before (`past_rows` gives such a row back).
     lived = {day: us for day, us in known.items() if us < now_us}
-    made = builds(connection, now_us) if made is None else made
     later = (
         written_since(connection, listing_ids=listings, known=lived, made=made, now_us=now_us)
         if lived

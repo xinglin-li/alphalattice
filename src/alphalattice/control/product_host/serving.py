@@ -74,11 +74,10 @@ from alphalattice.interface.local_application.cli_contract import (
 )
 from alphalattice.interface.local_application.failure_codes import OccupiedHost, host_contact_error
 from alphalattice.interface.local_application.host_lookup import link_command, serving_answer
+from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.interface.local_application.thin_cli import (
     DETACHED_BREAKAWAY_DENIED,
     FIRST_USE_NOTICE,
-    HOST_HELD,
-    HOST_HELD_IF_DENIED,
     HOST_HELD_VARIABLE,
     HOST_IN_AGENT_SANDBOX,
     HOST_RESIDENT_INVALID,
@@ -129,9 +128,7 @@ if TYPE_CHECKING:
 
 STOPPING: dict[str, object] = {
     "status": "HOST_STOPPING",
-    "detail": "This Host is stopping its Tasks at safe points and will keep their completed work "
-    "for resumption. It joins the workers before releasing the workspace. Read Task status "
-    "while it finishes; serve it again to resume.",
+    "detail": filled("host.stop.detail", {}, locale="en"),
     "finishing_task_ids": [],
     "next_action": "SERVE_AGAIN_WHEN_WORK_NEEDS_IT",
 }
@@ -407,10 +404,8 @@ def _detach(
     new_research: bool = False,
     *,
     held: bool = False,
-    may_hold: bool = False,
 ) -> HostStartOutcome:
-    """Start a detached Host and return once it serves, as a daemon's start does. Where the system
-    lets nothing leave this launch's Job, one that ``may_hold`` it starts it held instead.
+    """Start a detached Host and return once it serves, as a daemon's start does.
 
     This launch makes the Host's launch key and hands it over in the environment; the Host
     prints its launch line without it to its log, and this launch relays the line with it, so
@@ -428,8 +423,9 @@ def _detach(
     if getattr(arguments, "no_resident", False):
         residency.append("--no-resident")
     module = "alphalattice.control.product_host.composition.web_launcher"
-    interpreter = str(host_interpreter) if host_interpreter is not None else sys.executable
-    settings = [
+    command = [
+        str(host_interpreter) if host_interpreter is not None else sys.executable,
+        *(_held_launch(module) if held else ["-m", module]),
         "--workspace",
         str(arguments.workspace),
         "--port",
@@ -437,20 +433,10 @@ def _detach(
         *(["--no-browser"] if arguments.no_browser else []),
         *residency,
     ]
-    alone, kept = ["-m", module], _held_launch(module)
     reader, writer = os.pipe()
-    fell_back = False
     try:
         with _open_launch_log(log_path) as log:
-            try:
-                command = [interpreter, *(kept if held else alone), *settings]
-                host = _spawn_detached(command, log, key, writer, held=held)
-            except PermissionError:
-                if not may_hold:
-                    raise
-                held = fell_back = True
-                command = [interpreter, *kept, *settings]
-                host = _spawn_detached(command, log, key, writer, held=True)
+            host = _spawn_detached(command, log, key, writer, held=held)
     except PermissionError as error:
         os.close(reader)
         raced = connect_current_host(arguments.workspace, READY_SECONDS)
@@ -498,8 +484,7 @@ def _detach(
         raise
     finally:
         os.close(writer)  # the Host holds the one write end left, so its end closes the pipe
-    outcome = _heard_from(arguments, host, reader, log_path, key, held=held)
-    return HostStartOutcome.HELD if fell_back and outcome is HostStartOutcome.READY else outcome
+    return _heard_from(arguments, host, reader, log_path, key, held=held)
 
 
 def _terminal_environment(workspace: Path) -> dict[str, str] | None:
@@ -955,9 +940,8 @@ def serve_profile(
     if configured_residency() is None:
         return refuse_residency_setting()
     # A held start runs in the folder its MCP server, and so its agent, opened.
-    marker = process_config().secret(HOST_HELD_VARIABLE)
-    opened = Path.cwd().resolve() if marker is not None else None
-    held = marker is not None and marker.reveal() == HOST_HELD
+    held = process_config().secret(HOST_HELD_VARIABLE) is not None
+    opened = Path.cwd().resolve() if held else None
 
     again = partial(
         serve_profile,
@@ -970,8 +954,7 @@ def serve_profile(
         """Bind the recorded data root of the workspace served instead, and say so (`notice`):
         a missing root is refused by name, never moved."""
         try:
-            project = opened if opened is not None and held else workspace
-            root = held_serve_data_root(workspace, project)
+            root = held_serve_data_root(workspace, opened or workspace)
             if root is not None:
                 declare(Change("workspace-data-root", {DATA_ROOT_ENV: str(root)}), native=True)
         except WorkspaceDataRootRefusal as error:
@@ -1205,9 +1188,7 @@ def main(
         return refuse_residency_setting()
     arguments.resident_named = arguments.resident  # the launch's own choice, before the default
     arguments.resident = not arguments.no_resident and (arguments.resident or configured)
-    marker = consume_secret(HOST_HELD_VARIABLE)
-    hold = None if marker is None else marker.reveal()
-    held = hold == HOST_HELD
+    held = consume_secret(HOST_HELD_VARIABLE) is not None
     reply_to_parent = consume_secret(HOST_START_REPLY_VARIABLE) is not None
     serving = process_config().secret(LAUNCH_KEY_VARIABLE) is not None
     if (
@@ -1229,8 +1210,7 @@ def main(
             return refusal
         prepare_native_threads(arguments.workspace)
     if arguments.detach:
-        may_hold = hold == HOST_HELD_IF_DENIED
-        outcome = _detach(arguments, host_interpreter, new_research, held=held, may_hold=may_hold)
+        outcome = _detach(arguments, host_interpreter, new_research, held=held)
         return outcome if reply_to_parent else _public_start_exit(outcome)
     if (
         process_config().secret(LAUNCH_KEY_VARIABLE) is None

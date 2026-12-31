@@ -87,7 +87,7 @@ from alphalattice.interface.local_application.failure_codes import (
     FAILURE_DETAIL_WITHHELD,
     safe_failure_code,
 )
-from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
@@ -417,10 +417,7 @@ def stop_detail(task_kind: str, code: str, source: str) -> str:
             "again through its owner's plan."
         )
     if code == "HOST_STOP_REQUESTED":
-        return (
-            "The Host stopped this Task at a safe point. Verified work is kept; "
-            "serve the Host again to resume the same Task."
-        )
+        return filled("host.stop.recovery_detail", {}, locale="en")
     if code == "TASK_EXECUTION_INTERRUPTED":
         return (
             "The worker stopped before the current stage was verified. Verified stages and "

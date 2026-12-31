@@ -17,7 +17,6 @@ import yaml
 from verify_reference import glyphs, inventory
 
 from alphalattice.capabilities.knowledge.methods import in_code, library_page, method_told, methods
-from alphalattice.capabilities.knowledge.pages import page_sections
 from alphalattice.interface.local_application.tool_shelf import method_uses
 from alphalattice.protocols.plugin_contract.source_reference import Language, source_rows
 
@@ -158,12 +157,6 @@ def link(label: str, source: str, target: str) -> str:
     return f"[{label}]({local})"
 
 
-def reference_label(source: dict[str, str]) -> str:
-    """A source as a reader reads it: who, when and what, once, its address behind the link."""
-    label = source["cited"].replace(source["address"], "").strip()
-    return label if source["title"] in label else f"{label} {source['title']}"
-
-
 def section(parts: list[str], title: str, anchor: str, *content: str) -> None:
     if present := [each for each in content if each.strip()]:
         parts.extend((heading(title, anchor), *present))
@@ -212,7 +205,7 @@ def method(
     if item.get("ours"):
         sections.append(item["ours"])
     for source in item["sources"]:
-        sections.append(f"[{reference_label(source)}]({source['address']})")
+        sections.append(f"[{source['cited']}: {source['title']}]({source['address']})")
     related = [link(part["name"], route, records[part["id"]]) for part in item["parts"]]
     related.extend(f"[{part['name']}]({part['address']})" for part in item["library"])
     if guide := item.get("guide"):
@@ -296,13 +289,12 @@ def command(
 
 
 def data_sources(language: Language) -> tuple[dict[str, str], str]:
-    """The public list, using the same source facts as the Workbench and the search."""
+    """The public list, using the same source facts as the Workbench and lookup."""
     if language == "en":
         title = "Data sources"
         description = "What AlphaLattice reads, how to start, and what the last check found."
         columns = ["Source and coverage", "Access and first command", "Last check"]
         terms = "Data terms"
-        said = ("Markets: ", "History: ", "Key: ", "Cost: ", "Start with: ")
         footer = [
             "## Add a source",
             "Use the [data source plugin template](plugins.md#add-a-source-of-data) to declare "
@@ -321,12 +313,11 @@ def data_sources(language: Language) -> tuple[dict[str, str], str]:
         description = "列明 AlphaLattice 读取的数据、接入方式和最近一次核验结果。"
         columns = ["来源与覆盖", "访问条件与起始命令", "最近核验"]
         terms = "来源条款"
-        said = tuple(f"{word}\uff1a" for word in ("市场", "历史", "密钥", "费用", "起始命令"))
         footer = [
-            "## 接入数据来源 {#add-a-source}",
+            "## 接入数据来源",
             "按[数据源插件模板](plugins.md#add-a-source-of-data)声明覆盖范围及访问条件。"
             "提交样本后验证插件。",
-            "## 待补充的数据来源 {#sources-wanted}",
+            "## 待补充的数据来源",
             "- 指数发布方的历史档案可补充按日期记录的成分股变更。",
             "- 经济指标发布档案可提供首次公布时可见的数值。",
             "- 美国以外的官方披露渠道可提供公司报告及申报日期。",
@@ -340,15 +331,13 @@ def data_sources(language: Language) -> tuple[dict[str, str], str]:
         heading = f'<strong id="source-{source}">{row["name"]}</strong>'
         rows.append(
             [
-                "<br>".join(
-                    (heading, row["brings"], said[0] + row["markets"], said[1] + row["first_day"])
-                ),
+                "<br>".join((heading, row["brings"], row["markets"], row["first_day"])),
                 "<br>".join(
                     (
-                        said[2] + row["key"],
-                        said[3] + row["cost"],
+                        row["key"],
+                        row["cost"],
                         f"[{terms}]({row['terms']})",
-                        f"{said[4]}`{row['start']}`",
+                        f"`{row['start']}`",
                         row["setup"],
                     )
                 ),
@@ -359,6 +348,43 @@ def data_sources(language: Language) -> tuple[dict[str, str], str]:
     return {"title": title, "description": description}, "\n\n".join(
         [f"# {title}", table, note, *footer[:3], "\n".join(footer[3:])]
     )
+
+
+def agent_app_status(language: Language) -> str:
+    """Build both app tables from the build targets and dated verification declarations."""
+    rows = json.loads((SITE / "agent-apps.json").read_bytes())
+    if language == "en":
+        header = "| App | Setup host | Verified use | Date |"
+        levels = {
+            "installed": "Setup files installed",
+            "scripted_walk": "Walked with a scripted model",
+            "scripted_first_use": "First use with a scripted model",
+            "real_first_use": "First use with a real model",
+            "resume_after_close": "Resumed after the app closed",
+            "host_survived_close": "Host continued after the app closed",
+            "overnight": "Continued overnight with the app closed",
+        }
+        unchecked, plugin = "No recorded verification", "Plugin"
+    else:
+        header = "| 应用 | 接入标识 | 验证范围 | 日期 |"
+        levels = {
+            "installed": "已安装",
+            "scripted_walk": "以测试脚本验证启动和调用",
+            "scripted_first_use": "以测试脚本代替模型完成首次使用",
+            "real_first_use": "使用真实模型完成首次使用",
+            "resume_after_close": "关闭应用后可恢复",
+            "host_survived_close": "关闭应用后 Host 继续运行",
+            "overnight": "应用关闭后持续运行一夜",
+        }
+        unchecked, plugin = "暂无验证记录", "插件"
+    table = [header, "| --- | --- | --- | --- |"]
+    for key, app in rows.items():
+        host = f"`{key}`" if app["target"] else plugin
+        verified = app.get("verified")
+        result = ", ".join(levels[level] for level in verified["levels"]) if verified else unchecked
+        date = verified["date"] if verified else "—"
+        table.append(f"| {app['title']} | {host} | {result} | {date} |")
+    return "\n".join(table)
 
 
 def reference_pages(layout: dict[str, Any], kind: str, known: set[str]) -> dict[str, str]:
@@ -495,9 +521,6 @@ def manuscript(
             raise ValueError(f"{source}: missing first-level title")
         front = {"title": title[1]}
     text = text.lstrip("\n")
-    # A repository page's own first lines: the stamp for who keeps it, and the way to its English.
-    kept = r"Last checked: .*" if language == "en" else r"Last checked: .*|\[English]\(.*\)"
-    text = re.sub(rf"^(?:{kept})\n\n?", "", text, flags=re.M)
     if old:
         return front, legacy_links(text, old, path, routes)
     prefix = re.escape(PUBLIC_SITE + PREFIXES[language])
@@ -514,7 +537,6 @@ def markdown_download(content: str, description: str) -> str:
     content = re.sub(r"!\[\]\(icon:\w+\) ?", "", content)
     content = re.sub(r"\n\{: [^\n]+}|(?<=\))\{ [^}\n]*\}", "", content)
     content = re.sub(r" \{#[^}\n]*}$", "", content, flags=re.M)
-    content = re.sub(r"^(\x60{3}python) docs-example.*$", r"\1", content, flags=re.M)
     content = re.sub(r"</?(?:div|figure|details)[^>]*>\n?", "", content)
     content = re.sub(r"<(?:figcaption|summary)>(.*?)</(?:figcaption|summary)>", r"**\1**", content)
     if description:
@@ -632,19 +654,15 @@ def prepare(
                 metadata, content = data_sources(language)
             else:
                 metadata, content = manuscript(page, language, routes)
+            if "<!-- agent-app-status -->" in content:
+                content = content.replace("<!-- agent-app-status -->", agent_app_status(language))
             if "<!-- script-libraries -->" in content:
                 catalog = ROOT / "src/alphalattice/foundation/resources/script-libraries.json"
                 libraries = json.loads(catalog.read_bytes())
-                told = {name: entry["use"] for name, entry in libraries.items()}
-                if language == "zh":
-                    told = read_yaml(SITE / "prose/zh/script-libraries.yml")
-                if told.keys() != libraries.keys():
-                    odd = sorted(told.keys() ^ libraries.keys())
-                    raise ValueError(f"script libraries without a Chinese line: {odd}")
                 table = [
-                    "| Import | Use |" if language == "en" else "| 导入名 | 用途 |",
+                    "| Import | Use |",
                     "| --- | --- |",
-                    *(f"| `{row['module']}` | {told[name]} |" for name, row in libraries.items()),
+                    *(f"| `{entry['module']}` | {entry['use']} |" for entry in libraries.values()),
                 ]
                 content = content.replace("<!-- script-libraries -->", "\n".join(table))
             title, description = metadata["title"], metadata.get("description", "")
@@ -669,8 +687,6 @@ def prepare(
         configuration(stage, language, site, layout, titles)
     write(stage / "markdown" / "docs" / "llms.txt", "\n".join(index))
     shutil.copyfile(SITE / "NOTICE.md", stage / "markdown" / "docs" / "NOTICE.md")
-    told = [address for language in LANGUAGES for address in page_sections(language)]
-    write(stage / "search.json", json.dumps(told, ensure_ascii=False))
     write(stage / "noto-docs-glyphs.txt", glyphs(stage, SITE / "theme"))
     write(stage / "generated.json", json.dumps(inventory(stage), indent=2, sort_keys=True))
 

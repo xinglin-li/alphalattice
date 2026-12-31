@@ -20,7 +20,7 @@ from alphalattice.interface.local_application.factor_page import (
     on_todays_members,
     state_of,
 )
-from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.person_report import Reading, person_page
 from alphalattice.interface.local_application.record_report import entry_page
 from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
@@ -63,7 +63,9 @@ _DISPLAY_WORDS = {
     "COST": "Cost",
     "PERFORMANCE": "Performance",
     "POSITIVE_OOS_EVIDENCE": "Positive out-of-sample evidence",
-    "DIRECTIONAL_NOT_CONFIRMED": "Positive direction out of sample, not confirmed",
+    "DIRECTIONAL_NOT_CONFIRMED": filled(
+        "factor_research.directional_not_confirmed", {}, locale="en"
+    ),
     "MIXED_OOS_EVIDENCE": "Mixed out-of-sample evidence",
     "NO_DETECTABLE_EFFECT": "No detectable effect",
     "NEGATIVE_OOS_EVIDENCE": "Negative out-of-sample evidence",

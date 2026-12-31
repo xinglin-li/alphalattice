@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:efdd9be7f2e3addaaf1ae54d35f03098ee4bda6501070868bb45626561c37e1f",
+   "successor": "blake3:8d698a56fb87e099b6f3664bf864b5092654cbc20625e885c203b57243d75a78",
+   "change": "A registered sentence reads in Chinese wherever its filled English arrives",
+   "reason": "Two lists kept by hand named the sentences that may be read back"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:9fe94eebfae308239b69fe713d32a0187e2e9de4d55dddb648060b0705321907",
+   "successor": "blake3:4e2ce23aa47068f9315732a53e20383ea302a28b6984eb7909fa30c086a2ac39",
+   "change": "A registered sentence reads in Chinese wherever its filled English arrives",
+   "reason": "Two lists kept by hand named the sentences that may be read back"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:588c85cf2fae03a4d2084302215cb813eb880690e4cc06a696a482adf18580b9",
+   "successor": "blake3:1602c11da18cbab9c63e27268ca453a208cbfdc0fa730de582583e3d1141019f",
+   "change": "A registered sentence reads in Chinese wherever its filled English arrives",
+   "reason": "Two lists kept by hand named the sentences that may be read back"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:5667af9884b191ed9476251cb93172cbb33db66518d605be1437eae89279be2f",
+   "successor": "blake3:d4db87001af2606c6fe2ea80dd4d0ee3c171c08a0383fe90865e4ebced37c379",
+   "change": "A registered sentence reads in Chinese wherever its filled English arrives",
+   "reason": "Two lists kept by hand named the sentences that may be read back"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:61bf585e31cb58813355bfa64eeb0be353e1cbf37249cb0f322d739a5ecef631",
+   "successor": "blake3:3bae19f87d51d5ba77a7d4d3fd3e4a11f9743419a2cb6142b6ea349d3ea434bc",
+   "change": "A registered sentence reads in Chinese wherever its filled English arrives",
+   "reason": "Two lists kept by hand named the sentences that may be read back"
+  }
+ ]
+}

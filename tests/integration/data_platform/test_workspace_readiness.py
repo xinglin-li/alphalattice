@@ -58,6 +58,7 @@ from alphalattice.kernel.identity import blake3_digest
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.stepped_clocks import stepped_walls, writer_wall
 from tests.workspace_maintenance.local_data_provider import flat_adjusted_close_history
+from tests.workspace_maintenance.registries import market_on_log
 
 _SIMPLE_NAMESPACE = SimpleNamespace
 
@@ -186,7 +187,7 @@ def _bootstrap(symbols: tuple[str, ...], *, observed_at: datetime) -> CurrentUni
 
 
 def _readiness_gate(tmp_path: Path, provider: FixtureProvider):
-    market_data = MarketDataRepository(tmp_path / "workspace")
+    market_data = market_on_log(tmp_path / "workspace")
     gate = WorkspaceReadinessGate(
         market_data=market_data,
         feature_state=FeatureStateRepository(market_data.database, market_data=market_data),

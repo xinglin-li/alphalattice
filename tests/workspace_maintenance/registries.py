@@ -1,0 +1,179 @@
+"""A workspace's maintenance registry for a test that has its folder and no Host, and what its
+list updates left on a log, for a copy another data root opens."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import uuid
+import weakref
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pyarrow as pa
+from pyarrow import parquet
+
+from alphalattice.control.data_platform.maintenance.registry import (
+    EVENTS as LIST_EVENTS,
+)
+from alphalattice.control.data_platform.maintenance.registry import (
+    DuckDbWorkspaceMaintenanceRegistry,
+)
+from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
+from alphalattice.foundation.data_layer import carried_record
+from alphalattice.foundation.data_layer.history_runtime import (
+    held,
+    holding,
+    workspace_folder_key,
+    workspace_on_log,
+)
+from alphalattice.foundation.data_layer.input_decisions import EVENTS as INPUT_EVENTS
+from alphalattice.foundation.data_layer.input_decisions import InputDecisions
+from alphalattice.foundation.data_layer.list_updates import workspace_of
+from alphalattice.foundation.data_layer.log import HostLog, read_committed_log
+from alphalattice.foundation.data_layer.root import data_root
+from alphalattice.foundation.market_data_ops.storage import world_reads
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+
+KINDS = LIST_EVENTS.keys() | INPUT_EVENTS.keys()
+"""The kinds of event a kept workspace brings with it: what its own tables held once."""
+MARK = "kept-by-the-tests"
+"""Beside a record these tests laid, never beside one a restore left."""
+_DECISIONS, _LEFT = world_reads.decisions, carried_record._left
+_TAKEN: weakref.WeakKeyDictionary[HostLog, dict[Path, tuple[object, ...]]] = (
+    weakref.WeakKeyDictionary()
+)
+"""By log, each folder whose kept record it took in: under which id, and which record."""
+
+
+def registry_of(store: Path) -> DuckDbWorkspaceMaintenanceRegistry:
+    """The registry of the workspace whose market store this is, by the id its manifest names it
+    by, as its Host opens it."""
+    return DuckDbWorkspaceMaintenanceRegistry(_known_here(store.resolve().parent))
+
+
+def market_on_log(workspace: Path) -> MarketDataRepository:
+    """The market store of a workspace the log knows, as its Host opens it."""
+    store = MarketDataRepository(workspace)
+    _known_here(store.path.resolve().parent)
+    return store
+
+
+def _known_here(folder: Path, *, opened: bool = True) -> str:
+    """The id this process's log knows the workspace in `folder` by, which holds from now on what
+    its record told of it. The record stays for the next log, or the next id. One that is only
+    read stays where the log knows it, as its open copy has the same id."""
+    log, named = held(), named_workspace_id(folder)
+    if named is None or opened or not _stands_elsewhere(log, named, folder):
+        named = workspace_on_log(folder, folder.name, named)
+    record = folder / carried_record.FOLDER
+    if (record / MARK).is_file():
+        taken = _TAKEN.setdefault(log, {})
+        if taken.get(folder) != (named, *_which(record)):
+            aside = Path(shutil.copytree(record, record.with_name("record-of-the-tests")))
+            carried_record.admit(folder)
+            aside.rename(record)
+            taken[folder] = (named, *_which(record))
+    else:
+        carried_record.admit(folder)  # what a restore left, as a first open takes it in
+    return named
+
+
+def _stands_elsewhere(log: HostLog, named: str, folder: Path) -> bool:
+    with log.reading() as connection:
+        row = connection.execute(
+            "SELECT folder FROM workspace WHERE workspace_id = ? AND status = 'active'", (named,)
+        ).fetchone()
+    return row is not None and row[0] != workspace_folder_key(folder) and Path(row[0]).is_dir()
+
+
+def _which(record: Path) -> tuple[int, int]:
+    at = (record / MARK).stat()
+    return at.st_mtime_ns, at.st_ino
+
+
+def _decisions(database: Path) -> InputDecisions:
+    """`world_reads.decisions` of a kept workspace, which no Host may have opened on this log."""
+    copied = world_reads.binding(database) is not None
+    folder = world_reads._copy_workspace(database) if copied else database.resolve().parent
+    found = _DECISIONS(database)
+    if folder is None or not (folder / carried_record.FOLDER / MARK).is_file():
+        return found
+    return replace(found, workspace_id=_known_here(folder.resolve(), opened=False))
+
+
+def _left(record: Path) -> list[dict[str, Any]]:
+    """`carried_record._left` of a kept workspace: told as the workspace its folder is now, which
+    may have been named only after it was copied, and which no Host may have opened on this log."""
+    rows, folder = _LEFT(record), record.parents[len(carried_record.FOLDER.parts) - 1]
+    if not (record / MARK).is_file():
+        return rows
+    if (named := named_workspace_id(folder)) is None:
+        with held().reading() as connection:
+            named = workspace_of(connection, folder)
+        named = named or workspace_on_log(folder, folder.name)
+    return rows if named is None else _told_as(rows, named)
+
+
+def read_kept_workspaces() -> None:
+    """From now on a kept workspace's record is taken in by whoever reads or opens it here first;
+    whatever hands one out in this process says so."""
+    world_reads.decisions, carried_record._left = _decisions, _left
+
+
+def carry_list_updates(source: Path, copy: Path, *, root: Path | None = None) -> None:
+    """Leave what the log (`root`'s when named) says of `source`'s list updates and of what was
+    decided of its inputs beside its copy `copy`, as a backup does, so whoever first reads or opens
+    the copy has it on their own log. A copy that already has such a record, its source not read
+    or opened yet, keeps it. Either comes under the id the copy's manifest names it by."""
+    record, machine = copy / carried_record.FOLDER, root or data_root()
+    lists, own = record / carried_record.TABLE, None
+    here = holding() if root is None or root == data_root() else None
+    taken = here is not None and source.resolve() in _TAKEN.get(here, {})
+    if (taken or not lists.is_dir()) and (machine / "machine" / "log.sqlite").is_file():
+        with read_committed_log(machine) as log:
+            own = workspace_of(log, source)
+    found = None if own is None else carried_record.read(machine, own)
+    if found is not None:
+        months = [(at, _list_updates(rows)) for at, rows in found[1]]
+    elif lists.is_dir():
+        months = [(one.stem, parquet.read_table(one)) for one in sorted(lists.iterdir())]
+    else:
+        return
+    named = named_workspace_id(copy)
+    for month, rows in months:
+        if rows.num_rows:
+            lists.mkdir(parents=True, exist_ok=True)
+            told = [json.loads(one) for one in rows["event"].to_pylist()]
+            if named is not None:
+                told = _told_as(told, named)
+            events = pa.array([json.dumps(one) for one in told])
+            parquet.write_table(rows.set_column(1, "event", events), lists / f"{month}.parquet")
+            (record / MARK).write_bytes(b"")
+
+
+def _list_updates(rows: pa.Table) -> pa.Table:
+    """Of a month of a record, what a list's life is told in and the kinds of it."""
+
+    def kind(event: dict[str, Any]) -> str:
+        registered = event["type"] == "definition.registered"
+        return str(event["subject_id"] if registered else event["type"])
+
+    told = [json.loads(one) for one in rows["event"].to_pylist()]
+    return rows.filter([kind(one).removeprefix("event_type/") in KINDS for one in told])
+
+
+def _told_as(told: list[dict[str, Any]], named: str) -> list[dict[str, Any]]:
+    """Events of a record as those of the workspace `named`. One another workspace was told of
+    becomes an event of its own, so a log can hold both."""
+    moved = {
+        one["event_id"]: str(uuid.uuid5(uuid.UUID(one["event_id"]), named))
+        for one in told
+        if one["workspace_id"] not in {named, None}
+    }
+    for one in told:
+        one["event_id"] = moved.get(one["event_id"], one["event_id"])
+        one["cause"] = moved.get(one["cause"], one["cause"])
+        one["workspace_id"] = named if one["workspace_id"] is not None else None
+    return told

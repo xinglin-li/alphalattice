@@ -39,18 +39,6 @@ def answer_refusal_action(body: Any) -> str:
     )
 
 
-def analyst_answer_binding(
-    task_id: str, unit_id: str | None, context_hash: str
-) -> dict[str, object]:
-    """Bind the Analyst's answer to its prepared unit."""
-    return {
-        "role": "alternative_evidence.analyst",
-        "task_id": str(task_id),
-        "unit_id": unit_id,
-        "analysis_context_hash": context_hash,
-    }
-
-
 def submit_analyst_analysis(
     self: Any,
     dispatcher: Any,
@@ -114,7 +102,12 @@ def submit_analyst_analysis(
     if parts and not screened.clean:
         raise PortfolioEvidenceReviewError("agent_bundle.analyst_parts_invalid")
     view_of = partial(answer_view, left_out=left)
-    binding = analyst_answer_binding(str(task_id), unit_id, context_hash)
+    binding: dict[str, object] = {
+        "role": "alternative_evidence.analyst",
+        "task_id": str(task_id),
+        "unit_id": unit_id,
+        "analysis_context_hash": context_hash,
+    }
 
     def require_same_binding() -> None:
         # Work done before the gate cannot authorize a changed Task, default book or

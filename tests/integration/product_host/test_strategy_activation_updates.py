@@ -16,9 +16,6 @@ from uuid import UUID
 
 import pytest
 
-from alphalattice.control.data_platform.maintenance.registry import (
-    DuckDbWorkspaceMaintenanceRegistry,
-)
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
@@ -45,6 +42,7 @@ from tests.portfolio_strategy_lab.host_requests import (
     with_lifecycle,
 )
 from tests.workspace_maintenance.local_data_provider import HeldDataProvider
+from tests.workspace_maintenance.registries import registry_of
 
 
 @pytest.mark.proves("data_platform.a_deferred_update_resumes_once_due_on_its_own_universe")
@@ -105,9 +103,7 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
         assert early["next_requests"] == {"run": run}, early  # the same run, once that time comes
         assert len(provider.calls) == asked
         assert registry.task(UUID(task)).record_hash == held
-        binds = DuckDbWorkspaceMaintenanceRegistry(
-            live.workspace / "market-data.duckdb", gate=live.session.mutation_gate
-        )
+        binds = registry_of(live.workspace / "market-data.duckdb")
         own, second = binds.working_binds()[-1], tmp_path / "second.json"
         input_plan = registry.task(UUID(task)).input.payload["plan"]["data_plan"]["request"]
         assert own.owner_task == task, {

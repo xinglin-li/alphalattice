@@ -16,7 +16,6 @@ from datetime import date
 from functools import partial
 from importlib import import_module
 from pathlib import Path
-from threading import Lock
 from types import MappingProxyType
 from typing import Any, Final
 from uuid import UUID
@@ -63,7 +62,7 @@ from .agent_tables import (
     pair_look,
     rows_of,
 )
-from .data_question import INDEX, NO_LIST, Brought, bring, is_company, lacking, needed, said_once
+from .data_question import INDEX, NO_LIST, Brought, bring, is_company, lacking, needed
 from .day_facts import day_ranks, prepared_index, price_history, study_record
 from .experience_read import kept_directions
 from .kept_forecasts import keep, said_ranges, session_after
@@ -166,28 +165,9 @@ def keep_day(operations: Any, task: UUID) -> None:
         route(WorkspaceOperationCall(operations, request, "SERVICE_AUTOMATION"))
 
 
-_FITTED: Final = ("statsmodels.regression.linear_model", "statsmodels.stats.sandwich_covariance")
-_LIBRARIES: Final[dict[str, tuple[str, ...]]] = {
-    "book_risk": ("sklearn.decomposition",),
-    "compare": ("scipy.special",),
-    "gap": (*_FITTED, "statsmodels.tools", "statsmodels.tsa.stattools"),
-    "look": ("scipy.stats",),
-    "relate": _FITTED,
-    "table": (*_FITTED, "pandas"),
-}
-"""The statistics each tool's work imports when it first answers, so none waits for them all."""
-_FIRST: Final = Lock()
-
-
 def _work_of(tool: str) -> Any:
-    """What a tool's requests are answered by. Its statistics are imported here, one request at a
-    time: while one thread runs a package's first lines (`scipy.stats`), another that asks for a
-    part of it by name is refused by the interpreter (`_DeadlockError`), as one of three questions
-    sent together to a Host that had just started was."""
-    with _FIRST:
-        for library in _LIBRARIES.get(tool, ()):
-            import_module(library)
-        return import_module(f"alphalattice.tools.{tool}.work")
+    """What a tool's requests are answered by."""
+    return import_module(f"alphalattice.tools.{tool}.work")
 
 
 def _worked_out(
@@ -218,15 +198,13 @@ def _worked_out(
     operation = next(one for one, (own, _) in WORK.items() if own == tool)
     for name in WRITERS.keys() & readers.keys():
         assert EFFECTS.get(operation) == WRITERS[name], f"it is handed {name} undeclared"
-    uses: list[Mapping[str, Any] | None] = []
-
-    def ask(names: Sequence[str]) -> dict[str, Brought]:
-        unknown = partial(unknown_name, operations)
-        found = bring(names, operations=operations, caller=caller, unknown=unknown)
-        uses.extend(one.network_use for one in found.values())
-        return found
-
     try:
+        ask = partial(
+            bring,
+            operations=operations,
+            caller=caller,
+            unknown=partial(unknown_name, operations),
+        )
         if "table_bars" in readers:
             readers["table_bars"] = partial(_barred, readers["table_bars"], ask, operations)
         if operation in FIGURES:
@@ -236,8 +214,7 @@ def _worked_out(
                     _taken, readers["courses"], TAKES[operation], ask, brought, operations
                 )
             told = work.answer(**given, **readers, say=partial(_said, tool))
-            answered = tool_answer(operation, _beside_the_lists(told, brought))
-            return answered | said_once(uses), not lacked
+            return tool_answer(operation, _beside_the_lists(told, brought)), not lacked
         if operation == "ANALYZE_TABLE":
             readers["say"] = partial(_said, tool)
             own = made_by(tool, named)
@@ -245,8 +222,8 @@ def _worked_out(
         answer: dict[str, object] = work.answer(**given, **readers)
     except NotHeld as error:
         failure = located_failure(error, "services.unanswered")
-        return {"status": "REFUSED", **failure, **error.said, **said_once(uses)}, False
-    return answer | said_once(uses), not (lacked or answer.get("not_held"))
+        return {"status": "REFUSED", **failure, **error.said}, False
+    return answer, not (lacked or answer.get("not_held"))
 
 
 def remake_table(

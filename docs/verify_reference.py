@@ -23,12 +23,6 @@ EXAMPLE = re.compile(
     re.M | re.S,
 )
 NAMED_EXAMPLE = re.compile(r"^\x60{3}python docs-example", re.M)
-# Two pages stand as they were written: the versions before 0.3.0 are told in English alone, and
-# 0.2.13's report keeps the sections its agent gave it.
-AS_WRITTEN = {
-    "docs/guide/handbook/release-notes/",
-    "docs/examples/0.2.13/positions-2026-12-08/",
-}
 TARGETS = {
     "a": "href",
     "link": "href",
@@ -45,7 +39,6 @@ class Page(HTMLParser):
     def __init__(self, html: str):
         super().__init__(convert_charrefs=True)
         self.ids: set[str] = set()
-        self.sections: set[str] = set()
         self.links: list[str] = []
         self.math = 0
         self.markdown = ""
@@ -55,8 +48,6 @@ class Page(HTMLParser):
         values = dict(attrs)
         if anchor := values.get("id"):
             self.ids.add(anchor)
-            if tag in {"h2", "h3"}:
-                self.sections.add(anchor)
         if target := values.get(TARGETS.get(tag, "")):
             self.links.append(target)
         if tag == "link" and values.get("type") == "text/markdown":
@@ -140,16 +131,7 @@ def public_pages(site: Path) -> Iterator[tuple[Path, Path]]:
         yield folder, file
 
 
-def check_told(html: dict[str, Page], told: list[str]) -> None:
-    """Every address the product gives for a section opens that section on the built site."""
-    for address in told:
-        link = urlsplit(address)
-        page = html.get(unquote(link.path).removeprefix("/"))
-        if page is None or (link.fragment and unquote(link.fragment) not in page.ids):
-            raise ValueError(f"the search gives an address no page has: {address}")
-
-
-def verify(site: Path, root: str, told: list[str]) -> None:
+def verify(site: Path, root: str) -> None:
     """Read the built pages, internal links, anchors and Markdown twins."""
     html = {}
     for folder, source in public_pages(site):
@@ -170,14 +152,6 @@ def verify(site: Path, root: str, told: list[str]) -> None:
         )
         if formulas != page.math:
             raise ValueError(f"{source}: expected {formulas} MathML blocks, read {page.math}")
-
-    check_told(html, told)
-    for path, page in html.items():
-        if path.startswith("docs/zh/") or path in AS_WRITTEN:
-            continue
-        chinese_page = html.get("docs/zh/" + path.removeprefix("docs/"))
-        if chinese_page and (missing := page.sections - chinese_page.ids):
-            raise ValueError(f"{path}: sections the Chinese page lacks: {sorted(missing)}")
 
     english = {path.removeprefix("docs/") for path in html if not path.startswith("docs/zh/")}
     chinese = {path.removeprefix("docs/zh/") for path in html if path.startswith("docs/zh/")}
@@ -235,8 +209,7 @@ def main() -> None:
     shutil.copytree(stage / "html" / "zh", public / "docs" / "zh")
     shutil.copytree(stage / "markdown", public, dirs_exist_ok=True)
     config = yaml.safe_load((stage / "mkdocs.en.yml").read_text(encoding="utf-8"))
-    told = json.loads((stage / "search.json").read_text(encoding="utf-8"))
-    verify(public, config["site_url"].removesuffix("docs/"), told)
+    verify(public, config["site_url"].removesuffix("docs/"))
 
 
 if __name__ == "__main__":

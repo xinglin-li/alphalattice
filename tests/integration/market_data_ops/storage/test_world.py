@@ -65,7 +65,10 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     record_scope,
 )
-from alphalattice.foundation.market_data_ops.storage.world_upgrade import market_upgrade_family
+from alphalattice.foundation.market_data_ops.storage.world_upgrade import (
+    BEFORE_THE_LAKE,
+    earlier_form,
+)
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import task_observation
 from alphalattice.kernel.identity import blake3_filename, canonical_hash
@@ -1058,7 +1061,6 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
         assert not absent.exists()
         return
     if focus == "identity":
-        from alphalattice.capabilities.data.errors import DataError
         from alphalattice.control.product_host.composition import first_start
         from alphalattice.control.workspace_runtime.database import (
             WorkspaceConnection,
@@ -1067,7 +1069,6 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
 
         # The market family refuses an earlier release's market tables and holds nothing else.
         assert "market-data" in [make().name for make in first_start.FAMILIES]
-        family = market_upgrade_family(lambda _workspace: "w1")
         # A current workspace's format check opens no snapshot, which binds every market read.
         with monkeypatch.context() as unbound:
             unbound.setattr(
@@ -1075,15 +1076,14 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
                 "snapshot",
                 lambda *_: pytest.fail("the format check opened a snapshot"),
             )
-            assert not family.holds(store.workspace)
+            assert earlier_form(store) is None
         # A Host killed before its first table left the file alone, which no release wrote.
         stopped = MarketDataRepository(tmp_path / "stopped")
         open_workspace_database(stopped.path, read_only=False).close()
-        assert not family.holds(stopped.workspace)
+        assert earlier_form(stopped) is None
         with store.database.transaction() as connection:
             connection.execute("COMMENT ON TABLE market_profile IS NULL")
-        with pytest.raises(DataError, match="the release that wrote its market tables"):
-            family.holds(store.workspace)
+        assert earlier_form(store) == BEFORE_THE_LAKE
     first = world.admit(database, "w1")
     again = world.admit(database, "w1")
     lake = history.store().lake

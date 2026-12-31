@@ -36,7 +36,9 @@ from uuid import uuid4
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.persistence import (
     fsync_directory,
+    replace_durably,
     replace_with_retry,
+    write_new,
 )
 from alphalattice.capabilities.domain_contracts.project_layout import installation
 from alphalattice.kernel import storage
@@ -115,6 +117,28 @@ def statements(text: str) -> list[str]:
     """A DDL file's statements without its comments (no literal in them holds `--` or `;`)."""
     bare = "\n".join(line.split("--", 1)[0] for line in text.splitlines())
     return [part.strip() for part in bare.split(";") if part.strip()]
+
+
+def add_later_tables(connection: sqlite3.Connection) -> None:
+    """Give a log an earlier release made the tables of `project.LATER_TABLES` it lacks, each whole
+    with its indexes and guards as log.sql makes them, all in one transaction."""
+    from alphalattice.foundation.data_layer.project import LATER_TABLES  # lazy: as `build_log`
+
+    lacking = connection.execute(
+        "SELECT json_group_array(value) FROM json_each(?) WHERE value NOT IN"
+        " (SELECT name FROM sqlite_schema WHERE type = 'table')",
+        (json.dumps(LATER_TABLES),),
+    ).fetchone()[0]
+    if lacking == "[]":
+        return
+    with closing(sqlite3.connect(":memory:")) as new:
+        new.executescript(schema_text("log.sql"))
+        made = new.execute(
+            "SELECT group_concat(sql, ';\n') FROM (SELECT sql FROM sqlite_schema WHERE sql IS NOT"
+            " NULL AND tbl_name IN (SELECT value FROM json_each(?)) ORDER BY rowid)",
+            (lacking,),
+        ).fetchone()[0]
+    connection.executescript(f"BEGIN IMMEDIATE;\n{made};\nCOMMIT;")
 
 
 def build_log(
@@ -1354,6 +1378,17 @@ def catalog_matches(lake: Any, *, name: str = "lake") -> dict[str, dict[str, tup
     return world
 
 
+def local_identity(root: Path) -> str:
+    """What names this data root and no other: made here, once, and in no backup of it, so a root
+    restored at its path has another. Asked for by the process that holds the root's log."""
+    path = root / "machine" / "identity"
+    if not path.is_file():
+        made = path.with_name(f"identity.{uuid4().hex}")
+        write_new(made, uuid4().hex.encode("ascii"))
+        replace_durably(made, path)
+    return path.read_text(encoding="ascii")
+
+
 def create_data_root(path: Path, *, before_log_writer: bool = False) -> DataRoot:
     """Make the data root at `path`, or find it whole; running it again changes nothing.
 
@@ -1371,5 +1406,6 @@ def create_data_root(path: Path, *, before_log_writer: bool = False) -> DataRoot
             make_body_directory(directory)
             created.append(folder)
     if made_log:
+        local_identity(path)
         created.append("machine/log.sqlite")
     return DataRoot(path=path, created=tuple(created))

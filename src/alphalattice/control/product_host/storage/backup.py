@@ -74,9 +74,6 @@ from alphalattice.capabilities.domain_contracts.sealing import (
 )
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.capabilities.knowledge import model_store
-from alphalattice.control.data_platform.maintenance.registry import (
-    DuckDbWorkspaceMaintenanceRegistry,
-)
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceError,
     read_research_workspace_manifest,
@@ -109,7 +106,10 @@ from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutati
 from alphalattice.control.workspace_runtime.paths import is_link_like, resolve_confined
 from alphalattice.control.workspace_runtime.storage.readiness import restored_without_panel
 from alphalattice.evidence.alternative_evidence.runtime.execution import below_normal_thread
-from alphalattice.evidence.alternative_evidence.storage.world import carry_originals
+from alphalattice.evidence.alternative_evidence.storage.world import (
+    carry_originals,
+    originals_bytes,
+)
 from alphalattice.foundation.data_layer import (
     arrays,
     carried_record,
@@ -121,11 +121,10 @@ from alphalattice.foundation.data_layer.array_uses import LetGo
 from alphalattice.foundation.data_layer.backup import GENERATIONS_KEPT as MACHINE_KEPT
 from alphalattice.foundation.data_layer.backup import keep_generations, machine_generations
 from alphalattice.foundation.data_layer.governance import REMOVED_GRACE as REMOVED_GRACE
+from alphalattice.foundation.data_layer.governance import kept_bytes
+from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.root import link_body, sql_path, sync_body
 from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
-from alphalattice.foundation.feature_engine.storage.repositories import (
-    ensure_feature_input_schema,
-)
 from alphalattice.foundation.market_data_ops.storage import market_snapshots, world_backup
 from alphalattice.foundation.market_data_ops.storage import world as market_world
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
@@ -191,14 +190,9 @@ MARKET_TABLES: Final[tuple[str, ...]] = (
     # The provider attempts.
     "provider_attempt",
     "current_universe_hydration_deferred",
-    # The audit receipts, the chain and the maintenance records.
+    # The audit receipts.
     "action_audit_receipt",
     "remediation_execution",
-    "action_audit_chain_receipt",
-    "data_remediation_failure_receipt",
-    "workspace_data_update_receipt",
-    "workspace_maintenance_cycle",
-    "workspace_maintenance_event",
     # The admission table.
     "current_universe_quality_admission",
     # The workspace's names of its companies, and what it wrote that world has not published.
@@ -221,21 +215,30 @@ MARKET_TABLES: Final[tuple[str, ...]] = (
     "sector_classification_current",
     "sector_classification_revision",
     "sector_reference_receipt",
-    "listing_quarantine",
-    "data_quality",
     "workspace_readiness",
-    # Which companies its research admitted, and why another waits.
-    "feature_input_admission",
-    "feature_input_agent_case",
-    "feature_input_delegation",
-    "feature_input_provider_deferred",
-    "feature_input_candidate_binding",
     # What each factor build read, which proves a past day's factors once they are built again.
     "feature_materialization_receipt",
     "panel_materialization_receipt",
 )
 """The market store's held tables, as the storage registry names them. Its prices stand in the
 machine's catalog, and a generation holds them beside these (`world_backup`)."""
+MOVED_TABLES: Final = (
+    "data_quality",
+    "workspace_maintenance_cycle",
+    "workspace_maintenance_event",
+    "action_audit_chain_receipt",
+    "data_remediation_failure_receipt",
+    "workspace_data_update_receipt",
+    "listing_quarantine",
+    "feature_input_admission",
+    "feature_input_agent_case",
+    "feature_input_delegation",
+    "feature_input_provider_deferred",
+    "feature_input_candidate_binding",
+)
+"""Those an earlier product held there and this one keeps in the machine's catalog or its log: a
+store that was not brought over yet has them still, and no other lacks them."""
+MARKET_ROWS: Final = (*MARKET_TABLES, *MOVED_TABLES)
 MARKET_TIME_COLUMNS: Final = {
     "bar_revision": "session_date",
     "corporate_action_revision": "effective_date",
@@ -539,7 +542,7 @@ class BackupGeneration(BaseModel):  # type: ignore[misc]
                     whole.add(entry.path)
                     store, _, table = entry.path.partition("/")
                     if (store in PRICES_OF and table not in world_backup.WHOLE) or (
-                        self.priced().get(store) is not None and table not in MARKET_TABLES
+                        self.priced().get(store) is not None and table not in MARKET_ROWS
                     ):
                         raise WorkspaceBackupError("workspace_backup.generation_invalid")
                 continue
@@ -635,6 +638,19 @@ def _digest_file(
     except OSError as error:
         raise _unreadable(kind) from error
     return tagged_blake3(digest)
+
+
+def _refuse(error: OSError) -> None:
+    raise error  # an unreadable directory refuses by name; it never reads as empty
+
+
+def folder_bytes(folder: Path) -> int:
+    """What every file under a folder takes."""
+    return sum(
+        os.stat(os.path.join(top, name)).st_size
+        for top, _folders, files in os.walk(folder, onerror=_refuse)
+        for name in files
+    )
 
 
 def _files(root: Path, *, links: bool = False) -> Iterator[Path]:
@@ -774,19 +790,35 @@ def _restore_market_store(target: Path, chosen: BackupGeneration) -> list[str]:
     left_out: list[str] = []
     if any(entry.path.startswith("market/") for entry in chosen.entries):
         database = target / MARKET_DATABASE
-        # The store's first composition: its maintenance tables, which an open under a read
-        # boundary cannot create in a store that exists.
-        DuckDbWorkspaceMaintenanceRegistry(database, gate=WorkspaceMutationGate())
         with closing(open_workspace_database(database, read_only=False)) as connection:
             if chosen.prices is not None:
                 left_out += _fill_market_store(connection, target, "market")
             else:
                 create_market_profile(connection)
-    if chosen.asked is not None:
-        asked, _ = PRICED["asked"]
+                _lay_moved(connection, target, "market")
+    asked, _ = PRICED["asked"]
+    if chosen.asked is not None or _held_moved(target, "asked"):
         with closing(open_workspace_database(target / asked, read_only=False)) as connection:
-            left_out += _fill_market_store(connection, target, "asked")
+            if chosen.asked is not None:
+                left_out += _fill_market_store(connection, target, "asked")
+            else:
+                create_market_profile(connection)
+                _lay_moved(connection, target, "asked")
     return left_out
+
+
+def _held_moved(target: Path, store: str) -> dict[str, Path]:
+    """The tables that moved to the data root which a backup holds of a store, from before."""
+    held = {name: target / "held-state" / store / f"{name}.parquet" for name in MOVED_TABLES}
+    return {name: rows for name, rows in held.items() if rows.is_file()}
+
+
+def _lay_moved(connection: Any, target: Path, store: str) -> None:
+    """Lay those tables down as they were, for the upgrade that brings them over."""
+    if held := _held_moved(target, store):
+        connection.execute(
+            ";".join(_insert_rows(table, rows, anew=True) for table, rows in held.items())
+        )
 
 
 def _fill_market_store(connection: Any, target: Path, store: str) -> list[str]:
@@ -799,7 +831,7 @@ def _fill_market_store(connection: Any, target: Path, store: str) -> list[str]:
     kept = {table: source for table, source in kept.items() if source.is_file()}
     with storage.transaction(connection):
         declare_market_store(connection)
-        ensure_feature_input_schema(connection)
+        _lay_moved(connection, target, store)
         files = ", ".join(f"'{sql_path(source)}'" for source in kept.values())
         found = connection.sql(
             "SELECT f.table_name, f.name, c.column_name IS NOT NULL AS here FROM (SELECT"
@@ -825,12 +857,15 @@ def _fill_market_store(connection: Any, target: Path, store: str) -> list[str]:
     return left_out
 
 
-def _insert_rows(table: str, source: Path, columns: Iterable[str] = ()) -> str:
+def _insert_rows(
+    table: str, source: Path, columns: Iterable[str] = (), *, anew: bool = False
+) -> str:
     """The statement that gives a restored table the rows a backup keeps of it in `source`: all
-    their columns, or those named."""
+    their columns, or those named; `anew` makes the table by them."""
     rows = source.as_posix().replace("'", "''")
     chosen = ", ".join(f'"{name}"' for name in columns) or "*"
-    return f"INSERT INTO \"{table}\" BY NAME SELECT {chosen} FROM read_parquet('{rows}')"
+    into = f'CREATE TABLE "{table}" AS' if anew else f'INSERT INTO "{table}" BY NAME'
+    return f"{into} SELECT {chosen} FROM read_parquet('{rows}')"
 
 
 def _existing_tables(database: Path, connection: duckdb.DuckDBPyConnection) -> set[str]:
@@ -945,6 +980,32 @@ class WorkspaceBackups:
         self.objects = _Objects(self.root)
         self.pruning_failure: str | None = None  # why the last backup could not prune older ones
         self.pruning_words: dict[str, Any] = {}  # that reason in words
+
+    def bytes_at_most(self, log: HostLog) -> int:
+        """What a new generation may write to this root: the workspace's folder, and what the data
+        root keeps of it: its results, the tables its strategies were judged on, its filings'
+        originals, its prices, and its record and Tasks, which are less than the log they are read
+        from.
+
+        Args:
+            log: The data root's log.
+
+        Returns:
+            The bytes, counted from sizes and rows without reading a body.
+
+        Raises:
+            OSError: A folder of the workspace does not read.
+        """
+        mine = self.workspace_id
+        held: int = kept_bytes(log, mine) + carried_tables.bytes_at_most(log, mine)
+        machine = history.data_root() / "machine"
+        written = (machine / "log.sqlite", machine / "log.sqlite-wal")
+        held += sum(path.stat().st_size for path in written if path.is_file())
+        for file, _ in PRICED.values():
+            if (database := self.workspace / file).is_file():
+                with closing(open_workspace_database(database, read_only=True)) as reader:
+                    held += world_backup.bytes_at_most(reader, mine)
+        return folder_bytes(self.workspace) + originals_bytes(self.workspace) + held
 
     def create(
         self,
@@ -1180,8 +1241,8 @@ class WorkspaceBackups:
 
             asked = self.workspace / PRICED["asked"][0]
             for store, database, tables in (
-                ("market", self.workspace / MARKET_DATABASE, MARKET_TABLES),
-                *((("asked", asked, MARKET_TABLES),) if asked.is_file() else ()),
+                ("market", self.workspace / MARKET_DATABASE, MARKET_ROWS),
+                *((("asked", asked, MARKET_ROWS),) if asked.is_file() else ()),
                 ("task-control", unmoved, TASK_CONTROL_TABLES),
             ):
                 with hold_workspace_database(database) if database is not None else nullcontext():
@@ -1200,7 +1261,8 @@ class WorkspaceBackups:
                     for table in tables:
                         ask()
                         if table not in present:
-                            absent.append(f"{store}/{table}")
+                            if table not in MOVED_TABLES:
+                                absent.append(f"{store}/{table}")
                             continue
                         if database is None:
                             arrow = pa.Table.from_pylist(tasks[table])
@@ -2586,6 +2648,7 @@ __all__ = [
     "COPIED",
     "GENERATIONS_KEPT",
     "LISTED",
+    "MARKET_ROWS",
     "MARKET_TABLES",
     "PRUNED",
     "REMOVED_GRACE",

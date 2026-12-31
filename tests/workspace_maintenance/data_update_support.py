@@ -49,6 +49,7 @@ from tests.workspace_maintenance.local_data_provider import (
     recording_provider,
     unchanged_membership_source,
 )
+from tests.workspace_maintenance.registries import carry_list_updates
 
 
 def set_parallel_test_budget(workspace: Path) -> None:
@@ -294,6 +295,7 @@ def activated_seed(qualified, qualified_seed, tmp_path_factory):
         # Its copies outlive this Host's log and carry what the update kept there.
         carry_arrays(workspace, workspace)
         carry_results(workspace, workspace, root=machine)
+        carry_list_updates(workspace, workspace, root=machine)
         carry_market(workspace, machine)
     return workspace
 

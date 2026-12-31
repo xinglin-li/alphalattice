@@ -3516,7 +3516,7 @@
     "name": "next_action",
     "kind": "string|null",
     "required": true,
-    "meaning": "The step to take next: `WORKSPACE_PREPARE_CONFIRM`, `ADMIT_SOURCE_ACCESS_THEN_PREVIEW_AGAIN`, `ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS` where they turned the network off, `RESEARCH_STRATEGY_CONTROLS` once inputs are prepared and no research strategy is installed (`CONTROLS` once one is), or a readback's; none when no step is open."
+    "meaning": "The step to take next: `WORKSPACE_PREPARE_CONFIRM`, `ADMIT_SOURCE_ACCESS_THEN_PREVIEW_AGAIN`, `RESEARCH_STRATEGY_CONTROLS` once inputs are prepared and no research strategy is installed (`CONTROLS` once one is), or a readback's; none when no step is open."
    },
    {
     "name": "resource_estimate",

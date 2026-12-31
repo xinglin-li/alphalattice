@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import date
-from typing import Protocol
+from datetime import UTC, date, datetime
+from typing import NamedTuple, Protocol
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.web import LocalWebError
@@ -59,6 +60,32 @@ def dated(query: Mapping[str, list[str]], *own: str) -> dict[str, str | None]:
 def dated_field(query: Mapping[str, list[str]], name: str) -> str | None:
     """One more day a read names, None for one it leaves out."""
     return _read(query, name, _day)
+
+
+class OwnDays(NamedTuple):
+    """The days of a reader's own clock."""
+
+    zone: ZoneInfo
+    asked: date | None
+    """The one asked for."""
+
+    def of(self, at_us: int) -> date:
+        """The day a moment fell on."""
+        return datetime.fromtimestamp(at_us / 1e6, self.zone).date()
+
+
+def days_of(query: Mapping[str, list[str]]) -> OwnDays:
+    """The reader's own days, by the clock their page names (`tz`), and the one asked for."""
+    asked, clock = _optional(query, "day"), _optional(query, "tz") or "UTC"
+    try:
+        return OwnDays(ZoneInfo(clock), None if asked is None else date.fromisoformat(asked))
+    except (ValueError, OSError, ZoneInfoNotFoundError) as error:
+        raise LocalWebError("local_web.query_parameter_invalid:day") from error
+
+
+def moment(at_us: int) -> str:
+    """A moment of the log as a page's answer names it."""
+    return datetime.fromtimestamp(at_us / 1e6, UTC).isoformat()
 
 
 def _read(query: Mapping[str, list[str]], name: str, read: Callable[[str], str]) -> str | None:

@@ -48,7 +48,7 @@
  ],
  "guide": {
   "distribution": "scikit-learn",
-  "revision": "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+  "revision": "6bc0bbcca5e0d30fec68ec4be8363e5a1a787516",
   "path": "doc/modules/model_evaluation.rst",
   "section": "Brier score loss",
   "address": "https://scikit-learn.org/stable/modules/model_evaluation.html#brier-score-loss"

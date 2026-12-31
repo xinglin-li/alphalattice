@@ -39,6 +39,7 @@ from alphalattice.control.task_control.source_run import (
     OwnFile,
     SourceRun,
     Spent,
+    database_limit_refused,
     refused,
 )
 from alphalattice.foundation.data_layer.source_tables import FOLDER as KEPT
@@ -189,6 +190,13 @@ def bring(
         spent = Spent(source.limits)
         if answers is not None:
             answering = answers(key)
+        elif source.database is not None:
+            from alphalattice.control.task_control.database_run import (  # lazy: database runs
+                DatabaseRead,
+            )
+
+            zone = source.zone if source.market is None else str(market_calendar(source).tz)
+            answering = DatabaseRead(source, ask, folder, allowed, zone)
         elif source.file is not None:
             answering = OwnFile(source.file)
         elif source.library is not None:
@@ -208,7 +216,12 @@ def bring(
                 verified.entry, verified.sources, invocation, source=run
             ).guarded(context, started)
         except StagingRefused as error:
-            raise _in_its_authors_words(error, source) from error
+            told = _in_its_authors_words(error, source, getattr(answering, "rows_received", 0))
+            if source.database is not None:
+                told = StagingRefused(
+                    told.code, f"{verified.spec.plugin_id}: {told.next_step}", told.refusals
+                )
+            raise told from error
         finally:
             answering.close()
         table, staged = _staged_rows(staging, guarded.staged, source)
@@ -260,9 +273,13 @@ SAID: Final = {
 """What a source's author changes where another plugin's would change its lease."""
 
 
-def _in_its_authors_words(error: StagingRefused, source: DataSource) -> StagingRefused:
+def _in_its_authors_words(
+    error: StagingRefused, source: DataSource, received: int = 0
+) -> StagingRefused:
     """A guarded run's refusal as a source's author can act on it: they never wrote a lease."""
     if error.code == "task_control.plugin_lease_timeout":
+        if source.database is not None:
+            return database_limit_refused("seconds", source.limits.seconds, received)
         return refused(
             "task_control.source_limit_reached",
             f"it took more than {source.limits.seconds} seconds",
@@ -411,16 +428,23 @@ def run_source(
     from alphalattice.foundation.data_layer import arrays, history  # lazy: as above
 
     source, name, now = declaration(verified), verified.spec.plugin_id, utc_now()
-    if source.library is not None:
-        from alphalattice.control.task_control import (  # lazy: a source that a library asks
+    if source.library is not None or (source.database is not None and source.asks_network):
+        from alphalattice.control.task_control import (  # lazy: a source with its own packages
             library_environment,
         )
 
-        library_environment.use(source.library, workspace, name)
+        library = library_environment.for_source(source)
+        assert library is not None
+        library_environment.use(library, workspace, name)
     brought = bring(workspace, verified, invocation, allowed=allowed)
     fingerprint = verified.spec.code_role_hash
     told = {"source": name, "fingerprint": fingerprint, "brought_at": now.isoformat()}
-    about = told | {"asked": _params(invocation), "declared": source.model_dump(mode="json")}
+    declared = source.model_dump(mode="json", exclude={"database"})
+    whose = source.whose
+    if source.database is not None:
+        declared["database"] = {"engine": source.database.engine}
+        whose = name
+    about = told | {"asked": _params(invocation), "declared": declared, "whose": whose}
     tables = brought.filled.tables if fills_a_form(source) else {"": brought.table}
     folder, kept, bodies = f"{KEPT}/{name}/{blake3_hex(fingerprint)}", [], {}
     unfilled = ()
@@ -436,7 +460,6 @@ def run_source(
             empty = pa.table({"source_id": pa.array([], pa.string())})
             account = about | {
                 "form": PRICE,
-                "whose": source.whose,
                 "empty": True,
                 "unfilled": unfilled,
             }
@@ -446,7 +469,7 @@ def run_source(
     for index, (form, table) in enumerate(tables.items()):
         last = str(pc.max(table.column("date" if form else "day")))
         reading: dict[str, Any] = {"unfilled": unfilled} if unfilled and index == 0 else {}
-        meta = json.dumps(about | {"form": form, "whose": source.whose} | reading)
+        meta = json.dumps(about | {"form": form} | reading)
         file = f"{folder}/{now:%Y-%m-%d}.{uuid7()}.{form or _OWN}.{last}.parquet"
         bodies[file] = arrays.parquet_bytes(table.replace_schema_metadata({META: meta}))
         read = f"SELECT * FROM {READ_BY[form]} WHERE source = '{name}'"

@@ -22,11 +22,12 @@ from typing import Any, Final
 from uuid import NAMESPACE_URL, UUID, uuid5, uuid7
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.capabilities.domain_contracts.environment import package_versions, python_series
 from alphalattice.control.task_control.source_run import refused
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current, data_root
 from alphalattice.kernel.files import replace_with_retry
-from alphalattice.protocols.plugin_contract.data_source import Library
+from alphalattice.protocols.plugin_contract.data_source import DataSource, Packages
 
 FOLDER: Final = "library-environments"
 LOCK: Final = "pylock.toml"
@@ -72,6 +73,18 @@ class Environment:
         ]
 
 
+def for_source(source: DataSource) -> Packages | None:
+    """The packages a source needs on the existing package approval road."""
+    database = source.database
+    if database is None or database.engine == "sqlite":
+        return source.library
+    ((_, version),) = package_versions(("duckdb",))
+    return Packages(
+        packages=(f"duckdb-extension-{database.engine}-scanner=={version}",),
+        python=python_series(),
+    )
+
+
 def environments() -> Iterator[Environment]:
     """Every environment this data root holds, planned or installed."""
     try:
@@ -92,11 +105,11 @@ def _read(folder: Path) -> dict[str, Any] | None:
     return told
 
 
-def _of(library: Library) -> dict[str, Any]:
+def _of(library: Packages) -> dict[str, Any]:
     return {"python": library.python, "packages": sorted(library.packages)}
 
 
-def held(library: Library) -> Environment | None:
+def held(library: Packages) -> Environment | None:
     """The environment of what a source declares, installed before planned; None where there is
     neither."""
     wanted = _of(library)
@@ -104,7 +117,7 @@ def held(library: Library) -> Environment | None:
     return min(found, key=lambda one: not one.installed, default=None)
 
 
-def python_of(library: Library) -> Path:
+def python_of(library: Packages) -> Path:
     """The Python of a library's environment.
 
     Raises:
@@ -119,7 +132,7 @@ def python_of(library: Library) -> Path:
     return found.python
 
 
-def plan(library: Library) -> Environment:
+def plan(library: Packages) -> Environment:
     """Which exact packages an environment of `library` takes; nothing of them is fetched.
 
     Raises:
@@ -143,7 +156,7 @@ def plan(library: Library) -> Environment:
         raise
 
 
-def make(library: Library, plan_id: UUID, *, said: str, asked: str) -> Environment:
+def make(library: Packages, plan_id: UUID, *, said: str, asked: str) -> Environment:
     """Install the plan the person said yes to, and keep their words beside it.
 
     Args:
@@ -175,7 +188,7 @@ def make(library: Library, plan_id: UUID, *, said: str, asked: str) -> Environme
     return _tell(found.folder, {**found.told, "yes": yes, "installed_at": utc_now().isoformat()})
 
 
-def use(library: Library, workspace: Path, name: str) -> None:
+def use(library: Packages, workspace: Path, name: str) -> None:
     """Note, beside the environment a source runs in, that this source of this workspace does."""
     found = held(library)
     if found is None or not found.installed:

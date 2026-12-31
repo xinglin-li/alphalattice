@@ -62,6 +62,10 @@ _HANDED: Final = (
     "SELECT subject_id FROM event WHERE type = 'direction.handed'"
     " AND json_extract(attrs, '$.goal') = ?"
 )
+_TIMES_HANDED: Final = (
+    "SELECT subject_id, count(DISTINCT json_extract(attrs, '$.goal')) FROM event"
+    " WHERE type = 'direction.handed' GROUP BY subject_id"
+)
 _OF_A_GOAL: Final = (
     "SELECT a.subject_id, w.text, json_extract(a.attrs, '$.followed'), y.text FROM event a"
     " JOIN event k ON k.type = 'direction.kept' AND k.subject_id = a.subject_id"
@@ -178,6 +182,11 @@ def handed(log: HostLog, workspace: str, goal: str) -> tuple[Direction, ...]:
     first."""
     ids = {row[0] for row in log.read(_HANDED, (goal,))}
     return tuple(one for one in every(log, workspace) if one.id in ids) if ids else ()
+
+
+def times_handed(log: HostLog) -> dict[str, int]:
+    """How many goals' works were handed each direction, by its whole id."""
+    return {str(row[0]): int(row[1]) for row in log.read(_TIMES_HANDED)}
 
 
 def answer(
@@ -305,4 +314,5 @@ __all__ = [
     "standing",
     "take_back",
     "take_end",
+    "times_handed",
 ]

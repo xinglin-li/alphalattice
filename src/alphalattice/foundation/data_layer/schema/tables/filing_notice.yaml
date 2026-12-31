@@ -148,9 +148,7 @@ schema:
         # A notice's known_day is its own version's (filing_notice_known). A document stands under its first version, the one
         # that was public that day: what a later reading of it changed is never shown as known then. One withdrawn since is left out.
         value: |
-          WITH share AS MATERIALIZED (  -- three parts below read it, and it reads every price
-            SELECT * FROM market_share
-          ), dated AS (
+          WITH dated AS (
             SELECT r.version_id, r.entity_id, split_part(r.source_ref, '/', 1) AS accession, r.document_type AS form,
                    r.report_period_end AS period_end, r.title, r.accepted_at, r.published_at,
                    r.published_precision = 'DATE' AS a_date_alone,
@@ -169,19 +167,19 @@ schema:
                         WHEN shown > accepted THEN timezone('America/New_York', shown + INTERVAL 6 HOUR)
                         ELSE coalesce(accepted_at, published_at) END AS public_at
             FROM dated
-          ), held AS MATERIALIZED (
+          ), held AS (
             SELECT CASE WHEN f.fetched IS NOT NULL AND a.listing_id IS NULL THEN f.entity_id WHEN a.held THEN m.symbol END AS symbol,
                    f.accession, f.form, f.public_day, c.session_date AS known_day, f.period_end, f.title
             FROM filed f ASOF LEFT JOIN market_close c ON c.closed_at >= f.public_at
             LEFT JOIN LATERAL (
               SELECT listing_id, valid_from, f.fetched BETWEEN valid_from AND coalesce(valid_to, DATE '9999-12-31') AS held
               FROM market_alias WHERE plain = replace(f.entity_id, '-', '.')
-            ) a ON true LEFT JOIN share m ON m.listing_id = a.listing_id
+            ) a ON true LEFT JOIN market_share m ON m.listing_id = a.listing_id
             WHERE f.public_day IS NOT NULL
             QUALIFY row_number() OVER (PARTITION BY f.version_id ORDER BY a.held DESC NULLS LAST, a.valid_from DESC, a.listing_id) = 1
           ), named AS (
             SELECT DISTINCT b.issuer_id, m.symbol FROM issuer_binding_latest b
-            JOIN share m ON b.scheme = 'listing' AND CAST(m.listing_id AS VARCHAR) = b.value
+            JOIN market_share m ON b.scheme = 'listing' AND CAST(m.listing_id AS VARCHAR) = b.value
           )
           SELECT coalesce(b.symbol, d.symbol) AS symbol, n.form, CAST(timezone('America/New_York', n.public_at) AS DATE) AS public_day,
                  n.known_day, n.period_end, coalesce(d.title, n.form || ' ' || n.accession) AS title, d.accession IS NOT NULL AS text_here

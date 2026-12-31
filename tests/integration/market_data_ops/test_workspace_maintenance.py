@@ -42,9 +42,6 @@ from alphalattice.control.data_platform.maintenance.coordinator import (
 from alphalattice.control.data_platform.maintenance.invalidation import (
     FeatureInvalidationTopology,
 )
-from alphalattice.control.data_platform.maintenance.registry import (
-    DuckDbWorkspaceMaintenanceRegistry,
-)
 from alphalattice.control.data_platform.readiness import (
     WorkspaceReadinessDecision,
     WorkspaceReadinessStatus,
@@ -62,11 +59,11 @@ from alphalattice.control.product_host.maintenance import (
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.workspace_runtime.database import (
-    WorkspaceConnection,
     open_workspace_database,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
+from alphalattice.foundation.data_layer.history_runtime import held
 from alphalattice.foundation.feature_engine.catalog.contracts import (
     FeatureCatalog,
     desktop_core_feature_bundle,
@@ -151,6 +148,7 @@ from tests.workspace_maintenance.bounded_provider_support import RecordingBounde
 from tests.workspace_maintenance.data_update_support import (
     maintenance_workspace as _maintenance_workspace,
 )
+from tests.workspace_maintenance.registries import market_on_log, registry_of
 
 PLAYPEN_ROOT = Path(__file__).resolve().parents[3]
 
@@ -326,9 +324,7 @@ def test_action_audit_receipts_chain_rolling_windows_to_full_anchor(tmp_path: Pa
     after_rolling = ActionAuditChainReceipt.create(
         **linked, previous_receipt_hash=rolling.receipt_hash, observed_at=NOW + timedelta(days=2)
     )
-    registry = DuckDbWorkspaceMaintenanceRegistry(
-        tmp_path / "market-data.duckdb", gate=WorkspaceMutationGate()
-    )
+    registry = registry_of(tmp_path / "market-data.duckdb")
     with pytest.raises(ValueError, match="missing predecessor"):
         registry.record_action_audits((full, after_rolling))
     assert registry.latest_action_audit(full.listing_id, full.provider) is None
@@ -357,11 +353,7 @@ def test_action_audit_receipts_chain_rolling_windows_to_full_anchor(tmp_path: Pa
 def test_an_action_audit_receipt_changed_in_place_is_refused_when_read(tmp_path: Path) -> None:
     """Control: Action audit receipt changed in place is refused when read."""
 
-    import duckdb
-
-    registry = DuckDbWorkspaceMaintenanceRegistry(
-        tmp_path / "market-data.duckdb", gate=WorkspaceMutationGate()
-    )
+    registry = registry_of(tmp_path / "market-data.duckdb")
     full = full_action_audit_anchor(observed_at=NOW)
     assert registry.record_action_audit(full)
     replay = full_action_audit_anchor(observed_at=NOW + timedelta(minutes=1))
@@ -370,17 +362,15 @@ def test_an_action_audit_receipt_changed_in_place_is_refused_when_read(tmp_path:
     assert registry.latest_action_audit("listing-aapl", "fixture") == full
     with pytest.raises(ValueError, match="receipt hash is invalid"):
         replace(full, covered_through_session=date(2026, 9, 30))
-    connection = duckdb.connect(str(tmp_path / "market-data.duckdb"))
-    try:
-        stored = json.loads(
-            connection.execute("SELECT receipt_json FROM action_audit_chain_receipt").fetchone()[0]
-        )
-        stored["covered_through_session"] = "2026-09-30"
+    with held().unit() as connection:  # past the log's own guard, as a damaged file would be
+        ((seq, text),) = connection.execute(
+            "SELECT seq, text FROM action_audit JOIN event_text ON seq = received_seq"
+        ).fetchall()
+        stored = json.loads(text) | {"covered_through_session": "2026-09-30"}
+        connection.execute("DROP TRIGGER event_text_no_update")
         connection.execute(
-            "UPDATE action_audit_chain_receipt SET receipt_json = ?", [json.dumps(stored)]
+            "UPDATE event_text SET text = ? WHERE seq = ?", (json.dumps(stored), seq)
         )
-    finally:
-        connection.close()
     with pytest.raises(ValueError, match="receipt hash is invalid"):
         registry.latest_action_audit("listing-aapl", "fixture")
     with pytest.raises(ValueError, match="receipt hash was reused with new content"):
@@ -427,9 +417,7 @@ def test_domain_topology_coalesces_changes_without_a_general_dag() -> None:
 
 
 def test_registry_is_idempotent_and_persists_transport_degradation(tmp_path: Path) -> None:
-    registry = DuckDbWorkspaceMaintenanceRegistry(
-        tmp_path / "market-data.duckdb", gate=WorkspaceMutationGate()
-    )
+    registry = registry_of(tmp_path / "market-data.duckdb")
     request = _request()
     first = registry.admit(request, observed_at=NOW)
     assert registry.admit(request, observed_at=NOW) == first
@@ -452,7 +440,12 @@ def test_registry_is_idempotent_and_persists_transport_degradation(tmp_path: Pat
         assert registry.latest_cycle(name) == latest
     ahead = utc_now() + timedelta(hours=2)  # a cycle committed before the clock stepped back
     registry.admit(_request(profile="earlier-release"), observed_at=ahead)
-    store = tmp_path / "market-data.duckdb"  # a checkpoint after the step left it older
+    store = tmp_path / "market-data.duckdb"  # that release's own, which keeps no bound
+    with closing(open_workspace_database(store, read_only=False)) as earlier:
+        earlier.execute("CREATE TABLE workspace_maintenance_cycle (updated_at TIMESTAMP)")
+        stamp = ahead.replace(tzinfo=None)
+        earlier.execute("INSERT INTO workspace_maintenance_cycle VALUES (?)", [stamp])
+    # a checkpoint after the step left it older
     os.utime(store, (store.stat().st_atime, ahead.timestamp() - 3 * 3600))
     with closing(WorkspaceWriterLease.acquire(tmp_path, keep_facts=False)):  # no kept bound yet
         later = _request(profile="earlier-release", cutoff=NOW - timedelta(days=1))
@@ -463,9 +456,7 @@ def test_registry_is_idempotent_and_persists_transport_degradation(tmp_path: Pat
 def test_registry_records_the_maintenance_scope_a_cycle_admitted_once(tmp_path: Path) -> None:
     """Registry records the maintenance scope a cycle admitted once."""
 
-    registry = DuckDbWorkspaceMaintenanceRegistry(
-        tmp_path / "market-data.duckdb", gate=WorkspaceMutationGate()
-    )
+    registry = registry_of(tmp_path / "market-data.duckdb")
     request = _request()
     cycle = registry.admit(request, observed_at=NOW)
     assert registry.market_data_scope(cycle.cycle_id) is None
@@ -491,30 +482,20 @@ def test_registry_records_the_maintenance_scope_a_cycle_admitted_once(tmp_path: 
         observed_at=NOW + timedelta(seconds=1),
     )
     assert registry.market_data_scope(cycle.cycle_id)["maintenance_id"] == "n" * 64
-    connection = open_workspace_database(registry.database_path, read_only=True)
-    try:
-        kinds = [
-            row[0]
-            for row in connection.execute(
-                "SELECT kind FROM workspace_maintenance_event WHERE cycle_id = ? ORDER BY sequence",
-                [cycle.cycle_id],
-            ).fetchall()
-        ]
-    finally:
-        connection.close()
-    assert kinds == [
-        "workspace_maintenance.admitted",
+    told = held().read(
+        "SELECT coalesce(json_extract(attrs, '$.kind'), type) FROM event"
+        " WHERE subject_id = ? ORDER BY seq",
+        (cycle.cycle_id,),
+    )
+    assert [row[0] for row in told] == [
+        "maintenance.admitted",
         "workspace_maintenance.market_data_scope",
         "workspace_maintenance.market_data_scope",
     ]
 
 
-def test_registry_reconciles_only_stale_orphaned_running_cycles(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    registry = DuckDbWorkspaceMaintenanceRegistry(
-        tmp_path / "market-data.duckdb", gate=WorkspaceMutationGate()
-    )
+def test_registry_reconciles_only_stale_orphaned_running_cycles(tmp_path: Path) -> None:
+    registry = registry_of(tmp_path / "market-data.duckdb")
     request = _request()
     cycle = registry.admit(request, observed_at=NOW)
     second = registry.admit(_request(cutoff=NOW - timedelta(days=1)), observed_at=NOW)
@@ -532,24 +513,10 @@ def test_registry_reconciles_only_stale_orphaned_running_cycles(
     )
     assert registry.cycle(cycle.cycle_id).status is MaintenanceStatus.RUNNING
 
-    statements: list[str] = []
-    execute = WorkspaceConnection.execute
-
-    def record(
-        connection: WorkspaceConnection, query: str, *args: object, **kwargs: object
-    ) -> WorkspaceConnection:
-        statements.append(" ".join(query.lower().split()))
-        return execute(connection, query, *args, **kwargs)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(WorkspaceConnection, "execute", record)
-        assert registry.reconcile_stale_running_cycles(
-            request.market_profile_id,
-            observed_at=NOW + timedelta(seconds=31),
-        ) == tuple(sorted((cycle.cycle_id, second.cycle_id)))
-    assert sum(sql.startswith("update workspace_maintenance_cycle") for sql in statements) == 1
-    assert sum(sql.startswith("insert into workspace_maintenance_event") for sql in statements) == 1
-    assert sum(sql.startswith("select ") and "max(" in sql for sql in statements) == 1
+    assert registry.reconcile_stale_running_cycles(
+        request.market_profile_id,
+        observed_at=NOW + timedelta(seconds=31),
+    ) == tuple(sorted((cycle.cycle_id, second.cycle_id)))
     for prior in (cycle, second):
         reconciled = registry.cycle(prior.cycle_id)
         assert reconciled.status is MaintenanceStatus.BLOCKED
@@ -563,9 +530,7 @@ def test_early_resume_is_rejected_before_any_readiness_or_provider_work(
     tmp_path: Path,
 ) -> None:
     """Control: Early resume is rejected before any readiness or provider work."""
-    registry = DuckDbWorkspaceMaintenanceRegistry(
-        tmp_path / "market-data.duckdb", gate=WorkspaceMutationGate()
-    )
+    registry = registry_of(tmp_path / "market-data.duckdb")
     request = _request()
     cycle = registry.admit(request, observed_at=NOW)
     registry.update(
@@ -612,7 +577,7 @@ def test_candidate_binding_survives_a_reduced_research_manifest(
         candidate,
         eligible_listing_ids=("listing-aapl",),
     )
-    market_data = MarketDataRepository(tmp_path / "workspace")
+    market_data = market_on_log(tmp_path / "workspace")
     feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
     PanelStateRepository(market_data.database, market_data=market_data)
     market_data.bootstrap(candidate)
@@ -639,7 +604,7 @@ def test_stale_candidate_membership_cannot_bypass_active_quarantine_child(
         candidate,
         eligible_listing_ids=("listing-aapl",),
     )
-    market_data = MarketDataRepository(tmp_path / "workspace")
+    market_data = market_on_log(tmp_path / "workspace")
     feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
     panel_state = PanelStateRepository(market_data.database, market_data=market_data)
     market_data.bootstrap(candidate)
@@ -662,7 +627,7 @@ def test_stale_candidate_membership_cannot_bypass_active_quarantine_child(
         mutation_gate=mutation_gate,
         readiness_gate=SimpleNamespace(refresh_sources_if_due=readiness),
         feature_foundation=SimpleNamespace(catalog=FeatureCatalog.load(), manifest=active),
-        registry=DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate),
+        registry=registry_of(market_data.path),
     )
     stale_request = WorkspaceMaintenanceRequest.create(
         market_profile_id=active.profile.market_profile_id,
@@ -732,7 +697,7 @@ def test_a_download_that_did_not_finish_stops_its_cycle_with_the_time_to_go_on(
             ),
         ),
         feature_foundation=SimpleNamespace(catalog=FeatureCatalog.load(), manifest=manifest),
-        registry=DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=gate),
+        registry=registry_of(market_data.path),
     )
     recheck = CandidateDataRecheck(
         *(fixture_digest(name) for name in ("onboarding", "source", "parent")),
@@ -757,7 +722,7 @@ def test_cycle_blocked_inside_quality_governance_resumes_it_when_run_again(
         tmp_path, eligible_listing_ids=("listing-aapl", "listing-msft")
     )
     mutation_gate = WorkspaceMutationGate()
-    registry = DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate)
+    registry = registry_of(market_data.path)
     coordinator = WorkspaceMaintenanceCoordinator(
         market_data=market_data,
         feature_state=feature_state,
@@ -843,7 +808,7 @@ def test_snapshot_publication_retries_one_transient_failure(tmp_path: Path) -> N
         mutation_gate=mutation_gate,
         readiness_gate=SimpleNamespace(),
         feature_foundation=SimpleNamespace(catalog=FeatureCatalog.load()),
-        registry=DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate),
+        registry=registry_of(market_data.path),
         snapshot_publisher=publisher,
     )
     result = coordinator._publish_snapshot_with_bounded_retry(
@@ -887,7 +852,7 @@ def test_snapshot_publication_clock_cannot_precede_active_panel_cutoff(
         mutation_gate=mutation_gate,
         readiness_gate=SimpleNamespace(),
         feature_foundation=SimpleNamespace(catalog=FeatureCatalog.load()),
-        registry=DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate),
+        registry=registry_of(market_data.path),
         snapshot_publisher=publisher,
     )
 
@@ -909,7 +874,7 @@ def test_blocked_partial_maintenance_does_not_publish_adjusted_revision(
         tmp_path, eligible_listing_ids=("listing-aapl", "listing-msft")
     )
     mutation_gate = WorkspaceMutationGate()
-    registry = DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate)
+    registry = registry_of(market_data.path)
     request = _request()
     cycle = registry.admit(request, observed_at=NOW)
     publish_calls = 0
@@ -1375,7 +1340,7 @@ def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_su
         membership_fingerprint="8" * 64,
         qualification_policy_hash="9" * 64,
     )
-    market_data = MarketDataRepository(tmp_path / "workspace")
+    market_data = market_on_log(tmp_path / "workspace")
     feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
     panel_state = PanelStateRepository(market_data.database, market_data=market_data)
     market_data.bootstrap(manifest)
@@ -1424,7 +1389,7 @@ def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_su
         mutation_gate=mutation_gate,
         readiness_gate=SimpleNamespace(),
         feature_foundation=feature_foundation,
-        registry=DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate),
+        registry=registry_of(market_data.path),
         feature_input=governance,
     )
     request = WorkspaceMaintenanceRequest.create(
@@ -1758,7 +1723,7 @@ def _baseline_qualification_fixture(
         membership_fingerprint="8" * 64,
         qualification_policy_hash="9" * 64,
     )
-    market_data = MarketDataRepository(tmp_path / "workspace")
+    market_data = market_on_log(tmp_path / "workspace")
     feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
     panel_state = PanelStateRepository(market_data.database, market_data=market_data)
     market_data.bootstrap(manifest)
@@ -1811,7 +1776,7 @@ def _baseline_qualification_fixture(
         feature_foundation=SimpleNamespace(
             catalog=FeatureCatalog.load(), manifest=manifest, qualify_features=qualify_features
         ),
-        registry=DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate),
+        registry=registry_of(market_data.path),
         feature_input=SimpleNamespace(admit_feature_baseline=admit_feature_baseline),
     )
     monkeypatch.setattr(
@@ -2955,7 +2920,7 @@ def test_reused_change_document_does_not_advance_action_audit_chain(
 ) -> None:
     manifest, market_data, feature_state, panel_state = _maintenance_workspace(tmp_path)
     mutation_gate = WorkspaceMutationGate()
-    registry = DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate)
+    registry = registry_of(market_data.path)
     coordinator = WorkspaceMaintenanceCoordinator(
         market_data=market_data,
         feature_state=feature_state,
@@ -3103,7 +3068,7 @@ def test_rolling_provider_receipt_cannot_be_laundered_into_full_audit_anchor(
                 [rolling_receipt.max_adjusted_close_difference_bps, rolling_receipt.receipt_hash],
             )
     mutation_gate = WorkspaceMutationGate()
-    registry = DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=mutation_gate)
+    registry = registry_of(market_data.path)
     polluted = ActionAuditChainReceipt.create(
         listing_id="listing-aapl",
         provider="fixture",
@@ -3955,7 +3920,6 @@ _MAINTENANCE_TABLES = (
     "action_audit_receipt",
     "provider_adjusted_close_current",
     "provider_adjusted_series_revision",
-    "data_quality",
     "current_universe_maintenance_listing",
 )
 

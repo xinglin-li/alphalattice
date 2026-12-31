@@ -160,6 +160,18 @@ def missing_workspaces(log: HostLog) -> list[dict[str, Any]]:
     ]
 
 
+def kept_bytes(log: HostLog, workspace_id: str) -> int:
+    """The bytes of the results a workspace holds here outside its folder, those another holds too
+    among them: what a backup of it carries beside the folder's own."""
+    ((held,),) = log.read(
+        "SELECT coalesce(sum(size_bytes), 0) FROM artifact WHERE body_state = 'present'"
+        " AND artifact_id IN (SELECT artifact_id FROM live_ref"
+        " WHERE root_kind = 'workspace' AND root_id = ?)",
+        (workspace_id,),
+    )
+    return int(held)
+
+
 def delete_missing(log: HostLog, offered: dict[str, Any], plan_hash: str) -> bool:
     """Record a missing workspace deleted on the person's word, durably, before anything of it is
     collected. False when it is no longer what the person was `offered` (a row of
@@ -248,6 +260,7 @@ __all__ = [
     "UNHELD",
     "delete_missing",
     "folder_present",
+    "kept_bytes",
     "missing_workspaces",
     "reconcile_workspaces",
     "record_workspace_status",

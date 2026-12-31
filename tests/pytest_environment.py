@@ -433,9 +433,11 @@ def serve_apart(workspace: Path) -> Path:
         carry_knowledge_snapshots,
         carry_research_inputs,
     )
+    from tests.workspace_maintenance.registries import carry_list_updates
 
     workspace.mkdir(parents=True, exist_ok=True)
     carry_tasks(workspace, workspace)
+    carry_list_updates(workspace, workspace)
     carry_arrays(workspace, workspace)
     carry_research_inputs(workspace, workspace)
     carry_knowledge_snapshots(workspace, workspace)
@@ -466,10 +468,12 @@ def with_its_tasks(workspace: Path) -> Path:
         carry_knowledge_snapshots,
         carry_research_inputs,
     )
+    from tests.workspace_maintenance.registries import carry_list_updates
 
     root = served_root(workspace)
     with owning(root):  # the golden's served root, which a carrier may open as its Data root
         carry_tasks(workspace, workspace, root=root)
+        carry_list_updates(workspace, workspace, root=root)
         carry_arrays(workspace, workspace, root=root)
         carry_research_inputs(workspace, workspace, root=root)
         carry_knowledge_snapshots(workspace, workspace, root=root)

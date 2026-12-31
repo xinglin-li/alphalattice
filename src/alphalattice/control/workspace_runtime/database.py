@@ -122,6 +122,17 @@ def _connect(path: Path, *, read_only: bool) -> duckdb.DuckDBPyConnection:
     return connect_duckdb(path, read_only=read_only)
 
 
+def attach_source_database(
+    connection: duckdb.DuckDBPyConnection, locator: str, *, engine: str, use_login: bool
+) -> None:
+    """Attach the approved database to the caller's isolated in-memory instance, read only."""
+    if engine not in {"sqlite", "postgres", "mysql"} or use_login != (engine != "sqlite"):
+        raise ValueError("a source database uses one known engine and its own login")
+    quoted = locator.replace("'", "''")
+    secret = ", SECRET source_login" if use_login else ""
+    connection.execute(f"ATTACH '{quoted}' AS source (TYPE {engine}, READ_ONLY{secret})")
+
+
 _SEAL_RECORD_SUFFIX = ".seal.json"
 """Beside the store, like its WAL: the seal epoch and the file as its last close left it."""
 

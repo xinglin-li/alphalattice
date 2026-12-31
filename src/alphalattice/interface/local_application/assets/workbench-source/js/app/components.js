@@ -121,7 +121,7 @@ const unsettled = (code, words) => String(code).startsWith('local_web.outcome_un
 /* Law 17, a refusal in words: why, where its owner says it in the reader's language. A crash's name and a sentence no catalog holds
  * say nothing to a reader, so they wait under `more` with the code, to be copied for a report; `whole` where nothing more waits there. */
 function refusalWords(error, words = '') {
-  const {code, detail} = refusalParts(error), own = said(detail || (/\s/.test(code) ? code : '')), whole = [code, detail].filter(Boolean).join(': ');
+  const {code, detail} = refusalParts(error), own = said(detail || (/\s/.test(code) ? code : ''), code), whole = [code, detail].filter(Boolean).join(': ');
   const foreign = /:[0-9a-f]{8}$/.test(code) || (I18N.locale === 'zh-CN' && !/[\u4e00-\u9fff]/.test(own));
   const told = words || (own && !foreign ? own : '') || explainCode(code);
   const more = whole ? html`<details class="reveal-details is-plain refusal-more"><summary>${t('Details')}</summary><span class="mono refusal-code">${whole}</span>${btn(html`${icon('copy')}${t('Copy')}`, 'copy-text', whole, 'button compact')}</details>` : '';
@@ -779,7 +779,7 @@ function refusal(body, tone = 'warning', o = {}) {
   const b = body || {}, state = o.state || (tone === TONE.failure ? 'failed' : 'refused');
   const code = b.failure_code || b.refused || b.disposition || b.code || '';
   const said = b.reason || b.detail || b.message || b.explanation || '';
-  const why = literalWords(o.catalog ? t(said || CODE_LINES[code] || '') : said);
+  const why = literalWords(o.catalog ? t(said || CODE_LINES[code] || '', undefined, code) : said);
   const next = b.next_action || b.next || '';
   const nextLine = next && ROUTES[String(next).toLowerCase()] ? link(html`${t(ROUTES[String(next).toLowerCase()][1])}${icon('arrow')}`, String(next).toLowerCase(), 'text-btn') : '';
   const known = code && (CODE_WORDS[code] || STATES[String(code).toLowerCase()]);
@@ -926,7 +926,7 @@ function earlierStopRows(row, render) {
     const task = old.object || Data.taskOf(old.task_id || old.raw?.task_id);
     const detail = task?.detail || old.raw?.detail;
     const code = task?.latest_failure_code || old.raw?.failure_code;
-    return detail ? t(detail) : code ? codeWords(code) : '';
+    return detail ? said(detail, code) : code ? codeWords(code) : '';
   };
   const first = earlier.length === 1 ? reason(earlier[0]) : '';
   const fact = row.successorReference;

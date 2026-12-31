@@ -25,6 +25,7 @@ from alphalattice.capabilities.domain_contracts.page_frame import (
     TITLE_SLOT,
     page_frame,
 )
+from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
     MINIMUM_REVIEWED_ENDING_WEIGHT_COVERAGE,
     PortfolioReviewAssessmentSubmission,
@@ -627,10 +628,7 @@ REFRESH_EXPLANATION = (
     "and this workspace runs one task at a time, so a review admitted now would wait "
     "behind it."
 )
-READINGS_UNFILED_EXPLANATION = (
-    "The review is in progress: the book's Analysts are filing the readings it carries. "
-    "The book, its sources and its readings are shown; the review is read once they are filed."
-)
+READINGS_UNFILED_EXPLANATION = filled("evidence.readings_unfiled", {}, locale="en")
 
 AWAITING_EVIDENCE_EXPLANATION = (
     "No admitted Alternative Evidence analysis covers this book's issuers yet. "

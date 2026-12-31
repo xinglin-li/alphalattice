@@ -193,39 +193,26 @@ _RULE_SAID: Final = "data.issues.decided_by_rule"
 """The rule's disclosure in one sentence of the catalog, each slot filled by its name, so a page
 and a command find its Chinese by it; held cases count toward no bound and are named apart."""
 _RULE_CAVEATS: Final = {
-    RETAIN: "An unexplained one-day move is kept as reported; it may be a data error.",
-    QUARANTINE: "Set aside until its next recheck; the original inputs are kept.",
+    RETAIN: filled("data.decision.kept_as_reported", {}, locale="en"),
+    QUARANTINE: filled("data.decision.set_aside", {}, locale="en"),
     AUDIT: "Its source changed a stored price or dividend; its whole history was read again.",
-    KEPT: "Its provider re-sent stored adjusted closes within the rule's precision; they stand.",
+    KEPT: filled("data.decision.precision_kept", {}, locale="en"),
 }
 """What each choice of the Host's rule means for the research, said beside the listing."""
 _TOO_FEW_LEFT: Final = frozenset({"PANEL_COVERAGE_BELOW_MINIMUM", "PANEL_SECTOR_BELOW_MINIMUM"})
 """The Panel's own floors, which refuse setting one more listing aside."""
 _ASIDE_FOR: Final = {
-    "data.unexplained_raw_move": (
-        "A large one-day move has no known cause: set aside until its next recheck; the original "
-        "inputs are kept."
-    ),
+    "data.unexplained_raw_move": (filled("data.decision.set_aside_for_a_move", {}, locale="en")),
     "data.price_action_sentinel_quarantine": (
-        "Its source's newest price or payment does not fit its history: set aside until it reads "
-        "clean; the original inputs are kept."
+        filled("data.decision.set_aside_for_a_price", {}, locale="en")
     ),
 }
 """Why the rule set a listing aside, by its case's own code; any other says only that it did."""
-_PANEL_CAVEAT: Final = (
-    "Some of its stored Feature values stand in place of recomputed ones that differed only "
-    "within the rule's agreement."
-)
+_PANEL_CAVEAT: Final = filled("data.decision.panel_kept", {}, locale="en")
 """The caveat beside a listing's stored Feature values kept, with how many."""
-_FACTOR_CAVEAT: Final = (
-    "Its provider back-adjusted its history; the stored closes were scaled by its factors, "
-    "so their returns stand."
-)
+_FACTOR_CAVEAT: Final = filled("data.decision.history_scaled", {}, locale="en")
 """A kept back-adjustment's caveat, beside its segments: each first and last session and factor."""
-_REBASE_CAVEAT: Final = (
-    "Its provider reported a split and rescaled its history; the stored bars were scaled by the "
-    "split's factor, so their returns and Features stand."
-)
+_REBASE_CAVEAT: Final = filled("data.decision.split_scaled", {}, locale="en")
 """A kept split's caveat, beside its rebases: each ex-date, first and last session rebased, price
 and volume factor and receipt."""
 _KEPT_OBSERVATIONS_CAVEAT: Final = (
@@ -1526,7 +1513,7 @@ class WorkspaceDataIssueApplication:
         recorded = None
         if self.market.path.is_file():
             recorded = DuckDbWorkspaceMaintenanceRegistry(
-                self.market.path, gate=self.session.mutation_gate
+                self.session.task_control_registry.workspace_id
             ).latest_data_remediation_failure()
         matching = recorded if recorded is not None and recorded.failure_code == code else None
         preparation_truth_review = (

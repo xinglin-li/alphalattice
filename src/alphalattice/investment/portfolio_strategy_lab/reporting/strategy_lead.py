@@ -37,6 +37,7 @@ from typing import Final, NamedTuple
 
 import numpy as np
 
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     TRADING_SESSIONS_PER_YEAR,
 )
@@ -58,24 +59,14 @@ class Word(StrEnum):
     LUCK = "cannot be told from luck"
 
 
-UNTOLD_SAID: Final = (
-    "Whether it is better cannot be told on this list: it holds today's companies in years before"
-    " they joined it, and those that left are missing."
-)
+UNTOLD_SAID: Final = message_entries()["report.strategy.untold"]["words"]["en"]
 """What a person or an agent reads where the word is `UNTOLD`, the same everywhere."""
-UNTOLD_WAY: Final = (
-    "A strategy file that does not learn from the past can be judged in a workspace of the"
-    " Nasdaq-100, whose members are known for each day."
-)
+UNTOLD_WAY: Final = message_entries()["report.strategy.untold_way"]["words"]["en"]
 """Where it can be told. The sectors of those earlier days are not known, which a file that learns
 needs; a model and a study read today's members on every list."""
 
 
-REPEATS_SAID: Final = (
-    "A file joined from the best of earlier ones looks like this whether it is good or not. What"
-    " can tell is the year kept shut, which is opened when it is put to work, and the days from"
-    " then on."
-)
+REPEATS_SAID: Final = message_entries()["report.strategy.repeats"]["words"]["en"]
 """What a person or an agent reads where the word is `REPEATS`, the same everywhere."""
 
 

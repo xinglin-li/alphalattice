@@ -171,22 +171,6 @@ def may_open(workspace: Path) -> bool:
     return True
 
 
-def question_workspace(project: Path) -> Path | None:
-    """The workspace of a question asked in a project that recorded none: the one research
-    workspace that stands in it, else `workspaces/my-research`, which the question opens where it
-    may (`may_open`); None where several stand, where the one or its record leads out of the
-    project by a link, or where the folder is not one to open."""
-    folders = [project, *_folders(project), *_folders(project / "workspaces")]
-    standing = [one for one in folders if (one / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()]
-    if standing:
-        (one, *others), root = standing, project.resolve()
-        own = (one, one / RESEARCH_WORKSPACE_MANIFEST_NAME)  # the record says where its data is
-        inside = all(each.resolve().is_relative_to(root) for each in own)
-        return one if inside and not others else None
-    workspace = project / OWN_WORKSPACE
-    return workspace if may_open(workspace) else None
-
-
 def _folders(folder: Path) -> list[Path]:
     return [one for one in folder.iterdir() if one.is_dir()] if folder.is_dir() else []
 
@@ -205,13 +189,13 @@ def serving_workspaces(
             if folder.is_symlink() or folder.is_junction():
                 continue  # a linked workspaces directory can name another project
             with os.scandir(folder) as entries:
-                for entry in entries:
+                for beside in entries:
                     if len(workspaces) > WORKSPACE_SCAN_LIMIT:
                         break
                     try:
-                        path = Path(entry.path)
+                        path = Path(beside.path)
                         if (
-                            entry.is_dir(follow_symlinks=False)
+                            beside.is_dir(follow_symlinks=False)
                             and not path.is_junction()
                             and (path / "research-workspace.json").is_file()
                             and (admissible is None or admissible(path))

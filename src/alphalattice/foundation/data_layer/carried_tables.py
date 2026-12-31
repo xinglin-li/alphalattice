@@ -21,6 +21,7 @@ from typing import Any, Final, Literal, NamedTuple, TypedDict
 
 from alphalattice.foundation.data_layer import tables
 from alphalattice.foundation.data_layer.history_runtime import _array_reader, held
+from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.kernel.identity import blake3_filename
 
@@ -177,6 +178,18 @@ def without(folder: Path, said: Held, lacking: Collection[str]) -> Held:
     return Held(held=said["held"] - len(gone), left_out=gone + said["left_out"])
 
 
+def bytes_at_most(log: HostLog, workspace_id: str) -> int:
+    """What the rows of a workspace's kept tables may take in a backup, before it is known which of
+    them its strategies name."""
+    ((held,),) = log.read(
+        "SELECT coalesce(sum(size_bytes), 0) FROM artifact WHERE body_state = 'present'"
+        " AND artifact_id IN (SELECT json_extract(attrs, '$.artifact') FROM event"
+        " WHERE type = 'table.made' AND workspace_id = ?)",
+        (workspace_id,),
+    )
+    return min(int(held), MOST_BYTES)
+
+
 def body_name(digest: str) -> str:
     """The file a table's rows go by, by the digest of their bytes."""
     return f"{blake3_filename(digest)}.parquet"
@@ -190,6 +203,7 @@ __all__ = [
     "LeftOut",
     "admit",
     "body_name",
+    "bytes_at_most",
     "standing",
     "without",
 ]

@@ -45,7 +45,7 @@ from alphalattice.interface.local_application.cli_contract import (
     shell,
     worded,
 )
-from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.portfolio_request_fields.contracts import (
     EMBEDDED_OPERATION,
 )
@@ -522,6 +522,9 @@ def relayed_decision(request: Mapping[str, object], confirmation: PersonConfirma
     """
     decision = persons_words(request, confirmation)
     relayed_question(str(request["operation"]), confirmation.question_code, confirmation.question)
+    decision = decision_hash(request)
+    if confirmation.decision_hash != decision:
+        raise ValueError("person_confirmation.decision_mismatch")
     asks_daily = (
         confirmation.question == DAILY_NETWORK_ASK
         or confirmation.question_code == "network.daily_updates"
@@ -754,8 +757,7 @@ def first_use_asks(
             if on_home
             else FIRST_USE_ASK_NOW[0]
             if questions
-            else "When Evidence is not set up, reviewing positions may acquire recent SEC filings "
-            "within the default budget and download the retrieval model needed by its setup.",
+            else filled("first_use.evidence_setup_notice", {}, locale="en"),
             *(question["yes_waits"] for question in questions if "yes_waits" in question),
             *([folder["en"]] if folder is not None and (on_home or not questions) else []),
         ],

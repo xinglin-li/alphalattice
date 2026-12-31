@@ -16,6 +16,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import create_data_root, experiences
 from alphalattice.foundation.data_layer import project as projections
 from alphalattice.foundation.data_layer.chain import CHAIN_VERSION
+from alphalattice.foundation.data_layer.input_decisions import Deciding, Grant, SetAside
 from alphalattice.foundation.data_layer.log import HostLog, envelope, replay, uuid7, verify_whole
 from alphalattice.foundation.data_layer.project import (
     PROJECTED,
@@ -328,7 +329,55 @@ def history(tmp_path_factory):
         _aftermath(root, log, artifacts)
         _task_control(log)
         _knowledge(log)
+        _list_updates(log)
+        _input_decisions(log)
     return root, artifacts
+
+
+def _list_updates(log):
+    """One update of a stock list, blocked, then gone on with to its end, and an audit's receipt."""
+    forms = {
+        "maintenance.admitted": "required",
+        "maintenance.moved": "optional",
+        "maintenance.settled": "optional",
+        "action_audit.received": "required",
+    }
+    for name, text in forms.items():
+        spec = {"work": False, "subject": name.split(".")[0], "text": text}
+        _define(log, "event_type", name, text="An update of a list.", spec=spec, **AGENT)
+    cycle = ("maintenance", "c1")
+    asked = {"request_hash": "r1", "market_profile": "us", "target_session": "2026-11-13"}
+    log.record("maintenance.admitted", cycle, asked, text='{"trigger": "startup"}', **AGENT)
+    stopped = {"phase": "quality", "status": "blocked", "failure_code": "lost"}
+    log.record("maintenance.moved", cycle, stopped, text='{"change_set": {"added": []}}', **AGENT)
+    done = {"phase": "completed", "status": "completed", "updated_us": T0 + 1}
+    log.record("maintenance.settled", cycle, done, text='{"effect_receipts": ["e1"]}', **AGENT)
+    audit = {"listing_id": "l1", "provider": "sample", "audit_scope": "full"}
+    audit |= {"full_anchor_receipt_hash": "a1", "covered_session": "2026-11-13"}
+    log.record("action_audit.received", ("action_audit", "a1"), audit, text="{}", **AGENT)
+
+
+def _input_decisions(log):
+    """One assessment of a list's inputs, its question answered, and what a person undid."""
+    asked = {"manifest_revision": "m1", "case_kind": "LISTING", "failure_code": "gap"}
+    waits = {"provider": "sample", "failure_code": "limited", "retry_us": T0 + 9}
+    fit = {"candidate_revision": "m1", "manifest_id": "m", "manifest_revision": "m2"}
+    fit |= {"market_session": "2026-11-13", "admitted": 1, "set_aside": 1}
+    aside = SetAside("a1", "m1", "us", "l1", '["GAP"]', "e", None, "r", T0, T0, None, None)
+    with log.unit() as con:
+        decided = Deciding(log, con, AGENT["workspace"])
+        decided.set_aside(aside)
+        decided.set_aside(aside._replace(first_session="2026-11-13"))
+        decided.ask("q1", asked | {"case_hash": "h1"}, T0, '{"case_token": "q1"}')
+        decided.put_off("p1", "m1", waits, T0, ["l1"])
+        decided.admit("f1", fit, T0, "{}")
+        decided.bind("us", "m", "m1", T0)
+        decided.grant(Grant("g1", "q1", "t1", "{}", "d1", "w1", revoked=False), T0)
+        decided.settle("m1", T0 + 1, asked=(), waiting=["q1"], otherwise="superseded")
+        decided.decide("q1", '{"effect": {"status": "kept"}}', "h2", T0 + 2, resolved=True)
+        decided.take_back("a1", T0 + 3, session="2026-11-16", receipt="r2")
+        decided.set_aside_again("a1", T0 + 4)
+        decided.revoke("g1", T0 + 5)
 
 
 def _log(root):

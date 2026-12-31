@@ -314,8 +314,7 @@ def test_every_shipped_guide_reads_the_persons_user_layer():
     claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     assert "@.alphalattice/user/memory/MEMORY.md" in claude
     assert "@.alphalattice/user/guide.md" in claude
-    # After where to ask, its first step.
-    first = (ROOT / "AGENTS.md").read_text(encoding="utf-8").split("\n\n")[2]
+    first = (ROOT / "AGENTS.md").read_text(encoding="utf-8").split("\n\n")[1]  # its first step
     assert ".alphalattice/user/memory/MEMORY.md" in first and "Get-Content" in first
     # Read once a session, kept; a checkpoint opens only its new role's instructions, and a
     # print has room to arrive whole, so nothing already read is read again.
@@ -451,12 +450,7 @@ def test_every_command_example_writes_and_reads_under_out_or_the_workspace(mater
                 continue
             for flag, value in itertools.pairwise(words):
                 kept = value == "-" or value.startswith(
-                    # the last: the one report a person writes by hand, who has no session
-                    (
-                        "<workspace>/output/<session>/",
-                        "workspaces/",
-                        "<workspace>/output/report.json",
-                    )
+                    ("<workspace>/output/<session>/", "workspaces/")
                 )
                 if flag in path_flags and not kept:
                     stray.append((document.relative_to(ROOT).as_posix(), example))

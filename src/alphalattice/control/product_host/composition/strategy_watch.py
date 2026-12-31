@@ -264,10 +264,10 @@ def _file(
         result = file_result(ledger()[0], book.entry)
         if result is None:
             raise ValueError("strategy_watch.history_missing")
-        kept = [strategy_documents.read(workspace, result.scorecard)["daily"]]
-        opened = strategy_documents.read(workspace, book.opening_hash)
-        if "daily" in opened:  # a start from cash keeps its book and opens no day
-            kept.append(opened["daily"])
+        kept = [
+            strategy_documents.read(workspace, name)["daily"]
+            for name in (result.scorecard, book.opening_hash)
+        ]
         sessions = [date.fromisoformat(day) for daily in kept for day in daily["sessions"]]
         ours, beside = (
             np.array([one for daily in kept for one in daily[side]])

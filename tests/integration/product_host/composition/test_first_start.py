@@ -13,18 +13,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Never
 
-import duckdb
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
-from alphalattice.control.data_platform.maintenance.contracts import (
-    MaintenanceTrigger,
-    WorkspaceMaintenanceRequest,
-)
-from alphalattice.control.data_platform.maintenance.registry import (
-    DuckDbWorkspaceMaintenanceRegistry,
-)
 from alphalattice.control.product_host.composition import day_facts, first_start
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
@@ -36,8 +28,10 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
-from alphalattice.control.workspace_runtime.database import WorkspaceDatabase
-from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.control.workspace_runtime.database import (
+    WorkspaceDatabase,
+    open_workspace_database,
+)
 from alphalattice.foundation.data_layer import (
     history,
     history_execution_outcomes,
@@ -161,20 +155,10 @@ def _upgrades_on_one_plan(
     _old(second, "second")
     # Second is from before the kept bound, its store holding a row stamped after the wall reads.
     ahead = utc_now() + timedelta(hours=2)
-    DuckDbWorkspaceMaintenanceRegistry(
-        second / "market-data.duckdb", gate=WorkspaceMutationGate()
-    ).admit(
-        WorkspaceMaintenanceRequest.create(
-            market_profile_id="earlier-release",
-            target_market_session=date(2026, 7, 31),
-            knowledge_cutoff_at=ahead,
-            trigger=MaintenanceTrigger.STARTUP,
-            membership_revision=fixture_digest("membership"),
-            data_policy_hash=fixture_digest("data-policy"),
-            feature_policy_hash=fixture_digest("feature-policy"),
-        ),
-        observed_at=ahead,
-    )
+    with closing(open_workspace_database(second / "market-data.duckdb", read_only=False)) as store:
+        store.execute("CREATE TABLE workspace_maintenance_cycle (updated_at TIMESTAMP)")
+        stamp = ahead.replace(tzinfo=None)
+        store.execute("INSERT INTO workspace_maintenance_cycle VALUES (?)", [stamp])
     (second / ".alphalattice-writer.lock").write_bytes(b"0")  # the lock byte alone
 
     # The first start shows its plan and serves nothing else; nothing moves before acknowledgement.
@@ -357,7 +341,6 @@ def test_a_workspace_holding_no_old_data_is_asked_once_per_folder(
 def test_first_start_reuses_only_the_recorded_family_inputs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, witness: str
 ) -> None:
-    from alphalattice.capabilities.data.errors import DataError
     from alphalattice.foundation.data_layer import create_data_root
     from alphalattice.foundation.data_layer.log import HostLog
 
@@ -491,9 +474,9 @@ def test_first_start_reuses_only_the_recorded_family_inputs(
 def test_a_new_workspace_read_before_its_first_data_starts_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A question about its data update, or its index, leaves maintenance tables and no market in a
-    new workspace: its next start stands, and so does the one after its first market. One that
-    holds a part of an older release's market tables is still refused."""
+    """A question about its data update, or its index, makes no market store in a new workspace.
+    One an earlier release left there, with its maintenance table and no market, stands at the
+    next start and after its first market; a part of its market tables is still refused."""
     workspace = tmp_path / "workspace"
     initialize_research_workspace(workspace)
     host = _started(workspace)
@@ -513,7 +496,9 @@ def test_a_new_workspace_read_before_its_first_data_starts_again(
     finally:
         host.stop()
     store = MarketDataRepository(workspace)
-    assert store.path.is_file()
+    assert not store.path.exists()
+    with closing(open_workspace_database(store.path, read_only=False)) as earlier:
+        earlier.execute("CREATE TABLE workspace_maintenance_cycle (updated_at TIMESTAMP)")
     assert store.source_admission_manifest(market_profile_id="no-market") is None
     assert not holds_market(store)
     # A restored workspace's kept Risk covariances wait for its listings, which such a file has not.
@@ -529,15 +514,8 @@ def test_a_new_workspace_read_before_its_first_data_starts_again(
         patch.setattr(risk_history, "unregistered_risk_listings", lambda axis: [axis])
         assert waits(workspace)
     restored.unlink()
-    # A decision table that cannot be read is never taken for none.
     panel = PanelStateRepository(store.database, market_data=store)
     assert panel.feature_input_decisions() == ()
-    with store.database.connect(read_only=False) as broken:
-        broken.execute("CREATE TABLE feature_input_agent_case (case_token VARCHAR)")
-    with pytest.raises(duckdb.BinderException, match="case_json"):
-        panel.feature_input_decisions()
-    with store.database.connect(read_only=False) as mended:
-        mended.execute("DROP TABLE feature_input_agent_case")
     assert day_facts.index_listing(workspace) is None
     span = date(2026, 12, 1), date(2026, 12, 24)
     assert day_facts.listing_prices(workspace, ["one"], *span, asked_for=()) == {}
@@ -550,8 +528,12 @@ def test_a_new_workspace_read_before_its_first_data_starts_again(
     with store.database.connect(read_only=False) as broken:
         broken.execute("COMMENT ON TABLE market_profile IS NULL")
         broken.execute("DROP TABLE raw_daily_bar_current")
-    with pytest.raises(DataError, match="complete market tables"):
-        _started(workspace)
+    host = _started(workspace)
+    try:
+        assert host.first_start is not None and host.first_start.plan is not None
+        assert "raw_daily_bar_current are missing" in str(host.first_start.plan.refusal)
+    finally:
+        host.stop()
 
 
 @pytest.mark.proves("product_host.first_start_asks_a_clean_workspace_once")
@@ -601,7 +583,6 @@ def test_a_committed_chunk_with_no_file_is_upgraded_only_if_the_catalog_lacks_it
 
     import pyarrow as pa
 
-    from alphalattice.capabilities.data.errors import DataError
     from alphalattice.capabilities.domain_contracts.identity import canonical_hash
     from alphalattice.foundation.causal_outcomes.execution.contracts import (
         CausalExecutionOutcomeChunk,

@@ -4704,26 +4704,6 @@
       "source_commit": "23a571a18",
       "description": "Keeps the packaged table of the sources that entries and formulas name after its first reading."
     },
-    "src/alphalattice/capabilities/knowledge/pages.py::page_sections::packaged-documentation-pages": {
-      "owner": "alphalattice.capabilities.knowledge",
-      "defined_by": [
-        "src/alphalattice/capabilities/knowledge/pages.py::page_sections"
-      ],
-      "definition_line": 161,
-      "key": "the language, English or Chinese",
-      "dependency_coverage": "Exact: the documentation's pages the installation carries, read whole",
-      "invalidation_rule": "none needed: the pages change with their installation, and the process with it",
-      "size_bound": "2 values a process, lru_cache maxsize 2, one a language",
-      "bound_scope": "per process",
-      "eviction": "LRU at two",
-      "safe_to_drop": "Yes: read again from the installed pages",
-      "location": {
-        "scope": "process",
-        "path_expression": "In-memory functools.lru_cache of page_sections"
-      },
-      "source_commit": "162adb387",
-      "description": "Keeps the sections of the installed documentation after their first reading, so a question reads no page again."
-    },
     "src/alphalattice/foundation/feature_engine/catalog/papers.py::factor_formulas::packaged-factor-formula-table": {
       "owner": "alphalattice.foundation.feature_engine",
       "defined_by": [

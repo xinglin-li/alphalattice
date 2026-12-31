@@ -20,9 +20,6 @@ from alphalattice.control.data_platform.index_changes import (
     IndexYes,
     Listed,
 )
-from alphalattice.control.data_platform.maintenance.registry import (
-    DuckDbWorkspaceMaintenanceRegistry,
-)
 from alphalattice.control.data_platform.readiness import (
     WorkspaceReadinessDecision,
     WorkspaceReadinessGate,
@@ -32,7 +29,6 @@ from alphalattice.control.data_platform.readiness import (
 from alphalattice.control.product_host.maintenance.data_update import (
     WorkspaceDataUpdateApplication,
 )
-from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     build_current_index_acquisition_manifest,
 )
@@ -43,6 +39,7 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from tests._support.development_universe import Listing, bootstrap
+from tests.workspace_maintenance.registries import registry_of
 
 TEST_SOURCE = "src/alphalattice/control/data_platform/index_changes.py"
 PROFILE = (
@@ -256,9 +253,7 @@ class Notes:
     """The changes a workspace's maintenance cycles recorded, and what each day says of them."""
 
     def __init__(self, root: Path) -> None:
-        self.registry = DuckDbWorkspaceMaintenanceRegistry(
-            root / "market-data.duckdb", gate=WorkspaceMutationGate()
-        )
+        self.registry = registry_of(root / "market-data.duckdb")
         self.host: Any = SimpleNamespace(_registry=lambda: self.registry)
 
     def read(self, day: int, joined: str, left: str) -> None:

@@ -9,8 +9,8 @@ const Researches = (() => {
   const kept = new Map();
   const say = (key, slots) => t('workbench.page.tries_' + key, slots);
   let round = 0;
-  /* The last time a goal was opened, closed or dropped, or the person's directions changed. */
-  const GOALS = new Set(['GOAL_OPEN', 'GOAL_SUBMIT', 'GOAL_ABANDON', 'DIRECTION_KEEP', 'DIRECTION_TAKE_BACK', 'RECORD_JUDGE']);
+  /* The last time a goal was opened, closed or dropped, the person's directions changed, or a lesson was recorded or weighed. */
+  const GOALS = new Set(['GOAL_OPEN', 'GOAL_SUBMIT', 'GOAL_ABANDON', 'DIRECTION_KEEP', 'DIRECTION_TAKE_BACK', 'RECORD_JUDGE', 'EXPERIENCE_RECORD', 'EXPERIENCE_WEIGH', 'EXPERIENCE_ABOUT']);
   const lastOf = (all) => all.reduce((most, x) => Math.max(most, x.ordinal), 0), fed = () => (LiveActivity.retained?.() || []).map((group) => group.items || []);
   const moved = () => lastOf(fed().flat().filter((x) => GOALS.has(x.payload?.operation)));
   /* The last the activity feed holds of a work, by its goal, its update or its Task, with what a Task of it did since. */
@@ -60,6 +60,9 @@ const Researches = (() => {
   /* What AlphaLattice is made of; whether a part is in use and how often it was used move with the work. */
   const plugins = () => ask('/api/workbench/plugins?' + new URLSearchParams({language: I18N.zh ? 'zh' : 'en'}));
   const checked = () => held('/api/models'); // the checks each model passes, which run its fits: asked for where one of them bars it
+  /* How the works or the tools' calls went over some days, on the reader's own clock. */
+  const COUNTS = {'tool-counts': '/api/workbench/tool-counts', 'work-counts': '/api/workbench/work-counts'};
+  const counts = (page, {span, tool = ''}) => ask(COUNTS[page] + '?' + new URLSearchParams({span, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(tool ? {tool} : {})}));
   const directions = () => ask('/api/tools/directions'); // what the person said of how research should go
   /* The last move of a work under way that has been still for so long: the Host may call it finished by now, with nothing in the feed. */
   const stilled = new Map(), still = (id) => {
@@ -103,6 +106,16 @@ const Researches = (() => {
     const waiting = others('waiting'), had = value.waiting.length - waiting.length;
     Object.assign(value, {waiting, judged: [{...x, judged: word}, ...others('judged')], counts: {waiting: value.counts.waiting - had, judged: value.counts.judged + had}});
     again();
+  }
+
+  /* What was learned, by what is asked of it: a state, the page after one, one lesson, or the works behind a number. One asked for at a
+   * place in the log (`at`, or where a page goes on `from`) never changes; those of the place asked for last alone are kept. */
+  const LESSONS = '/api/workbench/lessons?', placeOf = (path) => { const said = new URLSearchParams(path.slice(LESSONS.length)); return said.get('at') || said.get('from')?.split(':')[0] || ''; };
+  function lessons(asked = {}) {
+    const path = LESSONS + new URLSearchParams(Object.entries(asked).filter(([, value]) => value)), place = placeOf(path);
+    if (!place) return ask(path.replace(/\?$/, ''));
+    for (const key of kept.keys()) if (key.startsWith(LESSONS) && placeOf(key) && placeOf(key) !== place) kept.delete(key);
+    return held(path);
   }
 
   /* ---- a try in words ---- */
@@ -150,5 +163,5 @@ const Researches = (() => {
   }
   /* How many were tried and how many of them pass, on every page in the same words. */
   const tally = (n, passed) => say('row', {n: count(n), passed: count(passed)});
-  return {QUIET, held, reading, tally, all, words, judged, one, tried, beside, models, factor, factors, record, directions, team, member, plugins, checked, entry, steps, step, walked, days, told, moved, again, keyOf, LOOSE, kindOf, endedAs, markOf, wordOf, yearOf, WHOLE_YEAR, stateOf, nameOf, scoreOf, alike, markSaid, share, plain, excessOf, excess, robust, month, months, years, span, biased, heading, say};
+  return {QUIET, held, reading, tally, all, words, judged, lessons, one, tried, beside, models, factor, factors, record, counts, directions, team, member, plugins, checked, entry, steps, step, walked, days, told, moved, again, keyOf, LOOSE, kindOf, endedAs, markOf, wordOf, yearOf, WHOLE_YEAR, stateOf, nameOf, scoreOf, alike, markSaid, share, plain, excessOf, excess, robust, month, months, years, span, biased, heading, say};
 })();

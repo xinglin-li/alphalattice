@@ -1,23 +1,22 @@
 # Add your agent app
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
+Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
 
 AlphaLattice runs inside the agent app a person already uses. Each app is one file that says how
 that app works. Adding one is writing its file: no Python, and no list of names to extend. This
 page is for the person, or the agent, who adds an app.
 
 Any agent that reads `AGENTS.md` and runs shell commands works without a file of its own: set the
-folder up with `--host agent`. Everything asked from that folder then belongs to the one session
-named in `ALPHALATTICE_AGENT_SESSION`, and without `start_member` that one agent does every part
-itself. A file of its own gives an app its sessions, its waits and its helpers.
+folder up with `--host agent`. Everything asked from that folder is then one session's, and the
+one agent does every part. A file of its own gives an app its sessions, its waits and its helpers.
 
 The files are in the folder `src/alphalattice/control/product_host/plugins/agent_apps/`. The least is
 seven lines. [Claude Code's file](../../src/alphalattice/control/product_host/plugins/agent_apps/claude-code.json)
 has 83 and [Codex's](../../src/alphalattice/control/product_host/plugins/agent_apps/codex.json) 157,
 because setup also writes into their settings and reads their token use.
 
-Write a new app's file in a [source checkout](../../CONTRIBUTING.md#first-run-from-a-source-checkout).
-Codex, Claude Code, VS Code, Cursor, DeepSeek Harness and OpenCode have theirs, and any agent that
-reads `AGENTS.md` and runs shell commands can use the general one, `--host agent`.
+Write a new app's file in a [source checkout](getting-started.md#first-run-from-a-source-checkout).
+Codex, Claude Code, VS Code, Cursor, DeepSeek Harness and OpenCode have theirs, and any app with a
+shell can use the general one, `--host agent`.
 
 ## What the app must do
 
@@ -52,11 +51,11 @@ Save this as `my-agent.json`, the file's name being the app's id:
 | `host_id` | The id: a small letter first, then small letters, digits and hyphens. The file bears the same name. |
 | `title` | The app's name as a person reads it. |
 | `session_variable` | The environment variable that holds the session's id. |
-| `configuration` | The app's settings file inside the project. Setup leaves its mark in that file's folder. For an app that declares `setup`, `toml` or `server`, it also writes its own entries into that file and keeps every other setting. |
+| `configuration` | The app's settings file inside the project. Setup leaves its mark in that file's folder and does not touch the file. |
 | `follow` | How this app waits for long work, in one sentence the agent reads with each wait. Name the longest a command may run there, and set `--max-wait` below it. The work goes on when a wait ends. |
 
-Without `start_member`, the one agent does each specialist's part itself. Step 4 below is the first
-use that shows the whole run, from the question to the reviewed report.
+With this file the app sets up a folder, asks a question, runs the research and gets its reviewed
+report. Its one agent does each specialist's part itself, one after another.
 
 ## What more a file can say
 
@@ -86,8 +85,11 @@ Every field and its type is in
 
 ## What we saw in each app
 
-Claude Code and Codex have AlphaLattice's tools from the plugin, and OpenCode from setup. In VS Code, Cursor
-and DeepSeek Harness setup connects none of them yet: your agent works by AlphaLattice's commands there.
+The setup host selects the files for your app. An app that has no behavior declaration uses
+the general research session. The date records the verification shown in that row.
+
+<!-- agent-app-status -->
+
 
 | App | What to know |
 |---|---|
@@ -96,7 +98,7 @@ and DeepSeek Harness setup connects none of them yet: your agent works by AlphaL
 | DeepSeek Harness | On Windows its sandbox cannot start the Host: approve the command it shows you, or run that command in your own terminal. It leaves a Low integrity label on a folder it has opened, and a Python inside that folder, such as a source checkout's own `.venv`, then cannot write your research records, outside the app too: install AlphaLattice outside the folder you open, or start it from there. |
 | Cursor | Its app declaration tells the agent to use `block_until_ms` for a long command and how to resume if it moves to the background. Cursor 3.29.15 moves commands to the background after 30 seconds unless the agent asks for longer. The command behavior was inspected in that version. A first-use run remains unverified. |
 | OpenCode | Three specialists may run only [AlphaLattice's own commands](#what-opencodes-cards-allow). Your own permission rules for folders and files hold for what a specialist reads and writes with its own tools; OpenCode does not hold what a shell command writes to them. Its shell ends what a finished command left running, so AlphaLattice's own server runs there as a command that OpenCode keeps going: it ends when OpenCode does, and the next session starts it again. A command that goes on beside comes back by itself and starts the agent's next turn, one of eleven minutes too. Setup lists AlphaLattice's tools in `.opencode/opencode.json`, beside the app's own. On 2026-12-27, with OpenCode 2.6.7 on Windows, a script in the model's place took a first use on the Nasdaq-100 there, from the sentence to the reviewed report, with each specialist in a session of its own. OpenCode was then closed, and the same conversation went on after it was opened again. Not run yet: a first use there with a real model, and OpenCode on macOS or Linux. |
-| Orca | It needs no file: it runs Claude Code and Codex in its own terminals, and each is set up as itself. On 2026-12-26, with Orca 1.4.323 on Windows, Claude Code ran a first use on the Nasdaq-100 in its terminal, from the sentence to the reviewed report, and the Workbench opened in Orca's browser by the launch link. The Host went on after the tab and Orca itself were closed. The same day we walked both agents there without a model: each kept its shell, its session's name and its helpers, and Orca's hooks went into their user settings and left the project's settings as setup wrote them. The first use ran without those hooks. A task on a plain folder works in that same folder. A task on a Git project gets a worktree of its own, and deleting the task deletes what was kept in it: setup and the opening question say so and name a lasting folder. Leave Orca's one server for all sessions off: AlphaLattice's finds its workspace by the folder it starts in, and refuses there by name. Not run yet: a first use with Codex there, Orca on macOS or Linux, and Orca's own window, since we drove it by its command line. |
+| Orca | It needs no file: it runs Claude Code and Codex in its own terminals, and each is set up as itself. On 2026-12-26, with Orca 1.4.323 on Windows, Claude Code ran a first use on the Nasdaq-100 in its terminal, from the sentence to the reviewed report, and the Workbench opened in Orca's browser by the launch link. The Host went on after the tab and Orca itself were closed. The same day we walked both agents there without a model: each kept its shell, its session's name and its helpers, and Orca's hooks went into their user settings and left the project's settings as setup wrote them. The first use ran without those hooks. A task on a plain folder works in that same folder. A task on a Git project gets a worktree of its own, and deleting the task deletes what was kept in it: setup and the opening question say so and name a lasting folder. Leave Orca's global server off. The AlphaLattice plugin offers its server to the agents you select and starts it in their project folder. Not run yet: a first use with Codex there, Orca on macOS or Linux, and Orca's own window, since we drove it by its command line. |
 
 ### What OpenCode's cards allow
 
@@ -125,7 +127,7 @@ finish its review. Tried on 2026-12-27 with OpenCode 2.6.7 on Windows.
 
 ## Check it, then try it
 
-Work in a source checkout with its [locked environment](../../CONTRIBUTING.md#first-run-from-a-source-checkout).
+Work in a source checkout with its [locked environment](getting-started.md#first-run-from-a-source-checkout).
 
 1. Check the file from wherever you wrote it. Nothing is installed.
 
@@ -157,8 +159,7 @@ Work in a source checkout with its [locked environment](../../CONTRIBUTING.md#fi
    Messages: Claude Code takes the address, without its `/v1`, as `ANTHROPIC_BASE_URL`, and Codex as
    the `base_url` of a model provider in its `config.toml`. It answers in the model's place: it has
    the app run a command, start a helper and run a command of 150 seconds, which is longer than most
-   apps wait.
-   It needs no sign-in and no key, and nothing is paid.
+   apps wait. It needs no sign-in and no key, and nothing is paid.
 
    `differs` names each field where the app did otherwise than your file says, and `fields` holds what
    it did. `where_the_file_is_silent` lists the app's tools, what it said of the long command and
@@ -184,14 +185,13 @@ A file states facts; it runs nothing. These need a change in AlphaLattice itself
 - It has no shell, or it reads neither `AGENTS.md` nor a file that can point to it.
 - It wakes a session in a way that `wake_transport` does not describe.
 - Its settings are neither JSON nor TOML, and setup has to write into them.
-- It keeps its token use in its own files, which the Host does not read.
+- It records its token use in its own files and does not export it.
 
 Ask there too when a fact is not in the app's documentation, or when a field is not clear.
 
 ## What stays the person's
 
-Setup writes inside the project folder. Where an app keeps its settings in a home folder, setup reads
-that folder and writes nothing there. It adds its own files and registrations
+Setup writes inside the project folder and nowhere else. It adds its own files and registrations
 and leaves every setting that stands as it is. Signing in, keys and trust prompts are the person's.
 AlphaLattice calls no model itself: the app's agent does the thinking, on the person's own plan.
 

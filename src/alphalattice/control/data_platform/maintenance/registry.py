@@ -1,17 +1,21 @@
-"""DuckDB authority for workspace maintenance cycles and audit chains."""
+"""What a workspace's stock list went through, told by events of the machine's log.
+
+One update's work is a cycle: its request, each step's phase and outcome, what it changed and what
+it noted on the way. The receipts of its audits, of a finished update and of a remediation that
+failed stand as they were given, once each. Every row is the workspace's own: a cycle's and a
+receipt's name is a digest of its content alone, so two workspaces on one list make equal ones.
+"""
 
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
-from itertools import chain
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import Any, Final, TypeVar, cast
 from uuid import UUID
-
-import duckdb
 
 from alphalattice.control.data_platform.index_changes import (
     IndexChangeTaken,
@@ -36,12 +40,11 @@ from alphalattice.control.data_platform.maintenance.contracts import (
     WorkspaceMaintenanceRequest,
     gathered_cells,
 )
-from alphalattice.control.workspace_runtime.database import open_workspace_database
-from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.foundation.data_layer.history_runtime import held
+from alphalattice.foundation.data_layer.list_updates import Forms, tell, workspace_of
 from alphalattice.foundation.feature_engine.contracts import canonical_hash
 from alphalattice.foundation.feature_engine.inputs.contracts import FeatureCandidateRecheck
 from alphalattice.foundation.market_data_ops.sources.contracts import CandidateDataRecheck
-from alphalattice.kernel import storage
 
 
 def _json(value: object) -> str:
@@ -50,163 +53,146 @@ def _json(value: object) -> str:
 
 _Result = TypeVar("_Result")
 
-_TABLES = frozenset(
-    {
-        "workspace_data_update_receipt",
-        "workspace_maintenance_cycle",
-        "data_remediation_failure_receipt",
-    }
+_EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
+FINISHED: Final = frozenset(
+    {MaintenanceStatus.COMPLETED, MaintenanceStatus.NOOP, MaintenanceStatus.CANCELLED}
 )
-"""The registry's own tables: present after one bootstrap of the store."""
+EVENTS: Final[Forms] = {
+    "maintenance.admitted": (
+        "An update of a stock list was taken on; its text is the request.",
+        {
+            "subject": "maintenance",
+            "required": ["request_hash", "market_profile", "target_session"],
+            "text": "required",
+        },
+    ),
+    "maintenance.moved": (
+        "A step of a list's update; its text holds what the step gave of changes and effects.",
+        {"subject": "maintenance", "required": ["phase", "status"], "text": "optional"},
+    ),
+    "maintenance.settled": (
+        "A list's update ended, or was stopped at a safe place; its text is a step's.",
+        {
+            "subject": "maintenance",
+            "required": ["phase", "status"],
+            "text": "optional",
+            "durable": True,
+        },
+    ),
+    "maintenance.noted": (
+        "What a list's update noted on its way, by kind; its text is the note.",
+        {"subject": "maintenance", "required": ["kind"], "text": "required"},
+    ),
+    "action_audit.received": (
+        "One company's prices and distributions were checked; its text is the receipt.",
+        {
+            "subject": "action_audit",
+            "required": [
+                "listing_id",
+                "provider",
+                "audit_scope",
+                "full_anchor_receipt_hash",
+                "covered_session",
+            ],
+            "text": "required",
+        },
+    ),
+    "data_update.received": (
+        "An update of a workspace's data was published; its text is the receipt.",
+        {
+            "subject": "data_update",
+            "required": ["receipt_hash", "published_us"],
+            "text": "required",
+            "durable": True,
+        },
+    ),
+    "remediation.failed": (
+        "A repair of data ended without an effect; its text is the receipt.",
+        {
+            "subject": "remediation",
+            "required": ["maintenance_id", "failure_code"],
+            "text": "required",
+            "durable": True,
+        },
+    ),
+}
+"""Each event of a list's life: what it says, and its form."""
+WORKER_LOST: Final = "workspace_maintenance.worker_lost"
+"""Why an update that still ran when its process ended is stopped."""
+
+
+def _us(value: datetime) -> int:
+    return (value.astimezone(UTC) - _EPOCH) // timedelta(microseconds=1)
+
+
+def _at(value: int) -> datetime:
+    return _EPOCH + timedelta(microseconds=value)
 
 
 class DuckDbWorkspaceMaintenanceRegistry:
-    """One writer-gated registry in the existing workspace DuckDB."""
+    """One workspace's updates, notes and receipts on the log this process holds."""
 
-    def __init__(
-        self,
-        database_path: Path,
-        *,
-        gate: WorkspaceMutationGate,
-        initialize: bool = True,
-        owner_task: str | None = None,
-    ) -> None:
-        """Resolve the gated DuckDB maintenance registry and optionally initialize tables.
+    def __init__(self, workspace_id: str, *, owner_task: str | None = None) -> None:
+        """Bind to the workspace the log names by this id.
 
         Args:
-            database_path: Workspace DuckDB path for maintenance records.
-            gate: Workspace mutation owner governing registry writes.
-            initialize: Whether to bootstrap maintenance tables during construction.
+            workspace_id: The workspace's id on the log, as its Task Control holds it.
             owner_task: The Task whose stage writes through this handle; its binds name it.
         """
-        self.database_path = database_path.resolve()
-        self.gate = gate
+        self.workspace_id = workspace_id
         self.owner_task = owner_task
-        if initialize:
-            self._bootstrap()
 
-    def _bootstrap(self) -> None:
-        # A read first. Every data-update readback constructs this registry,
-        # and a writable open with three DDL statements per readback forced
-        # the store's instance writable under every reader (and refused the
-        # session's read boundary); the tables are created only when the
-        # store lacks one -- a workspace's first composition -- or the store
-        # does not exist yet, which the writable open creates.
-        if self.database_path.is_file():
+    @staticmethod
+    def _write(operation: Callable[[sqlite3.Connection], _Result]) -> _Result:
+        with held().unit() as connection:
+            return operation(connection)
 
-            def present(connection: duckdb.DuckDBPyConnection) -> bool:
-                names = {
-                    str(row[0])
-                    for row in connection.execute(
-                        "SELECT table_name FROM information_schema.tables "
-                        "WHERE table_schema = 'main'"
-                    ).fetchall()
-                }
-                return names >= _TABLES
+    @staticmethod
+    def _read(operation: Callable[[sqlite3.Connection], _Result]) -> _Result:
+        with held().reading() as connection:
+            return operation(connection)
 
-            if self._read(present):
-                return
+    def _record(
+        self,
+        connection: sqlite3.Connection,
+        type_: str,
+        subject: str,
+        attrs: Mapping[str, object],
+        *,
+        at: datetime,
+        text: str | None = None,
+    ) -> None:
+        """Append one event of this workspace's list, at its caller's clock, in the unit open."""
+        tell(
+            *(held(), connection, EVENTS, self.workspace_id, type_, subject, attrs),
+            occurred_us=_us(at),
+            text=text,
+        )
 
-        def operation() -> None:
-            connection = open_workspace_database(self.database_path, read_only=False)
-            try:
-                connection.execute(
-                    "CREATE TABLE IF NOT EXISTS workspace_data_update_receipt "
-                    "(plan_hash VARCHAR PRIMARY KEY, receipt_hash VARCHAR NOT NULL, "
-                    "receipt_json VARCHAR NOT NULL, published_at TIMESTAMP NOT NULL)"
-                )
-                connection.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS workspace_maintenance_cycle (
-                        cycle_id VARCHAR PRIMARY KEY,
-                        request_hash VARCHAR NOT NULL UNIQUE,
-                        request_json VARCHAR NOT NULL,
-                        phase VARCHAR NOT NULL,
-                        status VARCHAR NOT NULL,
-                        change_set_json VARCHAR,
-                        effect_receipts_json VARCHAR NOT NULL,
-                        retry_after_at TIMESTAMP,
-                        failure_code VARCHAR,
-                        transport_workers INTEGER NOT NULL DEFAULT 4,
-                        created_at TIMESTAMP NOT NULL,
-                        updated_at TIMESTAMP NOT NULL
-                    )
-                    """
-                )
-                connection.execute(
-                    """
-                    ALTER TABLE workspace_maintenance_cycle
-                    ADD COLUMN IF NOT EXISTS transport_workers INTEGER DEFAULT 4
-                    """
-                )
-                connection.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS workspace_maintenance_event (
-                        event_id VARCHAR PRIMARY KEY,
-                        cycle_id VARCHAR NOT NULL,
-                        sequence BIGINT NOT NULL,
-                        kind VARCHAR NOT NULL,
-                        details_json VARCHAR NOT NULL,
-                        recorded_at TIMESTAMP NOT NULL,
-                        UNIQUE(cycle_id, sequence)
-                    )
-                    """
-                )
-                connection.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS action_audit_chain_receipt (
-                        receipt_hash VARCHAR PRIMARY KEY,
-                        listing_id VARCHAR NOT NULL,
-                        provider VARCHAR NOT NULL,
-                        audit_scope VARCHAR NOT NULL,
-                        previous_receipt_hash VARCHAR,
-                        full_anchor_receipt_hash VARCHAR NOT NULL,
-                        covered_through_session DATE NOT NULL,
-                        receipt_json VARCHAR NOT NULL,
-                        observed_at TIMESTAMP NOT NULL
-                    )
-                    """
-                )
-                connection.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS data_remediation_failure_receipt (
-                        receipt_hash VARCHAR PRIMARY KEY,
-                        maintenance_id VARCHAR NOT NULL,
-                        case_token VARCHAR,
-                        failure_code VARCHAR NOT NULL,
-                        receipt_json VARCHAR NOT NULL,
-                        observed_at TIMESTAMP NOT NULL
-                    )
-                    """
-                )
-            finally:
-                connection.close()
+    def _status(self, connection: sqlite3.Connection, cycle_id: str) -> tuple[str, str]:
+        """A cycle's status and phase as the open unit has them."""
+        row = connection.execute(
+            "SELECT status, phase FROM maintenance_cycle WHERE workspace_id = ? AND cycle_id = ?",
+            (self.workspace_id, cycle_id),
+        ).fetchone()
+        if row is None:
+            raise ValueError("workspace maintenance cycle does not exist")
+        return str(row[0]), str(row[1])
 
-        self.gate.run(operation)
-
-    def _write(self, operation: Callable[[duckdb.DuckDBPyConnection], _Result]) -> _Result:
-        def gated() -> _Result:
-            connection = open_workspace_database(self.database_path, read_only=False)
-            try:
-                with storage.transaction(connection):
-                    result = operation(connection)
-                return result
-            finally:
-                connection.close()
-
-        with self.gate.hold():
-            return gated()
-
-    def _read(self, operation: Callable[[duckdb.DuckDBPyConnection], _Result]) -> _Result:
-        def gated() -> _Result:
-            connection = open_workspace_database(self.database_path, read_only=True)
-            try:
-                return operation(connection)
-            finally:
-                connection.close()
-
-        with self.gate.hold():
-            return gated()
+    def _note(
+        self, cycle_id: str, kind: str, details: Mapping[str, object], observed_at: datetime
+    ) -> None:
+        """Keep one note of a cycle, whole, in the order it came."""
+        self._write(
+            lambda connection: self._record(
+                connection,
+                "maintenance.noted",
+                cycle_id,
+                {"kind": kind},
+                at=observed_at,
+                text=_json(details),
+            )
+        )
 
     def admit(
         self, request: WorkspaceMaintenanceRequest, *, observed_at: datetime
@@ -226,36 +212,26 @@ class DuckDbWorkspaceMaintenanceRegistry:
         """
         if observed_at.tzinfo is None:
             raise ValueError("maintenance admission time must be timezone-aware")
-        now = observed_at.astimezone(UTC).replace(tzinfo=None)
         cycle_id: str = canonical_hash(["workspace-maintenance", request.request_hash])
 
-        def operation(connection: duckdb.DuckDBPyConnection) -> str:
-            row = storage.first(
-                connection.execute(
-                    "SELECT cycle_id FROM workspace_maintenance_cycle WHERE request_hash = ?",
-                    [request.request_hash],
-                )
-            )
+        def operation(connection: sqlite3.Connection) -> str:
+            row = connection.execute(
+                "SELECT cycle_id FROM maintenance_cycle"
+                " WHERE workspace_id = ? AND request_hash = ?",
+                (self.workspace_id, request.request_hash),
+            ).fetchone()
             if row is None:
-                connection.execute(
-                    """
-                    INSERT INTO workspace_maintenance_cycle (
-                        cycle_id, request_hash, request_json, phase, status,
-                        change_set_json, effect_receipts_json,
-                        retry_after_at, failure_code, transport_workers, created_at, updated_at
-                    ) VALUES (
-                        ?, ?, ?, 'preflight', 'running', NULL, '[]',
-                        NULL, NULL, 4, ?, ?
-                    )
-                    """,
-                    [cycle_id, request.request_hash, _json(asdict(request)), now, now],
-                )
-                self._append_event(
+                self._record(
                     connection,
-                    cycle_id=cycle_id,
-                    kind="workspace_maintenance.admitted",
-                    details={"request_hash": request.request_hash},
-                    observed_at=now,
+                    "maintenance.admitted",
+                    cycle_id,
+                    {
+                        "request_hash": request.request_hash,
+                        "market_profile": request.market_profile_id,
+                        "target_session": request.target_market_session.isoformat(),
+                    },
+                    at=observed_at,
+                    text=_json(asdict(request)),
                 )
             elif str(row[0]) != cycle_id:
                 raise ValueError("maintenance request hash is bound to another cycle")
@@ -295,38 +271,28 @@ class DuckDbWorkspaceMaintenanceRegistry:
         Raises:
             ValueError: The named cycle does not exist.
         """
-        now = observed_at.astimezone(UTC).replace(tzinfo=None)
+        given: dict[str, object] = {}
+        if change_set is not None:
+            given["change_set"] = asdict(change_set)
+        if effect_receipts is not None:
+            given["effect_receipts"] = effect_receipts
 
-        def operation(connection: duckdb.DuckDBPyConnection) -> None:
-            result = connection.execute(
-                """
-                UPDATE workspace_maintenance_cycle
-                SET phase = ?, status = ?, change_set_json = COALESCE(?, change_set_json),
-                    effect_receipts_json = COALESCE(?, effect_receipts_json), retry_after_at = ?,
-                    failure_code = ?, transport_workers = COALESCE(?, transport_workers),
-                    updated_at = ?
-                WHERE cycle_id = ?
-                """,
-                [
-                    phase.value,
-                    status.value,
-                    _json(asdict(change_set)) if change_set is not None else None,
-                    _json(effect_receipts) if effect_receipts is not None else None,
-                    retry_after_at.astimezone(UTC).replace(tzinfo=None) if retry_after_at else None,
-                    failure_code,
-                    transport_workers,
-                    now,
-                    cycle_id,
-                ],
-            )
-            if result.rowcount == 0:
-                raise ValueError("workspace maintenance cycle does not exist")
-            self._append_event(
+        def operation(connection: sqlite3.Connection) -> None:
+            self._status(connection, cycle_id)
+            self._record(
                 connection,
-                cycle_id=cycle_id,
-                kind=f"workspace_maintenance.{status.value}",
-                details={"phase": phase.value, "failure_code": failure_code},
-                observed_at=now,
+                "maintenance.settled" if status in FINISHED else "maintenance.moved",
+                cycle_id,
+                {
+                    "phase": phase.value,
+                    "status": status.value,
+                    "retry_us": _us(retry_after_at) if retry_after_at else None,
+                    "failure_code": failure_code,
+                    "transport_workers": transport_workers,
+                    "updated_us": _us(observed_at),
+                },
+                at=observed_at,
+                text=_json(given) if given else None,
             )
 
         self._write(operation)
@@ -357,18 +323,7 @@ class DuckDbWorkspaceMaintenanceRegistry:
         }
         if self.market_data_scope(cycle_id) == details:
             return
-        now = observed_at.astimezone(UTC).replace(tzinfo=None)
-
-        def operation(connection: duckdb.DuckDBPyConnection) -> None:
-            self._append_event(
-                connection,
-                cycle_id=cycle_id,
-                kind=self.MARKET_DATA_SCOPE_EVENT,
-                details=details,
-                observed_at=now,
-            )
-
-        self._write(operation)
+        self._note(cycle_id, self.MARKET_DATA_SCOPE_EVENT, details, observed_at)
 
     def market_data_scope(self, cycle_id: str) -> dict[str, str] | None:
         """Resolve the latest recorded market-data scope for this cycle.
@@ -389,9 +344,7 @@ class DuckDbWorkspaceMaintenanceRegistry:
     def owned_by(self, owner_task: UUID | str | None) -> DuckDbWorkspaceMaintenanceRegistry:
         """This registry as a writer's handle: its working-membership binds name ``owner_task``."""
         owner = None if owner_task is None else str(owner_task)
-        return DuckDbWorkspaceMaintenanceRegistry(
-            self.database_path, gate=self.gate, initialize=False, owner_task=owner
-        )
+        return DuckDbWorkspaceMaintenanceRegistry(self.workspace_id, owner_task=owner)
 
     def record_working_manifest(
         self, cycle_id: str, *, manifest_revision: str, authority: str, observed_at: datetime
@@ -417,29 +370,12 @@ class DuckDbWorkspaceMaintenanceRegistry:
             self.owner_task,
         ):
             return
-        now = observed_at.astimezone(UTC).replace(tzinfo=None)
 
-        def operation(connection: duckdb.DuckDBPyConnection) -> None:
-            row = storage.first(
-                connection.execute(
-                    "SELECT status FROM workspace_maintenance_cycle WHERE cycle_id = ?", [cycle_id]
-                )
-            )
-            if row is None:
-                raise ValueError("workspace maintenance cycle does not exist")
-            if MaintenanceStatus(str(row[0])) in {
-                MaintenanceStatus.COMPLETED,
-                MaintenanceStatus.NOOP,
-                MaintenanceStatus.CANCELLED,
-            }:
+        def operation(connection: sqlite3.Connection) -> None:
+            status, _ = self._status(connection, cycle_id)
+            if status in FINISHED:
                 raise ValueError("workspace maintenance cycle has finished")
-            self._append_event(
-                connection,
-                cycle_id=cycle_id,
-                kind=self.WORKING_MANIFEST_EVENT,
-                details=details,
-                observed_at=now,
-            )
+            self._note(cycle_id, self.WORKING_MANIFEST_EVENT, details, observed_at)
 
         self._write(operation)
 
@@ -460,13 +396,7 @@ class DuckDbWorkspaceMaintenanceRegistry:
         details |= {name: sorted(values) for name, values in about.items()}
         if self.owner_task is not None:
             details["owner_task"] = self.owner_task
-        now = observed_at.astimezone(UTC).replace(tzinfo=None)
-        kind = self.MEMBERSHIP_WORK_EVENT
-        self._write(
-            lambda connection: self._append_event(
-                connection, cycle_id=cycle_id, kind=kind, details=details, observed_at=now
-            )
-        )
+        self._note(cycle_id, self.MEMBERSHIP_WORK_EVENT, details, observed_at)
 
     def membership_work(self) -> tuple[MembershipWork, ...]:
         """What every cycle said it was about to change of the journal, in the order recorded."""
@@ -495,13 +425,7 @@ class DuckDbWorkspaceMaintenanceRegistry:
         """
         if self._latest_event(cycle_id, self.MEMBERSHIP_RESTORED_EVENT) == dict(details):
             return
-        now = observed_at.astimezone(UTC).replace(tzinfo=None)
-        kind = self.MEMBERSHIP_RESTORED_EVENT
-        self._write(
-            lambda connection: self._append_event(
-                connection, cycle_id=cycle_id, kind=kind, details=details, observed_at=now
-            )
-        )
+        self._note(cycle_id, self.MEMBERSHIP_RESTORED_EVENT, details, observed_at)
 
     INDEX_READING_EVENT = "workspace_maintenance.index_reading"
 
@@ -517,31 +441,19 @@ class DuckDbWorkspaceMaintenanceRegistry:
             "settled": reading.settled,
             "names": dict(reading.names),
         }
-        now = observed_at.astimezone(UTC).replace(tzinfo=None)
-        kind = self.INDEX_READING_EVENT
-        self._write(
-            lambda connection: self._append_event(
-                connection, cycle_id=cycle_id, kind=kind, details=details, observed_at=now
-            )
-        )
+        self._note(cycle_id, self.INDEX_READING_EVENT, details, observed_at)
 
     def index_reading(self, session: date) -> IndexReading | None:
         """The change of the index that trading day's updates read last, if one read any."""
 
-        def operation(connection: duckdb.DuckDBPyConnection) -> Any:
-            return storage.first(
-                connection.execute(
-                    "SELECT details_json FROM workspace_maintenance_event "
-                    "WHERE kind = ? AND json_extract_string(details_json, '$.session') = ? "
-                    "ORDER BY recorded_at DESC, cycle_id, sequence DESC LIMIT 1",
-                    [self.INDEX_READING_EVENT, session.isoformat()],
-                )
-            )
-
-        row = self._read(operation)
-        if row is None:
+        read = [
+            (at, sequence, details)
+            for _, sequence, details, at in self._events_of(self.INDEX_READING_EVENT, None)
+            if details["session"] == session.isoformat()
+        ]
+        if not read:
             return None
-        details = json.loads(str(row[0]))
+        *_, details = max(read, key=lambda one: one[:2])
         return IndexReading(
             session=session,
             joined=tuple(details["joined"]),
@@ -574,45 +486,15 @@ class DuckDbWorkspaceMaintenanceRegistry:
                 "settings_hash": under.settings_hash,
             },
         }
-        now = observed_at.astimezone(UTC).replace(tzinfo=None)
-        self._write(
-            lambda connection: self._append_event(
-                connection,
-                cycle_id=cycle_id,
-                kind=self.INDEX_TAKEN_EVENT,
-                details=details,
-                observed_at=now,
-            )
-        )
+        self._note(cycle_id, self.INDEX_TAKEN_EVENT, details, observed_at)
 
     def index_taken(self, session: date, sold: Collection[str] = ()) -> tuple[IndexTaken, ...]:
         """The changes of the list that concern a trading day, the newest first and each once:
         those taken in the week up to it, and earlier ones that moved a company it sold."""
 
-        def operation(connection: duckdb.DuckDBPyConnection) -> Any:
-            return storage.first(
-                connection.execute(
-                    """
-                SELECT to_json(list(details_json::JSON ORDER BY taken_on DESC, recorded_at DESC))
-                FROM (
-                    SELECT details_json, recorded_at,
-                           json_extract_string(details_json, '$.session')::DATE AS taken_on,
-                           json_extract_string(details_json, '$.transition_id') AS transition,
-                           json_extract(details_json, '$.joined')::VARCHAR[]
-                             || json_extract(details_json, '$.left')::VARCHAR[] AS moved
-                    FROM workspace_maintenance_event WHERE kind = $kind
-                    QUALIFY row_number() OVER (PARTITION BY transition ORDER BY recorded_at) = 1
-                )
-                WHERE taken_on <= $session
-                  AND (taken_on > $session - 7 OR list_has_any(moved, $sold::VARCHAR[]))
-                """,
-                    {"kind": self.INDEX_TAKEN_EVENT, "session": session, "sold": sorted(sold)},
-                )
-            )
-
         found = []
-        (kept,) = self._read(operation) or (None,)
-        for details in json.loads(kept or "[]"):
+        noted = [(details, at) for *_, details, at in self._events_of(self.INDEX_TAKEN_EVENT, None)]
+        for details in changes_of_a_day(noted, session, sold):
             under = details["under"]
             found.append(
                 IndexTaken(
@@ -660,19 +542,19 @@ class DuckDbWorkspaceMaintenanceRegistry:
     ) -> list[tuple[str, int, dict[str, Any], datetime]]:
         """One cycle's (or every cycle's) events of a kind, in the order recorded."""
 
-        def operation(connection: duckdb.DuckDBPyConnection) -> Any:
+        def operation(connection: sqlite3.Connection) -> list[tuple[Any, ...]]:
             return connection.execute(
-                """
-                SELECT cycle_id, sequence, details_json, recorded_at
-                FROM workspace_maintenance_event WHERE kind = ? AND (? IS NULL OR cycle_id = ?)
-                ORDER BY recorded_at, cycle_id, sequence
-                """,
-                [kind, cycle_id, cycle_id],
+                "SELECT e.subject_id, e.seq, t.text, e.occurred_us FROM event e"
+                " JOIN event_text t USING (seq) WHERE e.type = 'maintenance.noted'"
+                " AND +e.workspace_id = ? AND e.subject_id = coalesce(?, e.subject_id)"
+                " AND json_extract(e.attrs, '$.kind') = ?"
+                " ORDER BY e.occurred_us, e.subject_id, e.seq",
+                (self.workspace_id, cycle_id, kind),
             ).fetchall()
 
         return [
-            (str(cycle), int(sequence), json.loads(str(details)), recorded_at)
-            for cycle, sequence, details, recorded_at in self._read(operation)
+            (str(cycle), int(sequence), json.loads(details), _at(at).replace(tzinfo=None))
+            for cycle, sequence, details, at in self._read(operation)
         ]
 
     AUDIT_SUPPLEMENT_EVENT = "workspace_maintenance.audit_supplement"
@@ -705,18 +587,7 @@ class DuckDbWorkspaceMaintenanceRegistry:
         }
         if self._latest_event(cycle_id, self.AUDIT_SUPPLEMENT_EVENT) == details:
             return
-        now = observed_at.astimezone(UTC).replace(tzinfo=None)
-
-        def operation(connection: duckdb.DuckDBPyConnection) -> None:
-            self._append_event(
-                connection,
-                cycle_id=cycle_id,
-                kind=self.AUDIT_SUPPLEMENT_EVENT,
-                details=details,
-                observed_at=now,
-            )
-
-        self._write(operation)
+        self._note(cycle_id, self.AUDIT_SUPPLEMENT_EVENT, details, observed_at)
 
     def audit_supplement(self, cycle_id: str) -> tuple[str, ...]:
         """Every listing a supplement admitted onto this cycle, sorted."""
@@ -729,29 +600,13 @@ class DuckDbWorkspaceMaintenanceRegistry:
         return frozenset(str(item["audit_plan_hash"]) for item in self._supplements(cycle_id))
 
     def _supplements(self, cycle_id: str) -> list[dict[str, Any]]:
-        def operation(connection: duckdb.DuckDBPyConnection) -> Any:
-            return connection.execute(
-                "SELECT details_json FROM workspace_maintenance_event "
-                "WHERE cycle_id = ? AND kind = ?",
-                [cycle_id, self.AUDIT_SUPPLEMENT_EVENT],
-            ).fetchall()
-
-        return [dict(json.loads(str(row))) for (row,) in self._read(operation)]
+        return [
+            details for _, _, details, _ in self._events_of(self.AUDIT_SUPPLEMENT_EVENT, cycle_id)
+        ]
 
     def _latest_event(self, cycle_id: str, kind: str) -> dict[str, Any] | None:
-        def operation(connection: duckdb.DuckDBPyConnection) -> Any:
-            return storage.first(
-                connection.execute(
-                    """
-                SELECT details_json FROM workspace_maintenance_event
-                WHERE cycle_id = ? AND kind = ? ORDER BY sequence DESC LIMIT 1
-                """,
-                    [cycle_id, kind],
-                )
-            )
-
-        row = self._read(operation)
-        return None if row is None else dict(json.loads(str(row[0])))
+        newest = max(self._events_of(kind, cycle_id), key=lambda one: one[1], default=None)
+        return None if newest is None else newest[2]
 
     def cancel(self, cycle_id: str, *, observed_at: datetime) -> WorkspaceMaintenanceCycle:
         """Record that the Task running this cycle was cancelled at a safe checkpoint.
@@ -761,36 +616,24 @@ class DuckDbWorkspaceMaintenanceRegistry:
         cancelling twice records nothing new. The phase is kept so the record
         says where the work stopped; no retry time survives.
         """
-        now = observed_at.astimezone(UTC).replace(tzinfo=None)
 
-        def operation(connection: duckdb.DuckDBPyConnection) -> None:
-            row = storage.first(
-                connection.execute(
-                    "SELECT status, phase FROM workspace_maintenance_cycle WHERE cycle_id = ?",
-                    [cycle_id],
-                )
-            )
-            if row is None:
-                raise ValueError("workspace maintenance cycle does not exist")
-            status = MaintenanceStatus(str(row[0]))
-            if status is MaintenanceStatus.CANCELLED:
+        def operation(connection: sqlite3.Connection) -> None:
+            status, phase = self._status(connection, cycle_id)
+            if status == MaintenanceStatus.CANCELLED:
                 return
-            if status in {MaintenanceStatus.COMPLETED, MaintenanceStatus.NOOP}:
+            if status in FINISHED:
                 raise ValueError("workspace maintenance cycle is already complete")
-            connection.execute(
-                """
-                UPDATE workspace_maintenance_cycle
-                SET status = ?, retry_after_at = NULL, failure_code = ?, updated_at = ?
-                WHERE cycle_id = ?
-                """,
-                [MaintenanceStatus.CANCELLED.value, CANCELLED_AT_SAFE_CHECKPOINT, now, cycle_id],
-            )
-            self._append_event(
+            self._record(
                 connection,
-                cycle_id=cycle_id,
-                kind="workspace_maintenance.cancelled",
-                details={"phase": str(row[1]), "failure_code": CANCELLED_AT_SAFE_CHECKPOINT},
-                observed_at=now,
+                "maintenance.settled",
+                cycle_id,
+                {
+                    "phase": phase,
+                    "status": MaintenanceStatus.CANCELLED.value,
+                    "failure_code": CANCELLED_AT_SAFE_CHECKPOINT,
+                    "updated_us": _us(observed_at),
+                },
+                at=observed_at,
             )
 
         self._write(operation)
@@ -816,19 +659,18 @@ class DuckDbWorkspaceMaintenanceRegistry:
             ValueError: A receipt identity has different bytes or its predecessor is absent.
         """
 
-        def operation(connection: duckdb.DuckDBPyConnection) -> tuple[bool, ...]:
+        def operation(connection: sqlite3.Connection) -> tuple[bool, ...]:
             named = {r.receipt_hash for r in receipts}
             named |= {r.previous_receipt_hash for r in receipts if r.previous_receipt_hash}
-            stored: dict[str, str] = {
-                str(key): str(document)
-                for key, document in connection.execute(
-                    "SELECT receipt_hash, receipt_json FROM action_audit_chain_receipt "
-                    f"WHERE receipt_hash IN ({','.join('?' for _ in named)})",
-                    sorted(named),
+            stored: dict[str, str] = dict(
+                connection.execute(
+                    "SELECT a.receipt_hash, t.text FROM action_audit a"
+                    " JOIN event_text t ON t.seq = a.received_seq WHERE a.workspace_id = ?"
+                    " AND a.receipt_hash IN (SELECT value FROM json_each(?))",
+                    (self.workspace_id, json.dumps(sorted(named))),
                 ).fetchall()
-            }
+            )
             inserted: list[bool] = []
-            rows: list[list[Any]] = []
             for receipt in receipts:
                 document = asdict(receipt)
                 prior = stored.get(receipt.receipt_hash)
@@ -844,66 +686,26 @@ class DuckDbWorkspaceMaintenanceRegistry:
                     raise ValueError("action audit receipt chain has a missing predecessor")
                 stored[receipt.receipt_hash] = _json(document)
                 inserted.append(True)
-                rows.append(
-                    [
-                        receipt.receipt_hash,
-                        receipt.listing_id,
-                        receipt.provider,
-                        receipt.audit_scope.value,
-                        receipt.previous_receipt_hash,
-                        receipt.full_anchor_receipt_hash,
-                        receipt.covered_through_session,
-                        stored[receipt.receipt_hash],
-                        receipt.observed_at.astimezone(UTC).replace(tzinfo=None),
-                    ]
+                self._record(
+                    connection,
+                    "action_audit.received",
+                    receipt.receipt_hash,
+                    {
+                        "listing_id": receipt.listing_id,
+                        "provider": receipt.provider,
+                        "audit_scope": receipt.audit_scope.value,
+                        "previous_receipt_hash": previous,
+                        "full_anchor_receipt_hash": receipt.full_anchor_receipt_hash,
+                        "covered_session": receipt.covered_through_session.isoformat(),
+                    },
+                    at=receipt.observed_at,
+                    text=stored[receipt.receipt_hash],
                 )
-            self._insert_action_audits(connection, rows)
             return tuple(inserted)
 
         if not receipts:
             return ()
         return self._write(operation)
-
-    @staticmethod
-    def _insert_action_audits(connection: duckdb.DuckDBPyConnection, rows: list[list[Any]]) -> None:
-        """Insert audit rows in one statement: VALUES for a small set, Arrow above it."""
-        if len(rows) <= 32:
-            if rows:
-                values = ", ".join(["(?, ?, ?, ?, ?, ?, ?, ?, ?)"] * len(rows))
-                connection.execute(
-                    f"INSERT INTO action_audit_chain_receipt VALUES {values}",
-                    list(chain.from_iterable(rows)),
-                )
-            return
-
-        import pyarrow as pa  # lazy: only the larger batches need Arrow
-
-        names: tuple[str, ...] = (
-            "receipt_hash",
-            "listing_id",
-            "provider",
-            "audit_scope",
-            "previous_receipt_hash",
-            "full_anchor_receipt_hash",
-            "covered_through_session",
-            "receipt_json",
-            "observed_at",
-        )
-        types = (pa.string(),) * 6 + (pa.date32(), pa.string(), pa.timestamp("us"))
-        audits = pa.table(
-            {
-                name: pa.array([row[at] for row in rows], kind)
-                for at, (name, kind) in enumerate(zip(names, types, strict=True))
-            }
-        )
-        connection.register("new_action_audits", audits)
-        try:
-            connection.execute(
-                f"INSERT INTO action_audit_chain_receipt SELECT {', '.join(names)} "
-                "FROM new_action_audits"
-            )
-        finally:
-            connection.unregister("new_action_audits")
 
     def latest_action_audit(
         self, listing_id: str, provider: str, *, full_only: bool = False
@@ -951,27 +753,23 @@ class DuckDbWorkspaceMaintenanceRegistry:
         if not ordered_ids:
             return ()
 
-        order = "listing_id, observed_at DESC, receipt_hash DESC"
-        # Only each listing's newest row leaves DuckDB when the caller reads no history.
-        keep = f"QUALIFY row_number() OVER (PARTITION BY listing_id ORDER BY {order}) = 1"
+        newest_first = "observed_us DESC, receipt_hash DESC"
 
-        def operation(connection: duckdb.DuckDBPyConnection) -> Any:
-            clause = "AND audit_scope = 'full'" if full_only else ""
-            placeholders = ",".join("?" for _ in ordered_ids)
+        def operation(connection: sqlite3.Connection) -> list[tuple[Any, ...]]:
             return connection.execute(
-                f"""
-                SELECT listing_id, receipt_json FROM action_audit_chain_receipt
-                WHERE provider = ? AND listing_id IN ({placeholders}) {clause}
-                {keep if newest else ""}
-                ORDER BY {order}
-                """,
-                [provider, *ordered_ids],
+                "SELECT t.text FROM (SELECT received_seq, listing_id, observed_us, receipt_hash,"
+                f" row_number() OVER (PARTITION BY listing_id ORDER BY {newest_first}) AS place"
+                " FROM action_audit WHERE workspace_id = ? AND provider = ?"
+                " AND listing_id IN (SELECT value FROM json_each(?))"
+                " AND (NOT ? OR audit_scope = 'full')) a"
+                " JOIN event_text t ON t.seq = a.received_seq WHERE a.place = 1 OR NOT ?"
+                f" ORDER BY listing_id, {newest_first}",
+                (self.workspace_id, provider, json.dumps(ordered_ids), full_only, newest),
             ).fetchall()
 
-        rows = self._read(operation)
         resolved: list[ActionAuditChainReceipt] = []
-        for _listing_id, document in rows:
-            payload = json.loads(str(document))
+        for (document,) in self._read(operation):
+            payload = json.loads(document)
             resolved.append(
                 ActionAuditChainReceipt(
                     receipt_hash=str(payload["receipt_hash"]),
@@ -999,84 +797,73 @@ class DuckDbWorkspaceMaintenanceRegistry:
     def record_data_remediation_failure(self, receipt: DataRemediationFailureReceipt) -> bool:
         """Persist a terminal Agent failure without recording an effect."""
 
-        def operation(connection: duckdb.DuckDBPyConnection) -> bool:
+        def operation(connection: sqlite3.Connection) -> bool:
             document = _json(asdict(receipt))
-            row = storage.first(
-                connection.execute(
-                    "SELECT receipt_json FROM data_remediation_failure_receipt "
-                    "WHERE receipt_hash = ?",
-                    [receipt.receipt_hash],
-                )
-            )
-            if row is not None:
-                if str(row[0]) != document:
+            prior = self._received(connection, "remediation.failed", receipt.receipt_hash)
+            if prior is not None:
+                if prior != document:
                     raise ValueError("Data remediation failure receipt identity was reused")
                 return False
-            connection.execute(
-                "INSERT INTO data_remediation_failure_receipt VALUES (?, ?, ?, ?, ?, ?)",
-                [
-                    receipt.receipt_hash,
-                    receipt.maintenance_id,
-                    receipt.case_token,
-                    receipt.failure_code,
-                    document,
-                    receipt.observed_at.astimezone(UTC).replace(tzinfo=None),
-                ],
+            self._record(
+                connection,
+                "remediation.failed",
+                receipt.receipt_hash,
+                {"maintenance_id": receipt.maintenance_id, "failure_code": receipt.failure_code},
+                at=receipt.observed_at,
+                text=document,
             )
             return True
 
-        return bool(self._write(operation))
+        return self._write(operation)
+
+    def _received(self, connection: sqlite3.Connection, type_: str, subject: str) -> str | None:
+        """The one receipt of that kind this workspace was given under a name, as it was given."""
+        row = connection.execute(
+            "SELECT t.text FROM event e JOIN event_text t USING (seq) WHERE e.subject_kind = ?"
+            " AND e.subject_id = ? AND e.type = ? AND +e.workspace_id = ?",
+            (EVENTS[type_][1]["subject"], subject, type_, self.workspace_id),
+        ).fetchone()
+        return None if row is None else str(row[0])
 
     def latest_data_remediation_failure(self) -> DataRemediationFailureReceipt | None:
         """The newest recorded remediation failure, for the readback that names it."""
 
-        def operation(connection: duckdb.DuckDBPyConnection) -> Any:
-            return storage.first(
-                connection.execute(
-                    """
-                SELECT receipt_json FROM data_remediation_failure_receipt
-                ORDER BY observed_at DESC, receipt_hash DESC LIMIT 1
-                """
-                )
-            )
+        def operation(connection: sqlite3.Connection) -> Any:
+            return connection.execute(
+                "SELECT t.text FROM event e JOIN event_text t USING (seq)"
+                " WHERE e.type = 'remediation.failed' AND +e.workspace_id = ?"
+                " ORDER BY e.occurred_us DESC, e.subject_id DESC LIMIT 1",
+                (self.workspace_id,),
+            ).fetchone()
 
         row = self._read(operation)
-        if row is None:
-            return None
-        return DataRemediationFailureReceipt.read_document(json.loads(str(row[0])))
+        return (
+            None if row is None else DataRemediationFailureReceipt.read_document(json.loads(row[0]))
+        )
 
     @staticmethod
     def read_data_update_receipt(
         database_path: Path,
         plan_hash: str | None = None,
     ) -> WorkspaceDataUpdateReceipt | None:
-        """Read existing publication without initializing maintenance storage."""
-        if not database_path.is_file():
+        """The receipt of a plan's update, else the newest published; None where there is none.
+
+        A read alone: a folder the log knows as no workspace is given no row for the asking.
+        """
+        workspace = _workspace_of(database_path)
+        if workspace is None:
             return None
-        with open_workspace_database(database_path, read_only=True) as connection:
-            if (
-                storage.first(
-                    connection.execute(
-                        "SELECT 1 FROM information_schema.tables "
-                        "WHERE table_name = 'workspace_data_update_receipt'"
-                    )
-                )
-                is None
-            ):
-                return None
-            where, values = ("", []) if plan_hash is None else ("WHERE plan_hash = ?", [plan_hash])
-            row = storage.first(
-                connection.execute(
-                    "SELECT plan_hash, receipt_hash, receipt_json "
-                    f"FROM workspace_data_update_receipt {where} "
-                    "ORDER BY published_at DESC, receipt_hash LIMIT 1",
-                    values,
-                )
-            )
-        if row is None:
+        rows = held().read(
+            "SELECT e.subject_id, json_extract(e.attrs, '$.receipt_hash') AS receipt_hash, t.text"
+            " FROM event e JOIN event_text t USING (seq) WHERE e.type = 'data_update.received'"
+            " AND +e.workspace_id = ? AND e.subject_id = coalesce(?, e.subject_id)"
+            " ORDER BY json_extract(e.attrs, '$.published_us') DESC, receipt_hash LIMIT 1",
+            (workspace, plan_hash),
+        )
+        if not rows:
             return None
-        receipt = WorkspaceDataUpdateReceipt.model_validate_json(row[2])
-        if receipt.plan_hash != row[0] or receipt.content_hash != row[1]:
+        receipt = WorkspaceDataUpdateReceipt.model_validate_json(rows[0]["text"])
+        if (receipt.plan_hash, receipt.content_hash) != tuple(rows[0])[:2]:
             raise ValueError("workspace_data_update.receipt_binding_invalid")
         return cast(WorkspaceDataUpdateReceipt, receipt)
 
@@ -1091,32 +878,29 @@ class DuckDbWorkspaceMaintenanceRegistry:
         """
         document = receipt.model_dump_json()
 
-        def operation(connection: duckdb.DuckDBPyConnection) -> None:
-            prior = storage.first(
-                connection.execute(
-                    "SELECT receipt_json FROM workspace_data_update_receipt WHERE plan_hash = ?",
-                    [receipt.plan_hash],
-                )
-            )
+        def operation(connection: sqlite3.Connection) -> None:
+            prior = self._received(connection, "data_update.received", receipt.plan_hash)
             if prior is not None:
-                if prior[0] != document:
+                if prior != document:
                     raise ValueError("workspace_data_update.receipt_identity_reused")
                 return
-            connection.execute(
-                "INSERT INTO workspace_data_update_receipt VALUES (?, ?, ?, ?)",
-                [
-                    receipt.plan_hash,
-                    receipt.content_hash,
-                    document,
-                    receipt.completed_at.astimezone(UTC).replace(tzinfo=None),
-                ],
+            self._record(
+                connection,
+                "data_update.received",
+                receipt.plan_hash,
+                {
+                    "receipt_hash": receipt.content_hash,
+                    "published_us": _us(receipt.completed_at),
+                },
+                at=receipt.completed_at,
+                text=document,
             )
 
         self._write(operation)
 
     @staticmethod
     def read_update_retry_after(database_path: Path, request_hash: str) -> datetime | None:
-        """Read a cycle's retry clock through a read-only database connection.
+        """A cycle's retry clock, read alone.
 
         Args:
             database_path: Workspace DuckDB path for maintenance records.
@@ -1128,16 +912,13 @@ class DuckDbWorkspaceMaintenanceRegistry:
         Raises:
             ValueError: No cycle has the requested request identity.
         """
-        with open_workspace_database(database_path, read_only=True) as connection:
-            row = storage.first(
-                connection.execute(
-                    "SELECT retry_after_at FROM workspace_maintenance_cycle WHERE request_hash = ?",
-                    [request_hash],
-                )
-            )
-        if row is None:
+        rows = held().read(
+            "SELECT retry_us FROM maintenance_cycle WHERE workspace_id = ? AND request_hash = ?",
+            (_workspace_of(database_path), request_hash),
+        )
+        if not rows:
             raise ValueError("workspace_data_update.cycle_absent")
-        return row[0].replace(tzinfo=UTC) if row[0] is not None else None
+        return None if rows[0][0] is None else _at(rows[0][0])
 
     def cycle(self, cycle_id: str) -> WorkspaceMaintenanceCycle:
         """Reconstruct the durable request, change set and effect state for a cycle.
@@ -1152,18 +933,13 @@ class DuckDbWorkspaceMaintenanceRegistry:
             ValueError: The named cycle does not exist.
         """
 
-        def operation(connection: duckdb.DuckDBPyConnection) -> Any:
-            return storage.first(
-                connection.execute(
-                    """
-                SELECT request_json, phase, status, change_set_json,
-                       effect_receipts_json, retry_after_at, failure_code,
-                       transport_workers, updated_at
-                FROM workspace_maintenance_cycle WHERE cycle_id = ?
-                """,
-                    [cycle_id],
-                )
-            )
+        def operation(connection: sqlite3.Connection) -> Any:
+            return connection.execute(
+                "SELECT request_json, phase, status, change_set_json, effects_json, retry_us,"
+                " failure_code, transport_workers, updated_us FROM maintenance_cycle"
+                " WHERE workspace_id = ? AND cycle_id = ?",
+                (self.workspace_id, cycle_id),
+            ).fetchone()
 
         row = self._read(operation)
         if row is None:
@@ -1227,8 +1003,6 @@ class DuckDbWorkspaceMaintenanceRegistry:
                 receipt_hashes=tuple(payload["receipt_hashes"]),
                 change_set_hash=str(payload["change_set_hash"]),
             )
-        updated = row[8].replace(tzinfo=UTC) if row[8].tzinfo is None else row[8]
-        retry = row[5].replace(tzinfo=UTC) if row[5] and row[5].tzinfo is None else row[5]
         return WorkspaceMaintenanceCycle(
             cycle_id=cycle_id,
             request=request,
@@ -1236,10 +1010,10 @@ class DuckDbWorkspaceMaintenanceRegistry:
             status=MaintenanceStatus(str(row[2])),
             market_data_change_set=change_set,
             effect_receipts=tuple(json.loads(str(row[4]))),
-            retry_after_at=retry,
+            retry_after_at=None if row[5] is None else _at(row[5]),
             failure_code=str(row[6]) if row[6] is not None else None,
             transport_workers=int(row[7]),
-            updated_at=updated,
+            updated_at=_at(row[8]),
         )
 
     def rebase_moved_since(
@@ -1257,19 +1031,14 @@ class DuckDbWorkspaceMaintenanceRegistry:
         Returns:
             Each listing's union of durable cells, read together without reopening each cycle.
         """
-        cursor = after.astimezone(UTC).replace(tzinfo=None) if after.tzinfo is not None else after
+        cursor = after if after.tzinfo is not None else after.replace(tzinfo=UTC)
 
-        def operation(connection: duckdb.DuckDBPyConnection) -> Any:
+        def operation(connection: sqlite3.Connection) -> list[tuple[Any, ...]]:
             return connection.execute(
-                """
-                SELECT change_set_json FROM workspace_maintenance_cycle
-                WHERE created_at > ? AND change_set_json IS NOT NULL
-                  AND json_extract_string(request_json, '$.market_profile_id') = ?
-                  AND CAST(json_extract_string(request_json, '$.target_market_session')
-                           AS DATE) <= ?
-                ORDER BY created_at, cycle_id
-                """,
-                [cursor, market_profile_id, through],
+                "SELECT change_set_json FROM maintenance_cycle WHERE workspace_id = ?"
+                " AND created_us > ? AND change_set_json IS NOT NULL AND market_profile = ?"
+                " AND target_session <= ? ORDER BY created_us, cycle_id",
+                (self.workspace_id, _us(cursor), market_profile_id, through.isoformat()),
             ).fetchall()
 
         owed: dict[str, Cells] = {}
@@ -1289,30 +1058,15 @@ class DuckDbWorkspaceMaintenanceRegistry:
             market_profile_id: Workspace market profile identifier.
 
         Returns:
-            The latest matching cycle, or None when the table or matching profile is absent.
+            The latest matching cycle, or None where that profile has none.
         """
 
-        def operation(connection: duckdb.DuckDBPyConnection) -> str | None:
-            if (
-                storage.first(
-                    connection.execute(
-                        "SELECT COUNT(*) FROM information_schema.tables "
-                        "WHERE table_name = 'workspace_maintenance_cycle'"
-                    )
-                )[0]
-                == 0
-            ):
-                return None
-            latest = storage.first(
-                connection.execute(
-                    """
-                    SELECT cycle_id FROM workspace_maintenance_cycle
-                    WHERE json_extract_string(request_json, '$.market_profile_id') = ?
-                    ORDER BY updated_at DESC, cycle_id DESC LIMIT 1
-                    """,
-                    [market_profile_id],
-                )
-            )
+        def operation(connection: sqlite3.Connection) -> str | None:
+            latest = connection.execute(
+                "SELECT cycle_id FROM maintenance_cycle WHERE workspace_id = ?"
+                " AND market_profile = ? ORDER BY updated_us DESC, cycle_id DESC LIMIT 1",
+                (self.workspace_id, market_profile_id),
+            ).fetchone()
             return None if latest is None else str(latest[0])
 
         cycle_id = self._read(operation)
@@ -1336,150 +1090,53 @@ class DuckDbWorkspaceMaintenanceRegistry:
             raise ValueError("stale-cycle observation must be timezone-aware")
         if stale_after.total_seconds() <= 0:
             raise ValueError("stale-cycle threshold must be positive")
-        now = observed_at.astimezone(UTC).replace(tzinfo=None)
-        cutoff = now - stale_after
 
-        def operation(connection: duckdb.DuckDBPyConnection) -> tuple[str, ...]:
-            rows = connection.execute(
-                """
-                SELECT cycle_id, request_json
-                FROM workspace_maintenance_cycle
-                WHERE status = 'running' AND updated_at < ?
-                ORDER BY cycle_id
-                """,
-                [cutoff],
-            ).fetchnumpy()
-            cycle_ids = [
-                str(cycle_id)
-                for cycle_id, request_json in zip(
-                    rows["cycle_id"], rows["request_json"], strict=True
+        def operation(connection: sqlite3.Connection) -> tuple[str, ...]:
+            stale = connection.execute(
+                "SELECT cycle_id, phase FROM maintenance_cycle WHERE workspace_id = ?"
+                " AND status = 'running' AND updated_us < ? AND market_profile = ?"
+                " ORDER BY cycle_id",
+                (self.workspace_id, _us(observed_at - stale_after), market_profile_id),
+            ).fetchall()
+            for cycle_id, phase in stale:  # its last step keeps the hour it was taken at
+                self._record(
+                    connection,
+                    "maintenance.moved",
+                    str(cycle_id),
+                    {
+                        "phase": phase,
+                        "status": MaintenanceStatus.BLOCKED.value,
+                        "failure_code": WORKER_LOST,
+                    },
+                    at=observed_at,
                 )
-                if json.loads(str(request_json)).get("market_profile_id") == market_profile_id
-            ]
-            if not cycle_ids:
-                return ()
-
-            kind = "workspace_maintenance.worker_lost"
-            details = {"stale_after_seconds": stale_after.total_seconds()}
-            if len(cycle_ids) == 1:
-                cycle_id = cycle_ids[0]
-                connection.execute(
-                    """
-                    UPDATE workspace_maintenance_cycle
-                    SET status = 'blocked',
-                        failure_code = 'workspace_maintenance.worker_lost',
-                        retry_after_at = NULL
-                    WHERE cycle_id = ? AND status = 'running'
-                    """,
-                    [cycle_id],
-                )
-                self._append_event(
-                    connection, cycle_id=cycle_id, kind=kind, details=details, observed_at=now
-                )
-                return (cycle_id,)
-
-            events = connection.execute(
-                """
-                SELECT cycle_id, max(sequence) AS sequence
-                FROM workspace_maintenance_event
-                WHERE cycle_id IN (SELECT unnest(?::VARCHAR[]))
-                GROUP BY cycle_id
-                """,
-                [cycle_ids],
-            ).fetchnumpy()
-            sequences = dict(zip(events["cycle_id"], events["sequence"], strict=True))
-            connection.execute(
-                """
-                UPDATE workspace_maintenance_cycle
-                SET status = 'blocked',
-                    failure_code = 'workspace_maintenance.worker_lost',
-                    retry_after_at = NULL
-                WHERE cycle_id IN (SELECT unnest(?::VARCHAR[]))
-                """,
-                [cycle_ids],
-            )
-            self._append_events(
-                connection,
-                cycles=[(cycle_id, int(sequences.get(cycle_id, 0)) + 1) for cycle_id in cycle_ids],
-                kind=kind,
-                details=details,
-                observed_at=now,
-            )
-            return tuple(cycle_ids)
+            return tuple(str(cycle_id) for cycle_id, _ in stale)
 
         return self._write(operation)
 
-    @staticmethod
-    def _append_events(
-        connection: duckdb.DuckDBPyConnection,
-        *,
-        cycles: list[tuple[str, int]],
-        kind: str,
-        details: Mapping[str, object],
-        observed_at: datetime,
-    ) -> None:
-        """Write the eligible cycles' ordered events in one statement."""
-        rows = [
-            (
-                _event_id(cycle_id, sequence, kind, details),
-                cycle_id,
-                sequence,
-            )
-            for cycle_id, sequence in cycles
-        ]
-        payload = _json(details)
-        if len(rows) <= 32:
-            values = ", ".join(["(?, ?, ?, ?, ?, ?)"] * len(rows))
-            arguments = chain.from_iterable((*row, kind, payload, observed_at) for row in rows)
-            connection.execute(
-                f"INSERT INTO workspace_maintenance_event VALUES {values}", list(arguments)
-            )
-            return
 
-        import pyarrow as pa  # lazy: only the larger batches need Arrow
-
-        events = pa.table(
-            {
-                "event_id": [row[0] for row in rows],
-                "cycle_id": [row[1] for row in rows],
-                "sequence": pa.array([row[2] for row in rows], pa.int64()),
-            }
-        )
-        connection.register("worker_lost_events", events)
-        try:
-            connection.execute(
-                "INSERT INTO workspace_maintenance_event"
-                " SELECT event_id, cycle_id, sequence, ?, ?, ? FROM worker_lost_events",
-                [kind, payload, observed_at],
-            )
-        finally:
-            connection.unregister("worker_lost_events")
-
-    @staticmethod
-    def _append_event(
-        connection: duckdb.DuckDBPyConnection,
-        *,
-        cycle_id: str,
-        kind: str,
-        details: Mapping[str, object],
-        observed_at: datetime,
-    ) -> None:
-        sequence = int(
-            storage.first(
-                connection.execute(
-                    "SELECT COALESCE(max(sequence), 0) + 1 FROM workspace_maintenance_event "
-                    "WHERE cycle_id = ?",
-                    [cycle_id],
-                )
-            )[0]
-        )
-        event_id = _event_id(cycle_id, sequence, kind, details)
-        connection.execute(
-            "INSERT INTO workspace_maintenance_event VALUES (?, ?, ?, ?, ?, ?)",
-            [event_id, cycle_id, sequence, kind, _json(details), observed_at],
-        )
+def changes_of_a_day(
+    noted: Sequence[tuple[Mapping[str, Any], datetime]], session: date, sold: Collection[str]
+) -> list[Mapping[str, Any]]:
+    """The changes of a list that concern a trading day, the newest first and each once, as it was
+    first noted: those taken in the week up to it, and earlier ones that moved a company it sold.
+    """
+    first: dict[str, tuple[date, datetime, Mapping[str, Any]]] = {}
+    for details, at in noted:
+        taken_on = date.fromisoformat(details["session"])
+        first.setdefault(details["transition_id"], (taken_on, at, details))
+    week = session - timedelta(days=7)
+    return [
+        details
+        for taken_on, _, details in sorted(first.values(), key=lambda one: one[:2], reverse=True)
+        if taken_on <= session
+        and (taken_on > week or not {*details["joined"], *details["left"]}.isdisjoint(sold))
+    ]
 
 
-def _event_id(cycle_id: str, sequence: int, kind: str, details: Mapping[str, object]) -> str:
-    event_id: str = canonical_hash([cycle_id, sequence, kind, details])
-    return event_id
+def _workspace_of(database_path: Path) -> str | None:
+    """The id the log knows a workspace's store by; None where it knows none."""
+    known: str | None = None
+    with held().reading() as connection:
+        known = workspace_of(connection, database_path.resolve().parent)
+    return known

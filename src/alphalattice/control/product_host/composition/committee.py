@@ -914,8 +914,8 @@ def open_floor(
             opened["below_findings"] = below_findings(points, below, evidence, held)
     with store.lock:
         if one_pass:
-            for entry in store.attributed(goal_id):
-                existing = entry.get("committee_open")
+            for told in store.attributed(goal_id):
+                existing = told.get("committee_open")
                 if isinstance(existing, Mapping) and existing.get("one_pass") is True:
                     floor = floor_of(store, str(existing["update_task_id"]))
                     if floor is None:

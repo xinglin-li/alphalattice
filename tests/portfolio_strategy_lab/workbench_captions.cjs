@@ -230,7 +230,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
 const path=require('node:path'),vm=require('node:vm');
 const root=require('node:path').resolve(__dirname,'../..'),appRoot=process.argv[2],owners=JSON.parse(process.argv[3]);
 const wordReader=require('./workbench_library.cjs').words(appRoot);wordReader.I18N.set('zh');
-const rows=JSON.parse(fs.readFileSync(owners.refusal_rows_file,'utf8')).map(({code,detail})=>({code,detail,chinese:wordReader.t(detail),subjects:Object.fromEntries([...new Set(detail.match(/SUBJECT-7f3a(?:-\d+)?/g)||[])].map(marker=>[marker,detail.split(marker).length-1])),literals:[...detail.matchAll(/`([^`]+)`/g)].map(m=>m[1])}));
+const rows=JSON.parse(fs.readFileSync(owners.refusal_rows_file,'utf8')).map(({code,detail})=>({code,detail,chinese:wordReader.t(detail,undefined,code),subjects:Object.fromEntries([...new Set(detail.match(/SUBJECT-7f3a(?:-\d+)?/g)||[])].map(marker=>[marker,detail.split(marker).length-1])),literals:[...detail.matchAll(/`([^`]+)`/g)].map(m=>m[1])}));
 const appDir=path.join(root,'src/alphalattice/interface/local_application/assets',
   'workbench-source/js/app');
 const library=require(path.join(root,'tests/portfolio_strategy_lab/workbench_library.cjs'));

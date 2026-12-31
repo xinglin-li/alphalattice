@@ -141,8 +141,6 @@ checkpoint awaits is in for its walk to file. Nobody: the road ended. A road cal
 where the Host moves next (`next_mover`), and each answer's next requests are the owed step this
 table names, then the run (`_next_requests`). A road that ended REFUSED_AT_START is moved by
 nobody, and its answer names its caller's way on outside it (`_ended`)."""
-_MOVED_BY_ITS_OWN_WAY: Final = frozenset({"BLOCKED", "DEFERRED"})
-"""The states of a stopped Task that only the way on its status names moves."""
 REFUSED_AT_START: Final = "REFUSED_AT_START"
 """A road's end where a Task it was given was refused at its start for good (`_failed`)."""
 REFUSED: Final = "REFUSED"
@@ -162,9 +160,6 @@ _UNKEPT: Final = "road.accepted_answer_unkept"
 """A received answer whose key ended, recorded before the road kept accepted answers, whose
 folder no longer holds it and whose owner kept only its digest: refused by name, its way on
 the accepted answer written back to its folder."""
-FILE_IN_THE_WAY: Final = "road.file_in_the_way"
-"""A file in a step's own folder that the step did not write, or that was changed since: refused
-by its name until it is moved out, when the same run goes on."""
 _STALLED: Final = "road.caller_step_owed"
 """A call naming the checkpoint it holds while the road still waits on that caller's own step:
 answered at once with the step, never held for a move only the caller can make."""
@@ -338,8 +333,6 @@ class RoadSpec:
     names_folder: str | None = None
     """The folder input the Host names when a start leaves it out, as every offer of the road
     does, so an offered start runs as it is printed."""
-    restart_admitted: Callable[[Any, Mapping[str, Any]], bool] | None = None
-    """Whether a restart may reuse an input the Host already handed the cancelled road."""
     shared_selector: str | None = None
     """A subject held by one open road across Sessions, regardless of the offered folder."""
 
@@ -1133,7 +1126,8 @@ class Roads:
             inputs, approved = ({}, None) if state is None else (dict(state.inputs), state.road_id)
             check = spec.folder_refusal
             if (
-                check is not None
+                (state is None or state.ended is not None)
+                and check is not None
                 and (refusal := check(self.operations, folder, state, bound, caller)) is not None
             ):
                 return {**refusal, **ownership}
@@ -1222,21 +1216,9 @@ class Roads:
                     if not str(error).startswith(FOLDER_OUTSIDE):
                         raise
                     return refused(FOLDER_OUTSIDE)
-                joined = self.ledger.joined(spec, inputs, partial(self._keyed, spec))
-                held = {} if joined is None else self._keyed(spec, joined.inputs)
-                if (
-                    handed := [
-                        key
-                        for key in sorted(
-                            set(inputs) & set(spec.handed) & set(spec.late_of(inputs))
-                        )
-                        if held.get(key) != inputs[key]  # a request sent again claims nothing new
-                    ]
-                ) and (
-                    spec.restart_admitted is None
-                    or not spec.restart_admitted(self.operations, inputs)
-                ):
+                if handed := sorted(set(inputs) & set(spec.handed) & set(spec.late_of(inputs))):
                     return refused(f"road.inputs_invalid:{handed[0]}")  # the Host's alone
+                joined = self.ledger.joined(spec, inputs, partial(self._keyed, spec))
                 road_id = (
                     joined.road_id
                     if joined is not None
@@ -1742,8 +1724,6 @@ class Roads:
             and (failed := self._failed(state, spec, stopped_at, at_step)) is not None
         ):
             return failed
-        if state.advancing and held is not None:
-            self._take_up(state, spec, held)
         owned: set[str] = set()
         placed = False
         kept = dict(state.kept)
@@ -1827,20 +1807,6 @@ class Roads:
             return self._answered(state, kind, code, final, walk, spec)
         stopped = {"status": "REFUSED", "failure_code": "road.no_answer"}
         return self._answered(state, "REFUSED", "road.no_answer", stopped, walk, spec)
-
-    def _take_up(
-        self, state: RoadState, spec: RoadSpec, held: tuple[int, str, str, dict[str, Any] | None]
-    ) -> None:
-        """At a caller's accepted retry, the interrupted Task its step stopped at resumed by the
-        recovery's own owner, so the walk joins it. One not resumed is answered by the walk, as
-        its status says."""
-        refs, interrupted = held[3] or {}, TaskLifecycle.RECOVERY_REQUIRED
-        if refs.get("lifecycle") != interrupted.value or (
-            self.operations.dispatcher.status(UUID(refs["task_id"])).lifecycle is not interrupted
-        ):
-            return
-        chain = spec.walk(self.operations, state.inputs, state.caller, state.requester)
-        chain.send(held[2] + "_recovery", {"operation": "RECOVER", "task_id": refs["task_id"]})
 
     def _failed(
         self, state: RoadState, spec: RoadSpec, task: str, step: str
@@ -2257,16 +2223,6 @@ def _blocked(held: tuple[int, str, str, dict[str, Any] | None]) -> bool:
     return (held[3] or {}).get("lifecycle") == TaskLifecycle.BLOCKED.value
 
 
-def _waits_on_its_task(state: RoadState, refs: Mapping[str, Any]) -> bool:
-    """Whether a stop is at a Task no walk moves: one its owner does not resume as it stands, or
-    one the road was given, stopped for its own way on. An interrupted one is resumed by the
-    retry (`Roads._take_up`), and one the road admits itself, by its step."""
-    return bool(refs.get("resume_refusal")) or (
-        refs.get("lifecycle") in _MOVED_BY_ITS_OWN_WAY
-        and refs.get("task_id") in state.inputs.values()
-    )
-
-
 def _stops(spec: RoadSpec | None, held: tuple[int, str, str, dict[str, Any] | None]) -> bool:
     """A terminal refusal stays readable at its checkpoint."""
     code = (held[3] or {}).get("failure_code")
@@ -2325,20 +2281,13 @@ def _resumes_at(spec: RoadSpec, held: tuple[int, str, str, dict[str, Any] | None
     return at if at < len(names) and spec.steps[at].kind == "answers" else None
 
 
-def folder_answer(
-    folder: str, *, raise_unreadable: bool = False
-) -> tuple[dict[str, Any], str] | None:
-    """Read a bundle's answer and its digest, optionally distinguishing unreadable from absent."""
+def folder_answer(folder: str) -> tuple[dict[str, Any], str] | None:
+    """The answer a bundle folder holds now, as `bundle submit` sends it, and its content
+    digest; None when it holds no readable answer."""
     try:
         document = json.loads((Path(folder) / "answer.json").read_bytes())
-        if raise_unreadable and not isinstance(document, dict):
-            raise ValueError("The bundle's answer is not an object.")
         held_answer, _read = answer_read(document)
-    except FileNotFoundError:
-        return None
     except (OSError, ValueError):
-        if raise_unreadable:
-            raise
         return None
     return document, answer_digest(held_answer)
 
@@ -2428,7 +2377,7 @@ def _next_requests(
     `answers` step still awaits (`missing`), that answer sent into the road from its folder
     (`bundle submit`). RELAY, the person's word on the question. A refusal owes the requests its
     step's own answer named, then those its code names (`RoadSpec.owed`), then the run, which
-    walks the refused step again, an interrupted Task resumed (`Roads._take_up`)."""
+    walks the refused step again."""
     seq, kind, _step, refs = held_at
     run: dict[str, Any] = {"operation": "ROAD_RUN", "road_id": state.road_id}
     owed: dict[str, Any] = {}
@@ -2531,12 +2480,12 @@ def _answer(
         "checkpoint": checkpoint,
         "next_requests": requests,
     }
-    in_the_way = checkpoint.get("failure_code") == FILE_IN_THE_WAY  # met again until it is moved
-    if in_the_way or awaited or _waits_on_its_task(state, checkpoint):
-        condition = "road.run_after_receipts" if awaited else "road.run_after_its_task"
-        condition = "road.run_after_the_file_is_moved" if in_the_way else condition
+    if awaited:
         answer["next_templates"] = {
-            "run": {"request": requests.pop("run"), "condition": worded(condition)}
+            "run": {
+                "request": requests.pop("run"),
+                "condition": worded("road.run_after_receipts"),
+            }
         }
     if kind == "REFUSED":
         answer["failure_code"] = (refs or {}).get("failure_code") or "road.step_stopped"

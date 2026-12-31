@@ -56,6 +56,7 @@ from tests.researcher_methodology_surface.real_workspace import (
     publish_causal_outcomes,
 )
 from tests.researcher_methodology_surface.session_workspace import carry_market
+from tests.workspace_maintenance.registries import carry_list_updates
 from tests.workspace_task_runner.task_control_support import complete_stage
 
 
@@ -245,6 +246,7 @@ def carry_first_use_store(root):
     carry_tasks(root, root)
     carry_arrays(root, root)
     carry_research_inputs(root, root)
+    carry_list_updates(root, root)
     carry_market(root, data_root())
 
 

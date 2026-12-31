@@ -27,6 +27,7 @@ from alphalattice.capabilities.data.errors import DataError, DataQualityError
 from alphalattice.capabilities.validation.screening_statistics import sector_ranks
 from alphalattice.control.task_control.file_list import OWN_LIST, FileList
 from alphalattice.control.task_control.strategy_day import DayTable, FloatArray, measured_sectors
+from alphalattice.foundation.data_layer.list_updates import published_hours
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
 from alphalattice.foundation.feature_engine.runtime.file_lists import NamedList, members_of
 from alphalattice.foundation.feature_engine.runtime.past_rows import (
@@ -484,7 +485,7 @@ def _moments_read(
     market: MarketDataRepository, days: Sequence[date], *, now_us: int, lived: Mapping[date, int]
 ) -> tuple[Builds, dict[date, tuple[int, bool]]]:
     with market.database.read_transaction(bind_relations=False) as connection:
-        made = builds(connection, now_us)
+        made = builds(connection, now_us, published=published_hours(market.database.workspace))
     return made, moments(made, days, now_us=now_us, lived=lived)
 
 
@@ -759,7 +760,7 @@ def _factor_values(
     factor_ids = tuple(catalog.factor_ids)
     values = np.full((len(stretch), len(listings), len(factor_ids)), np.nan)
     axis = np.asarray([day for day, _ in stretch], dtype="datetime64[D]")
-    made = builds(connection, now_us)
+    made = builds(connection, now_us, published=published_hours(feature.database.workspace))
     if not held and not made.began.size:
         return values[:0], _not_prepared()
     if held:

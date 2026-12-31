@@ -672,6 +672,16 @@
   "detail": "Too few of this unit's issuers hold a source document at its cutoff for the installed package's floor; its code names the coverage reached and needed. Under the recorded package, preparing again fails the same way: official SEC acquisition, the person's decision, reads every holding at one cutoff (`source_ways`), and under it preparing again retries what could not be fetched.",
   "next_action": "ASK_FOR_OFFICIAL_ACQUISITION_OR_A_COVERING_PACKAGE"
  },
+ "alternative_evidence.preparation_binding_changed": {
+  "message_id": "alternative_evidence.preparation_binding_changed",
+  "detail": "alternative_evidence.preparation_binding_changed",
+  "next_action": "PREVIEW_AND_PREPARE_AGAIN"
+ },
+ "alternative_evidence.preparation_of_a_replaced_day": {
+  "message_id": "alternative_evidence.preparation_of_a_replaced_day",
+  "detail": "alternative_evidence.preparation_of_a_replaced_day",
+  "next_action": "START_THE_REVIEW_WITHOUT_THE_PREPARATION"
+ },
  "alternative_evidence.preparation_superseded": {
   "detail": "This packet was prepared under a contract the workspace has since superseded.",
   "next_action": "PREVIEW_AND_PREPARE_AGAIN"
@@ -2910,11 +2920,6 @@
   "message_id": "road.checkpoint_moved",
   "detail": "road.checkpoint_moved",
   "next_action": "RUN_THE_ROAD"
- },
- "road.review_restart_required": {
-  "message_id": "road.review_restart_required",
-  "detail": "road.review_restart_required",
-  "next_action": "CANCEL_AND_RESTART_REVIEW"
  },
  "road.accepted_answer_unkept": {
   "message_id": "road.accepted_answer_unkept",

@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol, cast
@@ -20,6 +19,7 @@ from alphalattice.control.product_host.composition.research_update_automation im
     first_update,
 )
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_ACTIVATION_TASK_KIND
+from alphalattice.control.product_host.strategies.started import SEALS
 from alphalattice.control.task_control.contracts import (
     ResearchGoal,
     ResearchPlan,
@@ -59,12 +59,10 @@ from alphalattice.kernel.identity import canonical_json, identity_blake3, tagged
 from alphalattice.kernel.resources import ResourceLeftOpen
 
 if TYPE_CHECKING:
-    from alphalattice.control.task_control.registry import TaskControlRegistry
-
     from .strategy_activation import StrategyActivation
 
 
-_STAGES = ("activate", "first_update")
+_STAGES = (SEALS, "first_update")
 _CATEGORY = "strategy-activation"
 _VERIFIERS = tuple(f"{STRATEGY_ACTIVATION_TASK_KIND}.{stage}" for stage in _STAGES)
 _WORKFLOW_ID = tagged_blake3(identity_blake3(canonical_json(_STAGES).encode()))
@@ -72,42 +70,6 @@ _VERIFIER_ID = tagged_blake3(identity_blake3(canonical_json(_VERIFIERS).encode()
 _CONTRACT_ID = tagged_blake3(
     identity_blake3(canonical_json({STRATEGY_ACTIVATION_TASK_KIND: 1}).encode())
 )
-
-
-@dataclass(frozen=True, slots=True)
-class StartedFile:
-    """A strategy file that went to work."""
-
-    runs_as: str
-    """The strategy its days are kept under."""
-    trial: str
-    """The try its bytes were judged under."""
-    name: str
-    """What it calls itself."""
-    at: datetime
-
-
-def started_files(
-    registry: TaskControlRegistry, records: Sequence[TaskRecord]
-) -> dict[str, StartedFile]:
-    """Each strategy file whose start was sealed, by the strategy it runs as: the newest start among
-    `records` that opened a book, since one that goes on keeps the book it had. A start under way,
-    refused or cut before its seal is none."""
-    found: dict[str, StartedFile] = {}
-    for task in sorted(records, key=lambda task: task.admitted_at):
-        if task.task_kind != STRATEGY_ACTIVATION_TASK_KIND:
-            continue
-        deployment = cast("dict[str, Any]", task.input.payload.get("deployment") or {})
-        terms = deployment.get("terms") or {}
-        if (file := terms.get("file")) is None or terms["record"] == "GOES_ON":
-            continue
-        if any(
-            one.stage_id == _STAGES[0] and one.status == "VERIFIED"
-            for one in registry.stage_receipts(task.task_id)
-        ):
-            runs_as = file["runs_as"]
-            found[runs_as] = StartedFile(runs_as, file["trial"], file["title"], task.admitted_at)
-    return found
 
 
 class _ActivationHost(_Host, Protocol):

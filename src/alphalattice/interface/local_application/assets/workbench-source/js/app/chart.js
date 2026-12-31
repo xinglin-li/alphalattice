@@ -279,13 +279,13 @@ const Chart = (() => {
     const bar = (x, i) => {
       const from = scale.top(Math.max(x.value, 0)), to = scale.top(Math.min(x.value, 0)), place = `left:${at(i * wide)};width:${at(wide)};--bar-from:${at(from)};--bar-high:${at(to - from)}`;
       const cls = `plot-bar${sorts.length ? ' is-sorts' : ''}${x.kind ? ' is-' + x.kind : ''}${x.value < 0 ? ' is-below' : ''}${x.key && x.key === open ? ' is-on' : ''}${x.faded ? ' is-faded' : ''}`;
-      return x.key ? btnAttrs(html`${pieces(x)}`, act, x.key, cls, html`style="${place}" aria-label="${[x.name, ...saidOf(x).flat()].join(' ').trim()}"`) : html`<i class="${cls}" style="${place}">${pieces(x)}</i>`;
+      return x.key ? btnAttrs(html`${pieces(x)}`, act, x.key, cls, html`style="${place}" aria-label="${[x.whole || x.name, ...saidOf(x).flat()].join(' ').trim()}"`) : html`<i class="${cls}" style="${place}">${pieces(x)}</i>`;
     };
     /* Its name stands where the fewest bars do. */
     const heads = all.flatMap((x, i) => [0.2, 0.5, 0.8].map((part) => [(i + part) * wide, x.value])), tops = heads.flatMap(([left, value]) => Array.from({length: 21}, (_, k) => [left, scale.top(value * k / 20)]));
     const [level] = named(mark ? [{name: mark.name, sides: LEVEL, left: 100, top: scale.top(mark.value)}] : [], {aside: tickOf([{scale, words}]), room: LINE, high: highOf(unit, low ? param('plot-low') : undefined), roads: tops});
     const inked = (x, n) => held(x)[n]?.ink || '', keyed = (x, n) => held(x).length ? 'is-key' : n || sorts.length ? '' : `is-key is-${x.kind || 'one'}`;
-    plot.tip = (i) => html`<b>${all[i].name}</b>${saidOf(all[i]).map(([word, value], n) => row(keyed(all[i], n), inked(all[i], n), word, value))}${over.filter((x) => Number.isFinite(x.values[i])).map((x) => row(look(x), '', x.name, x.tell(x.values[i])))}${opener(opens, act, all[i].key)}`;
+    plot.tip = (i) => html`<b>${all[i].whole || all[i].name}</b>${saidOf(all[i]).map(([word, value], n) => row(keyed(all[i], n), inked(all[i], n), word, value))}${over.filter((x) => Number.isFinite(x.values[i])).map((x) => row(look(x), '', x.name, x.tell(x.values[i])))}${opener(opens, act, all[i].key)}`;
     const lined = over.map((x) => { const way = road(x.values.map((value, i) => Number.isFinite(value) ? [middle(plot, i), scale.top(value)] : null)); return html`<path class="plot-edge" d="${way}"/><path class="plot-line ${look(x)}" d="${way}"/>`; }), ends = endsOf(over.map((x) => ({top: scale.top(last(x)), name: x.name, cls: look(x)})), highOf(unit));
     if (sorts.length) plot.said = () => sorts.filter(({key}) => all.some((x) => x.of[key])).map((x) => html`<span class="plot-key is-piece"${inkOf(x)}>${x.name}</span>`);
     return frame(id, plot, [{scale, words, unit, ends, marks: html`${all.map(bar)}${mark ? dashed(scale.top(mark.value), level) : ''}${over.length ? sheet(html`${lined}`) : ''}`}], {label, room: roomOf(ends), cls: low ? ' is-low' : '', foot: edges ? edges.map((word, i) => [i - 0.5, word]).filter(([, word]) => word) : all.some((x) => x.foot) ? all.map((x, i) => [i, x.foot]).filter(([, word]) => word) : spaced(all.length).map((i) => [i, all[i].name])});

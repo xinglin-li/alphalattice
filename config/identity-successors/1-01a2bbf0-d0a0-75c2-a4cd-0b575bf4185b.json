@@ -1,0 +1,69 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:67abbbeecdaa562487b0e3d046ccdefae539f8728baa4266b3bb32e5b94d2983",
+   "successor": "blake3:4c5638d64459a744e272294e9878b1bb5c43cb1c9d0e5075e5d9a662b11b75ad",
+   "change": "Read filled messages in Chinese from their catalog",
+   "reason": "A development replay on the merged release stack kept first use, the next day, records and market families equal."
+  },
+  {
+   "role": "alternative_evidence.acquisition_binding",
+   "predecessor": "blake3:97f4756dfb75e5f500d6ef38e5bad0b7d4724a189e8b37def65afcc6a734936c",
+   "successor": "blake3:bd5ce15ff25306cd3c26751817f745455733480f03fac08fc1e828146c10fd3c",
+   "change": "Read filled messages in Chinese from their catalog",
+   "reason": "A development replay on the merged release stack kept first use, the next day, records and market families equal."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:6c2fa8c512a248fe47fdec07ded5780e59f76ce6a98bfe6c6716e05ebf05a61c",
+   "successor": "blake3:5d60210e1ec2d8a2867b34320dde966090a138297eb168e84eb182901dd988d7",
+   "change": "Read filled messages in Chinese from their catalog",
+   "reason": "A development replay on the merged release stack kept first use, the next day, records and market families equal."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:2803e3c7563ae92b4e8cd0da4cb102c559174133574c692736e65b51459d2fe6",
+   "successor": "blake3:6bc35e7f0820e81fdbebb2a1959867174cbe4ec686b56f87cf0ceb5e7a845afa",
+   "change": "Read filled messages in Chinese from their catalog",
+   "reason": "A development replay on the merged release stack kept first use, the next day, records and market families equal."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:0abafb759331c86095de872fa225f4747a27275f85498fd7499ff238427e9245",
+   "successor": "blake3:a94479ebf707546fe5f587dbe30387f1f8e082f814633cb73a8aeac43f7cf36e",
+   "change": "Read filled messages in Chinese from their catalog",
+   "reason": "A development replay on the merged release stack kept first use, the next day, records and market families equal."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:1615c138698bf289e3bbe59bd02cab0a517ef5a76b8877b3f9f8b7de6fa15985",
+   "successor": "blake3:1a3727ffa190c87d58975a9d816733ee679341f4b7858abd4035dc77284547d7",
+   "change": "Read filled messages in Chinese from their catalog",
+   "reason": "A development replay on the merged release stack kept first use, the next day, records and market families equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:499758ee19d7e6e94ee310dc02288343844dd9dca1c5f9862f6bf2606ca541ba",
+   "successor": "blake3:e8be1ffb95c0eaeb971dc4cbec2a2ef3663af6ee5863c30d007852e255b6ecf1",
+   "change": "Read filled messages in Chinese from their catalog",
+   "reason": "A development replay on the merged release stack kept first use, the next day, records and market families equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:499758ee19d7e6e94ee310dc02288343844dd9dca1c5f9862f6bf2606ca541ba",
+   "successor": "blake3:e8be1ffb95c0eaeb971dc4cbec2a2ef3663af6ee5863c30d007852e255b6ecf1",
+   "change": "Read filled messages in Chinese from their catalog",
+   "reason": "A development replay on the merged release stack kept first use, the next day, records and market families equal."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:fa24a15eeec51a2dc1d82240d8d3560cfd9d2c2cf7cab8c850b7ee70e3ab7bbb",
+   "successor": "blake3:d253d601f6593deb36fac7b5698df49cc70a38d0c7b49cd623a784bd4dfef0c8",
+   "change": "Read filled messages in Chinese from their catalog",
+   "reason": "A development replay on the merged release stack kept first use, the next day, records and market families equal."
+  }
+ ]
+}

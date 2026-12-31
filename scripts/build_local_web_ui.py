@@ -37,7 +37,7 @@ from alphalattice.capabilities.domain_contracts.page_frame import (  # noqa: E40
     HTML_OPEN,
     TITLE_OPEN,
 )
-from alphalattice.interface.local_application.message_catalog import catalog_words  # noqa: E402
+from alphalattice.interface.local_application.message_catalog import catalog_words, workbench_words  # noqa: E402
 
 ASSETS = ROOT / "src/alphalattice/interface/local_application/assets"
 REPLACE_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8)
@@ -99,6 +99,8 @@ APP_FILES = [
     "js/app/live-steps.js",
     "js/app/live-record.js",
     "js/app/live-evaluation.js",
+    "js/app/live-learned.js",
+    "js/app/live-counts.js",
     "js/app/live-members.js",
     "js/app/pictures.js",
     "js/app/live-shelf.js",
@@ -264,7 +266,7 @@ def labels_js() -> str:
 
 def messages_js() -> str:
     """Project the id catalog; legacy English-keyed catalogs remain immutable."""
-    words = catalog_words()
+    words = workbench_words()
     one = catalog_words("one")
     return (
         f"const MESSAGE_WORDS = Object.freeze({json.dumps(words, ensure_ascii=False)});\n"

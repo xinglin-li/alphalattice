@@ -12,7 +12,7 @@ import tempfile
 import warnings
 from collections.abc import Callable
 from concurrent.futures import Future, ProcessPoolExecutor
-from contextlib import AbstractContextManager, suppress
+from contextlib import AbstractContextManager, nullcontext, suppress
 from multiprocessing.connection import Connection
 from pathlib import Path
 from threading import Lock
@@ -399,21 +399,24 @@ def run(
     check: bool = False,
     process_kind: str | None = None,
     leased_memory: int | None = None,
+    parent_bound: bool = False,
     **kwargs: Any,
 ) -> child_process.TreeRun[Any]:
     """Run one child until it exits or its finite deadline ends its tree; a kind leased its
     memory names the lease's bytes. A kind's run hands back its tree's peak and its source."""
-    return child_process.run(
-        psutil,
-        _default_environment,
-        args,
-        timeout=timeout,
-        input=input,
-        capture_output=capture_output,
-        check=check,
-        memory=None if process_kind is None else tree_memory(process_kind, leased_memory),
-        **kwargs,
-    )
+    owner = child_process.parent_channel(args, kwargs) if parent_bound else nullcontext(args)
+    with owner as command:
+        return child_process.run(
+            psutil,
+            _default_environment,
+            command,
+            timeout=timeout,
+            input=input,
+            capture_output=capture_output,
+            check=check,
+            memory=None if process_kind is None else tree_memory(process_kind, leased_memory),
+            **kwargs,
+        )
 
 
 class InteractiveSession(child_process.InteractiveSession):

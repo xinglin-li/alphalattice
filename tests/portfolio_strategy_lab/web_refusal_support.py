@@ -256,7 +256,10 @@ PUBLIC_SEAMS = frozenset(
         "read_workbench_plugins",
         "read_workbench_strategies",
         "read_workbench_team",
+        "read_workbench_lessons",
         "read_workbench_words",
+        "read_tool_counts",
+        "read_work_counts",
         "read_workbench_process",
         "named_days",
         "workbench_review",
@@ -414,8 +417,11 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
             ("GET", "/api/workbench/history"): ({"day": TASK}, "named_days", None),
             ("GET", "/api/workbench/record"): ({}, "listing", None),
             ("GET", "/api/workbench/team"): ({}, "read_workbench_team", None),
+            ("GET", "/api/workbench/lessons"): ({}, "read_workbench_lessons", None),
             ("GET", "/api/workbench/words"): ({}, "read_workbench_words", None),
             ("GET", "/api/workbench/plugins"): ({}, "read_workbench_plugins", None),
+            ("GET", "/api/workbench/tool-counts"): ({}, "read_tool_counts", None),
+            ("GET", "/api/workbench/work-counts"): ({}, "read_work_counts", None),
             ("GET", "/api/workbench/process"): (
                 {"goal_id": TASK},
                 "read_workbench_process",
@@ -545,10 +551,18 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
         from alphalattice.control.product_host.composition import workbench_team
 
         return workbench_team, seam, None
+    if seam == "read_workbench_lessons":
+        from alphalattice.control.product_host.evaluation import learned
+
+        return learned, seam, None
     if seam == "read_workbench_words":
         from alphalattice.control.product_host.evaluation import words
 
         return words, seam, None
+    if seam in {"read_tool_counts", "read_work_counts"}:
+        from alphalattice.control.product_host.counts import pages
+
+        return pages, seam, None
     if seam == "read_workbench_data":
         from alphalattice.control.product_host.composition import workbench_data
 

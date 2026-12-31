@@ -15,9 +15,6 @@ from alphalattice.control.data_platform.maintenance.coordinator import (
 from alphalattice.control.data_platform.maintenance.invalidation import (
     FeatureInvalidationTopology,
 )
-from alphalattice.control.data_platform.maintenance.registry import (
-    DuckDbWorkspaceMaintenanceRegistry,
-)
 from alphalattice.control.data_platform.readiness import (
     WorkspaceReadinessDecision,
     WorkspaceReadinessStatus,
@@ -41,6 +38,7 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from tests._support.identity_fixtures import fixture_digest
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
+from tests.workspace_maintenance.registries import registry_of
 
 PROFILE = "us-current-index-research"
 T0 = date(2026, 7, 29)
@@ -67,7 +65,7 @@ def _coordinator(market_data: MarketDataRepository, manifest) -> WorkspaceMainte
             )
         ),
         feature_foundation=SimpleNamespace(catalog=FeatureCatalog.load(), manifest=manifest),
-        registry=DuckDbWorkspaceMaintenanceRegistry(market_data.path, gate=gate),
+        registry=registry_of(market_data.path),
     )
 
 

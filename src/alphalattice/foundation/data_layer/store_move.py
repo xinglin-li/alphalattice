@@ -1,0 +1,175 @@
+"""A workspace's tables brought to the data root's own, a family of them at a time.
+
+A family reads the workspace's store, which stays untouched and in use, and writes what it carries
+into the move's folder, where nobody reads it. It is proved there against the store, by count and
+digest. When every family is proved the lake and the log are asked for all of them and give them
+back; then one record in the log makes them the ones in use (`upgrade.Switch`). The families of
+the lake are taken in one catalog snapshot, and after it those that are events of the log in one
+unit; then the tables they came from are dropped. Until that record neither holds any of them.
+From it on the run owes them all: a start that finds it without the record that they are taken
+takes them again, and what is there already is known by its keys. A stop goes on at its family.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+import pyarrow as pa
+from pyarrow import parquet
+
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.foundation.data_layer.arrays import write_parquet_file
+from alphalattice.foundation.data_layer.upgrade import (
+    Family,
+    Switch,
+    UpgradeEnded,
+    UpgradeRunner,
+)
+from alphalattice.kernel import storage
+
+if TYPE_CHECKING:
+    from alphalattice.foundation.data_layer.store import StorePort
+
+type Digest = tuple[int, str]
+"""How many rows, and what they come to together in any order."""
+
+
+@dataclass(frozen=True)
+class Moving:
+    """What a family has at hand: the workspace it moves, the folder its rows lie in until they
+    are taken, and the store it reads them from."""
+
+    workspace_id: str
+    folder: Path
+    port: Callable[[], StorePort]
+    source: Callable[[], AbstractContextManager[Any]]
+    """The workspace's store of its lists, read only and as it stands."""
+    asked: Callable[[], AbstractContextManager[Any]] | None = None
+    """Its store of the companies asked about, which has the same tables; None where none was."""
+
+    def keep(self, table: str, rows: pa.Table) -> None:
+        """Lay down what the lake's `table` is to take, in place of what an earlier try left."""
+        write_parquet_file(self.folder / f"{table}.parquet", rows)
+
+    def kept(self, table: str) -> pa.Table:
+        """What was laid down for it."""
+        return parquet.read_table(self.folder / f"{table}.parquet")
+
+
+class MovedFamily(NamedTuple):
+    """Tables that move together."""
+
+    name: str
+    tables: tuple[str, ...]
+    """The workspace's tables it carries over, which are dropped once the new home is in use."""
+    carry: Callable[[Moving], None]
+    """Write their rows into the folder. Made again from the start after a stop."""
+    proof: Callable[[Moving], Iterable[tuple[Digest, Digest]]]
+    """What each table's rows come to in the store, and in the folder."""
+    take: Callable[[Moving], None]
+    """Admit the folder's rows to the lake, or tell the log of them; those it holds already add
+    nothing. A ValueError says which it does not take."""
+    on_log: bool = False
+    """Whether they become events of the log, which are told once the lake has committed."""
+
+
+@contextmanager
+def beside(**tables: pa.Table) -> Iterator[Any]:
+    """A session outside every store that holds these tables by name, to compare them in."""
+    with storage.memory() as session:
+        for name, rows in tables.items():
+            session.register(name, rows)
+        yield session
+
+
+def digest(connection: Any, rows: str) -> Digest:
+    """What the rows of a query come to: equal for the same rows in any order."""
+    count, total = storage.first(
+        connection.execute(f"SELECT count(*), sum(hash(t)::HUGEINT)::VARCHAR FROM ({rows}) t")
+    )
+    return int(count), str(total)
+
+
+def families(moved: Iterable[MovedFamily], moving: Moving) -> tuple[Family, ...]:
+    """The moved families as the upgrade's own, on one workspace."""
+
+    def made(family: MovedFamily) -> Family:
+        def step(_runner: UpgradeRunner) -> None:
+            moving.folder.mkdir(parents=True, exist_ok=True)
+            family.carry(moving)
+
+        def verify(_runner: UpgradeRunner) -> bool:
+            return all(old == new for old, new in family.proof(moving))
+
+        return Family(family.name, step, verify)
+
+    return tuple(map(made, moved))
+
+
+def _proved(family: MovedFamily, moving: Moving) -> bool:
+    """Whether the rows laid down read, and are the store's."""
+    try:
+        return all(old == new for old, new in family.proof(moving))
+    except (OSError, ValueError):  # a file cut short, or gone
+        return False
+
+
+def switch(
+    moved: Iterable[MovedFamily], moving: Moving, settle: Callable[[tuple[str, ...]], None]
+) -> Switch:
+    """Take the lake's families in one snapshot and then the log's in one unit, each whole or not
+    at all; then have `settle` drop the tables they came from."""
+    kept = sorted(moved, key=lambda one: one.on_log)
+
+    def lie_whole() -> None:
+        """Prove every family's rows before the first is taken. What a stop left torn is laid down
+        again, from the store, which stands until all are taken."""
+        for family in kept:
+            if not _proved(family, moving):
+                family.carry(moving)
+                if not _proved(family, moving):
+                    raise DataError(
+                        f"The rows of {family.name} differ from the workspace's store, which stands"
+                        " as it was.",
+                        code="upgrade.refused",
+                    )
+
+    def ready(_runner: UpgradeRunner) -> None:
+        lie_whole()
+        try:
+            with moving.port().admitting(keep=False):
+                for family in kept:
+                    family.take(moving)
+        except ValueError as error:
+            raise UpgradeEnded(
+                f"The data root does not take this workspace's rows ({error}). Nothing was"
+                " changed: the workspace's store is still the one in use, and the release that"
+                " wrote it opens it.",
+                code="upgrade.refused",
+            ) from error
+
+    def take(_runner: UpgradeRunner) -> Mapping[str, object]:
+        lie_whole()
+        port = moving.port()
+        with port.admitting(whole=True):
+            for family in kept:
+                if not family.on_log:
+                    family.take(moving)
+        with port.log.unit(durable=True):
+            for family in kept:
+                if family.on_log:
+                    family.take(moving)
+        return {"snapshot": port.newest_snapshot()}
+
+    return Switch(
+        ready,
+        take,
+        lambda _: settle(tuple(name for one in kept for name in one.tables)),
+    )
+
+
+__all__ = ["Digest", "MovedFamily", "Moving", "beside", "digest", "families", "switch"]

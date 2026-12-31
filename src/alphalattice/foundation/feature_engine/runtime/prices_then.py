@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import numpy as np
 
 from alphalattice.control.task_control.file_list import read_list
+from alphalattice.foundation.data_layer.list_updates import published_hours
 from alphalattice.foundation.feature_engine.runtime.past_rows import Builds, builds
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
@@ -71,7 +72,8 @@ def moved_since(
         )
     of = catalog.binding.catalog_hash, listings
     with market.database.read_transaction(bind_relations=False) as read:
-        return moved(builds(read, at_us, of=of), at_us, first, last)
+        made = builds(read, at_us, published=published_hours(workspace), of=of)
+        return moved(made, at_us, first, last)
 
 
 __all__ = ["Moved", "moved", "moved_since"]

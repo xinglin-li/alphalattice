@@ -16,6 +16,7 @@ from typing import Any, Final, NamedTuple
 
 import numpy as np
 
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     TRADING_SESSIONS_PER_YEAR,
 )
@@ -44,7 +45,7 @@ OPENED_OUTSIDE: Final = (
     "this span was also opened outside the ledger; tries made there are not counted"
 )
 """What a scorecard says of a span that was exported for research."""
-NOT_ASKED: Final = "It was judged before files were set against the ones judged before them."
+NOT_ASKED: Final = message_entries()["report.strategy.prior_untested"]["words"]["en"]
 """What a scorecard says that keeps nothing of what its file adds to the earlier ones."""
 YEAR_OPEN: Final = "its prices are open to anyone; its factors were not given"
 """What a scorecard says of the last year, which it did not judge on."""
@@ -573,15 +574,13 @@ _FLATTERS: Final = (
 _LIST_ENGLISH: Final[Mapping[str, str]] = {
     "list_by_hand": "its names written by hand",
     "list_line": "the list {line}",
-    "list_range": "{fewest} to {most}",
-    "list_more": "{names} and {more} more",
-    "list_and": "{first} {second}",
-    "list_judged": "It was judged on {which}, {names} names a day.",
-    "list_judged_without": "It was judged on {which}, {names} names a day, without {without}, not"
-    " held here.",
+    "list_range": message_entries()["report.strategy.list_range"]["words"]["en"],
+    "list_more": message_entries()["report.strategy.list_more"]["words"]["en"],
+    "list_and": message_entries()["report.strategy.list_and"]["words"]["en"],
+    "list_judged": message_entries()["report.strategy.list_judged"]["words"]["en"],
+    "list_judged_without": message_entries()["report.strategy.list_judged_without"]["words"]["en"],
     "list_lacking": "On some days {names} had no price or no factor.",
-    "list_no_roster": "This workspace holds no list of that index, so its members are those the"
-    " store has listings of.",
+    "list_no_roster": message_entries()["report.strategy.list_no_roster"]["words"]["en"],
     "list_chosen_today": f"Its names were chosen today, by what is known today, {_FLATTERS}",
     "list_never_known": "On none of its days are the members its list had then known: the first"
     f" known stand in, without the companies that had left by then, {_FLATTERS}",
@@ -697,9 +696,10 @@ def read_words(scorecard: Mapping[str, Any], say: Callable[..., str] | None = No
                 later=fits["from_history"],
             )
         ]
-    words = (
-        f"Of its {sum(days.values()):,} days, {days['as_they_stood']:,} were read as they stood at"
-        f" the time and {days['from_history']:,} from history fetched later"
+    words = message_entries()["report.strategy.evidence"]["words"]["en"].format(
+        total=f"{sum(days.values()):,}",
+        then=f"{days['as_they_stood']:,}",
+        later=f"{days['from_history']:,}",
     )
     if fits is not None:
         words += (

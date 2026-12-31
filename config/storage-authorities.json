@@ -131,7 +131,6 @@
     },
     {
       "tables": [
-        "data_quality",
         "current_universe_quality_admission",
         "universe_waiting_list"
       ],
@@ -205,12 +204,6 @@
         "sector_classification_current",
         "feature_daily_revision",
         "sector_classification_revision",
-        "feature_input_admission",
-        "listing_quarantine",
-        "feature_input_agent_case",
-        "feature_input_delegation",
-        "feature_input_provider_deferred",
-        "feature_input_candidate_binding",
         "sector_panel_rebuild_requirement",
         "sector_reference_progress",
         "sector_reference_staging",
@@ -468,22 +461,6 @@
       "authority_owner": "task_control.registry.DuckDbTaskControlRegistry",
       "retention_owner": "task_control",
       "rebuildability": "RECOMPUTABLE_FROM_BASE_AND_POLICY",
-      "artifact_relationship": "NONE"
-    },
-    {
-      "tables": [
-        "action_audit_chain_receipt",
-        "data_remediation_failure_receipt",
-        "workspace_data_update_receipt",
-        "workspace_maintenance_cycle",
-        "workspace_maintenance_event"
-      ],
-      "database": "workspace",
-      "semantic_role": "the workspace maintenance cycles, their events and the data update, audit-chain and remediation-failure receipts",
-      "generation_model": "OPERATIONAL_PROJECTION",
-      "authority_owner": "data_platform.maintenance.registry.DuckDbWorkspaceMaintenanceRegistry",
-      "retention_owner": "data_platform",
-      "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
       "artifact_relationship": "NONE"
     }
   ]

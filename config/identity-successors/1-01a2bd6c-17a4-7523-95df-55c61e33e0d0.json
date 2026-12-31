@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:4e2ce23aa47068f9315732a53e20383ea302a28b6984eb7909fa30c086a2ac39",
+   "successor": "blake3:3a5ff8251406dac568a7e69ef1af579ceb414214b13df03baf3e74ec4d8a4dc1",
+   "change": "Purged training folds and fixed judged settings",
+   "reason": "Matched Develop records and market families against the release stack after freezing judged settings and checking label ends."
+  }
+ ]
+}

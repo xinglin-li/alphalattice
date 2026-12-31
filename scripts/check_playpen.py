@@ -1027,7 +1027,7 @@ def shrink_only_growth(
                 continue
             admitted.add((row["pattern"], row["owner"]))
     return [
-        f"{path}:1: shrink-only findings grew; fix the owner or ask the Lead: {row}"
+        f"{path}:1: shrink-only findings grew; fix the owner or ask a maintainer: {row}"
         for row in sorted(new - old - admitted)
     ]
 

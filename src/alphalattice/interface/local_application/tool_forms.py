@@ -49,7 +49,7 @@ _GIVEN_WHOLE: Final = frozenset({"step"})
 _BY_AN_ANSWER: Final = frozenset({"port", "resident", "no_resident"})
 """How a refused start says to start again: its own call gives them, and no list names them."""
 _FIGURE: Final = re.compile(r"`(\w+)` \((fraction|ratio|usd|count|years)\)")
-_EVERY: Final = frozenset({"status", "error_info", "read_request", "next_requests", "network_use"})
+_EVERY: Final = frozenset({"status", "error_info", "read_request", "next_requests"})
 """What any answer may hold beside its own, which no tool says of itself."""
 _ASKED_AS: Final = "question"
 _RELAYED: Final = frozenset(
@@ -167,29 +167,6 @@ def input_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
     return listed
 
 
-_PLACES: Final[Mapping[str, str]] = {
-    "words": "<their words>",
-    _ASKED_AS: "<the one-line question as you asked it>",
-}
-"""How a call names what it still wants, where the field's own name does not say it."""
-
-_GOAL: Final[Mapping[str, Any]] = {
-    "title": "<what it is, in a few words>",
-    "objective": "<what is to be found out>",
-    "kind": "RESEARCH",
-    "criteria": [{"criterion_id": "answered", "text": "<what must stand when it is done>"}],
-    "deliverables": [
-        {"deliverable_id": "result", "kind": "RESULT", "description": "<what is handed over>"}
-    ],
-    "research": {
-        "purpose": "NEW_RESEARCH",
-        "comparison_design": "<what the result is compared with>",
-        "required_stages": ["ALPHA"],
-    },
-}
-"""A goal as `goal open` takes it, for the example a lookup of that command gives."""
-
-
 def described(name: str) -> dict[str, Any] | None:
     """One command for the call that takes it: its fields, what comes back and one example. None
     for words that are no command."""
@@ -217,6 +194,7 @@ def described(name: str) -> dict[str, Any] | None:
             **({"one_of": [*one.choices]} if one.choices else {}),
             **({"about": one.words} if one.words else {}),
         }
+    needed: dict[str, Any] = {field: None for field, one in fields_of(name).items() if one.required}
     decided = any(op in table["person_only"] for op in operations)
     person = decided or bool(row and row.asks)
     if takes.keys() & _RELAYED:
@@ -224,54 +202,23 @@ def described(name: str) -> dict[str, Any] | None:
         coded = "question_id" in takes  # else it takes the words and their question alone
         takes = {field: one for field, one in takes.items() if field not in _RELAYED}
         takes["person_confirmation"] = _confirmation(codes, required=decided, coded=coded)
+        if decided:
+            only = codes[0] if len(codes) == 1 else None
+            asked = {"question_code": only} if codes else {_ASKED_AS: None}
+            needed["person_confirmation"] = {"words": None, **asked}
     return {
         "status": "FOUND",
         "command": name,
         "does": " Or: ".join(table["purposes"][op] for op in operations)
-        or (
-            row.purpose if row else ROOT_COMMANDS.get(name) or ROOT_COMMANDS[name.partition(" ")[0]]
-        ),
+        or (row.purpose if row else ROOT_COMMANDS[name.partition(" ")[0]]),
         "leaves": effect_of(name),
         "decides": "the person" if person else "you",
         "takes": takes,
         "gives": {
             field: one.get("type", "any") for op in operations for field, one in _fields(op).items()
         },
-        **_way(name, _needed(name)),
+        **_way(name, needed),
     }
-
-
-def _needed(name: str) -> dict[str, Any]:
-    """The fields a command cannot be sent without, None where one is still to give."""
-    if name == "network set":  # the one that asks nothing first; an offer gives the other whole
-        return {"network_enabled": False, "person_confirmation": {"words": None}}
-    table, own = command_table(), fields_of(name)
-    operations = table["commands"].get(name, ())
-    needed: dict[str, Any] = {field: None for field, one in own.items() if one.required}
-    if own.keys() & _RELAYED and any(op in table["person_only"] for op in operations):
-        codes = [code for op in operations for code in question_codes_for(op)]
-        only = codes[0] if len(codes) == 1 else None
-        asked = {"question_code": only} if codes else {_ASKED_AS: None}
-        needed["person_confirmation"] = {"words": None, **asked}
-    if name == "goal open":
-        needed["goal_declaration"] = {**_GOAL}
-    return needed
-
-
-def sent_here(name: str) -> dict[str, Any]:
-    """The call that sends a command from an app: its tool with `command` and `fields`, each value
-    still to give named in its place; or why only a terminal sends it."""
-    if (why := only_terminal(name, {})) is not None:
-        return {"only_in_a_terminal": why}
-
-    def placed(field: str, value: Any) -> Any:
-        if isinstance(value, Mapping):
-            return {key: placed(key, part) for key, part in value.items()}
-        return _PLACES.get(field, f"<{field}>") if value is None else value
-
-    fields = {key: placed(key, value) for key, value in _needed(name).items()}
-    tool = "read" if effect_of(name) == "reads" else "run"
-    return {"example": {tool: {"command": name, **({"fields": fields} if fields else {})}}}
 
 
 def _way(name: str, needed: dict[str, Any]) -> dict[str, Any]:

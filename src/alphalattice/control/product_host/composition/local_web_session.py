@@ -33,7 +33,6 @@ from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
 from alphalattice.control.product_host.composition.first_start import (
-    FirstStart,
     refusal_reason,
 )
 from alphalattice.control.product_host.composition.forward_prewarm import (
@@ -512,8 +511,9 @@ class LocalPortfolioWebSession:
     upgrade: UpgradeRunner | None = field(default=None, kw_only=True)
     """A runner given in place of the first start's own (`FirstStart`); it finishes before the
     Host binds."""
-    first_start: FirstStart | None = field(default=None, init=False, repr=False)
-    """The upgrade this start owes: while it is not done, the Host serves only its routes."""
+    first_start: Any = field(default=None, init=False, repr=False)
+    """The upgrade this start owes (`upgrades.owed.OwedUpgrade`), or None: while it is not done,
+    the Host serves only its routes."""
     stop_host: Callable[[], dict[str, object]] | None = field(default=None, kw_only=True)
     """How `host stop` stops this Host, given to its operations when they compose."""
     _upgrading: Thread | None = field(default=None, init=False, repr=False)
@@ -736,10 +736,12 @@ class LocalPortfolioWebSession:
             assert binding is not None
             self.review_authority = self._workspace_authority(binding)
         if self.upgrade is None:
-            first = FirstStart(data_root(), held(), self.workspace)
-            if first.plan is not None:
+            from ..upgrades.store_move import owed  # lazy: each start, before it composes
+
+            first = owed(data_root(), held(), self.workspace)
+            if first is not None:
                 self.first_start = first
-                restricted = self._upgrade_web(first)
+                restricted = self._upgrade_web()
                 self.web = LocalWebService(application=restricted, port=self.port)
                 url = self.web.start()
                 self._publish_connection(restricted, url)
@@ -748,7 +750,12 @@ class LocalPortfolioWebSession:
                 return url
         return self._compose()
 
-    def _upgrade_web(self, first: FirstStart) -> LocalWebApplication:
+    def _owed(self) -> Any:
+        """The upgrade the restricted Host shows: one run may be followed by another."""
+        assert self.first_start is not None
+        return self.first_start
+
+    def _upgrade_web(self) -> LocalWebApplication:
         """The Host while its upgrade is owed: the Workbench's assets, /api/session, the plan and
         its progress on /api/upgrade, and its acknowledgement, which the CLI's `upgrade show` and
         `upgrade acknowledge` reach through /api/client/operations. Every other path and
@@ -765,7 +772,7 @@ class LocalPortfolioWebSession:
         routes["UPGRADE_ACKNOWLEDGE"] = ("POST", "/api/upgrade/acknowledge")
         web.withheld = lambda: {
             "failure_code": "upgrade.in_progress",
-            "upgrade": first.view()["first_start"],
+            "upgrade": self._owed().view()["first_start"],
         }
 
         @web.route("GET", "/api/session", session=True)
@@ -779,20 +786,20 @@ class LocalPortfolioWebSession:
                 "session_token": web.session_token,
                 "instance": web.external_instance,
                 "workspace_serve_command": workspace_serve_command,
-                "upgrade": first.view()["first_start"],
+                "upgrade": self._owed().view()["first_start"],
                 "routes": {op: {"method": m, "path": path} for op, (m, path) in routes.items()},
             }
 
         @web.route(*routes["UPGRADE_OVERVIEW"])
         def _overview(_query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
-            return first.view()
+            return self._owed().view()
 
         @web.route(*routes["UPGRADE_ACKNOWLEDGE"], mutates=True, traced=False)
         def _acknowledge(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
             with self._admitting:
-                first.admit(payload.get("upgrade_set_hash"))
+                self._owed().admit(payload.get("upgrade_set_hash"))
                 self._upgrade_in_background()
-            return first.view()
+            return self._owed().view()
 
         @web.route(
             "POST", "/api/client/operations", mutates=True, external_client=True, traced=False
@@ -806,12 +813,12 @@ class LocalPortfolioWebSession:
             operation = request.to_operation_request()
             try:
                 if operation.operation == "UPGRADE_OVERVIEW":
-                    return first.view()
+                    return self._owed().view()
                 if operation.operation == "UPGRADE_ACKNOWLEDGE":
                     return _acknowledge(query, {"upgrade_set_hash": operation.upgrade_set_hash})
             except DataError as error:
                 return refused(error.failure.code)
-            return refused("upgrade.in_progress") | {"upgrade": first.view()["first_start"]}
+            return refused("upgrade.in_progress") | {"upgrade": self._owed().view()["first_start"]}
 
         return web
 
@@ -837,14 +844,23 @@ class LocalPortfolioWebSession:
     def _upgrade_in_background(self) -> None:
         """Run the acknowledged upgrade off the request thread, then compose and serve in full."""
 
+        from ..upgrades.store_move import owed  # lazy: each start, before it composes
+
         def finish() -> None:
             first = self.first_start
             assert first is not None and first.plan is not None
             try:
                 first.run()
+                # what this start owes next is a plan of its own, to acknowledge or go on with
+                while (after := owed(data_root(), held(), self.workspace)) is not None:
+                    self.first_start = first = after
+                    if first.state != "RUNNING":
+                        return
+                    first.run()
                 self._compose()
             except Exception as error:  # kept for /api/upgrade; the Host stays restricted
-                first.state, first.failure = "FAILED", first.failure or refusal_reason(error)
+                if first.state != "ENDED":
+                    first.state, first.failure = "FAILED", first.failure or refusal_reason(error)
 
         self._upgrading = Thread(target=finish, name="first-start-upgrade", daemon=False)
         self._upgrading.start()
@@ -2112,6 +2128,12 @@ def build_local_web_application(
 
         return read_workbench_words(operations, query)
 
+    @web.route("GET", "/api/workbench/lessons")
+    def _workbench_lessons(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from ..evaluation.learned import read_workbench_lessons  # lazy: the works' own lessons
+
+        return read_workbench_lessons(operations, query)
+
     @web.route("GET", "/api/workbench/team")
     def _workbench_team(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
         from .workbench_team import read_workbench_team  # lazy: the kept versions, on use
@@ -2123,6 +2145,18 @@ def build_local_web_application(
         from .workbench_plugins import read_workbench_plugins  # lazy: every owner's list, on use
 
         return read_workbench_plugins(operations, query)
+
+    @web.route("GET", "/api/workbench/tool-counts")
+    def _workbench_tool_counts(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from ..counts.pages import read_tool_counts  # lazy: the log's calls, on use
+
+        return read_tool_counts(operations, query)
+
+    @web.route("GET", "/api/workbench/work-counts")
+    def _workbench_work_counts(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from ..counts.pages import read_work_counts  # lazy: the works' records, on use
+
+        return read_work_counts(operations, query)
 
     @web.route("GET", "/api/workbench/process")
     def _workbench_process(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:

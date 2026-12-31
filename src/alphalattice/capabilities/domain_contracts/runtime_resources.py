@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import tomllib
 from functools import cache, lru_cache, partial
 from importlib.resources import files
 from pathlib import Path
@@ -12,7 +14,48 @@ REFUSAL_WORDS_RESOURCE: Final = "src/alphalattice/interface/local_application/re
 REQUESTS_RESOURCE: Final = "src/alphalattice/interface/local_application/requests.json"
 """What a person says for each command, what each family does not answer and the requests table."""
 RUNTIME_MANIFEST: Final = "config/release/runtime-resources.json"
+AGENT_APP_FILES: Final = "config/release/agent-app-files.json.xz"
 SCRIPT_LIBRARIES_RESOURCE: Final = "src/alphalattice/foundation/resources/script-libraries.json"
+
+
+def native_guidance_format(relative: str) -> str | None:
+    """Return the renderer for a native app instruction file."""
+    path = Path(relative)
+    if path.name in {".goosehints", ".rules"}:
+        return ".md"
+    suffix = path.suffix
+    return suffix if suffix in {".md", ".mdc", ".toml"} else None
+
+
+def bind_native_toml_commands(text: str, key: str, commands: re.Pattern[str], prefix: str) -> str:
+    """Bind the shell commands in the app's declared TOML instruction field."""
+    value = tomllib.loads(text).get(key)
+    if not isinstance(value, str) or not commands.search(value):
+        return text
+    rendered = commands.sub(lambda _: prefix, value)
+    changed = re.sub(
+        rf"(?ms)^({re.escape(key)}[ \t]*=[ \t]*)"
+        r"(?:\"\"\".*?\"\"\"|'''.*?'''|\"(?:\\.|[^\"\\])*\"|'[^'\r\n]*')",
+        lambda match: match[1] + json.dumps(rendered, ensure_ascii=False),
+        text,
+        count=1,
+    )
+    return changed if tomllib.loads(changed).get(key) == rendered else text
+
+
+def native_command_pattern(root: Path, executable: str = "alphalattice") -> re.Pattern[str]:
+    """Recognize both operation-backed commands and the standalone commands in the finder."""
+    operations = "src/alphalattice/interface/local_application/operations.json"
+    commands = (
+        json_file(resource_path(root, relative))["commands"]
+        for relative in (operations, REQUESTS_RESOURCE)
+    )
+    nouns = "|".join(
+        sorted({re.escape(command.split()[0]) for table in commands for command in table})
+    )
+    return re.compile(
+        rf'(?<![\w./\\-]){re.escape(executable)}(?=\s+(?:--|(?:{nouns})(?:\s|[`"]|$)))'
+    )
 
 
 _RESOURCES_HELD = 64
@@ -22,6 +65,12 @@ _RESOURCES_HELD = 64
 def runtime_json(relative: str) -> dict[str, Any]:
     """Read one shipped JSON resource on either runtime leg, once while its file is unchanged."""
     return json_file(resource_path(_root(), relative))
+
+
+def message_entries() -> dict[str, Any]:
+    """The one declaration of product messages, shared by producers at every layer."""
+    entries: dict[str, Any] = runtime_json("config/registries/messages.json")["entries"]
+    return entries
 
 
 def json_file(path: Path) -> dict[str, Any]:

@@ -187,7 +187,7 @@
     "courses",
     "last_filings"
   ],
-  "listed": "Use for a stock, fund or index in daily market data: its last price quote, return, volatility and falls in its history.",
+  "listed": "Use when asked how one to five companies or books have done, and how they move.",
   "shelf": {
     "does": {
       "en": "Returns, volatility and drawdown of a stock, sector, index or strategy.",

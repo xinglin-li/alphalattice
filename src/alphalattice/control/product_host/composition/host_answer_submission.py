@@ -61,6 +61,7 @@ from alphalattice.evidence.alternative_evidence.analysis.packet import span_alia
 from alphalattice.evidence.alternative_evidence.analysis.submissions import screen_analyst_answer
 from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.failure_codes import bind_request_failure
+from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     validate_request_document,
@@ -224,9 +225,7 @@ def submit_agent_answer(
             "answer_status": "REFUSED",
             **({} if bundle is None else {"agent_role": bundle.role}),
             "failure_code": "agent_bundle.admission_busy",
-            "message": (
-                "The Host is busy admitting another workspace change; resend the same answer."
-            ),
+            "message": filled("agent_bundle.admission_busy_message", {}, locale="en"),
             "next_action": "RETRY_THE_SAME_ANSWER",
         }
     finally:
@@ -707,9 +706,7 @@ def submit_evidence_analysis(
             "failure_code": "agent_bundle.admission_busy",
             "waited_seconds": waited,
             "stall_holder": named,
-            "detail": (
-                "The Host is busy admitting another workspace change; resend the same answer."
-            ),
+            "detail": filled("agent_bundle.admission_busy_message", {}, locale="en"),
         }
 
     analysis_body = body_of(

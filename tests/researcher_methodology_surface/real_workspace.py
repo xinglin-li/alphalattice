@@ -1145,6 +1145,9 @@ def _restore(
             )
     if _workspace_files(workspace) != sidecar.get("files"):
         raise GoldenWorkspaceError(f"golden workspace {key}: cached file content changed")
+    from tests.workspace_maintenance.registries import read_kept_workspaces
+
+    read_kept_workspaces()
     artifact_root = workspace / "artifacts"
     store = MarketDataRepository(workspace)
     manifest = _require_current_manifest(store)
@@ -1590,6 +1593,9 @@ def _build_workspace(
         )
         for chunk in surface.chunks:
             keep_risk_return(artifact_root, chunk)
+    from tests.workspace_maintenance.registries import carry_list_updates
+
+    carry_list_updates(workspace, workspace)  # its updates stand on the log of this process
     return RealRiskWorkspace(
         workspace=workspace,
         artifact_root=artifact_root,

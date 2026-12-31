@@ -71,6 +71,7 @@ from tests.workspace_maintenance.local_data_provider import (
     RecordingProvider,
     recording_provider,
 )
+from tests.workspace_maintenance.registries import registry_of
 
 TEST_SOURCE = "src/alphalattice/foundation/feature_engine/runtime/strategy_days.py"
 
@@ -147,6 +148,7 @@ def updated(qualified: Path, tmp_path_factory: pytest.TempPathFactory) -> Iterat
     one moment must lie on the same side in both."""
     with ConfigMonkeyPatch.context() as machine:
         folder = tmp_path_factory.mktemp("lived")
+        history.close_history()  # a wider fixture may have read on the worker's own log
         machine.setenv("ALPHALATTICE_DATA_ROOT", str(folder / "data"))
         earlier = wall_time_ns() - us(NOW - timedelta(hours=12)) * 1000
         for part in (log, history_runtime, project):
@@ -234,11 +236,13 @@ def _correct(workspace: Path) -> None:
 
 def _published(workspace: Path, at: datetime) -> None:
     """A data update's last write: the receipt that says it is done."""
-    with MarketDataRepository(workspace).database.transaction() as connection:
-        connection.execute(
-            "INSERT INTO workspace_data_update_receipt VALUES (?, '', '{}', ?)",
-            [at.isoformat(), at.replace(tzinfo=None)],
+    registry = registry_of(MarketDataRepository(workspace).database.path)
+    hour = {"receipt_hash": "", "published_us": round(at.timestamp() * 1_000_000)}
+    registry._write(
+        lambda log: registry._record(
+            log, "data_update.received", at.isoformat(), hour, at=at, text="{}"
         )
+    )
 
 
 def _captured(workspace: Path, factors: tuple[str, ...]) -> dict[str, dict[str, float]]:
@@ -588,6 +592,7 @@ def test_who_had_factors_on_a_day_is_told_as_the_day_is_read(updated: Lived) -> 
             parts=("blake3:" + "0" * 64,),
             known=dict.fromkeys(then, updated.after),
             now_us=updated.after,
+            made=builds(connection, updated.after, published=()),
         )
     assert not another.any()
 
@@ -711,13 +716,9 @@ def test_a_build_is_published_by_the_first_record_that_shows_it_done() -> None:
             "CREATE TABLE panel_materialization_receipt AS"
             " SELECT make_timestamp(us) AS observed_at FROM (VALUES (10), (20), (30)) t(us)"
         )
-        alone = builds(store, 99)
-        store.execute(
-            "CREATE TABLE workspace_data_update_receipt AS"
-            " SELECT make_timestamp(us) AS published_at FROM (VALUES (30), (40)) t(us)"
-        )
-        both = builds(store, 99)
-        own = builds(store, 99, of=("read", {"its own"}))
+        alone = builds(store, 99, published=())
+        both = builds(store, 99, published=(30, 40))
+        own = builds(store, 99, published=(30, 40), of=("read", {"its own"}))
 
     assert dict(zip(*alone[:2], strict=True)) == {10: 20, 30: 99, 50: 99}
     assert dict(zip(*both[:2], strict=True)) == {10: 20, 30: 30, 50: 99}

@@ -10,6 +10,8 @@ from alphalattice.control.workspace_runtime.database import store_fingerprint
 from alphalattice.foundation.data_layer import history
 from alphalattice.kernel import storage
 
+from . import listing_quality, market_snapshots, world_reads
+
 if TYPE_CHECKING:
     from alphalattice.foundation.market_data_ops.sources.manifest import (
         MarketProfile,
@@ -67,26 +69,44 @@ def unqualified(
     """Each listing whose prices did not qualify, by its symbol: the code of why, how many
     sessions its newest qualification saw a price on and the last session it read, None where
     none was counted."""
+    pending = market_snapshots.pending_table(market.path, "raw_daily_bar_current")
     with market.database.read_transaction(bind_relations=False) as connection:
+        priced = (
+            f"SELECT listing_id FROM {market_snapshots.VERSIONS} WHERE world_table = 'raw_bar'"
+            if market_snapshots.enabled(connection)
+            else "SELECT NULL AS listing_id WHERE false"
+        )
         rows = connection.execute(
-            """
-            SELECT l.display_symbol, q.summary, (
+            f"""
+            SELECT l.listing_id, l.display_symbol, l.listing_id IN (
+                {priced} UNION SELECT listing_id FROM {pending}
+            ) AS priced, (
                 SELECT arg_max(a.observed_sessions, a.evaluated_at)
-                FROM current_universe_quality_admission a WHERE a.listing_id = q.listing_id
+                FROM current_universe_quality_admission a WHERE a.listing_id = l.listing_id
             ) AS observed, (
                 SELECT arg_max(o.as_of_session, a.evaluated_at)
                 FROM current_universe_quality_admission a
                 JOIN current_universe_onboarding o USING (onboarding_id)
-                WHERE a.listing_id = q.listing_id
+                WHERE a.listing_id = l.listing_id
             ) AS through
-            FROM data_quality q JOIN listing l USING (listing_id)
-            WHERE l.market_profile_id = ? AND q.quality_state <> 'READY'
+            FROM listing l WHERE l.market_profile_id = ?
             """,
             [market_profile_id],
         ).fetchnumpy()
     through = rows.pop("through").astype("datetime64[D]").tolist()
-    symbols, codes, observed = (column.tolist() for column in rows.values())
-    return dict(zip(symbols, zip(codes, observed, through, strict=True), strict=True))
+    listings, symbols, priced_ones, observed = (column.tolist() for column in rows.values())
+    workspace_id = world_reads.workspace(market.path)
+    refused = {} if workspace_id is None else listing_quality.refused(workspace_id, listings)
+    without_price = (listing_quality.UNREADY, listing_quality.NO_PRICE)
+    why = {
+        listing: refused.get(listing, None if priced else without_price)
+        for listing, priced in zip(listings, priced_ones, strict=True)
+    }
+    return {
+        symbol: (said[1], seen, last)
+        for listing, symbol, seen, last in zip(listings, symbols, observed, through, strict=True)
+        if (said := why[listing]) is not None
+    }
 
 
 def actions_read_through(

@@ -3308,29 +3308,6 @@ class EvidenceReviewApplication:
                 return task
         return None
 
-    def review_answer_key(self, bundle: AgentBundleRecord) -> str:
-        """The kept answer slots for this review bundle."""
-        submitted = bundle.submission
-        if bundle.role == "ANALYST" and not bundle.analyst_issuers:
-            from .evidence_analysis_submit import analyst_answer_binding  # lazy: read
-
-            return _bundle_key(
-                analyst_answer_binding(
-                    submitted["task_id"],
-                    submitted.get("evidence_unit_id"),
-                    submitted["analysis_context_hash"],
-                )
-            )
-        if bundle.role == "CRO":
-            return _bundle_key(
-                _review_binding(
-                    submitted["review_dossier_hash"],
-                    submitted["review_policy_hash"],
-                    submitted["review_schema_hash"],
-                )
-            )
-        return bundle.record_hash
-
     def submit_analysis(
         self,
         *,

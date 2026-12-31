@@ -11,6 +11,7 @@ from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
@@ -524,15 +525,9 @@ class ResearchHistory:
                         "entry_id": failed_entry_id,
                         "record_id": identifier,
                         "kind": "INSTALLED_RESULT",
-                        "detail": (
-                            f"The saved result record {identifier} could not be verified. Its "
-                            "originating Task and whether the result can be read remain unknown. "
-                            "Read `workspace show` and `backup list`; if a listed verified "
-                            "generation holds it, restore that generation into a new directory "
-                            "with `alphalattice backup restore`. Give the directory with --dir, "
-                            "the verified hash with --generation, the workspace ID with "
-                            "--workspace-id and the backup root with --root. Then read it there."
-                        ),
+                        "detail": message_entries()["research_history.saved_result_unreadable"][
+                            "words"
+                        ]["en"].format(subject=identifier),
                         "next_requests": requests,
                     }
                 )

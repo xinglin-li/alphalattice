@@ -13,7 +13,6 @@ from types import SimpleNamespace
 from typing import Any, Literal, get_args
 from uuid import UUID
 
-import duckdb
 import pytest
 
 from alphalattice.control.data_platform.data_decision_rule import (
@@ -61,6 +60,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStore,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
+from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.goals import (
@@ -96,6 +96,7 @@ from tests._support.scheduled_workspaces import (
 )
 from tests.feature_engine.panel_workspace import fixture_manifest
 from tests.portfolio_strategy_lab.host_requests import _json
+from tests.workspace_maintenance.registries import market_on_log
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/research_update_automation.py"
 pytestmark = pytest.mark.proves("product_host.a_schedule_stops_only_for_its_own_strategies_change")
@@ -1298,18 +1299,12 @@ def test_a_case_keeps_the_persons_choice_over_the_rules_until_one_takes_effect(
     tmp_path: Path, first: str
 ) -> None:
     """The person's stands whichever was saved first; once one is in effect another is refused."""
-    market = MarketDataRepository(tmp_path / "workspace")
+    market = market_on_log(tmp_path / "workspace")
     panel = PanelStateRepository(market.database, market_data=market)
     market.bootstrap(fixture_manifest())
-    with duckdb.connect(str(market.path)) as connection:
-        connection.execute(
-            """INSERT INTO feature_input_agent_case (
-                   case_token, manifest_revision, case_kind, failure_code, evidence_hash,
-                   listing_ids_json, option_catalog_hash, rediagnosis_count, lifecycle,
-                   created_at, case_json, case_record_hash
-               ) VALUES ('c', 'm', 'LISTING', 'f', 'e', '[]', 'o', 0, 'OPEN', ?, '{}', 'h')""",
-            [datetime(2026, 9, 9)],
-        )
+    with world_reads.decisions(market.path).deciding() as decided:
+        asked = {"manifest_revision": "m", "case_kind": "LISTING", "failure_code": "f"}
+        decided.ask("c", asked | {"case_hash": "h"}, 0, "{}")
     person, rule = ({"actor_submission": {"actor_kind": k}} for k in ("HUMAN", "HOST_FALLBACK"))
     refusal = r"^feature_input\.resolution_conflict:receipt$"
     if first == "HUMAN":

@@ -104,7 +104,7 @@ SECTOR_RELATIVE_STRENGTH_126 = "alphalattice.investment.sector_research.models.r
 DISTRIBUTED_LAG_ELASTIC_NET = "alphalattice.investment.sector_research.models.distributed_lag_elastic_net:DistributedLagElasticNetAdapter"
 
 [build-system]
-requires = ["setuptools==84.2.1", "psutil==7.2.2", "blake3==1.0.11"]
+requires = ["setuptools==84.2.1", "psutil==7.2.2", "blake3==1.0.12"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
@@ -138,6 +138,8 @@ data = [
     "numpy>=2.5,<3",
     "tantivy==0.27.0",  # The log-backed lexical view.
     "pandas>=3.0,<4",
+    # Held at 26.0.1: Arrow 27 changes Parquet page bytes covered by existing seals.
+    # Move when write options reproduce the sealed bytes, or with a versioned storage format.
     "pyarrow>=26,<27",
     "pytz>=2026.2,<2027",  # DuckDB uses pytz when fetching TIMESTAMPTZ as Python values.
     "tzdata>=2026.3,<2027",
@@ -180,6 +182,10 @@ semantic = [
     # (47 of 60 development pairs, by up to 0.27) and with them the rerank order.
     "onnxruntime==1.27.0",
     "sentencepiece==0.2.3",
+    # config/requirements-retrieval.lock is the set the retrieval models were proved with, and
+    # moves as one with them: mmh3 5.3.0 there is what ships, a newer one here is a tool's.
+    # Held at 0.23.3: the 1.x tokenizer setup API changed. Move after the rewrite
+    # reproduces every retained retrieval vector and score bit for bit.
     "tokenizers==0.23.3",
 ]
 
@@ -198,7 +204,7 @@ dev = [
     "mypy>=2.4,<3",
     "packaging",  # devtools.architecture reads installed package versions directly
     "pandas-stubs>=3.0,<4",
-    "pip-licenses>=5,<6",
+    "pip-licenses>=6,<7",
     "portalocker[win32]>=4.4,<5",  # golden_workspaces takes a Win32Locker, which needs the win32 extra
     "pre-commit>=4.3,<5",
     "pre-commit-hooks>=5,<7",
@@ -263,8 +269,8 @@ DEP002 = [
 DEP004 = ["inspect_ai", "pytest", "xdist", "pytest_socket", "_pytest", "packaging", "griffe"]
 
 [tool.alphalattice.dependency-uses]
-python-dotenv = { use = "Has no product runtime reader. Kept for the published 0.3.3.1 requirements pin until removal at the 0.3.3.1 cut." }
-sentencepiece = { use = "The installed encoder reads tokenizer.json through tokenizers. Kept for the published 0.3.3.1 requirements pin until removal at the 0.3.3.1 cut." }
+python-dotenv = { use = "Has no product runtime reader. Kept for the published 0.3.2 requirements pin until removal at the 0.3.4 cut." }
+sentencepiece = { use = "The installed encoder reads tokenizer.json through tokenizers. Kept for the published 0.3.2 requirements pin until removal at the 0.3.4 cut." }
 duckdb-extension-ducklake = { use = "Offline DuckLake binary loaded by ducklake_extensions in capabilities/domain_contracts/environment.py." }
 duckdb-extension-sqlite-scanner = { use = "Offline SQLite scanner binary loaded by ducklake_extensions in capabilities/domain_contracts/environment.py." }
 exchange-calendars = { use = "Market sessions loaded by name by the calendar owner.", loader = "src/alphalattice/capabilities/data/calendar.py", module = "exchange_calendars" }

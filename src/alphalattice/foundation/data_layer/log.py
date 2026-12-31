@@ -75,6 +75,7 @@ from alphalattice.foundation.data_layer.project import (
 from alphalattice.foundation.data_layer.project import uuid7 as uuid7
 from alphalattice.foundation.data_layer.root import (
     SCHEMA_VERSION,
+    add_later_tables,
     build_log,
     data_root,
     require_log_schema,
@@ -123,11 +124,12 @@ def envelope(
     started_us: int | None = None,
     occurred_us: int | None = None,
     version: int | None = None,
+    event_id: str | None = None,
 ) -> dict[str, Any]:
     """A new event's envelope, of its type's `version` as given, else the one registered when the
-    log writes it (`HostLog.append`), with a UUIDv7 id and, when it carries text, the text's
-    digest. A finished step names its start: one with none is refused by name, never counted as
-    no time."""
+    log writes it (`HostLog.append`), with a UUIDv7 id unless given one and, when it carries text,
+    the text's digest. A finished step names its start: one with none is refused by name, never
+    counted as no time."""
     if phase in ENDED and started_us is None:
         raise DataError(
             f"a finished {type_} step names when it started",
@@ -136,7 +138,7 @@ def envelope(
     now = wall_time_ns() // 1000
     at = now if occurred_us is None else occurred_us
     return {
-        "event_id": uuid7(),
+        "event_id": event_id or uuid7(),
         "type": type_,
         "type_version": version,
         "phase": phase,
@@ -218,7 +220,8 @@ class HostLog:
                     "it from its last backup",
                     code="data_layer.chain_broken",
                 )
-            # Index existing observation references before the Host serves read requests.
+            add_later_tables(con)
+            # Index existing observation references and calls before the Host serves read requests.
             con.executescript("""
                 CREATE INDEX IF NOT EXISTS event_reflection_goal
                 ON event(workspace_id, json_extract(attrs, '$.subject.goal_id'), seq)
@@ -226,6 +229,15 @@ class HostLog:
                 CREATE INDEX IF NOT EXISTS event_reflection_task
                 ON event(workspace_id, json_extract(attrs, '$.task_id'), seq)
                 WHERE type = 'product.operation';
+                CREATE INDEX IF NOT EXISTS event_call
+                ON event(workspace_id, occurred_us) WHERE type = 'cli.call';
+                CREATE INDEX IF NOT EXISTS event_app_call
+                ON event(workspace_id, occurred_us)
+                WHERE type = 'host.request' AND json_extract(attrs, '$.agent_app') IS NOT NULL;
+                CREATE INDEX IF NOT EXISTS event_usage
+                ON event(workspace_id, json_extract(attrs, '$.subject.goal_id'))
+                WHERE type = 'agent.activity'
+                AND json_extract(attrs, '$.event_kind') = 'NATIVE_AGENT_USAGE';
 
                 -- Private working state, like the deletion queue. It is not replayed.
                 CREATE TABLE IF NOT EXISTS goal_end_pending (

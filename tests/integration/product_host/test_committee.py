@@ -1482,6 +1482,8 @@ def test_the_pm_starts_and_waits_for_its_members_as_its_app_does(
                 assert "answer file" not in text and "Read Analyst bundle" not in text, host
                 if "description=" in app.start_member:
                     assert 'description="<seat title>"' in text, host
+                if host == "codex":
+                    assert 'task_name="<task name>"' in text
 
 
 @pytest.mark.parametrize("sender", ["s-1", "child-alpha"])
@@ -3919,7 +3921,7 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
             lambda _, **given: {"view": given["view"]},
         ),
     ):
-        for index, (label, task_id, role, generation, status, read_count) in enumerate(
+        for index, (told, task_id, role, generation, status, read_count) in enumerate(
             (
                 ("same sealed book ALPHA", first, "ALPHA", "original", {}, 1),
                 ("same sealed book RISK", first, "RISK", "original", {}, 1),
@@ -3937,11 +3939,11 @@ def test_a_roles_bundle_carries_its_view_of_a_dates_positions(
                 bundle_directory=str(directory),
             )
             actual = specialist.run(review_operations.execute, app, request, **caller)
-            assert len(verified) == read_count, label
-            assert len(standing_reads) == len(generation_reads) == index, label
+            assert len(verified) == read_count, told
+            assert len(standing_reads) == len(generation_reads) == index, told
             assert standing_reads[-1] == (task_id, status) and generation_reads[-1] == generation
-            assert "review_standing" not in books[task_id], label
-            readings[label] = actual["view"]
+            assert "review_standing" not in books[task_id], told
+            readings[told] = actual["view"]
 
         absent = UUID(int=123)
         unknown = Request(

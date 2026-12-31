@@ -32,6 +32,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
     publish_research_workspace_manifest,
 )
+from alphalattice.control.product_host.goals import standing
 from alphalattice.control.product_host.publication.goals import (
     GoalStore,
     session_work_declaration,
@@ -512,6 +513,36 @@ def test_what_a_session_did_by_itself_is_listed_by_what_it_finished(by_themselve
     }
 
 
+@pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
+def test_a_title_alone_is_the_one_the_list_has(
+    by_themselves: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Of a page read without its words, whatever names the work: its question, its day, what was
+    tested, its one file, or the idea of several, which is read for that work alone."""
+    declared = session_work_declaration("STRATEGY_JUDGE", "codex")
+    for name, files in {"one file": ["calm"], "several files": ["calmer", "calmest"]}.items():
+        goal = by_themselves.goal(name, declared=declared, **ENDED)
+        for file in files:
+            by_themselves.file(file, goal, 0.1)
+    by_themselves.host.goal_ends.read()
+    log, host = by_themselves.log, by_themselves.host
+    page = standing.works_held(log, by_themselves.workspace, told=False)
+    assert not [one for one in page.entries if one.asked or one.came or one.note]
+    assert {one.title for one in page.entries if not standing.of_the_host(one)} == {None}
+    ideas, idea_of = [], record.idea_of
+
+    def read(held: HostLog, goal: str, trial: str) -> str | None:
+        ideas.append(goal)
+        return idea_of(held, goal, trial)
+
+    monkeypatch.setattr(record, "idea_of", read)
+    alone = {one.subject: record.listed_title(host, log, page, one) for one in page.entries}
+    whole: Any = record.listing(host)
+    assert alone == {row["id"]: row["title"] for row in whole["entries"]}
+    assert alone[by_themselves.keys["several files"]] == FILE_ENTRY.idea.rstrip(".")
+    assert ideas == [by_themselves.keys["several files"]]
+
+
 @pytest.mark.proves("composition.an_id_finds_its_work_whole")
 @pytest.mark.parametrize("name", BY_ITSELF.keys(), ids=BY_ITSELF.keys())
 def test_what_a_session_did_by_itself_is_found_by_its_id(
@@ -526,8 +557,8 @@ def test_what_a_session_did_by_itself_is_found_by_its_id(
     assert (entry["found"], entry["next"], entry["not_done"]) == ([], [], [])
 
     # nobody closes it: once its session has left it, it is finished, and its steps have all ended
-    later = record.wall_time_ns() + 1_000_000_000 * (record.DEFAULT_IDLE_TIMEOUT_SECONDS + 60)
-    monkeypatch.setattr(record, "wall_time_ns", lambda: later)
+    later = standing.wall_time_ns() + 1_000_000_000 * (standing.DEFAULT_IDLE_TIMEOUT_SECONDS + 60)
+    monkeypatch.setattr(standing, "wall_time_ns", lambda: later)
     left: Any = record.show(by_themselves.host, by_themselves.keys[name], faced=True)
     took: Any = record.read_workbench_process(
         by_themselves.host, {"goal_id": [by_themselves.keys[name]]}
@@ -1618,8 +1649,8 @@ def test_a_goal_is_under_way_while_something_works_on_it(
     is left open: it is found as such, says what a person says to go on, and claims no fault."""
     left(bench, kind, state)
     bench.host.goal_ends.read()
-    later = record.wall_time_ns() + 1_000_000_000 * (record.DEFAULT_IDLE_TIMEOUT_SECONDS + 60)
-    monkeypatch.setattr(record, "wall_time_ns", lambda: later)
+    later = standing.wall_time_ns() + 1_000_000_000 * (standing.DEFAULT_IDLE_TIMEOUT_SECONDS + 60)
+    monkeypatch.setattr(standing, "wall_time_ns", lambda: later)
 
     answer: Any = record.listing(bench.host, state=stands)
     (row,) = answer["entries"]

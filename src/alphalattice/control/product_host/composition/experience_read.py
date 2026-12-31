@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
@@ -40,6 +41,7 @@ class _GoalStoreOwner(Protocol):
     @property
     def store(self) -> GoalStore: ...
     def attributed_goal(self, provenance: RequestProvenance | None) -> Goal | None: ...
+    def own_session(self, provenance: RequestProvenance | None, goal_id: str) -> bool: ...
 
 
 class _ExperienceHost(Protocol):
@@ -299,17 +301,24 @@ def correct_lesson(request: PortfolioResearchOperationRequest, caller: str) -> d
     return {"status": "RECORDED", **held, **_which_fits([held])}
 
 
-def weigh_lesson(request: PortfolioResearchOperationRequest, caller: str) -> dict[str, object]:
-    """Commit what a later work or lesson found of an earlier lesson, and answer how it stands."""
+def weigh_lesson(
+    request: PortfolioResearchOperationRequest,
+    caller: str,
+    own: Callable[[str], bool] | None = None,
+) -> dict[str, object]:
+    """Commit what a later work or lesson found of an earlier lesson, and answer how it stands and
+    whether the finding counts; `own` says whether the call is from a session of the goal named."""
     assert request.lesson_id and request.lesson_found and request.lesson_by and request.lesson_why
     kind, unit = request.lesson_by.split(":", 1)
     try:
         held = history.record_finding(
-            request.lesson_id, request.lesson_found, (kind, unit), request.lesson_why, caller
+            request.lesson_id, request.lesson_found, (kind, unit), request.lesson_why, caller, own
         )
     except (DataError, ValueError) as error:  # the finding's or the history's own code
         return refused(public_failure(error, "experience.history_unavailable"))
-    return {"status": "RECORDED", **held}
+    waits = held.pop("waits_for")
+    detail = None if waits is None else str(worded(f"experience.finding_waits_for_{waits}"))
+    return {"status": "RECORDED", **held, "counted": waits is None, "detail": detail}
 
 
 def _direction(one: Direction) -> KeptDirection:
@@ -395,7 +404,8 @@ def route(call: WorkspaceOperationCall[_ExperienceHost]) -> dict[str, object]:
     if call.request.operation == "EXPERIENCE_ABOUT":
         return correct_lesson(call.request, call.caller)
     if call.request.operation == "EXPERIENCE_WEIGH":
-        return weigh_lesson(call.request, call.caller)
+        own = partial(call.operations.goals.own_session, REQUEST_PROVENANCE.get())
+        return weigh_lesson(call.request, call.caller, own)
     if call.request.operation == "EXPERIENCE_BRIEF":
         return read_experience_brief(call.request, call.operations.goals.store)
     return handlers[call.request.operation](call.request)

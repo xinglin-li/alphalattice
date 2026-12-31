@@ -17,6 +17,7 @@ import pytest
 from alphalattice.interface.local_application.message_catalog import english_message_ids
 from devtools.architecture.registries import main as registry_main
 from devtools.architecture.registries import (
+    message_literal_problems,
     message_problems,
     private_test_growth,
     problems,
@@ -903,7 +904,7 @@ def test_message_ids_keep_chinese_when_english_changes_and_refuse_invalid_forms(
         owner="alphalattice.interface.local_application",
         kind="MESSAGE",
         arguments=["item"],
-        words={"en": "Ready {item}", "zh-CN": "就绪 {item}"},
+        words={"en": "The batch is ready for {item}", "zh-CN": "就绪 {item}"},
     )
 
     def check(entries, expected, *, raw=None, diagnostic="", staged=False):
@@ -917,6 +918,61 @@ def test_message_ids_keep_chinese_when_english_changes_and_refuse_invalid_forms(
             assert set(found) <= set(capsys.readouterr().out.splitlines())
 
     check({"job.ready": entry}, 0, staged=True)
+    short = entry | {"words": entry["words"] | {"en": "Ready {item}"}}
+    check({"job.short": short}, 1, diagnostic="job.short words.en needs by_id")
+    check({"job.short": short | {"by_id": True}}, 0)
+    overlap = entry | {"words": entry["words"] | {"en": "The batch is ready for {item} again"}}
+    pair = {"job.ready": entry, "job.overlap": overlap}
+    check(pair, 1, diagnostic="job.ready and job.overlap match the same filled sentence")
+    check(pair | {"job.overlap": overlap | {"by_id": True}}, 0)
+    fixed = entry | {
+        "arguments": [],
+        "words": {"en": "The batch is ready for Meridian", "zh-CN": "?????"},
+    }
+    check(
+        {"job.fixed": fixed, "job.ready": entry},
+        1,
+        diagnostic="job.fixed and job.ready match the same filled sentence",
+    )
+    check({"job.fixed": fixed, "job.ready": entry | {"by_id": True}}, 0)
+    copies = json.dumps(
+        {
+            "entries": {
+                "job.named": entry
+                | {
+                    "arguments": ["item", "where"],
+                    "words": {
+                        "en": "The batch is ready for {item} at {where}",
+                        "zh-CN": "{item} 在 {where} 就绪",
+                    },
+                }
+            }
+        }
+    )
+    assert message_literal_problems(
+        copies,
+        {
+            "src/p.py": 'line = "The batch is ready for " "{item} at {where}"',
+            "src/p.js": "const line = `The batch is ready for ${item} at ${where}`;",
+            "src/q.py": 'line = f"The batch is ready for {job.name} at {job.slot!s}"',
+            "src/q.js": "const line = `The batch is ready for ${job.name} at ${job.slot}`;",
+        },
+    ) == [
+        "messages: src/p.py:1: use the registered sentence job.named",
+        "messages: src/p.js:1: use the registered sentence job.named",
+        "messages: src/q.py:1: use the registered sentence job.named",
+        "messages: src/q.js:1: use the registered sentence job.named",
+    ]
+    assert (
+        message_literal_problems(
+            copies,
+            {
+                "src/p.py": 'line = filled("job.named", slots, locale="en")',
+                "src/p.js": "const line = t('job.named', {item, where});",
+            },
+        )
+        == []
+    )
     counted = entry | {
         "words": {"en": "Ready {item} newly loaded widgets", "zh-CN": "已有 {item} 个项目"}
     }
@@ -1005,7 +1061,7 @@ def test_message_ids_keep_chinese_when_english_changes_and_refuse_invalid_forms(
         diagnostic="duplicates",
     )
     check({"job.counted": counted | {"one": one | {"zh-CN": "首个项目已就绪"}}}, 0)
-    entry["words"]["en"] = "Prepared {item}"
+    entry["words"]["en"] = "The batch was prepared for {item}"
     check({"job.ready": entry}, 0)  # Copy changes do not change message identity.
     for locale in ("en", "zh-CN"):
         for value in (None, "", " ", "{other}", "{}", "{item!r}", "{item:04}"):
@@ -1023,7 +1079,7 @@ def test_message_ids_keep_chinese_when_english_changes_and_refuse_invalid_forms(
     ):
         check({"job.ready": entry | {field: value}}, 1, diagnostic="job.ready")
     alias = entry | {"legacy_keys": ["panel|Ready"]}
-    waiting = entry | {"words": {"en": "Waiting {item}", "zh-CN": "等待 {item}"}}
+    waiting = entry | {"words": {"en": "The batch is waiting for {item}", "zh-CN": "等待 {item}"}}
     check({"job.ready": alias, "job.waiting": waiting | {"legacy_keys": ["task|Ready"]}}, 0)
     for words in (entry["words"], entry["words"] | {"zh-CN": "等待 {item}"}):
         check({"job.ready": entry, "job.waiting": entry | {"words": words}}, 1)

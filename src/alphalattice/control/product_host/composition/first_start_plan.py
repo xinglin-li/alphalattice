@@ -18,9 +18,11 @@ from alphalattice.control.product_host.storage.backup import (
     WorkspaceBackupError,
     WorkspaceBackups,
     default_backup_root,
+    folder_bytes,
 )
 from alphalattice.control.workspace_runtime.storage.capacity import FREE_FLOOR_BYTES
 from alphalattice.foundation.data_layer.backup import verify_data_root
+from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.upgrade import Family
 
 
@@ -68,18 +70,6 @@ class Plan:
         )
 
 
-def _refuse(error: OSError) -> None:
-    raise error  # an unreadable directory refuses by name; it never reads as empty
-
-
-def _bytes(folder: Path) -> int:
-    return sum(
-        os.stat(os.path.join(top, name)).st_size
-        for top, _folders, files in os.walk(folder, onerror=_refuse)
-        for name in files
-    )
-
-
 def _free(path: Path) -> int:
     while not path.exists():
         path = path.parent
@@ -102,7 +92,7 @@ def _machine_backup(root: Path, written: int) -> dict[str, Any]:
             return {"kind": "machine", "repository": str(repository), "generation": str(latest)}
         except DataError:
             pass
-    estimate = _bytes(root)
+    estimate = folder_bytes(root)
     return {
         "kind": "machine",
         "repository": str(repository),
@@ -112,14 +102,14 @@ def _machine_backup(root: Path, written: int) -> dict[str, Any]:
     }
 
 
-def _workspace_backup(workspace: Path, written: int) -> dict[str, Any]:
+def _workspace_backup(workspace: Path, written: int, log: HostLog) -> dict[str, Any]:
     """The workspace's latest generation if it holds the workspace now, else a new one's place."""
     backups = WorkspaceBackups(workspace, workspace_id=str(named_workspace_id(workspace)))
     row = {"kind": "workspace", "workspace": str(workspace), "repository": str(backups.root)}
     try:
         return row | {"generation": backups.verify(current=True).generation_hash}
     except WorkspaceBackupError:
-        estimate = _bytes(workspace)
+        estimate = backups.bytes_at_most(log)
         return row | {
             "generation": None,
             "bytes": estimate,
@@ -128,14 +118,19 @@ def _workspace_backup(workspace: Path, written: int) -> dict[str, Any]:
 
 
 def plan(
-    subject: str, workspaces: tuple[Path, ...], families: tuple[Family, ...], root: Path
+    subject: str,
+    workspaces: tuple[Path, ...],
+    families: tuple[Family, ...],
+    root: Path,
+    log: HostLog,
 ) -> Plan:
     """A new run's plan; it refuses, before any write, a backup that would cross the free floor.
 
     Each estimate counts the bytes the plan's earlier backups write, as if on one volume."""
     backups: list[dict[str, Any]] = [_machine_backup(root, 0)]
     for workspace in workspaces:
-        backups.append(_workspace_backup(workspace, sum(b.get("bytes", 0) for b in backups)))
+        written = sum(b.get("bytes", 0) for b in backups)
+        backups.append(_workspace_backup(workspace, written, log))
     short = [
         b["repository"] for b in backups if b.get("free_after", FREE_FLOOR_BYTES) < FREE_FLOOR_BYTES
     ]

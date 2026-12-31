@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final, TypedDict
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, TypedDict
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer.chain import canonical
@@ -177,6 +177,26 @@ class InputStamp(TypedDict):
     files: dict[str, InputFileStamp]
 
 
+class UpgradeEnded(DataError):
+    """An upgrade that ends by name: history that is missing, a source that cannot be read, too
+    little room. Its progress keeps the reason and no start takes it up by itself; the same
+    acknowledgement runs it again, from its first family not done."""
+
+
+class Switch(NamedTuple):
+    """How a run's new home is taken, after every family is verified. Its one durable `switched`
+    record is the boundary: before it nothing the families proved stands where it is read."""
+
+    ready: Callable[[UpgradeRunner], None]
+    """Ask the new home for all of it and leave it as it was; raise where it would not take it."""
+    take: Callable[[UpgradeRunner], Mapping[str, object]]
+    """Write what the families proved where it is read, all of it or none, and name the commit for
+    the `taken` record. Restart-safe: a stop before that record makes the next start take it
+    again."""
+    settle: Callable[[UpgradeRunner], None]
+    """Put the old home away. Restart-safe: it runs until the run is completed."""
+
+
 @dataclass(frozen=True)
 class Family:
     """One declared family: its step is restart-safe and reads the old data itself.
@@ -225,17 +245,27 @@ class UpgradeRunner:
             dict[str, dict[str, InputStamp]],
         ]
         | None = None,
+        switch: Switch | None = None,
+        acknowledged: str | None = None,
     ) -> None:
         """Read this upgrade's indexed progress once; the caller retains the writer's lifetime.
 
         `subject` names one run's progress: the machine's first start is TARGET, and a workspace
         that first appears after it completed runs the same families alone under
-        `TARGET/<workspace_id>`, so the machine run's recorded plan never changes."""
+        `TARGET/<workspace_id>`, so the machine run's recorded plan never changes.
+
+        `acknowledged` names the plan the person said yes to. It is recorded before the backups,
+        and again after an end by name, so a stop while they are written or checked goes on, and
+        an end by name before them is kept."""
         self.root, self.log, self.workspaces = root, log, workspaces
         self.subject = subject
         self.families, self.backup_check = families, backup_check
         self._completion_inputs = completion_inputs
         self._settled_inputs = settled_inputs
+        self._switch = switch
+        self._switched = self._taken = False
+        self._acknowledged, self._accepted = acknowledged, None
+        self._ended: str | None = None
         self._ids: dict[tuple[str, str], str] = {}
         self._done: set[str] = set()
         self._verified_inputs: dict[str, dict[str, InputStamp]] = {}
@@ -252,13 +282,20 @@ class UpgradeRunner:
                 )
             ]
         for event in records:
-            if event["kind"] == "started":
+            self._ended = event["reason"] if event["kind"] == "ended" else None
+            if event["kind"] == "accepted":
+                self._accepted = event["plan"]
+            elif event["kind"] == "started":
                 self._plan = event["families"]
                 self._backups = event.get("backups")
             elif event["kind"] == "family_done":
                 self._done.add(event["family"])
             elif event["kind"] == "id_mapped":
                 self._ids[event["family"], event["old_id"]] = event["new_id"]
+            elif event["kind"] == "switched":
+                self._switched = True
+            elif event["kind"] == "taken":
+                self._taken = True
             elif event["kind"] == "completed":
                 self._complete = True
             elif event["kind"] == "none_due":
@@ -269,8 +306,17 @@ class UpgradeRunner:
 
         False means the recorded run was already complete: its steps and comparisons are
         not rerun. A failed verification ends this start; a later explicit start resumes its
-        first not-done family.
+        first not-done family. One that ends by name (`UpgradeEnded`) records its reason first.
         """
+        try:
+            return self._run(began)
+        except UpgradeEnded as error:
+            if self._plan is not None or self._accepted is not None:
+                self._ended = error.failure.message
+                self._record("ended", reason=self._ended)
+            raise
+
+    def _run(self, began: float | None) -> bool:
         names = [family.name for family in self.families]
         if len(set(names)) != len(names) or (self._plan is not None and self._plan != names):
             raise DataError(
@@ -286,10 +332,16 @@ class UpgradeRunner:
                 "recover its original progress record before resuming.",
                 code="upgrade.refused",
             )
+        if self._acknowledged is not None and (self._accepted is None or self._ended is not None):
+            self._register()
+            self._record("accepted", plan=self._acknowledged)
+            self._accepted, self._ended = self._acknowledged, None
         verified: dict[str, Any] | None
         try:
             self.log.flush()
             verified = self.backup_check(self.root, self.workspaces, self._backups)
+        except UpgradeEnded:
+            raise
         except Exception:
             verified = None
         if (
@@ -330,6 +382,8 @@ class UpgradeRunner:
                     facts = {(folder, family.name): stamp for folder, stamp in inputs.items()}
                 self._record_facts("family_done", facts, family=family.name, verdict="ALL EQUAL")
                 self._done.add(family.name)
+            except UpgradeEnded:
+                raise
             except Exception:
                 try:
                     self._record("family_failed", family=family.name, point=point)
@@ -341,6 +395,15 @@ class UpgradeRunner:
                         "serve. Repair the named family before starting again.",
                         code="upgrade.refused",
                     ) from None
+        if self._switch is not None:
+            if not self._switched:
+                self._switch.ready(self)
+                self._record("switched")
+                self._switched = True
+            if not self._taken:
+                self._record("taken", **self._switch.take(self))
+                self._taken = True
+            self._switch.settle(self)
         final = (
             self._settled_inputs(self.families, self.workspaces, self._verified_inputs)
             if self._settled_inputs is not None
@@ -360,6 +423,26 @@ class UpgradeRunner:
     def complete(self) -> bool:
         """Whether this run's `completed` is recorded."""
         return self._complete
+
+    @property
+    def ended(self) -> str | None:
+        """Why this run ended by name, until it is run again; None while it goes on."""
+        return self._ended
+
+    @property
+    def accepted(self) -> str | None:
+        """The plan the person said yes to, where this run recorded it."""
+        return self._accepted
+
+    @property
+    def taken(self) -> bool:
+        """Whether this run's new home, in use since `switched`, holds all its rows."""
+        return self._taken
+
+    @property
+    def done(self) -> frozenset[str]:
+        """The families whose comparison is recorded."""
+        return frozenset(self._done)
 
     @property
     def started(self) -> dict[str, Any] | None:

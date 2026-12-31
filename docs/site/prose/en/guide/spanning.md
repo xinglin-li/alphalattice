@@ -5,13 +5,13 @@ description: Check whether a strategy that beats its list also adds something be
 
 # What a strategy adds beyond earlier files
 
-A mix of past winners can look strong over the period you used to select them. A spanning test asks how much of the new strategy’s lead a mix of earlier strategies can explain, with weights fitted by least squares on the same trading days.
+A mix of past winners can look strong over the period you used to select them. A spanning test asks how much of the new strategy’s lead a fixed mix of earlier strategies can explain.
 
 ## Which strategies enter the comparison? {#inputs}
 
-The test considers earlier strategies judged before it on the same list. It aligns their daily leads with the new strategy’s trading days. A missing value for an earlier strategy counts as zero for that day.
+The test considers earlier strategies evaluated against the same control. It aligns their daily leads with the new strategy’s trading days. A missing value for an earlier strategy counts as zero for that day.
 
-Constant series are left out. Nearly identical series are not: they rank highest and use up one of the slots. The test ranks eligible series by the absolute value of their correlation with the new strategy’s daily lead. It includes at most one series per ten sessions.
+Constant or nearly identical series provide little independent information. The test ranks eligible series by the absolute value of their correlation with the new strategy’s daily lead. It includes at most one series per ten sessions.
 
 ## How to read the verdict {#verdict}
 

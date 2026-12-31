@@ -30,6 +30,7 @@ from alphalattice.interface.local_application.goals import (
     GoalEnding,
     GoalReferenceRequest,
 )
+from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.interface.local_application.portfolio_request_fields.contracts import (
     EMBEDDED_OPERATION,
     HistoryType,
@@ -124,7 +125,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "bundle",
         "submit",
         "Submits an agent's answer to its bundle; the Host accepts it or names each problem.",
-        listed="Use to hand in the answer a review bundle asks for.",
+        listed="Use when you hold a review bundle, to hand in the answer it asks for.",
     ),
     "AGENT_BUNDLE_PREPARE": Command(
         "bundle",
@@ -804,7 +805,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Shows a goal's latest or a chosen revision, re-verifying every reference at its owner.",
         "goal_id",
         effect="reads",
-        listed="Use to see where the research goal stands and what it lacks.",
+        listed="Use to see where the research goal stands and what it still lacks.",
     ),
     "GOAL_SUBMIT": Command(
         "goal",
@@ -865,10 +866,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         effect="reads",
     ),
     "NETWORK_ACCESS_SET": Command(
-        "network",
-        "set",
-        "Turns this workspace's network access on, or off by the person's own words alone:"
-        ' `network set --enabled false --person-said "<their words>"`.',
+        "network", "set", "Turns this workspace's network access on or off."
     ),
     "EVIDENCE_CONSENT": Command(
         "evidence-consent",
@@ -1033,15 +1031,15 @@ GRAMMAR: Final[dict[str, Command]] = {
         "experience_statement",
         record_select=True,
         effect="reads",
-        listed="Use for any other figure, by one SELECT: price history, market data, "
-        "revenue, earnings and filings. `data show` lists the views.",
+        listed="Use for any figure one read-only SELECT can give, over what `data show` lists; "
+        "1,000 rows at most.",
     ),
     "DATA_FETCH": Command(
         "data",
         "fetch",
         "Brings the daily prices, splits and dividends of up to 20 companies no index list here "
-        "holds, by symbol or name, from Yahoo, and each company's list of filings and dated "
-        "figures from the SEC; naming them is the yes, unless the person has the network off; "
+        "holds, by symbol or name, from Yahoo under the workspace's network setting, and each "
+        "company's filings and dated figures from the SEC once the person has agreed to filings; "
         "what is held already is not asked for again.",
         "companies",
     ),
@@ -1070,7 +1068,8 @@ GRAMMAR: Final[dict[str, Command]] = {
         "experience",
         "weigh",
         "Records what a later work or lesson found of an earlier lesson: that it says the same or "
-        "stands apart after all, or that what it says holds or fails there, and why.",
+        "stands apart after all, or that what it says holds or fails there, and why, which counts "
+        "once that work has ended and only from a session of that work.",
     ),
     "DIRECTION_KEEP": Command(
         "direction",
@@ -1230,7 +1229,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "show",
         "Shows a research update Task, or a strategy's latest, with the book it published.",
         effect="reads",
-        listed="Use to read a research date's update: its state and its book.",
+        listed="Use to read a research date's update: its state, and the book it published.",
     ),
     "RESEARCH_UPDATE_RUN": Command(
         "research-update",
@@ -1365,7 +1364,7 @@ GRAMMAR: Final[dict[str, Command]] = {
     "HOST_STOP": Command(
         "host",
         "stop",
-        "Stops this workspace's Host at safe points and retains Tasks for resumption.",
+        filled("host.stop.operation", {}, locale="en"),
     ),
     "UPGRADE_ACKNOWLEDGE": Command(
         "upgrade",
@@ -1420,7 +1419,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "show",
         "Shows the workspace's inputs, recent studies and Tasks, data state, and next steps.",
         effect="reads",
-        listed="Use to see what the workspace holds, runs and waits for.",
+        listed="Use first in a session, to see what the workspace holds, runs and waits for.",
     ),
     **{
         operation: Command(
@@ -1939,13 +1938,13 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ("cpu-budget", "The CPU budget and how many Tasks run at once."),
             ("incident", "The supervisor's incidents and their remedies."),
             ("upgrade", "What an installed upgrade changed."),
-            ("host", "This workspace's Host: stop at safe points and retain Tasks for resumption."),
+            ("host", filled("host.stop.group", {}, locale="en")),
         ),
     ),
     (
         "The CLI itself",
         (
-            ("search", "What the product has for a wish or a question said in a sentence."),
+            ("lookup", "What the product has for a wish or a question said in a sentence."),
             ("demo", "A finished example of the Workbench, opened with no workspace of yours."),
             ("answer", "A saved full answer read locally, without a Host or fresh verification."),
             ("problem", "A redacted local problem report, reviewed before sending."),

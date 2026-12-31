@@ -161,6 +161,10 @@ def carry_observation[T](call: Callable[[], T]) -> Callable[[], T]:
     return run
 
 
+STEERED_RATE = 500e-6
+"""The most NTP steers a system clock by, in seconds a second; past it, the clock was set."""
+
+
 class ReplayClock:
     """Advance a declared anchor while retaining the uncertainty of its UTC correlation."""
 
@@ -206,10 +210,12 @@ class ReplayClock:
         return self._increasing()
 
     def phase_metadata(self) -> dict[str, Any]:
-        """Bind a phase or RPC and report drift beyond measured sampling uncertainty."""
+        """Bind a phase or RPC and report a system clock that was set since the origin: past the
+        sampling uncertainty and what a time service steers it by in the time elapsed."""
         lo, wall, hi = self._sample()
-        drift = (wall - self._origin).total_seconds() - ((lo + hi) / 2 - self._tick)
-        bound = self._uncertainty + (hi - lo) / 2 + self._precision
+        elapsed = (lo + hi) / 2 - self._tick
+        drift = (wall - self._origin).total_seconds() - elapsed
+        bound = self._uncertainty + (hi - lo) / 2 + self._precision + STEERED_RATE * elapsed
         return dict(clock_ref=self.reference, clock_drift=abs(drift) > bound)
 
 

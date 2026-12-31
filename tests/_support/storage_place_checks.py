@@ -9,7 +9,9 @@ from tempfile import TemporaryDirectory
 import duckdb
 
 from alphalattice.control.workspace_runtime.storage.footprint import files
+from alphalattice.foundation.data_layer.carried_record import FOLDER
 from devtools.architecture.storage_places import REGISTRY, read_places, unregistered_disk_places
+from tests.workspace_maintenance.registries import MARK
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -23,9 +25,13 @@ def assert_storage_places_known(workspace: Path, data_root: Path) -> None:
         scope: [path.relative_to(root).as_posix() for path, _ in files(root)]
         for scope, root in roots.items()
     }
+    if (workspace / FOLDER / MARK).is_file():  # laid by the tests, never by a product
+        laid = f"{FOLDER.as_posix()}/"
+        observed["workspace"] = [p for p in observed["workspace"] if not p.startswith(laid)]
     assert observed["workspace"], f"no workspace files observed at {workspace}"
     observed["workspace"].extend(_tables(workspace, observed["workspace"]))
-    assert unregistered_disk_places(read_places(ROOT), observed) == ()
+    unknown = unregistered_disk_places(read_places(ROOT), observed)
+    assert unknown == (), unknown
 
 
 def _tables(workspace: Path, names: list[str]) -> list[str]:

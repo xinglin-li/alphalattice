@@ -8,8 +8,10 @@ from __future__ import annotations
 import argparse
 import importlib.metadata
 import json
+import lzma
 import os
 import platform
+import posixpath
 import re
 import shlex
 import shutil
@@ -24,7 +26,7 @@ from ctypes.util import find_library
 from datetime import datetime
 from functools import cache, partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, TypedDict
 from urllib.parse import unquote, urlencode, urlsplit
 from uuid import uuid4
 
@@ -122,6 +124,23 @@ PRODUCT_HOOK_MATCHER = "^alphalattice_.*$"
 RESOURCE_ROOT = resolve_playpen_root(Path(__file__))
 INSTALLED = not (RESOURCE_ROOT / "pyproject.toml").is_file()
 ROOT = Path.cwd() if INSTALLED else RESOURCE_ROOT
+
+
+class GeneratedApp(TypedDict):
+    """The wheel's templates for one native project and its server declarations."""
+
+    files: dict[str, str]
+    servers: list[str]
+
+
+def generated_apps(root: Path) -> dict[str, GeneratedApp]:
+    """Read the wheel's native project templates for one setup or guidance census."""
+    try:
+        data = (root / runtime_resources.AGENT_APP_FILES).read_bytes()
+    except FileNotFoundError:
+        return {}
+    apps: dict[str, GeneratedApp] = json.loads(lzma.decompress(data))["apps"]
+    return apps
 
 
 class _AppFileRefused(NativeBridgeError):
@@ -1152,10 +1171,7 @@ def _installed_command_renderer(
     portable = command_prefix(portable=True)
     if prefix == portable:
         return lambda data, _relative: data
-    nouns = "|".join(sorted({re.escape(k.split()[0]) for k in command_table()["commands"]}))
-    pattern = re.compile(
-        rf"(?<![\w./\\-]){re.escape(portable[0])}(?=\s+(?:--|(?:{nouns})(?:\s|[`\"]|$)))"
-    )
+    pattern = runtime_resources.native_command_pattern(RESOURCE_ROOT, portable[0])
     prefixes = {kind: join(list(prefix), kind) for kind in ("powershell", "posix")}
     marker = "alphalattice-command-prefix"
     binding = runtime_json("config/registries/messages.json")["entries"]["setup.tool.prefixes"][
@@ -1166,8 +1182,8 @@ def _installed_command_renderer(
     key = profile.toml.instruction_key if profile.toml is not None else None
 
     def render(data: bytes, relative: str) -> bytes:
-        suffix = Path(relative).suffix
-        if suffix not in {".md", ".toml"}:
+        suffix = runtime_resources.native_guidance_format(relative)
+        if suffix is None:
             return data
         text = data.decode("utf-8")
         if suffix == ".md" and (relative == "AGENTS.md" or relative.startswith(".agents/")):
@@ -1179,16 +1195,8 @@ def _installed_command_renderer(
         if suffix == ".toml":
             if key is None:
                 return data
-            document = tomllib.loads(text)
-            value = document.get(key)
-            if not isinstance(value, str):
-                return data
-            rendered = pattern.sub(lambda _: prefixes[profile.shell], value)
-            return re.sub(
-                rf'(?s)({re.escape(key)}\s*=\s*)""".*?"""',
-                lambda match: match[1] + json.dumps(rendered, ensure_ascii=False),
-                text,
-                count=1,
+            return runtime_resources.bind_native_toml_commands(
+                text, key, pattern, prefixes[profile.shell]
             ).encode("utf-8")
         lines, quoting = [], profile.shell
         for line in text.splitlines(keepends=True):
@@ -1258,6 +1266,14 @@ def _own_cards(profile: HostProfile, *prefixes: tuple[str, ...]) -> list[dict[st
     return [made(prefix) for prefix in prefixes]
 
 
+def _server_launch() -> list[str]:
+    """Start the MCP server through the same installed tool that runs configure."""
+    beside = Path(sys.executable).with_name("alphalattice" + (".exe" if os.name == "nt" else ""))
+    *launch, script = project_layout.own_launch() or (str(beside),)
+    named = Path(script).with_stem(f"{Path(script).stem}-mcp")
+    return [*launch, str(named)]
+
+
 def _own_server(profile: HostProfile) -> dict[Path, tuple[bytes, bytes | None]]:
     """The app's settings file with our server in it, where its declaration says how it lists one:
     started as this installation's own command is, by the launch that found it."""
@@ -1266,20 +1282,25 @@ def _own_server(profile: HostProfile) -> dict[Path, tuple[bytes, bytes | None]]:
     path = ROOT / profile.configuration
     if path.is_symlink() or not path.resolve().is_relative_to(ROOT.resolve()):
         raise NativeBridgeError("native_bridge.configuration_path_invalid")
-    beside = Path(sys.executable).with_name("alphalattice" + (".exe" if os.name == "nt" else ""))
-    *launch, script = project_layout.own_launch() or (str(beside),)
-    named = Path(script).with_stem(f"{Path(script).stem}-mcp")
     previous = path.read_bytes() if path.exists() else None
     try:
         settings = {} if previous is None else json.loads(previous)
-        joined, another = profile.with_our_server(settings, [*launch, str(named)])
+        joined, another = profile.with_our_server(settings, _server_launch())
     except (TypeError, ValueError):
         raise _ConfigurationDiffers("configuration", profile.configuration) from None
     if another is not None:
         raise _ConfigurationDiffers("server", profile.configuration, server=another)
     if previous is not None and joined == settings:
         return {}
-    text = json.dumps(joined, indent=2, ensure_ascii=False) + "\n"
+    if previous is None:
+        text = json.dumps(joined, indent=2, ensure_ascii=False) + "\n"
+    else:
+        try:
+            text = _extend_jsonc(previous.decode("utf-8-sig"), settings, joined)
+            if previous.startswith(b"\xef\xbb\xbf"):
+                text = "\ufeff" + text
+        except (TypeError, ValueError):
+            raise _ConfigurationDiffers("configuration", profile.configuration) from None
     return {path: (text.encode("utf-8"), previous)}
 
 
@@ -1319,7 +1340,9 @@ class ShippedGuidance(NamedTuple):
         return self.originals, self.made, self.written, *self.earlier
 
 
-def shipped_guidance(host: str) -> ShippedGuidance:
+def shipped_guidance(
+    host: str, generated: GeneratedApp | None = None, *, generic: bool = False
+) -> ShippedGuidance:
     """Render this release's guidance for `host` as setup writes it into any project.
 
     General guidance keeps the installed tool command. The bundle permissions use the
@@ -1328,24 +1351,40 @@ def shipped_guidance(host: str) -> ShippedGuidance:
     prefix = tool_command()
     profile = native_profile(host)
     ordinary = _installed_command_renderer(prefix, profile)
-    manifest = json.loads(
-        (RESOURCE_ROOT / "config/release/runtime-resources.json").read_text(encoding="utf-8")
-    )
     declaration = profile.configuration
     host_directory = Path(declaration).parent.as_posix()
     role_directory = profile.roles
-    inputs = ["AGENTS.md", profile.guide]
-    for directory in manifest["directories"]:
-        if directory.startswith((host_directory + "/", ".agents/", role_directory)):
-            inputs.extend(
-                path.relative_to(RESOURCE_ROOT).as_posix()
-                for path in (RESOURCE_ROOT / directory).rglob("*")
-                if path.is_file()
-            )
-    if profile.keeps_settings:
-        inputs.append(declaration)
+    inputs = ["AGENTS.md"]
+    if not generic:
+        manifest = runtime_resources.json_file(RESOURCE_ROOT / runtime_resources.RUNTIME_MANIFEST)
+        inputs.append(profile.guide)
+        for directory in manifest["directories"]:
+            if directory.startswith((host_directory + "/", ".agents/", role_directory)):
+                inputs.extend(
+                    path.relative_to(RESOURCE_ROOT).as_posix()
+                    for path in (RESOURCE_ROOT / directory).rglob("*")
+                    if path.is_file()
+                )
+        if profile.keeps_settings:
+            inputs.append(declaration)
     originals = {name: (RESOURCE_ROOT / name).read_bytes() for name in sorted(set(inputs))}
-    made, own = _own_cards(profile, command_prefix(portable=True), prefix)
+    legacy = originals.copy()
+    server_files = set(generated["servers"]) if generated else set()
+    generated_files = {
+        name: text.encode("utf-8")
+        for name, text in (generated["files"] if generated else {}).items()
+        if name not in server_files
+    }
+    # Keep the canonical guide and the compatibility bootstrap already in the project.
+    generated_files.pop("AGENTS.md", None)
+    if generic or any(name.startswith(role_directory + "/") for name in generated_files):
+        made, own = {}, {}
+        if profile.role_tools is not None:
+            _, old = _own_cards(profile, command_prefix(portable=True), prefix)
+            legacy.update(old)
+    else:
+        made, own = _own_cards(profile, command_prefix(portable=True), prefix)
+    originals.update(generated_files)
     rendered = {name: ordinary(data, name) for name, data in originals.items()} | own
     if INSTALLED:
         canonical = runtime_resources.SCRIPT_LIBRARIES_RESOURCE
@@ -1353,11 +1392,11 @@ def shipped_guidance(host: str) -> ShippedGuidance:
         rendered[destination] = runtime_resources.resource_path(
             RESOURCE_ROOT, canonical
         ).read_bytes()
-        for folder in (".agents", ".claude"):
-            guide = f"{folder}/skills/alphalattice-research/SKILL.md"
-            if guide in rendered:
-                rendered[guide] = rendered[guide].replace(
-                    f"../../../{canonical}".encode(), f"../../../{destination}".encode()
+        for guide, contents in rendered.items():
+            if guide.endswith("/alphalattice-research/SKILL.md"):
+                relative = posixpath.relpath(destination, Path(guide).parent.as_posix())
+                rendered[guide] = contents.replace(
+                    f"../../../{canonical}".encode(), relative.encode()
                 )
     role_inputs = {
         name: data for name, data in rendered.items() if name.startswith(role_directory + "/")
@@ -1371,10 +1410,18 @@ def shipped_guidance(host: str) -> ShippedGuidance:
         versions = _project_role_tools(prefix, (launch, *previous_launches), role_inputs, rules)
         current = versions[launch]
         prior = (role_inputs, *(versions[version] for version in previous_launches))
-    return ShippedGuidance(originals, made, rendered | current, prior, frozenset(role_inputs))
+    return ShippedGuidance(
+        originals, made, rendered | current, (legacy, *prior), frozenset(role_inputs)
+    )
 
 
-def _install_declarations(host: str) -> None:
+def _install_declarations(
+    host: str,
+    generated: GeneratedApp | None = None,
+    *,
+    generic: bool = False,
+    servers: dict[Path, tuple[bytes, bytes | None]] | None = None,
+) -> None:
     """Project shipped guidance and match each bundle action to its installed launch."""
     profile = native_profile(host)
     if not INSTALLED and (ROOT != RESOURCE_ROOT or tool_command() == command_prefix(portable=True)):
@@ -1385,7 +1432,7 @@ def _install_declarations(host: str) -> None:
         cards = {path: (data, before) for path, data, before in planned}
         _write_guidance(cards | _own_server(profile))
         return
-    shipped = shipped_guidance(host)
+    shipped = shipped_guidance(host, generated, generic=generic)
     documents: dict[Path, tuple[bytes, bytes | None]] = {}
     for name, text in shipped.written.items():
         path, data, before = _guidance_document(
@@ -1397,7 +1444,289 @@ def _install_declarations(host: str) -> None:
             name in shipped.roles,
         )
         documents[path] = data, before
-    _write_guidance(documents | _own_server(profile))
+    _write_guidance(documents | _own_server(profile) | (servers or {}))
+
+
+_PORTABLE_SERVER = "alphalattice-mcp"
+_SERVER_ID = "alphalattice"
+_JSON_STRING = r'"(?:\\.|[^"\\])*"'
+_JSONC_COMMENTS = re.compile(f"({_JSON_STRING})|//[^\\r\\n]*|/\\*[\\s\\S]*?\\*/")
+_JSONC_TRAILING = re.compile(f"({_JSON_STRING})|,(?=\\s*[}}\\]])")
+
+
+def _jsonc_text(source: str) -> tuple[str, str]:
+    """Mask comments and trailing commas while retaining the source offsets."""
+    masked = _JSONC_COMMENTS.sub(
+        lambda m: m[1] or re.sub(r"[^\r\n]", " ", m[0]),
+        source,
+    )
+    return masked, _JSONC_TRAILING.sub(lambda m: m[1] or " ", masked)
+
+
+def _bind_server_values(value: Any, launch: list[str]) -> Any:
+    """Bind the generated map, argv or shell-string server to this installation."""
+    if isinstance(value, list):
+        return [_bind_server_values(item, launch) for item in value]
+    if not isinstance(value, dict):
+        return value
+    command = value.get("command")
+    if command == _PORTABLE_SERVER:
+        args = [*launch[1:], *value.get("args", ())]
+        return {**value, "command": launch[0], **({"args": args} if args else {})}
+    if command == [_PORTABLE_SERVER]:
+        return {**value, "command": launch}
+    return {
+        key: shlex.join(launch)
+        if key == _SERVER_ID and item == _PORTABLE_SERVER
+        else _bind_server_values(item, launch)
+        for key, item in value.items()
+    }
+
+
+def _merge_server_values(existing: Any, generated: Any) -> Any:
+    """Add our entry without changing either a different server or personal settings."""
+    if isinstance(existing, dict) and isinstance(generated, dict):
+        merged = dict(existing)
+        for key, value in generated.items():
+            if key not in existing:
+                merged[key] = value
+            elif key == _SERVER_ID:
+                if json.dumps(existing[key], sort_keys=True) != json.dumps(value, sort_keys=True):
+                    raise ValueError("native_bridge.existing_configuration_differs")
+            else:
+                merged[key] = _merge_server_values(existing[key], value)
+        return merged
+    if (
+        isinstance(existing, list)
+        and isinstance(generated, list)
+        and all(isinstance(row, dict) and isinstance(row.get("name"), str) for row in generated)
+    ):
+        after = {row["name"]: row for row in generated}
+        names = tuple(after)
+        ours = [row for row in existing if isinstance(row, dict) and row.get("name") in names]
+        before = {row["name"]: row for row in ours}
+        if len(before) == len(ours) and len(after) == len(generated):
+            _merge_server_values(before, after)
+            return [*existing, *(after[name] for name in after if name not in before)]
+    if existing == generated and type(existing) is type(generated):
+        return existing
+    raise ValueError("native_bridge.existing_configuration_differs")
+
+
+def _extend_jsonc(source: str, existing: Any, merged: Any) -> str:
+    """Insert the added entries at their original object or array without rewriting the rest."""
+    masked, clean = _jsonc_text(source)
+    decode = json.JSONDecoder().raw_decode
+    inserts: list[tuple[int, str]] = []
+    newline = "\r\n" if "\r\n" in source else "\n"
+
+    def nonblank(start: int) -> int:
+        return len(clean) - len(clean[start:].lstrip())
+
+    def additions(start: int, previous: Any, expected: Any) -> None:
+        _, end = decode(clean, start)
+        if isinstance(previous, dict):
+            added = {name: value for name, value in expected.items() if name not in previous}
+            index = nonblank(start + 1)
+            while clean[index] != "}":
+                key, after = decode(clean, index)
+                value_start = nonblank(nonblank(after) + 1)
+                if previous[key] != expected[key]:
+                    additions(value_start, previous[key], expected[key])
+                _, stop = decode(clean, value_start)
+                index = nonblank(stop)
+                if clean[index] == ",":
+                    index = nonblank(index + 1)
+        else:
+            added = expected[len(previous) :]
+        if added:
+            closing = end - 1
+            comma = "," if previous and not masked[:closing].rstrip().endswith(",") else ""
+            new_values = json.dumps(added, ensure_ascii=False, indent=2)[1:-1].strip("\n")
+            inserts.append(
+                (closing, f"{comma}{newline}{new_values.replace(chr(10), newline)}{newline}")
+            )
+
+    additions(nonblank(0), existing, merged)
+    for position, text in sorted(inserts, reverse=True):
+        source = source[:position] + text + source[position:]
+    if json.loads(_jsonc_text(source)[1]) != merged:
+        raise ValueError("native_bridge.existing_configuration_differs")
+    return source
+
+
+def _bound_toml_template(text: str, launch: list[str], *, app: str) -> str:
+    """Replace the one portable command in Rulesync's TOML declaration."""
+    expression = re.compile(r'(?m)^command = ("alphalattice-mcp"|\[ *"alphalattice-mcp" *\])$')
+
+    def replace(match: re.Match[str]) -> str:
+        if app == "vibe" or match[1].startswith("["):
+            return "command = " + json.dumps(launch, ensure_ascii=False)
+        args = "\nargs = " + json.dumps(launch[1:], ensure_ascii=False) if len(launch) > 1 else ""
+        return "command = " + json.dumps(launch[0], ensure_ascii=False) + args
+
+    bound, count = expression.subn(replace, text)
+    if count != 1:
+        raise ValueError("native_bridge.configuration_path_invalid")
+    return bound
+
+
+class _ServerFileRefused(_ConfigurationDiffers):
+    """A native settings file we cannot extend without changing its prior contents."""
+
+    def __init__(self, app: str, path: str, reason: str, addition: str) -> None:
+        super().__init__("server", path)
+        self.app, self.reason, self.addition = app, reason, addition
+
+    def answer(self) -> dict[str, str]:
+        return {
+            "configuration_field": self.field,
+            "configuration_file": self.file or "",
+            "app": self.app,
+            "detail": f"{self.app} settings at {self.file}: {self.reason}.",
+            "manual_configuration": self.addition,
+            "next_action": "ADD_THE_SERVER_IN_THE_APP_CONFIGURATION",
+        }
+
+
+def _vibe_product_alias(servers: object) -> str | None:
+    """Find a distinct spelling Vibe's MCP name validator reads as the product name."""
+    if not isinstance(servers, list):
+        return None
+    for server in servers:
+        name = server.get("name") if isinstance(server, dict) else None
+        # Vibe v2.20.0, vibe/core/config/models.py: _MCPBase.normalize_name.
+        if (
+            isinstance(name, str)
+            and name != _SERVER_ID
+            and re.sub(r"[^a-zA-Z0-9_-]", "_", name).strip("_-")[:256] == _SERVER_ID
+        ):
+            return name
+    return None
+
+
+def _insert_vibe_server(
+    source: str, template: str, existing: dict[str, Any], expected: dict[str, Any]
+) -> tuple[str, dict[str, Any]]:
+    """Put a new entry inside an already declared TOML array value."""
+    key = "mcp_servers"
+    array = re.search(
+        r"""(?m)^[ \t]*(?:mcp_servers|"mcp_servers"|'mcp_servers')[ \t]*=[ \t]*\[""", source
+    )
+    if array is None or set(tomllib.loads(template)) != {key} or key not in existing:
+        return source + "\n" + template, expected
+
+    previous = existing[key]
+    added = expected[key][len(previous) :]
+    body = template.strip().splitlines()
+    if body[0] != "[[mcp_servers]]" or len(added) != 1:
+        raise ValueError("the TOML array could not be extended in its existing form")
+    inline = "{ " + ", ".join(line for line in body[1:] if line) + " }"
+    changed = source[: array.end()] + inline + (", " if previous else "") + source[array.end() :]
+    return changed, {**expected, key: [*added, *previous]}
+
+
+def _read_server_yaml(source: str, yaml: Any) -> Any:
+    try:
+        return yaml.safe_load(source)
+    except yaml.YAMLError as error:
+        raise ValueError("invalid YAML settings") from error
+
+
+def _insert_yaml_server(source: str, bound: dict[str, Any], yaml: Any) -> str:
+    """Insert only the generated YAML subtree using the existing mapping's source marks."""
+    node = yaml.compose(source, Loader=yaml.SafeLoader)
+    if node is None:
+        return source + "\n" + str(yaml.safe_dump(bound, allow_unicode=True, sort_keys=False))
+
+    def insert(mapping: Any, added: dict[str, Any]) -> str:
+        if not isinstance(mapping, yaml.MappingNode):
+            raise ValueError("the YAML server section must be a mapping")
+        if mapping.flow_style:
+            position = mapping.start_mark.index + 1
+            new_entries = json.dumps(added, ensure_ascii=False)[1:-1]
+            text = new_entries + (", " if mapping.value else "")
+        else:
+            key = mapping.value[0][0]
+            position, column = key.start_mark.index, key.start_mark.column
+            indent = " " * column
+            newline = "\r\n" if "\r\n" in source else "\n"
+            text = yaml.safe_dump(added, allow_unicode=True, sort_keys=False)
+            text = text.replace("\n", newline + indent)
+        return source[:position] + text + source[position:]
+
+    if not isinstance(node, yaml.MappingNode):
+        raise ValueError("the YAML settings must be a mapping")
+    (section,) = bound
+    section_nodes = [value for key, value in node.value if key.value == section]
+    if not section_nodes:
+        return insert(node, bound)
+    (mapping,) = section_nodes
+    return insert(mapping, bound[section])
+
+
+def _generated_server(
+    name: str, text: str, launch: list[str], *, app: str
+) -> tuple[Path, bytes, bytes | None]:
+    path = ROOT / name
+    if path.is_symlink() or not path.resolve().is_relative_to(ROOT.resolve()):
+        raise NativeBridgeError("native_bridge.configuration_path_invalid")
+    is_yaml = path.suffix in {".yaml", ".yml"}
+    read: Callable[[str], Any]
+    if path.suffix == ".toml":
+        example = _bound_toml_template(text, launch, app=app)
+        read = tomllib.loads
+        bound = read(example)
+    elif is_yaml:
+        yaml = importlib.import_module("yaml")  # lazy: only a YAML declaration needs it
+        read = partial(_read_server_yaml, yaml=yaml)
+        bound = _bind_server_values(read(text), launch)
+        example = yaml.safe_dump(bound, allow_unicode=True, sort_keys=False)
+    else:
+        read = lambda source: json.loads(_jsonc_text(source)[1])
+        bound = _bind_server_values(read(text), launch)
+        example = json.dumps(bound, indent=2, ensure_ascii=False) + "\n"
+    try:
+        previous = path.read_bytes()
+    except FileNotFoundError:
+        return path, example.encode("utf-8"), None
+    except OSError:
+        raise _ServerFileRefused(
+            app, name, "the existing settings could not be read", example
+        ) from None
+
+    reason = "the file cannot be read in the app's configuration format"
+    try:
+        personal = previous.decode("utf-8-sig")
+        existing = read(personal)
+        if existing is None and is_yaml and yaml.compose(personal) is None:
+            existing = {}
+        reason = "the existing settings cannot accept this server"
+        if not isinstance(existing, dict):
+            raise ValueError("the settings file must contain a mapping")
+        reason = "the product server name or its settings conflict with this installation"
+        if app == "vibe" and (alias := _vibe_product_alias(existing.get("mcp_servers"))):
+            reason = f"the existing server {alias!r} has the product name in Vibe"
+            raise ValueError("native_bridge.existing_configuration_differs")
+        expected = _merge_server_values(existing, bound)
+        if expected == existing:
+            return path, previous, previous
+        reason = "the server cannot be inserted while preserving every existing byte"
+        if path.suffix == ".toml":
+            changed, expected = _insert_vibe_server(personal, example, existing, expected)
+        elif is_yaml:
+            changed = _insert_yaml_server(personal, bound, yaml)
+        else:
+            changed = _extend_jsonc(personal, existing, expected)
+        parsed = read(changed)
+        if parsed != expected:
+            raise ValueError("the app parser read a different configuration")
+    except (TypeError, ValueError, UnicodeError, OSError):
+        raise _ServerFileRefused(app, name, reason, example) from None
+    result = changed.encode("utf-8")
+    if previous.startswith(b"\xef\xbb\xbf"):
+        result = b"\xef\xbb\xbf" + result
+    return path, result, previous
 
 
 def _merge_installed_declaration(source: bytes, existing: bytes, profile: HostProfile) -> bytes:
@@ -1462,10 +1791,12 @@ def strip_product_hooks(project: Path, host: str) -> int:
     Raises:
         NativeBridgeError: The declaration is a link or not the expected document.
     """
+    if not native_profile(host).keeps_settings:
+        return 0
     path = project / native_configuration(host)
     if path.is_symlink() or path.parent.is_symlink():
         raise NativeBridgeError("native_bridge.configuration_path_invalid")
-    if not native_profile(host).keeps_settings or not path.is_file():
+    if not path.is_file():
         return 0
     removed = 0
     if host == HOST_CLAUDE_CODE:
@@ -1543,7 +1874,7 @@ def _roles(host: str = "codex", root: Path | None = None) -> list[str]:
     declarations = _declarations(profile) if root is None else root
     if profile.toml is None:
         return sorted(
-            path.stem
+            path.stem.removesuffix(".agent")
             for path in (declarations / profile.roles).glob("alphalattice_*" + profile.role_suffix)
         )
     with (declarations / profile.configuration).open("rb") as stream:
@@ -1909,7 +2240,7 @@ def workspace_binding(
     return {**bound, **words, "session_binding": notice}
 
 
-def _configuration(host: str = "codex") -> None:
+def _configuration(host: str = "codex", *, require_roles: bool = True) -> None:
     python = (
         Path(sys.executable)
         if INSTALLED
@@ -1917,7 +2248,7 @@ def _configuration(host: str = "codex") -> None:
     )
     if not python.is_file():
         raise NativeBridgeError("native_bridge.local_environment_missing")
-    if not _roles(host):
+    if require_roles and not _roles(host):
         raise NativeBridgeError("native_bridge.roles_missing")
 
 
@@ -2199,7 +2530,19 @@ def _missing_setup(host: str) -> list[dict[str, Any]]:
 def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
     """Configure this project or offer the sandbox-safe workspace route."""
     result: dict[str, Any]
+    app = host
+    generated = generated_apps(RESOURCE_ROOT).get(app) if INSTALLED else None
+    if host not in HOSTS:
+        if generated is None:
+            raise NativeBridgeError("native_bridge.configuration_path_invalid")
+        host = "agent"
     check_app(AGENT_APPS / f"{host}.json")
+    servers = {}
+    if generated and generated["servers"] and host not in {"codex", "opencode"}:
+        launch = _server_launch()
+        for name in generated["servers"]:
+            path, data, before = _generated_server(name, generated["files"][name], launch, app=app)
+            servers[path] = data, before
     try:
         declare_project(ROOT, host)
     except PermissionError as error:
@@ -2258,12 +2601,32 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
             if steps[0]["who_decides"] == "AGENT" and steps[0]["commands"]:
                 result["next_command"] = steps[0]["commands"][0]
     else:
-        _install_declarations(host)
+        _install_declarations(host, generated, generic=app != host, servers=servers)
         removed = strip_product_hooks(ROOT, host)
-        _configuration(host)
+        _configuration(host, require_roles=app == host)
+        if app == host:
+            continuation = continue_here(ROOT, host)
+        else:
+            assert generated is not None
+            continuation = {
+                "read": [
+                    str(ROOT / "AGENTS.md"),
+                    *(
+                        str(ROOT / path)
+                        for path in generated["files"]
+                        if path.endswith("/alphalattice-research/SKILL.md")
+                    ),
+                ],
+                "disclosure": str(worded("native_setup.one_agent")),
+            }
         result = {
-            "status": "LOCAL_DECLARATIONS_VALIDATED",
-            "host": host,
+            "status": (
+                "LOCAL_DECLARATIONS_CONFIGURED"
+                if servers and app != host
+                else "LOCAL_DECLARATIONS_VALIDATED"
+            ),
+            "host": app,
+            **({"detail": worded("native_setup.product_mcp_entry_checked")} if servers else {}),
             "retired_hook_groups_removed": removed,
             **(
                 {"workspace_directories_granted": grant_workspace_directories(ROOT, workspace)}
@@ -2276,7 +2639,7 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
                 if native_profile(host).continuation
                 else "native_setup.read_on_next"
             ),
-            "continue_here": continue_here(ROOT, host),
+            "continue_here": continuation,
         }
         if (folder := goes_with_its_task(workspace or ROOT)) is not None:
             result["continue_here"]["disclosure"] += f" {folder['en']}"
@@ -2286,9 +2649,9 @@ def _configure(host: str, workspace: Path | None) -> dict[str, Any]:
 def _install_tool() -> dict[str, Any]:
     """Run the existing locked tool-install steps with subprocess-owned scratch."""
     with retrieval_environment.setup_environment(ROOT) as environment:
-        for command in TOOL_INSTALL:
+        for step in TOOL_INSTALL:
             spawn.run(
-                shlex.split(command),
+                shlex.split(step),
                 cwd=ROOT,
                 env=environment,
                 check=True,
@@ -2308,7 +2671,7 @@ def main() -> int:
     configure = commands.add_parser(
         "configure", help="Install role guidance and declare a project without product hooks."
     )
-    configure.add_argument("--host", choices=HOSTS, default="codex")
+    configure.add_argument("--host", default="codex", metavar="APP")
     configure.add_argument("--workspace", type=Path, help="A workspace to serve for first use.")
     check = commands.add_parser("check-app", help="Check the file that declares an agent app.")
     check.add_argument("file", type=Path)

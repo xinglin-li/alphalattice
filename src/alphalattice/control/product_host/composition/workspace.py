@@ -245,6 +245,11 @@ class WorkspaceRuntime:
                 kernel_registry=kernels,
                 session_authority_resolver=resolve_trading_session_authority,
             )
+            tasks = (
+                _task_registry(database, mutation_gate)
+                if application_controls is None
+                else application_controls.task_control_registry
+            )
             return cls(
                 database=database,
                 market_data=market_data,
@@ -257,17 +262,11 @@ class WorkspaceRuntime:
                 writer_lease=lease,
                 feature_catalog=catalog,
                 feature_kernels=kernels,
-                task_control_registry=(
-                    _task_registry(database, mutation_gate)
-                    if application_controls is None
-                    else application_controls.task_control_registry
-                ),
+                task_control_registry=tasks,
                 data_operations=operations,
                 feature_foundation=feature_foundation,
                 sector_activation=sector_activation,
-                maintenance_registry=DuckDbWorkspaceMaintenanceRegistry(
-                    database.path, gate=mutation_gate
-                ),
+                maintenance_registry=DuckDbWorkspaceMaintenanceRegistry(tasks.workspace_id),
                 progress_publisher=progress_publisher,
                 closure_ledger=closure_ledger,
                 owns_writer_lease=owns_lease,

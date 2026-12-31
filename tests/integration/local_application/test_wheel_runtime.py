@@ -1207,7 +1207,8 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     assert "its `FIRST_USE` Goal is complete" in daily_road
     assert "its strategy runs forward" in daily_road
     owner = ".agents/skills/alphalattice-research/references/operating.md"
-    assert f"({owner})" in shared.decode("utf-8")
+    for name in ("AGENTS.md", "README.md"):
+        assert f"({owner})" in (ROOT / name).read_text(encoding="utf-8")
     guide = (ROOT / owner).read_text(encoding="utf-8")
     assert guide.index("uv sync --locked") < guide.index("wheel")
     assert "function alphalattice" not in guide
@@ -1406,9 +1407,10 @@ def test_a_built_wheel_holds_the_exact_runtime_content_set(
             ],
             cwd=source,
             env=os.environ | {"UV_PYTHON": sys.executable},
-            check=missing is None,
             capture_output=True,
         )
+        if missing is None:
+            assert built.returncode == 0, built.stderr.decode("utf-8", errors="replace")
         if missing is not None:
             assert built.returncode != 0
             if missing.endswith("workbench.html"):
@@ -1430,6 +1432,9 @@ def test_a_built_wheel_holds_the_exact_runtime_content_set(
     inputs = resource_files()
     assert "config/registries/messages.json" in inputs
     expected.update("alphalattice/_runtime/" + name for name in inputs)
+    from alphalattice.capabilities.domain_contracts.runtime_resources import AGENT_APP_FILES
+
+    expected.add("alphalattice/_runtime/" + AGENT_APP_FILES)
     expected.add("alphalattice/_runtime/config/release/source-hashes.json")
     expected.add("alphalattice/_runtime/config/release/runtime-requirements.txt")
     expected.add("alphalattice/_runtime/config/release/runtime-overrides.txt")

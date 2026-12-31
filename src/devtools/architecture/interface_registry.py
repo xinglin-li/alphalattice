@@ -6,11 +6,10 @@ import argparse
 import ast
 import inspect
 import json
-import re
 import tomllib
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 from griffe import Alias, find_breaking_changes, visit
 from pydantic import BaseModel, TypeAdapter
@@ -43,38 +42,6 @@ from devtools.architecture.registries import tracked
 SNAPSHOT = "config/registries/interfaces.json"
 COMMAND_TABLE = "src/alphalattice/interface/local_application/operations.json"
 COMMAND_REFERENCE = "docs/public-source/commands.md"
-CHINESE_COMMAND_REFERENCE = "docs/site/prose/zh/guide/handbook/commands.md"
-CHINESE_COMMANDS = "docs/site/prose/zh/commands.json"  # what each command does, in Chinese
-_REFERENCE_WORDS: dict[str, Any] = {  # the Chinese ones stand in `CHINESE_COMMANDS`
-    "en": {
-        "required": "- Required {}.",
-        "optional": "- Optional {}.",
-        "either": "- Supply one set of arguments {}.",
-        "none": "This command has no command-specific arguments.",
-        "and": " and ",
-        "or": " or ",
-        "join": ", ",
-        "example": "**Example**",
-        "answer": "**Answer excerpt**",
-        "find": "## Find a command",
-        "all": "## All commands",
-        "opening": (
-            "# Command reference",
-            "",
-            "Use each command with the `alphalattice` prefix. The",
-            "[CLI guide](cli.md) covers common options and saved answers. Run the command",
-            "with `--help` for argument types and limits.",
-            "",
-            "Example answers show selected fields from one offline workspace with synthetic "
-            "inputs.",
-        ),
-    },
-}
-type Language = Literal["en", "zh"]
-COMMAND_REFERENCES: tuple[tuple[str, Language], ...] = (
-    (COMMAND_REFERENCE, "en"),
-    (CHINESE_COMMAND_REFERENCE, "zh"),
-)
 _COMPOSITION = "alphalattice.control.product_host.composition"
 _ROUTES = "src/alphalattice/control/product_host/composition/operation_route_families.py"
 _FORWARDED = "src/alphalattice/interface/local_application/cli_invocation.py"
@@ -313,12 +280,7 @@ def inventory_text(root: Path) -> str:
 
 
 def _command_arguments(
-    table: dict[str, Any],
-    operation: str,
-    command: str,
-    guide: dict[str, Any] | None,
-    language: Language,
-    words: dict[str, Any],
+    table: dict[str, Any], operation: str, command: str, guide: dict[str, Any] | None
 ) -> list[str]:
     """Render the registered position, flags and required alternatives for one command form."""
     shape = table["fields"][operation]
@@ -327,7 +289,7 @@ def _command_arguments(
     required = set(shape["required"])
     alternatives = table["alternatives"].get(operation, [])
     choices = {field for option in alternatives for field in option}
-    conditions = option_conditions(command, table, language, guide)
+    conditions = option_conditions(command, table, "en", guide)
     conditional = {name for fields in conditions for name in fields}
 
     def argument(field: str) -> str:
@@ -336,8 +298,8 @@ def _command_arguments(
 
     lines = []
     for label, selected in (
-        ("required", required),
-        ("optional", set(shape["allowed"]) - required - choices - SAID_FIELDS),
+        ("Required", required),
+        ("Optional", set(shape["allowed"]) - required - choices - SAID_FIELDS),
     ):
         fields = dict.fromkeys(
             argument(field)
@@ -345,21 +307,20 @@ def _command_arguments(
             if field in selected and argument(field).strip("`") not in conditional
         )
         if fields:
-            lines.append(words[label].format(words["join"].join(fields)))
+            lines.append(f"- {label} {', '.join(fields)}.")
     forms = list(
-        dict.fromkeys(
-            words["and"].join(argument(field) for field in option) for option in alternatives
-        )
+        dict.fromkeys(" and ".join(argument(field) for field in option) for option in alternatives)
     )
     if len(forms) == 1:
-        lines.append(words["required"].format(forms[0]))
+        lines.append(f"- Required {forms[0]}.")
     elif forms:
-        lines.append(words["either"].format(words["or"].join(f"({form})" for form in forms)))
+        picked = " or ".join(f"({form})" for form in forms)
+        lines.append(f"- Supply one set of arguments {picked}.")
     lines.extend(
-        f"- {', '.join(f'`{name}`' for name in group)}. {said}"
-        for group, said in conditions.items()
+        f"- {', '.join(f'`{name}`' for name in group)}. {words}"
+        for group, words in conditions.items()
     )
-    if guide is not None and language == "en":  # each such command has its own page in both
+    if guide is not None:
         notes = {
             argument(name): " ".join(
                 part
@@ -373,15 +334,12 @@ def _command_arguments(
             if name not in SAID_FIELDS
         }
         lines.extend(f"  - {name} — {note}" for name, note in notes.items() if note)
-    return lines or [words["none"]]
+    return lines or ["This command has no command-specific arguments."]
 
 
-def command_reference_text(root: Path, language: Language = "en") -> str:
-    """Generate the public command reference from this checkout's operation table: the English
-    in the registry's own words, the Chinese in `CHINESE_COMMANDS`, which names every one."""
+def command_reference_text(root: Path) -> str:
+    """Generate the public command reference from this checkout's operation table."""
     table = json.loads((root / COMMAND_TABLE).read_text(encoding="utf-8"))
-    chinese = json.loads((root / CHINESE_COMMANDS).read_text(encoding="utf-8"))
-    words = (_REFERENCE_WORDS | {"zh": chinese["page"]})[language]
     sections: dict[str, list[str]] = {group: [] for group, _ in table["help_groups"]}
     group_of = {noun: group for group, nouns in table["help_groups"] for noun, _ in nouns}
     requested = json.loads((root / REQUESTS_RESOURCE).read_text(encoding="utf-8"))
@@ -397,29 +355,10 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
     if set(guides) != set(captures):
         raise ValueError("generated examples differ from the command declarations")
     declared_commands = table["commands"] | dict.fromkeys(local, ())
-    for kind, named, known in (
-        ("commands", chinese["commands"], declared_commands),
-        ("sections", chinese["sections"], sections),
-    ):
-        if odd := sorted(set(named) ^ set(known)):
-            raise ValueError(f"interface_registry.chinese_{kind}_differ: {', '.join(odd)}")
     for command, operations in sorted(declared_commands.items()):
         guide = guides.get(command)
         lines = [f"### {command}", ""]
-        if language == "zh":
-            lines.extend((chinese["commands"][command], ""))
-        if command in local and language == "zh":
-            lines.extend(
-                (
-                    words["optional"].format(
-                        words["join"].join(
-                            f"`{flag}`" for flag in STRATEGY_FILE_ARGUMENTS[local[command].words]
-                        )
-                    ),
-                    "",
-                )
-            )
-        elif command in local:
+        if command in local:
             registered = local[command]
             local_arguments = STRATEGY_FILE_ARGUMENTS[registered.words]
             lines.extend(
@@ -436,11 +375,10 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
                 raise ValueError(
                     f"interface_registry.command_description_missing: {command} ({operation})"
                 )
-            arguments = _command_arguments(table, operation, command, guide, language, words)
-            told = (description.strip(), "") if language == "en" else ()
-            lines.extend((*told, *arguments, ""))
+            arguments = _command_arguments(table, operation, command, guide)
+            lines.extend((description.strip(), "", *arguments, ""))
         if guide is not None:
-            lines.extend(_reference_example(guide, captures[command], language, words))
+            lines.extend(_reference_example(command, guide, captures[command], table))
         noun = command.split()[0]
         if noun not in group_of:
             raise ValueError(f"interface_registry.command_help_group_missing: {command}")
@@ -448,36 +386,53 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
 
     page = [
         "<!-- Generated from the command registry. -->",
-        *words["opening"],
+        "# Command reference",
         "",
-        words["find"],
+        "Use each command with the `alphalattice` prefix. The",
+        "[CLI guide](cli.md) covers common options and saved answers. Run the command",
+        "with `--help` for argument types and limits.",
+        "",
+        "Example answers show selected fields from one offline workspace with synthetic inputs.",
         "",
     ]
+    page.extend(("## Find a command", ""))
     for path in requested["reference_paths"]:
         target = " → ".join(f"[{name}](#{name.replace(' ', '-')})" for name in path["commands"])
-        page.append(f"- {path['asks'][language]} — {target}")
-    page.extend(("", words["all"], ""))
+        page.append(f"- {path['asks']['en']} / {path['asks']['zh']} — {target}")
+    page.extend(("", "## All commands", ""))
     for group, commands in sections.items():
         if commands:
-            anchor = re.sub(r"[^\w\- ]", "", group.lower()).replace(" ", "-")
-            title = group if language == "en" else f"{chinese['sections'][group]} {{#{anchor}}}"
-            page.extend((f"## {title}", "", *commands))
+            page.extend((f"## {group}", "", *commands))
     return "\n".join(page).rstrip() + "\n"
 
 
 def _reference_example(
-    guide: dict[str, Any], answer: dict[str, Any], language: Language, words: dict[str, Any]
+    command: str, guide: dict[str, Any], answer: dict[str, Any], table: dict[str, Any]
 ) -> list[str]:
+    en = reference_words(guide, "en")
+    zh = reference_words(guide, "zh")
+    conditions_zh = [
+        f"- {', '.join(f'`{name}`' for name in group)}. {words}"
+        for group, words in option_conditions(command, table, "zh", guide).items()
+    ]
     return [
-        *[f"- {part}" for part in reference_words(guide, language)],
+        *[f"- {part}" for part in en],
         "",
-        words["example"],
+        "<details>",
+        "<summary>中文说明</summary>",
+        "",
+        *[f"- {part}" for part in zh],
+        *conditions_zh,
+        "",
+        "</details>",
+        "",
+        "**Example / 示例**",
         "",
         "```sh",
         guide["example"]["line"],
         "```",
         "",
-        words["answer"],
+        "**Answer excerpt / 结果节选**",
         "",
         "```json",
         json.dumps(answer, ensure_ascii=False, indent=2),
@@ -487,19 +442,15 @@ def _reference_example(
 
 
 def command_reference_problems(root: Path) -> list[str]:
-    """Refuse missing descriptions and any change to either generated page's bytes."""
+    """Refuse missing descriptions and any change to the generated page's bytes."""
     try:
-        generated = {
-            name: command_reference_text(root, language).encode("utf-8")
-            for name, language in COMMAND_REFERENCES
-        }
+        generated = command_reference_text(root).encode("utf-8")
     except (ValueError, FileNotFoundError) as error:
         return [str(error)]
-    return [
-        f"interface_registry.stale_command_reference: {name}"
-        for name, content in generated.items()
-        if not (root / name).is_file() or (root / name).read_bytes() != content
-    ]
+    path = root / COMMAND_REFERENCE
+    if path.is_file() and path.read_bytes() == generated:
+        return []
+    return [f"interface_registry.stale_command_reference: {COMMAND_REFERENCE}"]
 
 
 def snapshot_problems(path: Path, generated: str) -> list[str]:
@@ -577,7 +528,7 @@ def write(root: Path) -> None:
     """Write the inventory and the command reference as the command table now has them."""
     for path, text in (
         (SNAPSHOT, inventory_text(root)),
-        *((name, command_reference_text(root, language)) for name, language in COMMAND_REFERENCES),
+        (COMMAND_REFERENCE, command_reference_text(root)),
     ):
         (root / path).write_text(text, encoding="utf-8", newline="\n")
 

@@ -865,7 +865,10 @@ def card_text(path: Path) -> str:
     ]
     bundled = path.stem in BUNDLE_ROLES or path.stem == CRO_COMMITTEE_AGENT
     paragraphs[0] = paragraphs[0].lstrip("\n")
-    paragraphs.insert(0, "\n" + (ASK_THE_LEAD if bundled else ASK_FIRST))
+    ask = ASK_THE_LEAD if bundled else ASK_FIRST
+    if ("search", "docs") not in _cli_reference()[0]:
+        ask = "What you do not know of AlphaLattice, ask the lead."
+    paragraphs.insert(0, "\n" + ask)
     paragraphs[-1] = paragraphs[-1].rstrip("\n")
     if bundled:
         local_method = BUNDLE_LOCAL_METHOD

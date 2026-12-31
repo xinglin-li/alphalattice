@@ -1564,6 +1564,11 @@ class ExperienceWeighAnswer(_Answer):
     """The earlier lesson it says the same as and is read under; null where it stands by itself."""
     borne_out: int
     """How many later goals found the same or that it holds."""
+    counted: bool
+    """Whether the finding counts: the work that made it has ended with its result, and a session of
+    that work recorded it. One that does not is kept, and counts once that work has ended."""
+    detail: str | None
+    """Why the finding does not count; null where it does."""
 
 
 class DirectionRow(_Answer):

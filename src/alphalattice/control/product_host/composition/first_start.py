@@ -26,23 +26,19 @@ from importlib.resources.abc import Traversable
 from pathlib import Path
 from time import perf_counter
 from types import SimpleNamespace
-from typing import Any, Final, Literal
+from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition import first_start_plan as _planning
 from alphalattice.control.product_host.composition import first_start_trust as _trust
-from alphalattice.control.product_host.composition.application_session import (
-    verify_upgrade_backups,
-)
 from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
-from alphalattice.control.product_host.storage.backup import WorkspaceBackups, default_backup_root
+from alphalattice.control.product_host.storage.backup import default_backup_root
+from alphalattice.control.product_host.upgrades import owed as _owed
 from alphalattice.control.workspace_runtime.content_store import ContentAddressedStoreError
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
-from alphalattice.foundation.data_layer.backup import backup_data_root
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from alphalattice.foundation.data_layer.upgrade import (
     CLEAN,
-    PROGRESS,
     TARGET,
     Family,
     InputStamp,
@@ -51,7 +47,6 @@ from alphalattice.foundation.data_layer.upgrade import (
     workspace_files,
     workspace_plan_prefix,
 )
-from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import FileDigestTrust
 
 UNHELD: Final = ("data_layer.outcome_missing",)
@@ -241,16 +236,12 @@ def _input_stamps(
     return found
 
 
-State = Literal["PENDING", "RUNNING", "FAILED", "COMPLETED"]
-
-
-class FirstStart:
+class FirstStart(_owed.OwedUpgrade):
     """The upgrade this Host start owes before it composes, if any: its plan, run and progress."""
 
     def __init__(self, root: Path, log: HostLog, workspace: Path) -> None:
         """Read what the started workspace's Host owes: a recorded run, a new plan, or none."""
-        self.root, self.log, self.workspace = root.resolve(), log, workspace.resolve()
-        self.failure: str | None = None
+        super().__init__(root, log, workspace)
         self._candidates = _planning.candidates(self.workspace)
         self._records, self._trusted = start_records(
             log,
@@ -261,7 +252,6 @@ class FirstStart:
         )
         self._loaded: dict[str, Family] = {}
         self.plan = self._due()
-        self.state: State = "PENDING"
         if self.plan is not None and self.plan.recorded:
             self.state = "RUNNING"  # acknowledged when it started: it resumes as recorded
 
@@ -309,7 +299,7 @@ class FirstStart:
             for family in self.families
             if family.deferred is None or not any(map(family.deferred, workspaces))
         )
-        return _planning.plan(subject, workspaces, families, self.root)
+        return _planning.plan(subject, workspaces, families, self.root, self.log)
 
     def _completion_inputs(
         self, family: Family, workspaces: tuple[Path, ...]
@@ -414,29 +404,12 @@ class FirstStart:
             subject = f"{workspace_plan_prefix(self.workspace)}{uuid7()}"
             if self.workspace in initial:
                 return self._new_plan(subject, (self.workspace,))
-            return _planning.plan(subject, (self.workspace,), families, self.root)
+            return _planning.plan(subject, (self.workspace,), families, self.root, self.log)
         if checked:
             recorder = self._runner(CLEAN, (), startup=True)
             for workspace, stamps in checked.items():
                 recorder.record_none_due(workspace, DECLARATIONS, inputs=stamps)
         return None
-
-    def admit(self, plan_hash: object) -> None:
-        """Take the acknowledgement of the plan shown; running it is the caller's next step."""
-        if self.state != "PENDING" or self.plan is None:
-            raise DataError(
-                "The upgrade is already acknowledged; read its progress on /api/upgrade.",
-                code="upgrade.acknowledged",
-            )
-        if plan_hash != self.plan.plan_hash:
-            raise DataError(
-                "The upgrade plan named is not the one shown now; read /api/upgrade again and "
-                "acknowledge the plan it shows.",
-                code="upgrade.plan_changed",
-            )
-        if self.plan.refusal is not None:
-            raise DataError(self.plan.refusal, code="upgrade.backup_space")
-        self.state = "RUNNING"
 
     def run(self) -> None:
         """Write and verify the plan's missing backups, then run its families, each workspace held
@@ -465,88 +438,6 @@ class FirstStart:
             self.state, self.failure = "FAILED", refusal_reason(error)
             raise
         self.state = "COMPLETED"
-
-    def _backups(
-        self, clocks: Mapping[Path, Callable[[], datetime]]
-    ) -> Callable[..., dict[str, Any]]:
-        """Each named backup, written when the plan has none yet and stamped by its own workspace's
-        clock; the machine's last, so the generation holds the head the run starts from."""
-        assert self.plan is not None
-        kept: list[WorkspaceBackups] = []
-        machine: dict[str, Any] = {}
-        for row in self.plan.backups:
-            if row["kind"] == "machine":
-                machine = row
-                continue
-            workspace = Path(row["workspace"])
-            backups = WorkspaceBackups(
-                workspace,
-                workspace_id=str(named_workspace_id(workspace)),
-                root=Path(row["repository"]),
-                clock=clocks.get(workspace, utc_now),
-            )
-            if row["generation"] is None:
-                backups.create(reason="REQUEST")
-            kept.append(backups)
-        self.log.flush()  # the generation holds every event the run starts from
-        generation = (
-            Path(machine["generation"])
-            if machine["generation"] is not None
-            else backup_data_root(self.root, Path(machine["repository"]))
-        )
-        return partial(
-            verify_upgrade_backups, machine_generation=generation, workspace_backups=tuple(kept)
-        )
-
-    def view(self) -> dict[str, object]:
-        """The plan and progress /api/upgrade answers, in the upgrade overview's form: the
-        acknowledgement it offers carries the plan hash as its `upgrade_set_hash`."""
-        assert self.plan is not None
-        done, failed, upgrade_seconds = [], None, None
-        for (attrs,) in self.log.read(
-            "SELECT attrs FROM event WHERE type = ? AND subject_id = ? ORDER BY seq",
-            (PROGRESS, self.plan.subject),
-        ):
-            event = json.loads(attrs)
-            if event["kind"] == "family_done":
-                done.append(event["family"])
-            elif event["kind"] == "family_failed":
-                failed = event["family"]
-            elif event["kind"] == "completed":
-                upgrade_seconds = event.get("upgrade_seconds")
-        pending = self.state == "PENDING"
-        return {
-            "status": "UPGRADE_OVERVIEW",
-            "installed": {"set_hash": self.plan.plan_hash, "identities": {}},
-            "acknowledged": None,
-            "moved": [],
-            "show": pending,
-            "counts": {},
-            "studies": [],
-            "reviews": [],
-            "tasks": [],
-            "first_start": {
-                "state": self.state,
-                "subject": self.plan.subject,
-                "workspaces": [str(path) for path in self.plan.workspaces],
-                "families": list(self.plan.families),
-                "families_done": done,
-                "family_failed": failed,
-                "upgrade_seconds": upgrade_seconds,
-                "backups": list(self.plan.backups),
-                "refusal": self.failure or self.plan.refusal,
-            },
-            "next_requests": (
-                {
-                    "acknowledge": {
-                        "operation": "UPGRADE_ACKNOWLEDGE",
-                        "upgrade_set_hash": self.plan.plan_hash,
-                    }
-                }
-                if pending and self.plan.refusal is None
-                else {}
-            ),
-        }
 
 
 def refusal_reason(error: Exception) -> str:

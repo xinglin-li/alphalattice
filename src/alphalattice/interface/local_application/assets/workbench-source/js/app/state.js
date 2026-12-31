@@ -32,6 +32,7 @@ const ROUTES = {
   compare: ['Portfolio', 'Compare', 'portfolio'],
   'alpha-compare': ['Research Lab', 'Compare', 'lab'],
   plugins: ['plugins.label.title', 'plugins.label.title', 'plugins'], // what the product is made of
+  'tool-counts': ['plugins.label.title', 'workbench.page.tool_counts', 'plugins'], // how each tool's calls went
   'feature-research': ['Research Lab', 'Features', 'lab'],
   features: ['Research Lab', 'Research-local formulas', 'lab'], // the product's Local Feature (2026-09-25): reached from the Lab, a Task or its address
   goals: ['Goals', 'Goals', 'goals'],
@@ -46,7 +47,9 @@ const ROUTES = {
   report: ['Evidence & CRO', 'Report & delivery', 'evidence'],
   handoff: ['Evidence & CRO', 'Review', 'evidence'], // the page's one word
   requests: ['History', 'History', 'history'], // what was asked, one list
+  'work-counts': ['History', 'workbench.page.work_counts', 'history'], // how the works went, in figures
   evaluation: ['Agent', 'workbench.nav.evaluation', 'gavel'], // the finished works, and what the person says of each
+  experience: ['Agent', 'workbench.nav.experience', 'bulb'], // what the agents learned, and what the person asked of every research
   members: ['Agent', 'workbench.nav.team', 'team'], // who does the research, and by which instructions
   history: ['History', 'workbench.page.history', 'history'], // every saved record
   team: ['Team', 'Conversation', 'team'],
@@ -69,7 +72,7 @@ const READING_ROLES = {
   overview: 'operations', data: 'operations', issues: 'operations', inputs: 'operations', storage: 'operations',
   strategies: 'analysis', lab: 'analysis', factor: 'analysis', foundation: 'analysis', alpha: 'analysis', portfolio: 'analysis', compare: 'analysis', 'portfolio-studies': 'analysis',
   'alpha-compare': 'analysis', 'feature-research': 'analysis', goals: 'analysis', goal: 'analysis', 'goal-conversation': 'analysis', 'goal-results': 'analysis', cases: 'analysis', books: 'analysis', features: 'analysis',
-  evidence: 'analysis', 'evidence-stream': 'analysis', 'evidence-reading': 'analysis', report: 'analysis', requests: 'analysis', evaluation: 'analysis', history: 'analysis', handoff: 'analysis',
+  evidence: 'analysis', 'evidence-stream': 'analysis', 'evidence-reading': 'analysis', report: 'analysis', requests: 'analysis', 'work-counts': 'analysis', 'tool-counts': 'analysis', evaluation: 'analysis', experience: 'analysis', history: 'analysis', handoff: 'analysis',
   tasks: 'operations', advanced: 'operations', settings: 'operations', upgrade: 'operations',
 };
 /* A tool's page stands in the section of the page it is listed under. */

@@ -245,14 +245,20 @@ def expirable(
     )
 
 
+class _TakenBack(Exception):
+    """A block without `keep` ended well, and its unit of the log is rolled back all the same."""
+
+
 class _Block:
     """The admissions one `StorePort.admitting` block has made: the events its snapshot owes, the
     staging folders its commit settles, the records naming its rows that its commit publishes
     (`StorePort.after_commit`), whether an admission's writes are under way, which a failure
     then rolls back with the whole block, the world lookups it holds read (`LOOKUPS`), and the
-    temp tables it made for them, read again or not, which its commit drops."""
+    temp tables it made for them, read again or not, which its commit drops. `keep` says whether
+    it has a commit at all."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, keep: bool) -> None:
+        self.keep = keep
         self.owed: list[dict[str, Any]] = []
         self.result_tables: dict[str, Any] = {}
         self.result_files: dict[str, Any] = {}
@@ -299,6 +305,7 @@ class StorePort:
         # they change only by its own work: its DDL clears the columns (`_feature_set`).
         self._columns: dict[tuple[str, tuple[str, ...]], dict[str, str]] = {}
         self._block: _Block | None = None  # the open `admitting` block, on the writer's thread
+        self._run: str | None = None  # whose commits these are, while `committing_for` is open
         self._maintained: tuple[int, datetime] | None = None
         self._held_catalog: sqlite3.Connection | None = None  # kept open (`hold_catalog`)
 
@@ -448,7 +455,7 @@ class StorePort:
         }
 
     @contextmanager
-    def admitting(self) -> Iterator[None]:
+    def admitting(self, *, keep: bool = True, whole: bool = False) -> Iterator[None]:
         """Commit every admission the block makes in one catalog snapshot. Each keeps its own
         admission id, provider and lag rule, and is judged against the world the block's earlier
         admissions wrote; the snapshot's commit info carries their events in order, which
@@ -459,20 +466,30 @@ class StorePort:
         admissions made before it, as committing each alone would have, then is raised. One
         inside an admission's writes, which only the engine raises, or an interruption rolls the
         block back whole: none of its admissions is recorded, and its producer makes them again.
+
+        With `whole` any exception rolls the block back: its admissions are all committed or none.
+
+        Without `keep` nothing is committed however the block ends: it says whether these rows
+        would be taken, and leaves the lake and the log as they were. What the block writes to the
+        log is then one unit of it inside the lake's transaction, taken back first; the log's
+        writer is held for the whole block.
         """
         with self._writer:
             if self._block is not None:
+                assert keep, "a block inside another cannot take back what that one keeps"
                 yield
                 return
-            block = _Block()
+            block = _Block(keep=keep)
             self.lake.execute("BEGIN").complete()
             self._block = block  # published once its transaction is open
             try:
-                with interruptible(self.lake.interrupt):
+                with interruptible(self.lake.interrupt), nullcontext() if keep else self._tried():
                     yield
             except Exception as error:
                 self._block = None
-                if block.writing:
+                if whole or not keep:
+                    self._taken_back(block, error)
+                elif block.writing:
                     self._rolled_back(error)
                 else:
                     self._close_block(block)
@@ -482,7 +499,29 @@ class StorePort:
                 self._rolled_back(error)
                 raise
             self._block = None
-            self._close_block(block)
+            if keep:
+                self._close_block(block)
+            else:
+                self._taken_back(block)
+
+    @contextmanager
+    def _tried(self) -> Iterator[None]:
+        """Take back what is written to the log inside, and the ids of the tables it registered."""
+        known = self.known
+        try:
+            with self.log.unit():
+                yield
+                raise _TakenBack
+        except _TakenBack:
+            pass
+        finally:
+            self.known = known
+
+    def _taken_back(self, block: _Block, error: BaseException | None = None) -> None:
+        """Roll a block back whole and delete what it staged."""
+        self._rolled_back(error)
+        for admission in block.staging:
+            delete(self.root, self.log, f"staging/{admission}")
 
     def _close_block(self, block: _Block) -> None:
         """Commit a block's admissions as one snapshot carrying their events, its all-dropped
@@ -494,6 +533,8 @@ class StorePort:
                 run(LOOKUPS[name][3]).complete()
             if block.owed:
                 info = _commit_info(block.owed, block.result_tables, block.result_files)
+                if self._run is not None:
+                    info["run"] = self._run
                 run(
                     "CALL lake.set_commit_message('host', 'admission', extra_info => ?)",
                     (canonical(info).decode(),),
@@ -513,6 +554,38 @@ class StorePort:
             self._repaired = int(found[0][0])  # the repair closed every gap up to this commit
         for publish in block.published:
             publish()
+
+    def newest_snapshot(self) -> int:
+        """The catalog's newest snapshot, which holds every admission committed so far."""
+        found = self.lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()")
+        return int(storage.first(found)[0])
+
+    @contextmanager
+    def committing_for(self, run: str) -> Iterator[None]:
+        """Name a run in every block's commit made inside, by which `committed_for` knows it."""
+        with self._writer:
+            self._run = run
+            try:
+                yield
+            finally:
+                self._run = None
+
+    @property
+    def in_block(self) -> bool:
+        """Whether an `admitting` block is open."""
+        return self._block is not None
+
+    def committed_for(self, run: str) -> int | None:
+        """The snapshot of the block's commit that a run's name stands in; None where the catalog
+        holds none."""
+        found = self.lake.execute(
+            f"SELECT max(snapshot_id) FROM {CHANGES} WHERE commit_message = 'admission'"
+            " AND contains(commit_extra_info, ?)"  # a commit without the name is not parsed
+            " AND json_extract_string(commit_extra_info, '$.run') = ?",
+            (run.rpartition("/")[2], run),
+        )
+        snapshot = storage.first(found)[0]
+        return None if snapshot is None else int(snapshot)
 
     def after_commit(self, publish: Callable[[], None]) -> None:
         """Run `publish`, which records what names rows admitted so far, once they are committed:
@@ -678,12 +751,14 @@ class StorePort:
                     return None
         return latest
 
-    def _rolled_back(self, error: BaseException) -> None:
+    def _rolled_back(self, error: BaseException | None) -> None:
         """Roll back an open block; a ROLLBACK that fails is noted on the block's `error`, which
-        stays the cause."""
+        stays the cause, and is raised where the block had none."""
         try:
             self.lake.execute("ROLLBACK").complete()
         except Exception as failed:
+            if error is None:
+                raise
             error.add_note(f"its rollback also failed: {failed}")
 
     def market_id(self, mic: str, provider_id: str) -> str:
@@ -1589,12 +1664,18 @@ class StorePort:
         declared = WORLD[table].declared is not None
         return f"'{self.known[table].identity}'" if declared else f"world_table_id('{table}')"
 
+    def stand(self, table: str) -> None:
+        """See that a declared table stands before versions of it are carried in (`carry_known`),
+        as its first admission would."""
+        with self._writer:
+            self._stand(WORLD[table])()
+
     def _stand(self, table: WorldTable) -> Callable[[], None]:
         """See that a declared table stands in the catalog as its file says, once a session: its
         version registered, durably, before the table is made or widened, so that no row is ever
         without an id to be replaced under. What a stop between the two left is finished by the
         next admission or start. In a block the table is made in the block's own transaction, and
-        a block rolled back leaves only the registration.
+        a block rolled back leaves only the registration; one without `keep` not even that.
 
         Returns what is owed once that has committed: this process's sessions bound to the table.
 
@@ -1607,7 +1688,7 @@ class StorePort:
             return lambda: None
         name, before = table.name, self.known.get(table.name)
         shape = declared.shape(table.key)
-        with self.log.unit(durable=True) as con:
+        with self.log.unit(durable=block is None or block.keep) as con:
             versions = con.execute(
                 "SELECT version, spec FROM definition WHERE family = 'world_table' AND name = ?"
                 " ORDER BY version DESC LIMIT 1",
@@ -2042,9 +2123,9 @@ class StorePort:
         if self._block is not None and self._block.owed:
             self._block.owed.append(owed)
             return
-        snapshot = storage.first(self.lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()"))
+        snapshot = self.newest_snapshot()
         row = {column: owed[column] for column in ENVELOPE if column in owed and column != "seq"}
-        attrs = json.loads(owed["attrs"]) | {"catalog_snapshot": snapshot[0]}
+        attrs = json.loads(owed["attrs"]) | {"catalog_snapshot": snapshot}
         row["attrs"] = canonical(attrs).decode()
         self.log.append(row, durable=True)
 

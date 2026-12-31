@@ -72,6 +72,26 @@ const HOLDS = {
     ['room for a sentence', '#evaluationSaid'],
     ['what the work is', '.panel-about .kv', 2],
   ],
+  experience: [
+    ['the lessons and the standing directions, a tab each', '[data-action="learned-kind"]', 2],
+    ['how much was learned from how much, each number a press', '.learned-sum > button', 4],
+    ['the lessons by how they stand', '[data-action="learned-side"]', 5],
+    ['each lesson whole, with its state', '.reader-row.is-whole .kind'],
+    ['where the lesson came from', '.panel-about .kv'],
+  ],
+  'tool-counts': [
+    ['the days to choose from', '[data-action="counts-span"]', 3],
+    ['the calls, and each way one was refused, a figure each', '.page-strip .page-stat', 5],
+    ['a row that opens its tool', '.is-sheet .table-open'],
+    ['the tools nobody used', '.page-note'],
+  ],
+  'work-counts': [
+    ['the days to choose from', '[data-action="counts-span"]', 3],
+    ['what was finished a day, by kind', '[data-part="agent"] .plot-bar', 2],
+    ['the calls refused in each work', '[data-part="refused"]'],
+    ['how long a work took, and why one stopped', '.page-cards [data-table]', 2],
+    ['what the agents used', '[data-part="usage"]'],
+  ],
   members: [
     ['the members and the skills, one kind at a press', '[data-action="member-kind"]', 2],
     ['each by its mark and its name', '.shelf-row .shelf-tile', 2],

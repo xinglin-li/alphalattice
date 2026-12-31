@@ -79,7 +79,7 @@ def test_a_kind_never_done_counts_none() -> None:
     found = entries(log, workspace="w", after=(7, 3))
 
     assert found.counts == {"research": 0, "backtest": 0, "factor": 0, "day": 2}
-    assert asked[0][1:] == ("w", None, None, 7, 3, -1)  # the row to go on from, no limit
+    assert asked[0][1:] == ("w", None, None, 7, 3, -1, True)  # the row to go on from, no limit
 
 
 @pytest.mark.proves("data_layer.a_page_stands_in_its_own_order")

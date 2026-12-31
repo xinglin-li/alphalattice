@@ -144,6 +144,7 @@ html body[data-page] :is(#main, #inspector) .table :is(.table-foot, .page-none) 
   .table-coded { grid-template-columns: minmax(0, 1fr) var(--space-12); }
   :is(.table-name .table-cell, .is-text > .table-cell, .table-cell > .state-mark, .is-sheet th > small) { white-space: normal; }
   .is-text > .table-cell { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+  .is-name.is-rest .table-cell { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--clamp-short); }
   .table-name .table-cell small { margin-left: 0; } /* a ticker on its own line stands under its name */
   .is-sheet .is-number > .table-order > .icon { display: none; }
   body[data-page][data-reading] .table-controls [data-control="segment"] { padding-inline: var(--space-2); }

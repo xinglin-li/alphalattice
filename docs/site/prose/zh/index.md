@@ -13,7 +13,6 @@ description: 开源的智能体量化研究室。你在 Claude Code 或 Codex �
 
 ## 开始一项研究 {#start}
 
-- [功能总览](guide/what-it-does.md)　能做什么，怎样提问，做到什么程度，以及现在做不到什么。
 - [检验策略是否领先](guide/strategy-lead.md)　检验次数和回测区间怎样影响判定？
 - [检验策略的增量](guide/spanning.md)　此前策略的组合能否解释这次的超额收益？
 - [动量策略的八次检验](examples/momentum-trials.md)　逐个比较各版本，复算最终临界值。

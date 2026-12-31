@@ -80,6 +80,7 @@ const Board = (() => {
   const KINDS = {
     work: {words: 'report.entry.kind.', research: ['note', 'blue'], backtest: ['rise', 'teal'], factor: ['bars', 'violet'], day: ['history', 'grey']},
     result: {words: 'workbench.page.judged_', passed: ['checkcircle', 'blue'], failed: ['ban', 'grey'], short: ['partial', 'amber'], untold: ['minus', 'grey'], repeats: ['copy', 'grey'], too_few: ['calendar', 'grey'], stopped: ['warning', 'amber'], running: ['activity', 'grey'], queued: ['clock', 'grey'], elsewhere: ['outside', 'grey'], lost: ['info', 'amber'], none: ['ring', 'grey']},
+    lesson: {words: 'workbench.page.learned_is_', verified: ['checkcircle', 'blue'], unverified: ['clock', 'grey'], broken: ['ban', 'amber']},
     family: {words: 'workbench.page.factor_family_', momentum: ['linear', 'blue'], trend: ['rise', 'blue'], reversal: ['turned', 'blue'], seasonality: ['calendar', 'blue'], volatility: ['speed', 'violet'], systematic: ['globe', 'violet'], moments: ['grouped', 'violet'], lottery: ['lightning', 'violet'],
       liquidity: ['stream', 'teal'], volume: ['dollar', 'teal'], technical: ['measure', 'pink'], own: ['user', 'grey']},
     sector: {words: 'workbench.sector.', technology: ['chip', 'blue'], communication_services: ['speech', 'blue'], financial_services: ['dollar', 'teal'], real_estate: ['office', 'teal'], healthcare: ['plusbox', 'pink'], consumer_defensive: ['shop', 'pink'], consumer_cyclical: ['credit', 'violet'],

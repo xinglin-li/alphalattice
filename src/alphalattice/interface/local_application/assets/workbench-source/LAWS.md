@@ -844,6 +844,7 @@ standing; its Report owns the sealed deliverable.
 | Data | is it fresh and whole | how much of the list each kind of data covers |
 | Settings | what runs by itself | the switches |
 | Research log | what was asked, and what came of it | the person's directions, then a row a work: its question and its answer, wide and whole; how the works stand and how much was tested in one quiet line beside the filters |
+| Experience | what was learned, and does it hold | one sentence of how many works left how many lessons and how many a later work supported, then a row a lesson: its sentence whole, how it stands and the work it came from; beside it the one that is read, with what later works found of it; on its second tab what the person asked of every research |
 | Team | who does the research, and by which instructions | the members and the skills, a row each with what it does and how many works it took part in; one opened, its versions, what each changed and the works done under it |
 | Backtests | did any version pass, and what led there | one dot a try by its t value, in the order they were made, each against its own mark, one level line where they share it, and the best alone named, one that passed before any other; a line leads to it only through three tries or more, and none on the Overview |
 | Compare | which of these, on the same days | their courses over the days they share |

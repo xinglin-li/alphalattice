@@ -111,7 +111,9 @@ html body[data-page] #main .reveal-details.is-plain { padding: 0; border-top: 0;
 /* A work's report: its parts in words. */
 html body[data-page] #main .record-lines { margin: 0; padding-left: var(--space-4); }
 .record-lines > li + li { margin-top: var(--space-1); }
-:is(.record-lines, .table) + .page-note { margin-top: var(--space-3); }
+html body[data-page] .record-lines > li > .text-btn { display: inline; height: auto; min-height: 0; margin-right: var(--space-2); padding: 0; }
+.record-lines > li > .page-note { white-space: nowrap; }
+:is(.record-lines, .table, .page-picture) + .page-note { margin-top: var(--space-3); }
 /* A thing that has a page of its own: its mark and its name, larger than a page's, close
    under the way back unless a line stands between them; on the same line how it ended, how long it took, when, and its id; and its tabs over a line. */
 .lane-frame:not(:has(> :is(.page-notice, .host-line):not([hidden]))) > .lane:has(> #main > .object-header.is-thing) { margin-top: calc(-1 * var(--space-4)); }

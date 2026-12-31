@@ -33,10 +33,6 @@ from alphalattice.control.product_host.composition.plain_refusals import (
 from alphalattice.control.product_host.composition.portfolio_result_context import (
     installed_source,
 )
-from alphalattice.control.product_host.composition.strategy_activation_task import (
-    StartedFile,
-    started_files,
-)
 from alphalattice.control.product_host.composition.strategy_judge_task import (
     days_since,
     example_has_years,
@@ -48,6 +44,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     YEARS_BEHIND_TASK_KIND,
 )
 from alphalattice.control.product_host.research_authoring.timing import binding_temporal_scope
+from alphalattice.control.product_host.strategies.started import StartedFile, started_files
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
 from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.strategy_authoring import example

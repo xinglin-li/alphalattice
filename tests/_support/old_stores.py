@@ -1,0 +1,307 @@
+"""A workspace's market store as the releases before 0.3.3 left it, for the road it comes by.
+
+`data_quality`, the five tables of a list's updates and the six of its inputs' decisions are
+written as those releases wrote them; every other table is one today's product still makes, so a
+store of theirs is one of ours with these beside them."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager, nullcontext
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from pyarrow import parquet
+
+from alphalattice.control.product_host.composition.research_workspace import (
+    initialize_research_workspace,
+    named_workspace_id,
+)
+from alphalattice.control.workspace_runtime.database import (
+    ASKED_NAMES_DATABASE_FILENAME,
+    WorkspaceDatabase,
+)
+from alphalattice.foundation.data_layer import carried_record, history
+from alphalattice.foundation.data_layer.history_runtime import held, workspace_on_log
+from alphalattice.foundation.data_layer.store_move import MovedFamily, Moving
+from alphalattice.foundation.market_data_ops.storage import market_snapshots, world
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
+
+DATA_QUALITY = """
+    CREATE TABLE data_quality (
+        listing_id VARCHAR PRIMARY KEY,
+        latest_session DATE,
+        quality_state VARCHAR NOT NULL,
+        summary VARCHAR NOT NULL,
+        updated_at TIMESTAMP NOT NULL
+    )
+"""
+LIST_UPDATES = """
+    CREATE TABLE workspace_data_update_receipt (
+        plan_hash VARCHAR PRIMARY KEY, receipt_hash VARCHAR NOT NULL,
+        receipt_json VARCHAR NOT NULL, published_at TIMESTAMP NOT NULL
+    );
+    CREATE TABLE workspace_maintenance_cycle (
+        cycle_id VARCHAR PRIMARY KEY, request_hash VARCHAR NOT NULL UNIQUE,
+        request_json VARCHAR NOT NULL, phase VARCHAR NOT NULL, status VARCHAR NOT NULL,
+        change_set_json VARCHAR, effect_receipts_json VARCHAR NOT NULL,
+        retry_after_at TIMESTAMP, failure_code VARCHAR,
+        transport_workers INTEGER NOT NULL DEFAULT 4,
+        created_at TIMESTAMP NOT NULL, updated_at TIMESTAMP NOT NULL
+    );
+    CREATE TABLE workspace_maintenance_event (
+        event_id VARCHAR PRIMARY KEY, cycle_id VARCHAR NOT NULL, sequence BIGINT NOT NULL,
+        kind VARCHAR NOT NULL, details_json VARCHAR NOT NULL,
+        recorded_at TIMESTAMP NOT NULL, UNIQUE(cycle_id, sequence)
+    );
+    CREATE TABLE action_audit_chain_receipt (
+        receipt_hash VARCHAR PRIMARY KEY, listing_id VARCHAR NOT NULL,
+        provider VARCHAR NOT NULL, audit_scope VARCHAR NOT NULL,
+        previous_receipt_hash VARCHAR, full_anchor_receipt_hash VARCHAR NOT NULL,
+        covered_through_session DATE NOT NULL, receipt_json VARCHAR NOT NULL,
+        observed_at TIMESTAMP NOT NULL
+    );
+    CREATE TABLE data_remediation_failure_receipt (
+        receipt_hash VARCHAR PRIMARY KEY, maintenance_id VARCHAR NOT NULL,
+        case_token VARCHAR, failure_code VARCHAR NOT NULL,
+        receipt_json VARCHAR NOT NULL, observed_at TIMESTAMP NOT NULL
+    )
+"""
+LIST_DECISIONS = """
+    CREATE TABLE listing_quarantine (
+        quarantine_hash VARCHAR PRIMARY KEY, candidate_manifest_revision VARCHAR NOT NULL,
+        listing_id VARCHAR NOT NULL, reason_codes_json VARCHAR NOT NULL,
+        evidence_hash VARCHAR NOT NULL, agent_proposal_hash VARCHAR,
+        execution_receipt_hash VARCHAR NOT NULL, recheck_after_at TIMESTAMP NOT NULL,
+        lifecycle VARCHAR NOT NULL, created_at TIMESTAMP NOT NULL, cleared_at TIMESTAMP,
+        qualification_receipt_hash VARCHAR, effective_session DATE,
+        cleared_effective_session DATE, continued_from_quarantine_hash VARCHAR,
+        continuation_json VARCHAR, withdrawal_json VARCHAR
+    );
+    CREATE TABLE feature_input_agent_case (
+        case_token VARCHAR PRIMARY KEY, manifest_revision VARCHAR NOT NULL,
+        case_kind VARCHAR NOT NULL, failure_code VARCHAR NOT NULL,
+        evidence_hash VARCHAR NOT NULL, listing_ids_json VARCHAR NOT NULL,
+        option_catalog_hash VARCHAR NOT NULL, rediagnosis_count INTEGER NOT NULL,
+        lifecycle VARCHAR NOT NULL, created_at TIMESTAMP NOT NULL, case_json VARCHAR,
+        case_record_hash VARCHAR, resolution_json VARCHAR, resolution_hash VARCHAR
+    );
+    CREATE TABLE feature_input_provider_deferred (
+        deferred_retry_id VARCHAR PRIMARY KEY, manifest_revision VARCHAR NOT NULL,
+        provider VARCHAR NOT NULL, failure_code VARCHAR NOT NULL,
+        affected_listing_ids_json VARCHAR NOT NULL, retry_after_at TIMESTAMP NOT NULL,
+        observed_workers INTEGER NOT NULL, next_workers INTEGER NOT NULL,
+        evidence_hash VARCHAR NOT NULL, policy_hash VARCHAR NOT NULL,
+        lifecycle VARCHAR NOT NULL, created_at TIMESTAMP NOT NULL, resolved_at TIMESTAMP
+    );
+    CREATE TABLE feature_input_admission (
+        admission_hash VARCHAR PRIMARY KEY, candidate_manifest_revision VARCHAR NOT NULL,
+        research_manifest_id VARCHAR NOT NULL, research_manifest_revision VARCHAR NOT NULL,
+        quality_policy_hash VARCHAR NOT NULL, temporal_identity_hash VARCHAR NOT NULL,
+        market_as_of_session DATE NOT NULL, knowledge_cutoff_at TIMESTAMP NOT NULL,
+        admitted_listing_count INTEGER NOT NULL, quarantined_listing_count INTEGER NOT NULL,
+        admission_json VARCHAR NOT NULL, created_at TIMESTAMP NOT NULL
+    );
+    CREATE TABLE feature_input_candidate_binding (
+        market_profile_id VARCHAR PRIMARY KEY, candidate_manifest_id VARCHAR NOT NULL,
+        candidate_manifest_revision VARCHAR NOT NULL, observed_at TIMESTAMP NOT NULL
+    );
+    CREATE TABLE feature_input_delegation (
+        grant_hash VARCHAR PRIMARY KEY, case_token VARCHAR NOT NULL,
+        preparation_task_id VARCHAR NOT NULL, document_json VARCHAR NOT NULL,
+        document_hash VARCHAR NOT NULL, revoked_at TIMESTAMP
+    )
+"""
+_AT = round(NOW.timestamp() * 1_000_000)
+_ASKED = '{"market_profile_id":"us-current-index-research","target_market_session":"2026-07-31"}'
+UPDATES: dict[str, list[tuple[object, ...]]] = {
+    "workspace_maintenance_cycle": [
+        *[("done", "a", _ASKED, "completed", "noop", None, "[]", None, None, 4, _AT, _AT + 2)],
+        *[("ran", "b", _ASKED, "market_data", "running", None, "[]", None, None, 4, _AT, _AT + 1)],
+    ],
+    "workspace_maintenance_event": [
+        ("1", "done", 1, "workspace_maintenance.admitted", '{"request_hash":"a"}', _AT)
+    ],
+    "action_audit_chain_receipt": [
+        ("full", "listing-aapl", "fixture", "full", None, "full", "2026-07-31", "{}", _AT)
+    ],
+    "data_remediation_failure_receipt": [("failed", "m", None, "stopped", "{}", _AT)],
+    "workspace_data_update_receipt": [("plan", "told", "{}", _AT)],
+}
+"""One row or two of each, their times in microseconds."""
+TOLD = {
+    "maintenance.admitted": 2,
+    "maintenance.settled": 1,
+    "maintenance.moved": 1,
+    "maintenance.noted": 1,
+    "action_audit.received": 1,
+    "remediation.failed": 1,
+    "data_update.received": 1,
+}
+"""The events they come to: one a row, and where each update stood."""
+
+
+_DAY = "2026-07-31"
+_CAUSE = ('["A_GAP"]', "evidence", None, "receipt", _AT + 9)
+_NOT_ENDED = (None, None, _DAY)
+_ENDED = (_AT + 3, "fit", _DAY, "2026-08-03")
+_AGAIN = (None, "stands", '{"why": "again"}', None)
+_THEIR_WORD = (_AT + 4, None, _DAY, "2026-08-03")
+_CASE = ("list", "LISTING", "gap", "evidence", '["listing-aapl"]', "options", 0)
+_KEPT = '{"effect":{"execution_receipt_hash":"receipt","status":"kept"},"receipt":{}}'
+_GRANT = '{"grant_hash":"%s","issued_at":"2026-07-31T21:00:00+00:00","workspace":"C:/a folder"}'
+DECISIONS: dict[str, list[tuple[object, ...]]] = {
+    "listing_quarantine": [
+        ("stands", "list", "listing-aapl", *_CAUSE, "ACTIVE", _AT, *_NOT_ENDED, *[None] * 4),
+        (*("ended", "list", "listing-msft"), *_CAUSE, "CLEARED", _AT, *_ENDED, *[None] * 3),
+        ("undated", "unheard-of", "listing-aapl", *_CAUSE, "ACTIVE", _AT + 1, *[None] * 7),
+        (*("goes-on", "list", "listing-aapl"), *_CAUSE, "ACTIVE", _AT + 2, *_NOT_ENDED, *_AGAIN),
+        ("first", "list", "listing-nvda", *_CAUSE, "WITHDRAWN", _AT, *_THEIR_WORD, *[None] * 3),
+        (
+            *("named", "list", "listing-nvda", *_CAUSE, "WITHDRAWN", _AT + 2, *_THEIR_WORD),
+            *("first", '{"why": "again"}', '{"withdrawal_id": "their-word"}'),
+        ),
+    ],
+    "feature_input_agent_case": [
+        ("open", *_CASE, "OPEN", _AT, "{}", "h", None, None),
+        ("waits", *_CASE, "WAITING", _AT, "{}", "h", '{"receipt":{}}', "r"),
+        ("kept", *_CASE, "RESOLVED", _AT, "{}", "h", _KEPT, "r"),
+        ("gone", *_CASE, "CLEARED_BY_EVIDENCE", _AT, "{}", "h", None, None),
+        ("summary", *_CASE, "SUPERSEDED", _AT, None, None, None, None),
+    ],
+    "feature_input_provider_deferred": [
+        ("now", "list", "sample", "limited", "[]", _AT + 9, 4, 2, "e", "p", "ACTIVE", _AT, None),
+        ("then", "list", "sample", "limited", "[]", _AT, 4, 2, "e", "p", "RESOLVED", _AT, _AT + 1),
+        ("anew", "l2", "sample", "limited", "[]", _AT, 4, 2, "e", "p", "SUPERSEDED", _AT, _AT + 1),
+    ],
+    "feature_input_admission": [
+        ("fit", "list", "id", "left", "quality", "time", _DAY, _AT, 1, 1, "{}", _AT),
+    ],
+    "feature_input_candidate_binding": [("us", "id", "list", _AT)],
+    "feature_input_delegation": [
+        ("given", "open", "task", _GRANT % "given", "d", None),
+        ("back", "kept", "task", _GRANT % "back", "d", _AT + 2),
+    ],
+}
+"""Each way a decision stood, once; `unheard-of` is a list the workspace never held."""
+TOLD |= {
+    "listing.set_aside": 6,
+    "listing.taken_back": 1,
+    "listing.withdrawn": 2,
+    "input_question.asked": 5,
+    "input_question.decided": 2,
+    "input_question.moved": 3,
+    "input_source.put_off": 3,
+    "input_source.tried_again": 2,
+    "input.admitted": 1,
+    "input_candidate.bound": 1,
+    "input_grant.given": 2,
+    "input_grant.taken_back": 1,
+}
+
+
+def keep_rows(
+    connection: Any, tables: str, rows: Mapping[str, Sequence[tuple[object, ...]]]
+) -> None:
+    """Make these tables of an earlier release and give them these rows."""
+    connection.execute(tables)
+    for table, given in rows.items():
+        names = connection.table(table)
+        stamps = [one == "TIMESTAMP" for one in map(str, names.types)]
+        values = ", ".join("make_timestamp(?::BIGINT)" if at else "?" for at in stamps)
+        for row in given:
+            connection.execute(f"INSERT INTO {table} VALUES ({values})", list(row))
+
+
+QUALITY: dict[str, tuple[str, str, datetime]] = {
+    "listing-aapl": ("QUALITY_INELIGIBLE", "TOO_FEW; A_GAP", NOW + timedelta(hours=1)),
+    "listing-msft": ("READY", "validated raw payload", NOW),
+}
+
+
+def old_workspace(folder: Path) -> tuple[MarketDataRepository, str]:
+    """A workspace two companies stand in, one of them refused, and its id; a company asked about
+    stands in its second store."""
+    initialize_research_workspace(folder)
+    workspace_id = named_workspace_id(folder)
+    assert workspace_id is not None
+    store = MarketDataRepository(folder)
+    store.bootstrap(acquisition_manifest())
+    history.open_history(workspace_id, "old", folder)
+    try:
+        with store.database.transaction() as connection:
+            market_snapshots.install(connection)
+        world.publish_pending(store.path, workspace_id)
+    finally:
+        history.release_history()
+    asked = MarketDataRepository(WorkspaceDatabase(folder, filename=ASKED_NAMES_DATABASE_FILENAME))
+    with asked.database.transaction() as connection:
+        connection.execute(DATA_QUALITY)
+        connection.execute(
+            "INSERT INTO data_quality VALUES ('listing-aapl', NULL, 'READY', 'asked', ?)",
+            [NOW.replace(tzinfo=None)],
+        )
+    with store.database.transaction() as connection:
+        keep_rows(connection, LIST_UPDATES, UPDATES)
+        keep_rows(connection, LIST_DECISIONS, DECISIONS)
+        connection.execute(DATA_QUALITY)
+        for listing, (state, why, at) in QUALITY.items():
+            connection.execute(
+                "INSERT INTO data_quality VALUES (?, ?, ?, ?, ?)",
+                [listing, NOW.date(), state, why, at.replace(tzinfo=None)],
+            )
+    return store, workspace_id
+
+
+__all__ = [
+    "DATA_QUALITY",
+    "DECISIONS",
+    "LIST_DECISIONS",
+    "LIST_UPDATES",
+    "QUALITY",
+    "TOLD",
+    "UPDATES",
+    "keep_rows",
+    "old_workspace",
+]
+
+
+@contextmanager
+def into(folder: Path, store: Any) -> Iterator[Moving]:
+    """An older store on its way into the workspace `w` of a data root of its own."""
+    folder.mkdir(exist_ok=True)
+    with history.own_root(folder / "data"):
+        history.open_history("w", "w", folder / "w", root=folder / "data")
+        try:
+            workspace_on_log(folder / "w", "w", "w", folder / "data")
+            port = history.store()
+            assert port is not None
+            yield Moving("w", folder / "moved", lambda: port, lambda: nullcontext(store))
+        finally:
+            history.close_history()
+
+
+TOLD_SO_FAR = "SELECT count(*) FROM event WHERE type <> 'definition.registered'"
+
+
+def taken(moving: Moving, family: MovedFamily) -> int:
+    """How many events the log has once the store is taken in as it is now, but for the kinds it
+    registers."""
+    moving.folder.mkdir(exist_ok=True)
+    family.carry(moving)
+    family.take(moving)
+    held().flush()
+    return int(held().read(TOLD_SO_FAR, ())[0][0])
+
+
+def left_by(root: Path, folder: Path) -> Path:
+    """The folder of a workspace restored from a backup of `w` on that data root."""
+    found = carried_record.read(root, "w")
+    assert found is not None
+    lists = folder / carried_record.FOLDER / carried_record.TABLE
+    lists.mkdir(parents=True)
+    for month, rows in found[1]:
+        parquet.write_table(rows, lists / f"{month}.parquet")
+    return folder

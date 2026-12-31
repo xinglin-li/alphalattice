@@ -86,8 +86,8 @@
  "checked": [
   {
    "against": {
-    "en": "Over ten years and 470 companies, coverage was 79% at each horizon tested (one day, one week and one month).",
-    "zh": "用 470 家公司十年数据核对，单日、一周和一个月区间的命中率均为 79%。"
+    "en": "We replayed nonoverlapping five- and 21-session ranges on the held 2016–2026 data for 465 eligible S&P 500 listings and SPY. Foretell, MAPIE EnbPI and MAPIE ACI used the same volatility. The plain benchmark used quantiles of the last 252 returns. In that order, the listings’ interval scores were 3.971, 4.046, 4.068, 4.037 over five sessions and 4.111, 4.441, 4.467, 4.294 over 21 sessions. On the most volatile tenth of 21-session periods, coverage was 94.8% for foretell, 91.4% for EnbPI and 92.2% for ACI. Neither MAPIE method beat foretell’s score in either half at either horizon. Neither qualified to replace it.",
+    "zh": "用 465 只符合条件的标普 500 成分股和 SPY 的 2016 至 2026 年留存数据，回放互不重叠的 5 日和 21 日区间。foretell、MAPIE EnbPI 和 MAPIE ACI 使用相同的波动率，基准直接取最近 252 期收益率的分位数。按上述顺序，成分股的 5 日区间评分为 3.971, 4.046, 4.068, 4.037，21 日评分为 4.111, 4.441, 4.467, 4.294。在预测时波动率最高的一成 21 日区间中，foretell、EnbPI 和 ACI 的命中率依次为94.8%、91.4%、92.2%。无论是 5 日还是 21 日，两种 MAPIE 方法在前后两段的区间评分都更高，均未达到替换标准。"
    },
    "test": null
   }

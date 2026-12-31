@@ -15,8 +15,8 @@ Check the strategy file in a workspace that has the data. Once the file passes t
 
 To read the latest scorecard after the test, run the command again on the unchanged file. Omit the declaration arguments.
 
-To compare versions of one rule, declare them together in one request. Use `--vary`
-to generate versions of one file. To compare several existing files, name them in one request without `--vary`. If their lists differ,
+To compare versions of one rule, declare them together before the first test. Use `--vary`
+to generate the files or name existing files in the same request. If their lists differ,
 compare each version with its own list. For a score in a saved table, `strategy new --from-table`
 creates the file for the same check and judgment.
 
@@ -28,7 +28,7 @@ With the default 21-session blocks, the test needs at least 504 sessions with re
 
 ## Compare with earlier strategies {#earlier-files}
 
-Even if a strategy beats the equally weighted list, a mix of earlier strategies may explain its lead. The [spanning test](spanning.md) measures how much of the lead remains.
+Even if a strategy beats the equally weighted list, a fixed mix of earlier strategies may explain its lead. The [spanning test](spanning.md) measures how much of the lead remains.
 
 ## A momentum example {#case}
 

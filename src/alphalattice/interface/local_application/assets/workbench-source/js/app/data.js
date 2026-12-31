@@ -48,7 +48,7 @@ const Data = (() => {
     && DATA_PAGES.has(app.page) && app.book === opening.task ? opening : null;
   /* The example workspace (`alphalattice demo`) has no Host behind it: each read it holds stands in a file beside the page, named
    * by the reader's language, the path and its fields in order (`example_pack.read_key`), and nothing is written. */
-  const EXAMPLE = typeof window !== 'undefined' && window.ALPHA_EXAMPLE || null, MOVING = new Set(['after', 'language', 'tz', 'wait', 'watch']);
+  const EXAMPLE = typeof window !== 'undefined' && window.ALPHA_EXAMPLE || null, MOVING = new Set(['after', 'at', 'language', 'tz', 'wait', 'watch']);
   const unheld = (code, words) => Object.assign(Error(code + ': ' + words), {body: {refused: code}});
   function addressOf(path) {
     if (!EXAMPLE) return path;

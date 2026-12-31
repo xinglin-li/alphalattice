@@ -6,10 +6,9 @@ import json
 import math
 import time
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from operator import methodcaller
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
@@ -22,6 +21,7 @@ from typing import (
     runtime_checkable,
 )
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
 from alphalattice.capabilities.quant.sector_history import SectorHistory, SectorReclassification
 from alphalattice.control.workspace_runtime.database import (
@@ -38,6 +38,12 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     forget_year_facts,
     record_year_facts,
     year_facts,
+)
+from alphalattice.foundation.data_layer.input_decisions import (
+    Deciding,
+    Grant,
+    Question,
+    SetAside,
 )
 from alphalattice.foundation.data_layer.panel_storage import publish_feature_input_file
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
@@ -108,13 +114,11 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     _selected_providers,
     _utc_aware,
     _utc_naive,
-    awaits_first_data,
-    declare_quarantine_withdrawals,
 )
 from alphalattice.kernel import storage
-from alphalattice.kernel.clock import observation_time
+from alphalattice.kernel.clock import observation_time, utc_now
 from alphalattice.kernel.execution import interruptible
-from alphalattice.kernel.identity import is_blake3
+from alphalattice.kernel.identity import blake3_digest, is_blake3
 
 if TYPE_CHECKING:
     import duckdb
@@ -210,36 +214,6 @@ _SECTOR_REVISION: Final = (
     "effective_session",
 )
 """The columns `_activate_sector_revision` writes to `sector_classification_revision`."""
-
-
-_QUARANTINE_COLUMNS: Final = (
-    "quarantine_hash",
-    "candidate_manifest_revision",
-    "listing_id",
-    "reason_codes_json",
-    "evidence_hash",
-    "agent_proposal_hash",
-    "execution_receipt_hash",
-    "recheck_after_at",
-    "created_at",
-    "effective_session",
-    "continued_from_quarantine_hash",
-    "continuation_json",
-)
-_AGENT_CASE_COLUMNS: Final = (
-    "case_token",
-    "manifest_revision",
-    "case_kind",
-    "failure_code",
-    "evidence_hash",
-    "listing_ids_json",
-    "option_catalog_hash",
-    "rediagnosis_count",
-    "created_at",
-    "case_json",
-    "case_record_hash",
-)
-"""The staged columns of a quarantine batch and an agent case batch, in their rows' order."""
 
 
 def _staged_rows(columns: Sequence[str], rows: Sequence[Sequence[object]]) -> pa.Table:
@@ -624,45 +598,97 @@ def reference_adjusted_closes(
 
 
 _FEATURE_READ_BATCH_ROWS = 65_536
+_EPOCH: Final = datetime.fromtimestamp(0, UTC)
 
 
-def ensure_feature_input_schema(connection: duckdb.DuckDBPyConnection) -> None:
-    """Declare the two tables this repository keeps of a feature input's decisions, as a restored
-    workspace needs them before its first one.
-
-    Args:
-        connection: Writable connection to the workspace's market store.
-    """
-    _ensure_candidate_schema(connection)
-    _ensure_delegation_schema(connection)
+def _us(value: datetime) -> int:
+    return (value.astimezone(UTC) - _EPOCH) // timedelta(microseconds=1)
 
 
-def _ensure_candidate_schema(connection: duckdb.DuckDBPyConnection) -> None:
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS feature_input_candidate_binding (
-            market_profile_id VARCHAR PRIMARY KEY,
-            candidate_manifest_id VARCHAR NOT NULL,
-            candidate_manifest_revision VARCHAR NOT NULL,
-            observed_at TIMESTAMP NOT NULL
-        )
-        """
+def _at(value: int) -> datetime:
+    return _EPOCH + timedelta(microseconds=value)
+
+
+@contextmanager
+def _case_store() -> Iterator[None]:
+    """A log that cannot be read is said by name, never taken for one without a question."""
+    try:
+        yield
+    except DataError as error:
+        raise ValueError("feature_input.case_store_unavailable") from error
+
+
+def _resolution(found: Question) -> dict[str, object]:
+    """A question's answer, proved by the hash it was kept under."""
+    resolution = json.loads(found.resolution or "null")
+    if _canonical_hash(resolution) != found.resolution_hash:
+        raise ValueError("feature_input.resolution_tampered")
+    return dict(resolution)
+
+
+def _quarantine(one: SetAside) -> ListingQuarantine:
+    return ListingQuarantine(
+        listing_id=one.listing_id,
+        reason_codes=tuple(json.loads(one.reasons)),
+        evidence_hash=one.evidence_hash,
+        agent_proposal_hash=one.agent_proposal_hash,
+        execution_receipt_hash=one.execution_receipt_hash,
+        recheck_after_at=_at(one.recheck_us),
+        quarantine_hash=one.quarantine_hash,
+        continued_from_quarantine_hash=one.continued_from,
     )
 
 
-def _ensure_delegation_schema(connection: duckdb.DuckDBPyConnection) -> None:
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS feature_input_delegation (
-            grant_hash VARCHAR PRIMARY KEY,
-            case_token VARCHAR NOT NULL,
-            preparation_task_id VARCHAR NOT NULL,
-            document_json VARCHAR NOT NULL,
-            document_hash VARCHAR NOT NULL,
-            revoked_at TIMESTAMP
-        )
-        """
+def _set_aside(
+    item: ListingQuarantine,
+    manifest_revision: str,
+    market_profile: str | None,
+    *,
+    at_us: int,
+    first_session: date | None,
+    continuation: str | None = None,
+) -> SetAside:
+    if (item.continued_from_quarantine_hash is None) != (continuation is None):
+        raise ValueError("a continued quarantine carries its continuation record")
+    return SetAside(
+        quarantine_hash=item.quarantine_hash,
+        manifest_revision=manifest_revision,
+        market_profile=market_profile,
+        listing_id=item.listing_id,
+        reasons=json.dumps(item.reason_codes, separators=(",", ":")),
+        evidence_hash=item.evidence_hash,
+        agent_proposal_hash=item.agent_proposal_hash,
+        execution_receipt_hash=item.execution_receipt_hash,
+        recheck_us=_us(item.recheck_after_at),
+        created_us=at_us,
+        first_session=None if first_session is None else first_session.isoformat(),
+        continued_from=item.continued_from_quarantine_hash,
+        continuation=continuation,
     )
+
+
+_LIFECYCLE: Final[Mapping[str | None, str]] = {
+    None: "ACTIVE",
+    "evidence": "CLEARED",
+    "person": "WITHDRAWN",
+}
+"""How a company set aside stands, by what ended it."""
+
+
+def _take_back_clearance(
+    decided: Deciding, one: SetAside | None, receipt: str | None, at_us: int
+) -> bool:
+    """Undo the one clearance this row was in: every row of its listing that ended at that
+    instant under that receipt is set aside again, and due as it was."""
+    if one is None or one.cleared_us != at_us or one.qualification_receipt_hash is None:
+        return False
+    ended = one.qualification_receipt_hash
+    if receipt is not None and receipt != ended:
+        return False
+    for other in decided.aside_of(one.listing_id):
+        if (other.cleared_us, other.qualification_receipt_hash) == (at_us, ended):
+            decided.set_aside_again(other.quarantine_hash, at_us)
+    return True
 
 
 class FeatureStateRepository(WorkspaceRepository):
@@ -716,54 +742,23 @@ class FeatureStateRepository(WorkspaceRepository):
         self, manifest: UniverseManifest, *, observed_at: datetime
     ) -> None:
         """Own the stable pre-quarantine candidate binding for Feature rechecks."""
-        connection = self._connect()
-        try:
-            _ensure_candidate_schema(connection)
-            connection.execute(
-                """
-                INSERT INTO feature_input_candidate_binding VALUES (?, ?, ?, ?)
-                ON CONFLICT (market_profile_id) DO UPDATE SET
-                    candidate_manifest_id = excluded.candidate_manifest_id,
-                    candidate_manifest_revision = excluded.candidate_manifest_revision,
-                    observed_at = excluded.observed_at
-                """,
-                [
-                    manifest.profile.market_profile_id,
-                    manifest.manifest_id,
-                    manifest.revision_sha256,
-                    _utc_naive(observed_at),
-                ],
+        with world_reads.decisions(self._market_data.path).deciding() as decided:
+            decided.bind(
+                manifest.profile.market_profile_id,
+                manifest.manifest_id,
+                manifest.revision_sha256,
+                _us(observed_at),
             )
-        finally:
-            connection.close()
 
     def feature_input_candidate(self, market_profile_id: str) -> UniverseManifest | None:
         """Load the Feature-owned candidate through the Market manifest reader."""
-        import duckdb  # lazy: recognize a missing catalog only when reading a candidate
-
         if not self.path.exists():
             return None
-        connection = self._connect(read_only=True)
-        try:
-            try:
-                row = storage.first(
-                    connection.execute(
-                        """
-                    SELECT candidate_manifest_id, candidate_manifest_revision
-                    FROM feature_input_candidate_binding
-                    WHERE market_profile_id = ?
-                    """,
-                        [market_profile_id],
-                    )
-                )
-            except duckdb.CatalogException:
-                return None
-        finally:
-            connection.close()
-        if row is None:
+        bound = world_reads.decisions(self._market_data.path).candidate(market_profile_id)
+        if bound is None:
             return None
-        manifest = self._market_data.load_universe_manifest(str(row[0]))
-        if manifest.revision_sha256 != str(row[1]):
+        manifest = self._market_data.load_universe_manifest(bound[0])
+        if manifest.revision_sha256 != bound[1]:
             raise ValueError("feature-input candidate binding has drifted")
         return manifest
 
@@ -4438,49 +4433,34 @@ class PanelStateRepository(WorkspaceRepository):
         self, *, result_manifest_revision: str
     ) -> dict[str, object]:
         """Return a safe quality-universe disclosure for a panel snapshot."""
+        found = world_reads.decisions(self._market_data.path).admissions(
+            manifest_revision=result_manifest_revision
+        )
+        read = [(one, json.loads(one.document)) for one in found]
+        # One revision can hold admissions of two scopes: a Sector-only
+        # exclusion derives the revision, and the Gateway's full-quality
+        # admission re-satisfies it as the same manifest (the obligations
+        # already name the Gateway's policy). A full-quality admission is
+        # what qualifies the revision, whichever was recorded last.
+        whole = [
+            item for item in read if item[1].get("evidence_scope", "FULL_QUALITY") == "FULL_QUALITY"
+        ]
+        if read:
+            admission, payload = (whole or read)[0]
+            return {
+                "gateway_qualified": bool(whole),
+                "quality_admission_hash": admission.admission_hash,
+                "candidate_listing_count": admission.admitted + admission.set_aside,
+                "admitted_listing_count": admission.admitted,
+                "quality_exclusion_count": admission.set_aside,
+                "quarantine_reason_counts": dict(
+                    sorted(payload.get("quarantine_reason_counts", {}).items())
+                ),
+                "caveated_listing_count": len(payload.get("caveat_receipts", [])),
+                "caveat_receipts": payload.get("caveat_receipts", []),
+            }
         connection = self._connect(read_only=True)
         try:
-            rows = connection.execute(
-                """
-                SELECT admission_hash, admitted_listing_count, quarantined_listing_count,
-                       admission_json
-                FROM feature_input_admission
-                WHERE research_manifest_revision = ?
-                ORDER BY created_at DESC
-                """,
-                [result_manifest_revision],
-            ).fetchall()
-            # One revision can hold admissions of two scopes: a Sector-only
-            # exclusion derives the revision, and the Gateway's full-quality
-            # admission re-satisfies it as the same manifest (the obligations
-            # already name the Gateway's policy). A full-quality admission is
-            # what qualifies the revision, whichever was recorded last.
-            row = next(
-                (
-                    item
-                    for item in rows
-                    if json.loads(str(item[3])).get("evidence_scope", "FULL_QUALITY")
-                    == "FULL_QUALITY"
-                ),
-                rows[0] if rows else None,
-            )
-            if row is not None:
-                payload = json.loads(str(row[3]))
-                admitted = int(row[1])
-                excluded = int(row[2])
-                return {
-                    "gateway_qualified": payload.get("evidence_scope", "FULL_QUALITY")
-                    == "FULL_QUALITY",
-                    "quality_admission_hash": str(row[0]),
-                    "candidate_listing_count": admitted + excluded,
-                    "admitted_listing_count": admitted,
-                    "quality_exclusion_count": excluded,
-                    "quarantine_reason_counts": dict(
-                        sorted(payload.get("quarantine_reason_counts", {}).items())
-                    ),
-                    "caveated_listing_count": len(payload.get("caveat_receipts", [])),
-                    "caveat_receipts": payload.get("caveat_receipts", []),
-                }
             count_row = storage.first(
                 connection.execute(
                     """
@@ -4510,28 +4490,17 @@ class PanelStateRepository(WorkspaceRepository):
         They are reached through the gateway's own chain of admissions from
         ``candidate_revision``; a stored admission whose identity does not verify is refused.
         """
-        connection = self._connect(read_only=True)
-        try:
-            rows = connection.execute(
-                """WITH RECURSIVE lineage(revision) AS (
-                    SELECT ? UNION SELECT a.research_manifest_revision
-                    FROM feature_input_admission a JOIN lineage l
-                      ON a.candidate_manifest_revision = l.revision
-                )
-                SELECT admission_hash, admission_json FROM feature_input_admission
-                WHERE candidate_manifest_revision IN (SELECT revision FROM lineage)
-                  AND research_manifest_revision = ? AND market_as_of_session = ?""",
-                [candidate_revision, result_revision, as_of_session],
-            ).fetchall()
-        finally:
-            connection.close()
         verified = []
-        for expected, document in rows:
-            payload = json.loads(document)
+        for one in world_reads.decisions(self._market_data.path).admissions(
+            manifest_revision=result_revision,
+            candidate_revision=candidate_revision,
+            market_session=as_of_session.isoformat(),
+        ):
+            payload = json.loads(one.document)
             actual = payload.pop("admission_hash")
-            if actual != expected or _canonical_hash(payload) != expected:
+            if actual != one.admission_hash or _canonical_hash(payload) != one.admission_hash:
                 raise ValueError("feature.baseline_admission_identity_mismatch")
-            verified.append((str(expected), payload))
+            verified.append((one.admission_hash, payload))
         return verified
 
     def deriving_admission(
@@ -4921,14 +4890,14 @@ class PanelStateRepository(WorkspaceRepository):
         observed_at: datetime,
         still_waiting: Collection[str] = (),
     ) -> None:
-        """Persist only typed Gateway identities and safe summaries.
+        """Persist only typed Gateway identities and safe summaries, all in one decision.
 
         `still_waiting` names the earlier cases no longer asked whose choice may still have its
         effect; no reader of open questions counts them.
 
         The method intentionally accepts the playpen contract as ``object`` so
         this low-level store does not own the Feature Input policy module.  It
-        validates the exact expected types locally before opening a transaction.
+        validates the exact expected types locally before anything is written.
         """
         if not isinstance(result, _FeatureInputGatewayResultLike):
             raise TypeError("result is not a FeatureInputGatewayResult")
@@ -4939,286 +4908,183 @@ class PanelStateRepository(WorkspaceRepository):
         self._market_data.bootstrap(candidate_manifest)
         if result.research_manifest is not None:
             self._market_data.bootstrap(result.research_manifest)
-        connection = self._connect()
-        try:
-            with storage.transaction(connection):
-                # A continued row is recorded with its continuation record by
-                # ``record_quarantine_continuation`` before the result is assessed; the
-                # result only carries it forward.
-                self._write_listing_quarantines(
-                    connection,
-                    candidate_manifest.revision_sha256,
-                    [
-                        (quarantine, None)
-                        for quarantine in result.quarantines
-                        if quarantine.continued_from_quarantine_hash is None
-                    ],
-                    observed_at=observed_at,
-                    effective_session=temporal_boundary.market_as_of_session,
-                )
-                if result.deferred is not None:
-                    deferred = result.deferred
-                    connection.execute(
-                        """UPDATE feature_input_provider_deferred
-                       SET lifecycle = 'SUPERSEDED', resolved_at = ?
-                       WHERE manifest_revision = ? AND lifecycle = 'ACTIVE'
-                       AND deferred_retry_id != ?""",
-                        [
-                            _utc_naive(observed_at),
-                            candidate_manifest.revision_sha256,
-                            deferred.deferred_retry_id,
-                        ],
-                    )
-                    connection.execute(
-                        """
-                    INSERT INTO feature_input_provider_deferred VALUES (
-                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, NULL
-                    ) ON CONFLICT (deferred_retry_id) DO NOTHING
-                    """,
-                        [
-                            deferred.deferred_retry_id,
-                            candidate_manifest.revision_sha256,
-                            deferred.provider,
-                            deferred.failure_code,
-                            json.dumps(deferred.affected_listing_ids, separators=(",", ":")),
-                            _utc_naive(deferred.retry_after_at),
-                            deferred.observed_workers,
-                            deferred.next_workers,
-                            deferred.evidence_hash,
-                            deferred.policy_hash,
-                            _utc_naive(observed_at),
-                        ],
-                    )
-                if result.agent_cases:
-                    # the first of a token is kept, as the conflict clause keeps it
-                    cases: dict[str, list[object]] = {}
-                    for case in result.agent_cases:
-                        cases.setdefault(
-                            case.case_token,
-                            [
-                                case.case_token,
-                                case.manifest_revision,
-                                case.case_kind,
-                                case.failure_code,
-                                case.evidence_hash,
-                                json.dumps(case.listing_ids, separators=(",", ":")),
-                                _canonical_hash(
-                                    [
-                                        (option.option_id, option.option_hash)
-                                        for option in case.options
-                                    ]
-                                ),
-                                case.rediagnosis_count,
-                                _utc_naive(observed_at),
-                                json.dumps(case.document(), sort_keys=True, separators=(",", ":")),
-                                _canonical_hash(case.document()),
-                            ],
+        at, revision = _us(observed_at), candidate_manifest.revision_sha256
+        with world_reads.decisions(self._market_data.path).deciding() as decided:
+            # A continued row is recorded with its continuation record by
+            # ``record_quarantine_continuation`` before the result is assessed; the
+            # result only carries it forward.
+            for quarantine in result.quarantines:
+                if quarantine.continued_from_quarantine_hash is None:
+                    decided.set_aside(
+                        _set_aside(
+                            quarantine,
+                            revision,
+                            candidate_manifest.profile.market_profile_id,
+                            at_us=at,
+                            first_session=temporal_boundary.market_as_of_session,
                         )
-                    connection.register(
-                        "feature_input_agent_case_stage",
-                        _staged_rows(_AGENT_CASE_COLUMNS, list(cases.values())),
                     )
-                    connection.execute(
-                        """
-                    INSERT INTO feature_input_agent_case (
-                        case_token, manifest_revision, case_kind, failure_code, evidence_hash,
-                        listing_ids_json, option_catalog_hash, rediagnosis_count, lifecycle,
-                        created_at, case_json, case_record_hash
-                    ) SELECT case_token, manifest_revision, case_kind, failure_code, evidence_hash,
-                        listing_ids_json, option_catalog_hash, rediagnosis_count, 'OPEN',
-                        created_at, case_json, case_record_hash
-                    FROM feature_input_agent_case_stage ON CONFLICT (case_token) DO NOTHING
-                    """
+            if result.deferred is not None:
+                deferred = result.deferred
+                decided.put_off(
+                    deferred.deferred_retry_id,
+                    revision,
+                    {
+                        "provider": deferred.provider,
+                        "failure_code": deferred.failure_code,
+                        "retry_us": _us(deferred.retry_after_at),
+                        "observed_workers": deferred.observed_workers,
+                        "next_workers": deferred.next_workers,
+                        "evidence_hash": deferred.evidence_hash,
+                        "policy_hash": deferred.policy_hash,
+                    },
+                    at,
+                    deferred.affected_listing_ids,
+                )
+            for case in result.agent_cases:
+                decided.ask(
+                    case.case_token,
+                    {
+                        "manifest_revision": case.manifest_revision,
+                        "case_kind": case.case_kind,
+                        "failure_code": case.failure_code,
+                        "evidence_hash": case.evidence_hash,
+                        "option_catalog_hash": _canonical_hash(
+                            [(option.option_id, option.option_hash) for option in case.options]
+                        ),
+                        "rediagnosis_count": case.rediagnosis_count,
+                        "case_hash": _canonical_hash(case.document()),
+                    },
+                    at,
+                    json.dumps(case.document(), sort_keys=True, separators=(",", ":")),
+                )
+            # Open cases are cleared by evidence whenever the result names no
+            # case for them: an admission, or a refusal on grounds other than
+            # a listing's failure (Panel impact, incomplete Sector evidence
+            # over failures that are gone).
+            cleared_by_refusal = result.deferred is None and bool(result.failure_reasons)
+            if (
+                result.agent_cases
+                or cleared_by_refusal
+                or (
+                    result.admission is not None
+                    and result.admission.evidence_scope == "FULL_QUALITY"
+                )
+            ):
+                asked = [case.case_token for case in result.agent_cases]
+                decided.settle(
+                    revision,
+                    at,
+                    asked=asked,
+                    waiting=still_waiting,
+                    otherwise="superseded" if asked else "cleared_by_evidence",
+                )
+            if result.admission is not None:
+                if result.research_manifest is None:
+                    raise ValueError("feature-input admission has no research manifest")
+                admission = result.admission
+                admission_payload = {
+                    "candidate_manifest_revision": admission.candidate_manifest_revision,
+                    "admitted_listing_ids": admission.admitted_listing_ids,
+                    "quarantined_listing_ids": admission.quarantined_listing_ids,
+                    "quarantine_reason_counts": admission.quarantine_reason_counts,
+                    "quality_policy_hash": admission.quality_policy_hash,
+                    "temporal_identity_hash": admission.temporal_identity_hash,
+                    "knowledge_cutoff_at": admission.knowledge_cutoff_at.isoformat(),
+                    "admission_hash": admission.admission_hash,
+                }
+                if admission.evidence_scope != "FULL_QUALITY":
+                    admission_payload["evidence_scope"] = admission.evidence_scope
+                if admission.caveat_receipts:
+                    admission_payload["caveat_receipts"] = admission.caveat_receipts
+                if admission.feature_qualification_hash is not None:
+                    admission_payload["feature_qualification_hash"] = (
+                        admission.feature_qualification_hash
                     )
-                    connection.unregister("feature_input_agent_case_stage")
-                # Open cases are cleared by evidence whenever the result names no
-                # case for them: an admission, or a refusal on grounds other than
-                # a listing's failure (Panel impact, incomplete Sector evidence
-                # over failures that are gone).
-                cleared_by_refusal = result.deferred is None and bool(result.failure_reasons)
-                if (
-                    result.agent_cases
-                    or cleared_by_refusal
-                    or (
-                        result.admission is not None
-                        and result.admission.evidence_scope == "FULL_QUALITY"
-                    )
-                ):
-                    asked = [case.case_token for case in result.agent_cases]
-                    connection.execute(
-                        """UPDATE feature_input_agent_case SET lifecycle = CASE
-                         WHEN case_token IN (SELECT unnest(?::VARCHAR[])) THEN 'OPEN'
-                         WHEN case_token IN (SELECT unnest(?::VARCHAR[])) THEN 'WAITING'
-                         ELSE ? END
-                       WHERE manifest_revision = ? AND lifecycle IN ('OPEN', 'WAITING')""",
-                        [
-                            asked,
-                            list(still_waiting),
-                            "SUPERSEDED" if asked else "CLEARED_BY_EVIDENCE",
-                            candidate_manifest.revision_sha256,
-                        ],
-                    )
-                    connection.execute(
-                        """UPDATE feature_input_provider_deferred
-                       SET lifecycle = 'RESOLVED', resolved_at = ?
-                       WHERE manifest_revision = ? AND lifecycle = 'ACTIVE'""",
-                        [_utc_naive(observed_at), candidate_manifest.revision_sha256],
-                    )
-                if result.admission is not None:
-                    if result.research_manifest is None:
-                        raise ValueError("feature-input admission has no research manifest")
-                    admission = result.admission
-                    admission_payload = {
-                        "candidate_manifest_revision": admission.candidate_manifest_revision,
-                        "admitted_listing_ids": admission.admitted_listing_ids,
-                        "quarantined_listing_ids": admission.quarantined_listing_ids,
-                        "quarantine_reason_counts": admission.quarantine_reason_counts,
+                if admission.nominal_membership_hash is not None:
+                    admission_payload["nominal_membership_hash"] = admission.nominal_membership_hash
+                decided.admit(
+                    admission.admission_hash,
+                    {
+                        "candidate_revision": admission.candidate_manifest_revision,
+                        "manifest_id": result.research_manifest.manifest_id,
+                        "manifest_revision": result.research_manifest.revision_sha256,
                         "quality_policy_hash": admission.quality_policy_hash,
                         "temporal_identity_hash": admission.temporal_identity_hash,
-                        "knowledge_cutoff_at": admission.knowledge_cutoff_at.isoformat(),
-                        "admission_hash": admission.admission_hash,
-                    }
-                    if admission.evidence_scope != "FULL_QUALITY":
-                        admission_payload["evidence_scope"] = admission.evidence_scope
-                    if admission.caveat_receipts:
-                        admission_payload["caveat_receipts"] = admission.caveat_receipts
-                    if admission.feature_qualification_hash is not None:
-                        admission_payload["feature_qualification_hash"] = (
-                            admission.feature_qualification_hash
-                        )
-                    if admission.nominal_membership_hash is not None:
-                        admission_payload["nominal_membership_hash"] = (
-                            admission.nominal_membership_hash
-                        )
-                    connection.execute(
-                        """
-                    INSERT INTO feature_input_admission VALUES (
-                        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-                    ) ON CONFLICT (admission_hash) DO NOTHING
-                    """,
-                        [
-                            admission.admission_hash,
-                            admission.candidate_manifest_revision,
-                            result.research_manifest.manifest_id,
-                            result.research_manifest.revision_sha256,
-                            admission.quality_policy_hash,
-                            admission.temporal_identity_hash,
-                            temporal_boundary.market_as_of_session,
-                            _utc_naive(admission.knowledge_cutoff_at),
-                            len(admission.admitted_listing_ids),
-                            len(admission.quarantined_listing_ids),
-                            json.dumps(
-                                admission_payload,
-                                sort_keys=True,
-                                separators=(",", ":"),
-                                default=str,
-                            ),
-                            _utc_naive(observed_at),
-                        ],
-                    )
-        finally:
-            connection.close()
+                        "market_session": temporal_boundary.market_as_of_session.isoformat(),
+                        "knowledge_us": _us(admission.knowledge_cutoff_at),
+                        "admitted": len(admission.admitted_listing_ids),
+                        "set_aside": len(admission.quarantined_listing_ids),
+                    },
+                    at,
+                    json.dumps(
+                        admission_payload, sort_keys=True, separators=(",", ":"), default=str
+                    ),
+                )
 
     def record_feature_input_delegation(self, document: dict[str, object]) -> None:
         """Persist a Human-issued grant through the Data decision owner.
 
         Only the same-origin Human operation calls this writer. The hash detects
-        accidental record changes; it is not an authorization supplied by a caller.
+        accidental record changes; it is not an authorization supplied by a caller. The log keeps
+        the digest of the folder the grant names, never the folder.
         """
         grant_hash = str(document["grant_hash"])
         body = {key: value for key, value in document.items() if key != "grant_hash"}
         if _canonical_hash(body) != grant_hash:
             raise ValueError("feature_input.delegation_invalid")
-        encoded = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-        connection = self._connect()
-        try:
-            with storage.transaction(connection):
-                _ensure_delegation_schema(connection)
-                previous = storage.first(
-                    connection.execute(
-                        "SELECT document_json FROM feature_input_delegation WHERE grant_hash = ?",
-                        [grant_hash],
-                    )
-                )
-                if previous is None:
-                    connection.execute(
-                        """INSERT INTO feature_input_delegation
-                    (grant_hash, case_token, preparation_task_id, document_json, document_hash)
-                    VALUES (?, ?, ?, ?, ?)""",
-                        [
-                            grant_hash,
-                            document["case_token"],
-                            document["preparation_task_id"],
-                            encoded,
-                            _canonical_hash(document),
-                        ],
-                    )
-                elif previous[0] != encoded:
-                    raise ValueError("feature_input.delegation_conflict")
-        finally:
-            connection.close()
+        told = {key: value for key, value in document.items() if key != "workspace"}
+        grant = Grant(
+            grant_hash,
+            str(document["case_token"]),
+            str(document["preparation_task_id"]),
+            json.dumps(told, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+            _canonical_hash(document),
+            blake3_digest(str(document.get("workspace")).encode()),
+            revoked=False,
+        )
+        with world_reads.decisions(self._market_data.path).deciding() as decided:
+            previous = decided.granted(grant_hash)
+            if previous is None:
+                decided.grant(grant, _us(datetime.fromisoformat(str(document["issued_at"]))))
+            elif previous._replace(revoked=False) != grant:
+                raise ValueError("feature_input.delegation_conflict")
 
     def feature_input_delegation_documents(
         self, grant_hash: str | None = None
     ) -> tuple[tuple[dict[str, object], bool], ...]:
-        """Read stored grants and revocation state; no external manifest is accepted."""
+        """Read stored grants and revocation state; no external manifest is accepted. A grant given
+        in another folder names none here, so its owner refuses it."""
         if not self.path.is_file():
             return ()
-        connection = self._connect(read_only=True)
-        try:
-            exists = storage.first(
-                connection.execute(
-                    """SELECT 1 FROM information_schema.tables
-                   WHERE table_name = 'feature_input_delegation' LIMIT 1"""
-                )
-            )
-            if exists is None:
-                return ()
-            query = """SELECT grant_hash, case_token, preparation_task_id,
-                              document_json, document_hash, revoked_at
-                       FROM feature_input_delegation"""
-            values: list[object] = []
-            if grant_hash is not None:
-                query += " WHERE grant_hash = ?"
-                values.append(grant_hash)
-            query += " ORDER BY grant_hash"
-            rows = connection.execute(query, values).fetchall()
-        finally:
-            connection.close()
+        here = str(self.workspace.resolve())
+        named = {blake3_digest(here.encode()): here}
         documents = []
-        for stored_hash, case_token, task_id, encoded, record_hash, revoked_at in rows:
-            document = json.loads(encoded)
+        for stored in world_reads.decisions(self._market_data.path).grants(grant_hash):
+            document = json.loads(stored.document)
             if not isinstance(document, dict):
                 raise ValueError("feature_input.delegation_record_tampered")
+            if stored.workspace_digest not in named:
+                documents.append((document, stored.revoked))
+                continue
+            document["workspace"] = named[stored.workspace_digest]
             body = {key: value for key, value in document.items() if key != "grant_hash"}
             if (
-                document.get("grant_hash") != stored_hash
-                or document.get("case_token") != case_token
-                or document.get("preparation_task_id") != task_id
-                or _canonical_hash(body) != stored_hash
-                or _canonical_hash(document) != record_hash
+                document.get("grant_hash") != stored.grant_hash
+                or document.get("case_token") != stored.case_token
+                or document.get("preparation_task_id") != stored.task_id
+                or _canonical_hash(body) != stored.grant_hash
+                or _canonical_hash(document) != stored.document_hash
             ):
                 raise ValueError("feature_input.delegation_record_tampered")
-            documents.append((document, revoked_at is not None))
+            documents.append((document, stored.revoked))
         return tuple(documents)
 
     def revoke_feature_input_delegation(self, grant_hash: str, at: datetime) -> None:
         """Revoke a Feature input delegation, failing if its grant is absent."""
-        connection = self._connect()
-        try:
-            with storage.transaction(connection):
-                result = storage.first(
-                    connection.execute(
-                        """UPDATE feature_input_delegation
-                   SET revoked_at = COALESCE(revoked_at, ?)
-                   WHERE grant_hash = ? RETURNING grant_hash""",
-                        [_utc_naive(at), grant_hash],
-                    )
-                )
-                if result is None:
-                    raise ValueError("feature_input.delegation_not_found")
-        finally:
-            connection.close()
+        with world_reads.decisions(self._market_data.path).deciding() as decided:
+            if not decided.revoke(grant_hash, _us(at)):
+                raise ValueError("feature_input.delegation_not_found")
 
     def feature_input_case_documents(
         self,
@@ -5229,37 +5095,24 @@ class PanelStateRepository(WorkspaceRepository):
         after_token: str | None = None,
     ) -> tuple[str, ...]:
         """Exact stored catalogs; legacy summary-only cases require a fresh assessment."""
-        with self._catalog_read("feature_input.case_store_unavailable") as connection:
-            columns = {name for _, name, *_ in table_info(connection, "feature_input_agent_case")}
-            if "case_json" not in columns:
-                return ()
-            if limit is not None and not 1 <= limit <= 51:
-                raise ValueError("feature_input.case_limit_invalid")
-            query = """SELECT case_json, case_record_hash, case_token FROM feature_input_agent_case
-                       WHERE lifecycle = ? AND case_json IS NOT NULL"""
-            values: list[object] = [lifecycle]
-            if manifest_revision is not None:
-                query += " AND manifest_revision = ?"
-                values.append(manifest_revision)
-            if after_token is not None:
-                query += " AND case_token > ?"
-                values.append(after_token)
-            query += (
-                " ORDER BY created_at DESC, case_token"
-                if lifecycle == "RESOLVED"
-                else " ORDER BY case_token"
+        if limit is not None and not 1 <= limit <= 51:
+            raise ValueError("feature_input.case_limit_invalid")
+        newest = lifecycle == "RESOLVED"
+        with _case_store():
+            found = world_reads.decisions(self._market_data.path).questions(
+                manifest_revision=manifest_revision,
+                status=lifecycle.lower(),
+                after_token=after_token,
+                order="created_us DESC, case_token" if newest else "case_token",
+                limit=limit,
             )
-            if limit is not None:
-                query += " LIMIT ?"
-                values.append(limit)
-            rows = connection.execute(query, values).fetchall()
-        documents = []
-        for document, record_hash, case_token in rows:
-            payload = json.loads(document)
-            if _canonical_hash(payload) != record_hash or payload.get("case_token") != case_token:
+        for one in found:
+            payload = json.loads(one.case)
+            if _canonical_hash(payload) != one.case_hash or (
+                payload.get("case_token") != one.case_token
+            ):
                 raise ValueError("feature_input.case_record_tampered")
-            documents.append(str(document))
-        return tuple(documents)
+        return tuple(one.case for one in found)
 
     def feature_input_decision_for_receipt(
         self, execution_receipt_hash: str
@@ -5270,74 +5123,42 @@ class PanelStateRepository(WorkspaceRepository):
         this is the way back from the row to the decision, verified by the
         same record hashes every other reader checks.
         """
-        with self._catalog_read("feature_input.case_store_unavailable") as connection:
-            columns = {name for _, name, *_ in table_info(connection, "feature_input_agent_case")}
-            if "resolution_json" not in columns:
-                return None
-            row = storage.first(
-                connection.execute(
-                    "SELECT case_json, case_record_hash, case_token, "
-                    """resolution_json, resolution_hash
-                   FROM feature_input_agent_case
-                   WHERE case_json IS NOT NULL AND resolution_json IS NOT NULL
-                     AND json_extract_string(resolution_json, '$.effect.execution_receipt_hash') = ?
-                   ORDER BY created_at, case_token LIMIT 1""",
-                    [execution_receipt_hash],
-                )
+        with _case_store():
+            found = world_reads.decisions(self._market_data.path).questions(
+                execution_receipt_hash=execution_receipt_hash, decided=True, limit=1
             )
-        if row is None:
-            return None
-        return self._verified_feature_input_decision(row)
+        return self._verified_feature_input_decision(found[0]) if found else None
 
     @staticmethod
-    def _verified_feature_input_decision(row) -> tuple[str, dict[str, object]]:
+    def _verified_feature_input_decision(found: Question) -> tuple[str, dict[str, object]]:
         """One seal check for both exact receipt lookup and the joined decision list."""
-        case_payload = json.loads(row[0])
-        if _canonical_hash(case_payload) != row[1] or case_payload.get("case_token") != row[2]:
+        case_payload = json.loads(found.case)
+        if (
+            _canonical_hash(case_payload) != found.case_hash
+            or case_payload.get("case_token") != found.case_token
+        ):
             raise ValueError("feature_input.case_record_tampered")
-        resolution = json.loads(row[3])
-        if _canonical_hash(resolution) != row[4]:
-            raise ValueError("feature_input.resolution_tampered")
-        return str(row[0]), dict(resolution)
+        return found.case, _resolution(found)
 
     def feature_input_decisions(
         self, *, effect_status: str | None = None
     ) -> tuple[tuple[str, dict[str, object]], ...]:
         """Read verified case/resolution pairs, optionally limited to one effect status."""
-        # A workspace before data preparation holds no retention decisions. Existing
-        # stores still cross the normal strict read and verification boundary.
-        if not self.path.exists() or awaits_first_data(self, "feature_input_agent_case"):
+        # A workspace before data preparation holds no retention decisions.
+        if not self.path.exists():
             return ()
-        with self._catalog_read("feature_input.case_store_unavailable") as connection:
-            rows = connection.execute(
-                """SELECT case_json, case_record_hash, case_token, resolution_json, resolution_hash
-                   FROM feature_input_agent_case
-                   WHERE case_json IS NOT NULL AND resolution_json IS NOT NULL
-                     AND (? IS NULL OR json_extract_string(resolution_json, '$.effect.status') = ?)
-                   ORDER BY created_at, case_token""",
-                [effect_status, effect_status],
-            ).fetchall()
-        return tuple(self._verified_feature_input_decision(row) for row in rows)
+        with _case_store():
+            found = world_reads.decisions(self._market_data.path).questions(
+                effect_status=effect_status, decided=True
+            )
+        return tuple(self._verified_feature_input_decision(one) for one in found)
 
     def feature_input_resolution(self, case_token: str) -> dict[str, object] | None:
         """Return a hash-verified resolution for a Feature input case."""
-        connection = self._connect(read_only=True)
-        try:
-            row = storage.first(
-                connection.execute(
-                    """SELECT resolution_json, resolution_hash FROM feature_input_agent_case
-                   WHERE case_token = ?""",
-                    [case_token],
-                )
-            )
-        finally:
-            connection.close()
-        if row is None or row[0] is None:
-            return None
-        payload = json.loads(row[0])
-        if _canonical_hash(payload) != row[1]:
-            raise ValueError("feature_input.resolution_tampered")
-        return dict(payload)
+        found = world_reads.decisions(self._market_data.path).questions(
+            case_token=case_token, decided=True
+        )
+        return _resolution(found[0]) if found else None
 
     def record_feature_input_resolution(self, case_token: str, receipt: dict[str, object]) -> None:
         """Store the Host-sealed choice, not a claim that its effect has run."""
@@ -5350,117 +5171,76 @@ class PanelStateRepository(WorkspaceRepository):
     def _record_feature_input_resolution(
         self, case_token: str, field: Literal["receipt", "effect"], value: dict[str, object]
     ) -> None:
-        connection = self._connect()
-        try:
-            with storage.transaction(connection):
-                row = storage.first(
-                    connection.execute(
-                        """SELECT lifecycle, resolution_json, resolution_hash"""
-                        """ FROM feature_input_agent_case
-                   WHERE case_token = ? AND case_json IS NOT NULL""",
-                        [case_token],
-                    )
+        with world_reads.decisions(self._market_data.path).deciding() as decided:
+            asked = decided.decided(case_token)
+            if asked is None:
+                raise ValueError("feature_input.case_not_available")
+            status, answer, answer_hash = asked
+            payload = json.loads(answer) if answer is not None else {}
+            if answer is not None and _canonical_hash(payload) != answer_hash:
+                raise ValueError("feature_input.resolution_tampered")
+            # A refused option and an elapsed wait are decisions that ran
+            # their course without resolving the case; a new choice archives
+            # them, it does not conflict with them. (Whether a wait has
+            # elapsed is the application's to judge before it records.)
+            if (
+                field == "receipt"
+                and payload.get("receipt") != value
+                and (
+                    payload.get("effect", {}).get("failure_reasons")
+                    or payload.get("effect", {}).get("retry_after_at")
                 )
-                if row is None:
-                    raise ValueError("feature_input.case_not_available")
-                payload = json.loads(row[1]) if row[1] is not None else {}
-                if row[1] is not None and _canonical_hash(payload) != row[2]:
-                    raise ValueError("feature_input.resolution_tampered")
-                # A refused option and an elapsed wait are decisions that ran
-                # their course without resolving the case; a new choice archives
-                # them, it does not conflict with them. (Whether a wait has
-                # elapsed is the application's to judge before it records.)
-                if (
-                    field == "receipt"
-                    and payload.get("receipt") != value
-                    and (
-                        payload.get("effect", {}).get("failure_reasons")
-                        or payload.get("effect", {}).get("retry_after_at")
-                    )
-                ):
-                    payload.setdefault("prior_decisions", []).append(
-                        {"receipt": payload.pop("receipt"), "effect": payload.pop("effect")}
-                    )
-                elif (
-                    field == "receipt"
-                    and _actor(value) == "HUMAN"
-                    and _actor(payload.get("receipt")) == "HOST_FALLBACK"
-                    and "effect" not in payload
-                ):
-                    # The person's own choice stands over the Host rule's that is not in effect.
-                    payload.setdefault("prior_decisions", []).append(
-                        {"receipt": payload.pop("receipt")}
-                    )
-                if field in payload and payload[field] != value:
-                    raise ValueError("feature_input.resolution_conflict:" + field)
-                if field == "effect" and "receipt" not in payload:
-                    raise ValueError("feature_input.resolution_absent")
-                if field == "receipt" and field not in payload and row[0] != "OPEN":
-                    raise ValueError("feature_input.case_no_longer_pending")
-                if field not in payload:
-                    payload[field] = value
-                    connection.execute(
-                        """UPDATE feature_input_agent_case
-                       SET resolution_json = ?, resolution_hash = ?, lifecycle = ?
-                       WHERE case_token = ?""",
-                        [
-                            json.dumps(payload, sort_keys=True, separators=(",", ":")),
-                            _canonical_hash(payload),
-                            "RESOLVED"
-                            if field == "effect"
-                            and value.get("status")
-                            in {
-                                "raw_value_retained_with_caveat",
-                                "quarantine_ready",
-                                "requalification_ready",
-                            }
-                            and not value.get("failure_reasons")
-                            else "OPEN",
-                            case_token,
-                        ],
-                    )
-        finally:
-            connection.close()
+            ):
+                payload.setdefault("prior_decisions", []).append(
+                    {"receipt": payload.pop("receipt"), "effect": payload.pop("effect")}
+                )
+            elif (
+                field == "receipt"
+                and _actor(value) == "HUMAN"
+                and _actor(payload.get("receipt")) == "HOST_FALLBACK"
+                and "effect" not in payload
+            ):
+                # The person's own choice stands over the Host rule's that is not in effect.
+                payload.setdefault("prior_decisions", []).append(
+                    {"receipt": payload.pop("receipt")}
+                )
+            if field in payload and payload[field] != value:
+                raise ValueError("feature_input.resolution_conflict:" + field)
+            if field == "effect" and "receipt" not in payload:
+                raise ValueError("feature_input.resolution_absent")
+            if field == "receipt" and field not in payload and status != "open":
+                raise ValueError("feature_input.case_no_longer_pending")
+            if field not in payload:
+                payload[field] = value
+                ended = {
+                    "raw_value_retained_with_caveat",
+                    "quarantine_ready",
+                    "requalification_ready",
+                }
+                decided.decide(
+                    case_token,
+                    json.dumps(payload, sort_keys=True, separators=(",", ":")),
+                    _canonical_hash(payload),
+                    _us(utc_now()),
+                    resolved=field == "effect"
+                    and value.get("status") in ended
+                    and not value.get("failure_reasons"),
+                )
 
     def feature_input_effect_documents(self, manifest_revision: str) -> tuple[str, ...]:
         """Return verified effect documents for a manifest revision."""
-        connection = self._connect(read_only=True)
-        try:
-            rows = connection.execute(
-                """SELECT resolution_json, resolution_hash FROM feature_input_agent_case
-                   WHERE manifest_revision = ? AND resolution_json IS NOT NULL
-                   ORDER BY created_at, case_token""",
-                [manifest_revision],
-            ).fetchall()
-        finally:
-            connection.close()
         effects = []
-        for document, record_hash in rows:
-            payload = json.loads(document)
-            if _canonical_hash(payload) != record_hash:
-                raise ValueError("feature_input.resolution_tampered")
+        for one in world_reads.decisions(self._market_data.path).questions(
+            manifest_revision=manifest_revision, decided=True
+        ):
+            payload = _resolution(one)
             if payload.get("effect") is not None:
                 effects.append(json.dumps(payload["effect"], sort_keys=True, separators=(",", ":")))
         return tuple(effects)
 
     def has_unresolved_feature_input(self, manifest_revision: str) -> bool:
         """Check for an unresolved incident despite any previous admission."""
-        connection = self._connect(read_only=True)
-        try:
-            return (
-                storage.first(
-                    connection.execute(
-                        """SELECT 1 FROM feature_input_agent_case
-                   WHERE manifest_revision = ? AND lifecycle = 'OPEN'
-                   UNION ALL SELECT 1 FROM feature_input_provider_deferred
-                   WHERE manifest_revision = ? AND lifecycle = 'ACTIVE' LIMIT 1""",
-                        [manifest_revision, manifest_revision],
-                    )
-                )
-                is not None
-            )
-        finally:
-            connection.close()
+        return world_reads.decisions(self._market_data.path).unresolved(manifest_revision)
 
     def active_listing_quarantines(
         self,
@@ -5469,58 +5249,20 @@ class PanelStateRepository(WorkspaceRepository):
         include_profile_history: bool = False,
         qualification_domain: QualificationDomain | None = None,
     ) -> tuple[ListingQuarantine, ...]:
-        """Return recoverable quarantine contracts without exposing SQL upstream."""
-        connection = self._connect(read_only=True)
-        try:
-            chained = self._quarantine_continuation_columns(connection)
-            rows = connection.execute(
-                f"""
-                SELECT listing_id, reason_codes_json, evidence_hash, agent_proposal_hash,
-                       execution_receipt_hash, recheck_after_at, quarantine_hash,
-                       {"continued_from_quarantine_hash" if chained else "NULL"}
-                FROM listing_quarantine
-                WHERE (candidate_manifest_revision = ? OR (? AND candidate_manifest_revision IN (
-                    SELECT old.revision_sha256 FROM universe_manifest old
-                    JOIN universe_manifest current USING (market_profile_id)
-                    WHERE current.revision_sha256 = ?
-                ))) AND lifecycle = 'ACTIVE'
-                ORDER BY listing_id, created_at DESC, quarantine_hash DESC
-                """,
-                [candidate_manifest_revision, include_profile_history, candidate_manifest_revision],
-            ).fetchall()
-        finally:
-            connection.close()
-        latest: dict[str, ListingQuarantine] = {}
-        for row in rows:
-            listing_id = str(row[0])
-            reasons = tuple(json.loads(row[1]))
-            if (
-                qualification_domain is not None
-                and quarantine_qualification_domain(reasons) != qualification_domain
-            ):
-                continue
-            if listing_id in latest:
-                continue
-            latest[listing_id] = self._quarantine_from_row(row)
-        return tuple(latest[key] for key in sorted(latest))
-
-    @staticmethod
-    def _quarantine_continuation_columns(connection: duckdb.DuckDBPyConnection) -> bool:
-        columns = {name for _, name, *_ in table_info(connection, "listing_quarantine")}
-        return "continued_from_quarantine_hash" in columns and "continuation_json" in columns
-
-    @staticmethod
-    def _quarantine_from_row(row: tuple[Any, ...]) -> ListingQuarantine:
-        return ListingQuarantine(
-            listing_id=str(row[0]),
-            reason_codes=tuple(json.loads(row[1])),
-            evidence_hash=str(row[2]),
-            agent_proposal_hash=str(row[3]) if row[3] is not None else None,
-            execution_receipt_hash=str(row[4]),
-            recheck_after_at=_utc_aware(row[5]),
-            quarantine_hash=str(row[6]),
-            continued_from_quarantine_hash=str(row[7]) if row[7] is not None else None,
+        """Return recoverable quarantine contracts, each company's newest."""
+        profile = (
+            self._list_market(candidate_manifest_revision) if include_profile_history else None
         )
+        latest: dict[str, ListingQuarantine] = {}
+        for one in world_reads.decisions(self._market_data.path).set_aside(
+            manifest_revision=candidate_manifest_revision, market_profile=profile
+        ):
+            if one.cleared_us is None and qualification_domain in {
+                None,
+                quarantine_qualification_domain(tuple(json.loads(one.reasons))),
+            }:
+                latest[one.listing_id] = _quarantine(one)
+        return tuple(latest[key] for key in sorted(latest))
 
     def quarantine_lineage(
         self, *, market_profile_id: str, listing_id: str
@@ -5532,31 +5274,11 @@ class PanelStateRepository(WorkspaceRepository):
         Gateway's record reads back and verifies). The readback chains them by
         ``continued_from_quarantine_hash``.
         """
-        connection = self._connect(read_only=True)
-        try:
-            chained = self._quarantine_continuation_columns(connection)
-            rows = connection.execute(
-                f"""
-                SELECT listing_id, reason_codes_json, evidence_hash, agent_proposal_hash,
-                       execution_receipt_hash, recheck_after_at, quarantine_hash,
-                       {"continued_from_quarantine_hash" if chained else "NULL"},
-                       lifecycle, {"continuation_json" if chained else "NULL"}
-                FROM listing_quarantine
-                WHERE listing_id = ? AND candidate_manifest_revision IN (
-                    SELECT revision_sha256 FROM universe_manifest WHERE market_profile_id = ?)
-                ORDER BY created_at, quarantine_hash
-                """,
-                [listing_id, market_profile_id],
-            ).fetchall()
-        finally:
-            connection.close()
         return tuple(
-            (
-                self._quarantine_from_row(row),
-                str(row[8]),
-                str(row[9]) if row[9] is not None else None,
+            (_quarantine(one), _LIFECYCLE[one.cleared_by], one.continuation)
+            for one in world_reads.decisions(self._market_data.path).set_aside(
+                market_profile=market_profile_id, listing_ids=(listing_id,)
             )
-            for row in rows
         )
 
     def panel_source_exclusions(
@@ -5565,127 +5287,31 @@ class PanelStateRepository(WorkspaceRepository):
         """Freeze the dated quality projection, independently of nominal membership."""
         if not sessions or not listing_ids:
             return ()
-        connection = self._connect(read_only=True)
-        try:
-            columns = {name for _, name, *_ in table_info(connection, "listing_quarantine")}
-            dated = "effective_session" in columns
-            effective = "q.effective_session" if dated else "NULL::DATE"
-            cleared = "q.cleared_effective_session" if dated else "NULL::DATE"
-            exclusions = connection.sql(
-                f"""
-                WITH source AS (
-                    SELECT q.listing_id, q.reason_codes_json, q.quarantine_hash, q.lifecycle,
-                           {effective} AS effective, {cleared} AS cleared, q.cleared_at,
-                           q.created_at
-                    FROM listing_quarantine q
-                    WHERE q.listing_id IN (SELECT unnest(?))
-                      AND q.candidate_manifest_revision IN (
-                          SELECT revision_sha256 FROM universe_manifest WHERE market_profile_id = ?)
-                ), scoped AS (
-                    SELECT *, greatest(coalesce(effective, ?::DATE), ?::DATE) AS first_session,
-                           least(
-                               ?::DATE,
-                               coalesce(cleared, CAST(cleared_at AS DATE)) - 1
-                           ) AS last_session
-                    FROM source
-                    WHERE effective IS NOT NULL OR lifecycle IN ('ACTIVE', 'WITHDRAWN')
-                )
-                SELECT listing_id, first_session, last_session, quarantine_hash AS evidence_hash,
-                       list_concat(
-                           CAST(CAST(reason_codes_json AS JSON) AS VARCHAR[]),
-                           CASE WHEN effective IS NULL THEN ['LEGACY_UNDATED_QUALITY_SCOPE']
-                                ELSE []::VARCHAR[] END,
-                           CASE WHEN cleared IS NULL AND cleared_at IS NOT NULL
-                                THEN ['LEGACY_QUALITY_CLEARANCE_DATE'] ELSE []::VARCHAR[] END
-                       ) AS reason_codes
-                FROM scoped
-                WHERE first_session <= last_session
-                ORDER BY created_at, quarantine_hash
-                """,
-                params=[
-                    tuple(listing_ids),
-                    market_profile_id,
-                    sessions[-1],
-                    sessions[0],
-                    sessions[-1],
-                ],
-            ).to_arrow_table()
-        finally:
-            connection.close()
-        # Read the clipped columns directly into the typed membership contract.
-        scalar_value = methodcaller("as_py")
-        return tuple(
-            map(
-                PanelSourceExclusion,
-                map(scalar_value, exclusions["listing_id"]),
-                map(scalar_value, exclusions["first_session"]),
-                map(scalar_value, exclusions["last_session"]),
-                map(scalar_value, exclusions["evidence_hash"]),
-                (
-                    tuple(map(str, reasons))
-                    for reasons in map(scalar_value, exclusions["reason_codes"])
-                ),
-            )
-        )
-
-    @staticmethod
-    def _write_listing_quarantines(
-        connection: duckdb.DuckDBPyConnection,
-        candidate_manifest_revision: str,
-        items: Sequence[tuple[ListingQuarantine, str | None]],
-        *,
-        observed_at: datetime,
-        effective_session: date | None,
-    ) -> None:
-        """Each (quarantine, its continuation record or None) as one statement, in order."""
-        if any(
-            (item.continued_from_quarantine_hash is None) != (continuation_json is None)
-            for item, continuation_json in items
+        exclusions = []
+        for one in world_reads.decisions(self._market_data.path).set_aside(
+            market_profile=market_profile_id, listing_ids=listing_ids
         ):
-            raise ValueError("a continued quarantine carries its continuation record")
-        if not items:
-            return
-        # a repeated hash's later rows change nothing: they carry the same session
-        rows: dict[str, list[object]] = {}
-        for item, continuation_json in items:
-            rows.setdefault(
-                item.quarantine_hash,
-                [
-                    item.quarantine_hash,
-                    candidate_manifest_revision,
-                    item.listing_id,
-                    json.dumps(item.reason_codes, separators=(",", ":")),
-                    item.evidence_hash,
-                    item.agent_proposal_hash,
-                    item.execution_receipt_hash,
-                    _utc_naive(item.recheck_after_at),
-                    _utc_naive(observed_at),
-                    effective_session,
-                    item.continued_from_quarantine_hash,
-                    continuation_json,
-                ],
-            )
-        connection.register(
-            "listing_quarantine_stage", _staged_rows(_QUARANTINE_COLUMNS, list(rows.values()))
-        )
-        connection.execute(
-            """INSERT INTO listing_quarantine (
-                quarantine_hash, candidate_manifest_revision, listing_id, reason_codes_json,
-                evidence_hash, agent_proposal_hash, execution_receipt_hash, recheck_after_at,
-                lifecycle, created_at, cleared_at, qualification_receipt_hash,
-                effective_session, cleared_effective_session,
-                continued_from_quarantine_hash, continuation_json
-            ) SELECT quarantine_hash, candidate_manifest_revision, listing_id, reason_codes_json,
-                evidence_hash, agent_proposal_hash, execution_receipt_hash, recheck_after_at,
-                'ACTIVE', created_at, NULL, NULL, effective_session, NULL,
-                continued_from_quarantine_hash, continuation_json
-            FROM listing_quarantine_stage
-            ON CONFLICT (quarantine_hash) DO UPDATE SET
-                effective_session = coalesce(
-                    listing_quarantine.effective_session, excluded.effective_session)
-            """
-        )
-        connection.unregister("listing_quarantine_stage")
+            reasons, last = [*map(str, json.loads(one.reasons))], sessions[-1]
+            if one.first_session is None:
+                if one.cleared_by == "evidence":
+                    continue
+                reasons.append("LEGACY_UNDATED_QUALITY_SCOPE")
+            if one.cleared_us is not None:
+                if one.cleared_session is None:
+                    reasons.append("LEGACY_QUALITY_CLEARANCE_DATE")
+                    cleared = _at(one.cleared_us).date()
+                else:
+                    cleared = date.fromisoformat(one.cleared_session)
+                last = min(last, cleared - timedelta(days=1))
+            effective = date.fromisoformat(one.first_session or sessions[-1].isoformat())
+            first = max(effective, sessions[0])
+            if first <= last:
+                exclusions.append(
+                    PanelSourceExclusion(
+                        one.listing_id, first, last, one.quarantine_hash, tuple(reasons)
+                    )
+                )
+        return tuple(exclusions)
 
     def record_quarantine_continuation(
         self,
@@ -5712,33 +5338,26 @@ class PanelStateRepository(WorkspaceRepository):
             or not is_blake3(continuation.continuation_hash)
         ):
             raise ValueError("feature_input.continuation_identity_mismatch")
-        connection = self._connect()
-        try:
-            with storage.transaction(connection):
-                previous = storage.first(
-                    connection.execute(
-                        "SELECT lifecycle, listing_id, execution_receipt_hash "
-                        """FROM listing_quarantine
-                   WHERE quarantine_hash = ?""",
-                        [continuation.continued_from_quarantine_hash],
-                    )
-                )
-                if (
-                    previous is None
-                    or previous[0] != "ACTIVE"
-                    or previous[1] != item.listing_id
-                    or previous[2] != item.execution_receipt_hash
-                ):
-                    raise ValueError("feature_input.continuation_source_not_active")
-                self._write_listing_quarantines(
-                    connection,
+        profile = self._list_market(candidate_manifest_revision)
+        with world_reads.decisions(self._market_data.path).deciding() as decided:
+            previous = decided.one_aside(continuation.continued_from_quarantine_hash)
+            if (
+                previous is None
+                or previous.cleared_us is not None
+                or previous.listing_id != item.listing_id
+                or previous.execution_receipt_hash != item.execution_receipt_hash
+            ):
+                raise ValueError("feature_input.continuation_source_not_active")
+            decided.set_aside(
+                _set_aside(
+                    item,
                     candidate_manifest_revision,
-                    [(item, json.dumps(document, sort_keys=True, separators=(",", ":")))],
-                    observed_at=observed_at,
-                    effective_session=effective_session,
+                    profile,
+                    at_us=_us(observed_at),
+                    first_session=effective_session,
+                    continuation=json.dumps(document, sort_keys=True, separators=(",", ":")),
                 )
-        finally:
-            connection.close()
+            )
 
     def record_listing_quarantines(
         self,
@@ -5751,65 +5370,19 @@ class PanelStateRepository(WorkspaceRepository):
         """Append recoverable quarantine facts; never alter manifest membership."""
         if not quarantines or any(not isinstance(item, ListingQuarantine) for item in quarantines):
             raise ValueError("listing quarantine write requires typed non-empty input")
-        connection = self._connect()
-        try:
-            with storage.transaction(connection):
-                self._write_listing_quarantines(
-                    connection,
-                    candidate_manifest_revision,
-                    [(item, None) for item in quarantines if isinstance(item, ListingQuarantine)],
-                    observed_at=observed_at,
-                    effective_session=effective_session,
-                )
-        finally:
-            connection.close()
-
-    def _withdraw_listing_quarantine(
-        self,
-        connection: duckdb.DuckDBPyConnection,
-        quarantine_hash: str,
-        withdrawal_id: str,
-        withdrawn_at: datetime,
-        effective_session: date,
-    ) -> bool:
-        """Keep the person's withdrawal record with the choice it ends."""
-        withdrawal = json.dumps(
-            {
-                "withdrawal_id": withdrawal_id,
-                "quarantine_hash": quarantine_hash,
-                "reason": "PERSON_WITHDREW",
-                "withdrawn_at": withdrawn_at.isoformat(),
-                "effective_session": effective_session.isoformat(),
-            }
-        )
-        with storage.transaction(connection):
-            if "withdrawal_json" not in dict(table_columns(connection, "listing_quarantine")):
-                declare_quarantine_withdrawals(connection)
-            ended = storage.first(
-                connection.execute(
-                    """UPDATE listing_quarantine AS held
-                       SET lifecycle = 'WITHDRAWN', cleared_at = ?, cleared_effective_session = ?,
-                           withdrawal_json = CASE WHEN held.quarantine_hash = ? THEN ? END
-                       FROM listing_quarantine AS chosen
-                       WHERE chosen.quarantine_hash = ? AND chosen.lifecycle = 'ACTIVE'
-                         AND held.lifecycle = 'ACTIVE'
-                         AND held.listing_id = chosen.listing_id
-                         AND held.execution_receipt_hash = chosen.execution_receipt_hash
-                         AND held.created_at <= ?
-                         AND (held.effective_session IS NULL OR held.effective_session <= ?)
-                       RETURNING held.quarantine_hash""",
-                    [
-                        _utc_naive(withdrawn_at),
-                        effective_session,
-                        quarantine_hash,
-                        withdrawal,
-                        quarantine_hash,
-                        _utc_naive(withdrawn_at),
-                        effective_session,
-                    ],
-                )
-            )
-        return ended is not None
+        profile = self._list_market(candidate_manifest_revision)
+        with world_reads.decisions(self._market_data.path).deciding() as decided:
+            for item in quarantines:
+                if isinstance(item, ListingQuarantine):
+                    decided.set_aside(
+                        _set_aside(
+                            item,
+                            candidate_manifest_revision,
+                            profile,
+                            at_us=_us(observed_at),
+                            first_session=effective_session,
+                        )
+                    )
 
     def clear_listing_quarantine(
         self,
@@ -5827,6 +5400,7 @@ class PanelStateRepository(WorkspaceRepository):
         `taken_back` undoes a clearance whose update was cancelled before any Panel held it.
         Returns whether the quarantine changed.
         """
+        at = _us(cleared_at)
         if person_withdrawal_id is not None and (
             effective_session is None
             or qualification_receipt_hash is not None
@@ -5834,121 +5408,83 @@ class PanelStateRepository(WorkspaceRepository):
             or taken_back
         ):
             raise ValueError("a person's withdrawal requires its own dated ending")
-        connection = self._connect()
-        try:
-            if person_withdrawal_id is not None:
-                assert effective_session is not None
-                return self._withdraw_listing_quarantine(
-                    connection, quarantine_hash, person_withdrawal_id, cleared_at, effective_session
-                )
+        with world_reads.decisions(self._market_data.path).deciding() as decided:
+            if person_withdrawal_id is not None and effective_session is not None:
+                first = effective_session.isoformat()
+                return decided.withdraw(quarantine_hash, person_withdrawal_id, at, session=first)
+            one = decided.one_aside(quarantine_hash)
             if taken_back:
-                return self._take_back_clearance(
-                    connection, quarantine_hash, qualification_receipt_hash, cleared_at
-                )
-            row = storage.first(
-                connection.execute(
-                    "SELECT lifecycle, listing_id, candidate_manifest_revision, "
-                    "effective_session, created_at, reason_codes_json "
-                    "FROM listing_quarantine WHERE quarantine_hash = ?",
-                    [quarantine_hash],
-                )
-            )
-            if row is None:
+                return _take_back_clearance(decided, one, qualification_receipt_hash, at)
+            if one is None:
                 raise ValueError("listing quarantine does not exist")
-            if row[0] != "ACTIVE":
+            if one.cleared_us is not None:
                 return False
             if (
                 qualification_domain is not None
-                and quarantine_qualification_domain(tuple(json.loads(row[5])))
+                and quarantine_qualification_domain(tuple(json.loads(one.reasons)))
                 != qualification_domain
             ):
                 raise ValueError("feature.quarantine_clearance_domain_mismatch")
-            if _utc_naive(cleared_at) < row[4]:
+            if at < one.created_us:
                 raise ValueError("quality clearance precedes its observed quarantine")
-            clear_session = effective_session or _utc_aware(cleared_at).date()
-            if row[3] is not None and clear_session < row[3]:
+            session = (effective_session or _at(at).date()).isoformat()
+            if one.first_session is not None and session < one.first_session:
                 raise ValueError("quality clearance precedes the exclusion session")
-            candidates = connection.execute(
-                """SELECT quarantine_hash, reason_codes_json FROM listing_quarantine
-                WHERE listing_id = ? AND lifecycle = 'ACTIVE'
-                  AND created_at <= ?
-                  AND (effective_session IS NULL OR effective_session <= ?)
-                  AND candidate_manifest_revision IN (
-                    SELECT prior.revision_sha256 FROM universe_manifest prior
-                    JOIN universe_manifest current USING (market_profile_id)
-                    WHERE current.revision_sha256 = ?)
-                """,
-                [
-                    row[1],
-                    _utc_naive(cleared_at),
-                    clear_session,
-                    row[2],
-                ],
-            ).fetchall()
-            hashes = [
-                str(value[0])
-                for value in candidates
-                if qualification_domain is None
-                or quarantine_qualification_domain(tuple(json.loads(value[1])))
-                == qualification_domain
-            ]
-            connection.execute(
-                """UPDATE listing_quarantine SET lifecycle = 'CLEARED', cleared_at = ?,
-                          qualification_receipt_hash = ?, cleared_effective_session = ?
-                   WHERE lifecycle = 'ACTIVE' AND quarantine_hash IN (SELECT unnest(?))""",
-                [_utc_naive(cleared_at), qualification_receipt_hash, clear_session, hashes],
-            )
+            for other in decided.aside_of(one.listing_id):
+                if (
+                    other.cleared_us is None
+                    and other.market_profile == one.market_profile is not None
+                    and other.created_us <= at
+                    and (other.first_session is None or other.first_session <= session)
+                    and qualification_domain
+                    in {None, quarantine_qualification_domain(tuple(json.loads(other.reasons)))}
+                ):
+                    decided.take_back(
+                        other.quarantine_hash,
+                        at,
+                        session=session,
+                        receipt=qualification_receipt_hash,
+                    )
             return True
-        finally:
-            connection.close()
 
-    @staticmethod
-    def _take_back_clearance(
-        connection: duckdb.DuckDBPyConnection,
-        quarantine_hash: str,
-        receipt: str | None,
-        cleared_at: datetime,
-    ) -> bool:
-        """Undo the one clearance this row was in: every row of its listing that ended at that
-        instant under that receipt is set aside again, and due as it was."""
-        taken = connection.execute(
-            """UPDATE listing_quarantine SET lifecycle = 'ACTIVE', cleared_at = NULL,
-                      qualification_receipt_hash = NULL, cleared_effective_session = NULL
-               FROM (SELECT listing_id AS listing, cleared_at AS ended,
-                            qualification_receipt_hash AS receipt
-                     FROM listing_quarantine
-                     WHERE quarantine_hash = ? AND lifecycle = 'CLEARED' AND cleared_at = ?
-                       AND (? IS NULL OR qualification_receipt_hash = ?)) AS one
-               WHERE lifecycle = 'CLEARED' AND listing_id = one.listing
-                 AND cleared_at = one.ended AND qualification_receipt_hash = one.receipt""",
-            [quarantine_hash, _utc_naive(cleared_at), receipt, receipt],
+    def _list_market(self, manifest_revision: str) -> str | None:
+        """The market a list held here is of; None for a list this workspace never held."""
+        with closing(self._connect(read_only=True)) as connection:
+            (market,) = storage.first(
+                connection.execute(
+                    "SELECT min(market_profile_id) FROM universe_manifest"
+                    " WHERE revision_sha256 = ?",
+                    [manifest_revision],
+                )
+            )
+        return None if market is None else str(market)
+
+    def _display_symbols(self, listing_ids: Collection[str]) -> dict[str, str]:
+        """The symbol each of these companies is shown by; one not held here has none."""
+        if not listing_ids:
+            return {}
+        with closing(self._connect(read_only=True)) as connection:
+            found = connection.execute(
+                "SELECT listing_id, display_symbol FROM listing"
+                " WHERE listing_id IN (SELECT unnest(?::VARCHAR[]))",
+                [sorted(listing_ids)],
+            ).fetchnumpy()
+        return dict(
+            zip(found["listing_id"].tolist(), found["display_symbol"].tolist(), strict=True)
         )
-        return bool(storage.first(taken)[0])
 
     def front_desk_quarantine_projections(self) -> dict[str, tuple[tuple[str, ...], datetime]]:
         """Project active quarantine reason/time by symbol without evidence details."""
         if not self.path.exists():
             return {}
-        connection = self._connect(read_only=True)
-        try:
-            rows = connection.execute(
-                """
-                SELECT listing.display_symbol, quarantine.reason_codes_json,
-                       quarantine.recheck_after_at, quarantine.created_at
-                FROM listing_quarantine AS quarantine
-                JOIN listing ON listing.listing_id = quarantine.listing_id
-                WHERE quarantine.lifecycle = 'ACTIVE'
-                ORDER BY listing.display_symbol, quarantine.created_at DESC
-                """
-            ).fetchall()
-        finally:
-            connection.close()
+        standing = world_reads.decisions(self._market_data.path).standing()
+        symbols = self._display_symbols({one.listing_id for one in standing})
         projections: dict[str, tuple[tuple[str, ...], datetime]] = {}
-        for symbol, reasons, recheck, _ in rows:
-            normalized = str(symbol)
-            if normalized not in projections:
-                projections[normalized] = (tuple(json.loads(reasons)), _utc_aware(recheck))
-        return projections
+        for one in standing:
+            if (symbol := symbols.get(one.listing_id)) is not None:
+                known = (tuple(json.loads(one.reasons)), _at(one.recheck_us))
+                projections.setdefault(symbol, known)
+        return dict(sorted(projections.items()))
 
 
 __all__ = [

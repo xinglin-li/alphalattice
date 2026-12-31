@@ -30,6 +30,7 @@ from alphalattice.control.product_host.composition.task_recovery import (
 )
 from alphalattice.control.task_control.contracts import TaskRecord
 from alphalattice.interface.local_application.goals import is_first_use
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.kernel.door import Decision
 
 PERSON: Final = "PERSON"
@@ -52,10 +53,7 @@ WAITS_ON: Final[dict[str, str]] = {
 delegates it, else on the person. A data issue the rule left waits on the agent of the goal whose
 run it stopped, and on the person once its choice changes what they hold or that goal's delegation
 has ended (`_data_issues`)."""
-_HOLDING_FAULT: Final = (
-    "The recorded prices of a company you hold could not be confirmed: {subject}. Choose what to "
-    "do; previewing an option shows what it changes."
-)
+_HOLDING_FAULT: Final = catalog_words()["data.left_out.asked"]["en"]
 """What a person is asked about a data issue, its company named."""
 _ANOTHER_AGENTS: Final = (
     "The agent of goal {goal}, whose run stopped on this data issue, settles it. This session may "

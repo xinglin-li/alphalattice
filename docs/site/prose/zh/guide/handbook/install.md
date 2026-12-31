@@ -1,20 +1,12 @@
-# 安装与启动
+# 安装并启动
 
-在所用的智能体应用中打开一个新的空文件夹，按对应步骤安装，然后提出第一个问题。
+新建一个空文件夹，在你使用的智能体应用中打开，按下面的步骤安装，完成后直接提问。安装前先装好 [uv](https://docs.astral.sh/uv/getting-started/installation/)，Linux 所需的系统包见[开始使用](getting-started.md#prerequisites-by-system)。
 
-| 使用方式 | 对应步骤 |
-| --- | --- |
-| Claude Code | [Claude Code](#claude-code) |
-| Codex 或 ChatGPT 桌面应用 | [Codex](#codex) |
-| 其他智能体应用 | [智能体应用](agent-apps.md) |
-| 不使用智能体，仅使用终端 | [通过终端安装](#in-a-terminal) |
-| 已有工作区 | [升级](upgrading.md) |
+## 在智能体应用中安装 {#agents}
 
-Claude Code 与 Codex 的插件通过 [uv](https://docs.astral.sh/uv/getting-started/installation/)（免费的安装工具）启动 AlphaLattice。尚未安装时，请先安装 uv，再重新打开应用。使用终端命令安装时，uv 会一并安装。
+### Claude Code
 
-## Claude Code {#claude-code}
-
-需要 Claude Code 2.1.275 或更高版本。依次发送以下三条消息：
+需要 2.1.275 或更新的版本。依次发送：
 
 ```text
 /plugin install alphalattice --marketplace xinglin-li/alphalattice
@@ -25,98 +17,73 @@ Claude Code 与 Codex 的插件通过 [uv](https://docs.astral.sh/uv/getting-sta
 ```
 
 ```text
-Rocket Lab 今年的表现怎么样？
+Rocket Lab 今年表现怎么样？
 ```
 
-如第二条消息返回一条终端命令，请先在此文件夹中打开终端运行该命令，再提问。
+第二条消息之后，如果智能体给出一条终端命令，先打开你自己的终端，在这个文件夹里运行它，再发送问题。
 
-## Codex {#codex}
+### Codex
 
-在终端中运行以下两条命令，也可由 Codex 代为运行：
+在终端里运行两条命令，也可以发给 Codex，请它代为运行：
 
 ```text
 codex plugin marketplace add xinglin-li/alphalattice
 codex plugin add alphalattice@alphalattice-tools
 ```
 
-随后在同一文件夹中**新建会话**并提问。插件适用于 Codex 终端和 ChatGPT 桌面应用，不适用于 IDE 扩展。
+然后在同一文件夹中**新开会话**，再发送问题。Codex 只在会话开始时启动 AlphaLattice 的服务。插件可用于 Codex 终端和 ChatGPT 桌面应用，IDE 扩展不支持。使用插件时，不要求先信任这个文件夹。
 
-## 首次启动 {#what-happens-the-first-time}
+### 首次启动时会看到什么
 
-1. 插件下载 AlphaLattice 与 Python。下载期间提问，回答会显示已下载的数据量，稍后重新发送即可。
-2. 智能体创建工作区，并读取问题中所点名公司的公开数据。
-3. 智能体回答问题，并提供工作台链接。工作台是浏览器中的页面，用于查看研究、持仓和任务。
+插件先下载安装 AlphaLattice 和 Python。下载未完成时，回答会写明已下载多少 MB，稍后再发送一次即可。之后的会话从本机缓存启动，不需要联网。
 
-此后的会话直接使用本机已安装的版本。后续步骤见[开始使用](getting-started.md)。
+安装完成后，智能体会建好工作区，询问一次能否联网，然后回答问题，并给出工作台的链接。接下来见[开始使用](getting-started.md)。
 
-## 通过终端安装 {#in-a-terminal}
+## 从终端启动 {#start}
 
-Windows（PowerShell）：
+不使用插件时，可以从 PyPI 安装并直接启动。启动命令含有版本号和锁定的依赖文件，请从[安装说明](https://alphalattice.dev/docs/guide/handbook/install/)复制当前版本的完整命令，页面中英对照，分为 Windows PowerShell 与 macOS、Linux 两种。
+
+命令在当前文件夹中创建两个子文件夹：`alphalattice-workspace` 是工作区，`alphalattice-data` 是数据。服务在终端中运行，按 Ctrl+C 停止。之后运行其他命令时，服务会自动在后台启动；没有任务且空闲十五分钟后自动停止。
+
+后续命令沿用启动命令的前半部分，直到 `--workspace ./alphalattice-workspace`，再接上要执行的操作。工作区会记住自己的数据文件夹，不必重复指定。
+
+已经下载发布文件时，同一页面给出从本地 wheel 启动的命令。
+
+## 打开工作台 {#open}
+
+工作台在本机浏览器中打开，显示研究、持仓和任务。每个链接只能打开一次，需要新链接时运行：
 
 ```powershell
-irm https://alphalattice.dev/install.ps1 | iex
+alphalattice --workspace ./alphalattice-workspace workbench link
 ```
 
-macOS 与 Linux：
+打开回答中 `workbench.launch_url` 给出的地址。也可以直接对智能体说「打开工作台」。
 
-```bash
-curl -LsSf https://alphalattice.dev/install.sh | sh
-```
+## 安装不成功时 {#repair}
 
-安装程序会自动安装 [uv](https://docs.astral.sh/uv/)（如尚未安装）、Python 3.14 和 AlphaLattice 0.3.3.1，全程无需确认，也无需管理员权限。首次安装约需下载 230 MB。安装完成后，在新终端中进入一个新的空文件夹，运行：
-
-```text
-alphalattice serve
-```
-
-该命令在此文件夹中创建两个子文件夹：`alphalattice-workspace` 保存研究，`alphalattice-data` 保存数据，并在浏览器中打开工作台。
-
-**系统要求**
-
-- Windows：无额外要求。
-- macOS：Apple 芯片，macOS 14 或更高版本；不支持 Intel 芯片。
-- Linux：需要 `libatomic1` 和 `libgomp1` 两个系统软件包。Ubuntu 与 Debian 可运行 `sudo apt install libatomic1 libgomp1`。
-
-**停止运行：** 在运行 `alphalattice serve` 的终端中按 Ctrl+C。
-
-## 安装问题 {#when-it-does-not-install}
-
-| 现象 | 处理方法 |
+| 情况 | 怎样处理 |
 | --- | --- |
-| 找不到 `uv` | 重新运行安装命令。如仍找不到，请手动安装 uv，并打开新的终端 |
-| 会话中没有 AlphaLattice 工具 | 如运行 `uv --version` 提示找不到命令，请先安装 uv；然后重新打开应用，在同一文件夹中新建会话 |
-| 组件缺失或安装中断 | 向智能体发送“检查 AlphaLattice 的安装情况”，由其查明缺失项并给出处理步骤 |
-| 该文件夹中已有 AlphaLattice 在运行 | 在对应终端中按 Ctrl+C 停止，再运行 `alphalattice serve` |
+| 提示找不到 `uvx` | 安装 uv，重新打开终端 |
+| Codex 没有 `serve_workspace` 工具 | 服务尚未启动。在同一文件夹中新开会话 |
+| 再次新开会话仍然没有 | 检查网络。使用项目配置而不是插件时，还要信任这个文件夹 |
+| `data_layer.host_running` | 另一个工作区正在使用同一数据文件夹。先停止它，或为新工作区另建数据文件夹 |
+| Windows 提示扩展路径过长 | 在 PowerShell 中运行 `$env:UV_TOOL_DIR = "$env:LOCALAPPDATA\uvt"`，再重新安装 |
 
-## 卸载 {#remove-alphalattice}
+需要逐项检查环境时，[安装说明](https://alphalattice.dev/docs/guide/handbook/install/#first-use-doctor)中有检查命令，报告中的 `host_readiness` 列出缺少的项目。
 
-研究与数据在手动删除之前始终保留在本机。
+## 卸载 {#remove}
 
-1. 在终端中按 Ctrl+C 停止运行。
-2. 备份需要保留的内容。工作区文件夹与数据文件夹须一并保存；智能体的笔记与设置位于项目的 `.alphalattice/user`。
-3. 运行 `uv tool uninstall alphalattice` 卸载程序。Claude Code 用户在 `/plugin` 中卸载插件。
-4. 删除启动时所在的文件夹。
-5. 如需彻底清除，再删除以下文件夹。**其中第一项包含所有工作区的备份，请最后删除。**
+研究会一直留在电脑上，直到你自己删除。
 
-**备份、用于检索公告的模型，以及未单独指定数据文件夹的工作区数据**
+1. 停止每个工作区的服务：`alphalattice --workspace ./alphalattice-workspace host stop`。
+2. 复制要保留的内容。工作区和数据两个文件夹要一起保留；项目里的 `.alphalattice/user` 是你写给智能体的笔记和设置。
+3. 删除程序：运行 `uv cache clean alphalattice`。执行过 `uv tool install` 的，再运行 `uv tool uninstall alphalattice`。在 Claude Code 中，打开 `/plugin` 卸载。
+4. 删除启动时所在的文件夹，再删除下表中的文件夹。第一个文件夹保存着所有工作区的备份，请最后删除。
 
-```text
-Windows          %LOCALAPPDATA%\AlphaLattice
-macOS 与 Linux   ~/.local/share/alphalattice
-```
+| Windows | macOS 和 Linux | 内容 |
+| --- | --- | --- |
+| `%LOCALAPPDATA%\AlphaLattice` | `~/.local/share/alphalattice` | 备份、阅读公告的模型，以及未指定数据文件夹的工作区的数据 |
+| `%LOCALAPPDATA%\AlphaLatticeCache` | `~/.cache/alphalattice` | 可以重新生成的缓存 |
+| `%USERPROFILE%\.alphalattice` | `~/.alphalattice` | 早期版本记录模型位置的文件，可能不存在 |
 
-**缓存，缺失时自动重建**
-
-```text
-Windows          %LOCALAPPDATA%\AlphaLatticeCache
-macOS 与 Linux   ~/.cache/alphalattice
-```
-
-**早期版本记录模型位置的文件夹，可能不存在**
-
-```text
-Windows          %USERPROFILE%\.alphalattice
-macOS 与 Linux   ~/.alphalattice
-```
-
-通过环境变量另行指定的数据或备份文件夹，需自行删除。
+用环境变量指定过文件夹的，内容在你指定的位置。

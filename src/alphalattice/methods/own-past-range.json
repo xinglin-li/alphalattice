@@ -49,8 +49,8 @@
   "zh": "使用该股自身的极端涨跌确定区间。按正态分布估计的区间可能偏窄。"
  },
  "aside": {
-  "en": "Assuming normal returns throughout.",
-  "zh": "只使用正态分布估计区间。"
+  "en": "On the held 2016–2026 data for 465 eligible S&P 500 listings and SPY, we compared foretell, MAPIE’s EnbPI and adaptive conformal inference (ACI) at the same volatility, and unscaled quantiles of the last 252 returns. For the listings, one-session coverage was 79.37%, 80.23%, 79.99%, 78.56%, respectively. The corresponding interval scores in volatility units were 3.8507, 3.8511, 3.8650, 3.9044. Neither MAPIE method lowered the score beyond the paired monthly standard error in both halves. Both took coverage further from 80% in the most volatile tenth. Foretell keeps its current method.",
+  "zh": "用 2016 至 2026 年留存的 465 只符合条件的标普 500 成分股和 SPY 数据做比较。foretell、MAPIE EnbPI 和自适应保形推断（ACI）采用相同的波动率，基准直接取最近 252 期收益率的分位数。按上述顺序，成分股的单日命中率为79.37%、80.23%、79.99%、78.56%，以波动率为单位的区间评分为 3.8507, 3.8511, 3.8650, 3.9044。两种 MAPIE 方法均未能在前后两段都把评分降低到超出按月计算的配对标准误。在预测时波动率最高的一成交易日，两种方法的命中率也都离 80% 更远。foretell 保留现有方法。"
  },
  "assumes": {
   "en": "The distribution of volatility-adjusted daily returns is stable over the year.",

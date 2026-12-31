@@ -234,38 +234,6 @@ def test_a_file_is_measured_against_its_list_from_its_judged_days_and_those_its_
 
 
 @pytest.mark.proves("product_host.a_strategy_at_work_is_read_by_the_page_and_the_agent_alike")
-def test_a_file_put_to_work_from_cash_is_measured_from_its_judged_days_alone(
-    desk: Desk, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The example's start keeps a book of cash and no days, and its past is what it was judged
-    on."""
-    daily = {
-        "sessions": [day_of(at - JUDGED) for at in range(JUDGED)],
-        "strategy": [MARKET + float(one) for one in HISTORY],
-        "list": [MARKET] * JUDGED,
-    }
-    judged = strategy_documents.publish(desk.workspace, {"daily": daily})
-    cash = strategy_documents.publish(desk.workspace, {"trial": "t", "last_book": {"days": 1}})
-    desk.book = _running(opening_hash=cash, activated_at=datetime(2026, 9, 1, tzinfo=UTC))
-    monkeypatch.setattr(strategy_watch, "ledger", lambda: ("the log", "w"))
-    monkeypatch.setattr(strategy_watch, "file_result", lambda *_: SimpleNamespace(scorecard=judged))
-    monkeypatch.setattr(
-        strategy_watch.strategy_trial,
-        "list_returns",
-        Mock(return_value={day_of(at): MARKET for at in range(30)}),
-    )
-
-    said = desk.one()
-
-    assert said["state"] == "USUAL", said
-    assert said["history"] == {
-        "first": day_of(-JUDGED),
-        "last": day_of(-1),
-        "sessions": JUDGED,
-    }
-
-
-@pytest.mark.proves("product_host.a_strategy_at_work_is_read_by_the_page_and_the_agent_alike")
 def test_a_price_the_index_lacks_leaves_out_the_holdings_it_ends_or_opens_and_moves_no_other(
     desk: Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:

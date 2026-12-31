@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -96,11 +97,18 @@ vm.runInContext(messages,c);
 vm.runInContext(fs.readFileSync(root+'/data/zh.js','utf8'),c);
 vm.runInContext(fs.readFileSync(root+'/app/i18n.js','utf8')+';globalThis.I18N=I18N;',c);
 c.I18N.set('zh');
-console.log(JSON.stringify({read:said.map((s)=>c.I18N.t(s)),missing:c.I18N.untranslated()}));
+const read = said.map((s) => Array.isArray(s) ? c.I18N.t(...s) :
+  typeof s === 'object' ? c.I18N.said(s.detail, s.code) : c.I18N.t(s));
+console.log(JSON.stringify({read, missing:c.I18N.untranslated()}));
 """
 
 
-def read_in_chinese(said: list[str], *, missing: str, required: bool) -> dict[str, list[str]]:
+def read_in_chinese(
+    said: Sequence[str | tuple[str, dict[str, object]] | dict[str, str]],
+    *,
+    missing: str,
+    required: bool,
+) -> dict[str, list[str]]:
     """The sentences as the Workbench's catalog reads them in Chinese, and any left English.
 
     The sentences go on stdin: the door's table outgrew a Windows command line (WinError 206).

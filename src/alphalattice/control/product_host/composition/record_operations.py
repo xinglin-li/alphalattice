@@ -10,20 +10,26 @@ keeps its row, its id and the reason.
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from difflib import unified_diff
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, cast
+from typing import TYPE_CHECKING, Any, Final, Protocol, cast
 from uuid import UUID
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from alphalattice.capabilities.data.calendar import next_us_session
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.capabilities.validation.chance import TOGETHER, bar
 from alphalattice.control.product_host.composition.goal_ends import UNREADABLE
-from alphalattice.control.product_host.composition.local_web_query import _optional, named
+from alphalattice.control.product_host.composition.local_web_query import (
+    OwnDays,
+    _optional,
+    days_of,
+    moment,
+    named,
+)
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.strategy_scorecards import (
     SearchReading,
@@ -33,6 +39,15 @@ from alphalattice.control.product_host.composition.strategy_scorecards import (
 )
 from alphalattice.control.product_host.composition.task_kinds import PORTFOLIO_UPDATE_TASK_KIND
 from alphalattice.control.product_host.composition.work_process import process_of, scripts_of
+from alphalattice.control.product_host.goals.standing import (
+    Ends,
+    delivered,
+    is_listed,
+    of_the_host,
+    stands,
+    why_of,
+    works_held,
+)
 from alphalattice.control.product_host.publication.goals import (
     opened_by_host,
     session_work_operation,
@@ -41,6 +56,7 @@ from alphalattice.control.task_control.authored_file import Kind, kept
 from alphalattice.control.task_control.model_file import MODEL
 from alphalattice.control.task_control.strategy_file import STRATEGY, StrategyRefused
 from alphalattice.control.workspace_runtime.paths import resolve_confined
+from alphalattice.foundation.data_layer import lessons
 from alphalattice.foundation.data_layer.directions import answers
 from alphalattice.foundation.data_layer.history_entries import (
     KINDS,
@@ -52,18 +68,17 @@ from alphalattice.foundation.data_layer.history_entries import (
     EntryTry,
     done,
     entries,
+    factor_works,
+    idea_of,
     read_on,
     studies,
+    title_of,
 )
 from alphalattice.foundation.data_layer.history_file_research import research
 from alphalattice.foundation.data_layer.history_file_results import file_result
 from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.foundation.data_layer.history_work_facts import TryFacts, WorkFacts, work_facts
 from alphalattice.foundation.data_layer.work_words import Judged, standing
-from alphalattice.interface.local_application.cli_contract import (
-    refusal_words,
-    worded,
-)
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.goals import is_first_use
 from alphalattice.interface.local_application.record_report import (
@@ -89,7 +104,6 @@ from alphalattice.interface.local_application.review_page import verdict_words
 from alphalattice.interface.local_application.strategy_lines import change_said
 from alphalattice.interface.local_application.strategy_page import strategy_name
 from alphalattice.interface.local_application.web import (
-    DEFAULT_IDLE_TIMEOUT_SECONDS,
     LocalWebError,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Lead, Word, word
@@ -97,7 +111,6 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard
     adds_of,
     on_todays_members,
 )
-from alphalattice.kernel.clock import wall_time_ns
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -119,25 +132,7 @@ if TYPE_CHECKING:
 PAGE: Final = 50
 """How many entries a page holds unless fewer are asked for, and at most."""
 STATES: Final = ("running", "open", "reading", "finished", "stopped", "dropped", "unreadable")
-_STANDING: Final = {
-    "requested": "running",
-    "registered": "running",
-    "running": "running",
-    "waiting": "running",
-    "completed": "finished",
-    "failed": "stopped",
-    "cancelled": "dropped",
-    "done": "finished",
-    "dropped": "dropped",
-}
-"""How an entry stands, from its state on the log; a goal's is `done` or `dropped` at its end."""
 _GOAL_ENDS: Final = {"OPEN": None, "COMPLETE": "done", "ABANDONED": "dropped"}
-_HELD_UP: Final = frozenset({"BLOCKED", "RECOVERY_REQUIRED"})
-"""A Task that goes on only by a command."""
-_TASK_ENDS: Final = frozenset({"SUCCEEDED", "CANCELLED"})
-_QUIET_US: Final = DEFAULT_IDLE_TIMEOUT_SECONDS * 1_000_000
-"""How long after its last move a goal with no Task running is still worked on: as long as this
-Host waits for more work before it stops."""
 WORDS: Final = {
     Word.BETTER: "passed",
     Word.UNTOLD: "untold",
@@ -172,18 +167,6 @@ _OF_A_TRY: Final = ("word", "trial", "change")
 """What a try's line among the evidence carries of its own."""
 
 
-class _Days(NamedTuple):
-    """The days of a reader's own clock."""
-
-    zone: ZoneInfo
-    asked: date | None
-    """The one asked for."""
-
-    def of(self, at_us: int) -> date:
-        """The day a moment fell on."""
-        return datetime.fromtimestamp(at_us / 1e6, self.zone).date()
-
-
 class _Goals(Protocol):
     @property
     def clock(self) -> Callable[[], datetime]: ...
@@ -195,11 +178,6 @@ class _Goals(Protocol):
     def exported(
         self, goal: Goal, caller: str, *, entry: dict[str, Any] | None = None
     ) -> dict[str, Any]: ...
-
-
-class _Ends(Protocol):
-    def waits(self, goal_id: str) -> bool: ...
-    def refused(self, goal_id: str) -> str | None: ...
 
 
 class _Judged(Protocol):
@@ -220,7 +198,7 @@ class _Host(Protocol):
     @property
     def goals(self) -> _Goals: ...
     @property
-    def goal_ends(self) -> _Ends: ...
+    def goal_ends(self) -> Ends: ...
     @property
     def experiments(self) -> _Experiments: ...
     @property
@@ -268,7 +246,7 @@ def read_workbench_record(host: _Host, query: Mapping[str, list[str]]) -> dict[s
         return _states(host)
     if set(query) - _ASKED:
         raise LocalWebError("workbench.query_field_unknown")
-    days = _days(query)
+    days = days_of(query)
     if (last := _optional(query, "done")) is not None:
         if not (last.isdecimal() and 0 < int(last) <= _DAYS_SHOWN):
             raise LocalWebError("local_web.query_parameter_invalid:done")
@@ -369,27 +347,10 @@ def word_said(one: Judged) -> dict[str, Any]:
         "id": one.id,
         "word": one.word,
         "said": one.said,
-        "said_at": _moment(one.said_us),
+        "said_at": moment(one.said_us),
         "stage": one.stage,
         "redone_by": one.redone_by,
     }
-
-
-def _listed(title: str | None, did: bool) -> bool:
-    """The one rule of which goals the list, its counts, its days and its search hold: every one,
-    but one that the Host opened by itself for a session only where something was done under it.
-    What a session only planned, looked at or asked another for is no work: the day it asked for
-    stands once, as itself, with what its review found. By its id it is found all the same."""
-    return bool(did) or not opened_by_host(title)
-
-
-def _days(query: Mapping[str, list[str]]) -> _Days:
-    """The reader's own days, by the clock their page names (`tz`), and the one asked for."""
-    asked, clock = _optional(query, "day"), _optional(query, "tz") or "UTC"
-    try:
-        return _Days(ZoneInfo(clock), None if asked is None else date.fromisoformat(asked))
-    except (ValueError, OSError, ZoneInfoNotFoundError) as error:
-        raise LocalWebError("local_web.query_parameter_invalid:day") from error
 
 
 def _states(host: _Host) -> dict[str, object]:
@@ -398,19 +359,19 @@ def _states(host: _Host) -> dict[str, object]:
     if opened is None:
         return refused("experience.history_unavailable")
     log, workspace = opened
-    held = entries(log, holds=_listed, workspace=workspace, limit=None).entries
-    stood = Counter(_standing(one, host.goal_ends)[0] for one in held)
+    held = works_held(log, workspace, told=False).entries
+    stood = Counter(stands(one, host.goal_ends)[0] for one in held)
     return {"status": "STATES", "states": {state: stood[state] for state in STATES}}
 
 
-def _done_by_day(host: _Host, last: int, days: _Days) -> dict[str, object]:
+def _done_by_day(host: _Host, last: int, days: OwnDays) -> dict[str, object]:
     """How much came to a result of its own on each of the reader's last days, by kind; from the
     first such day on where that is later."""
     opened = opened_log()
     if opened is None:
         return refused("experience.history_unavailable")
     ended: dict[date, dict[str, set[str]]] = {}
-    for one in done(*opened, _listed):
+    for one in done(*opened, is_listed):
         ended.setdefault(days.of(one.at_us), {}).setdefault(one.kind, set()).add(one.own)
     today = host.goals.clock().astimezone(days.zone).date()
     first = max(min(ended, default=today), today - timedelta(days=last - 1))
@@ -427,19 +388,6 @@ def _done_by_day(host: _Host, last: int, days: _Days) -> dict[str, object]:
     }
 
 
-def goals_listed(log: HostLog, workspace: str) -> tuple[Entry, ...]:
-    """Every goal the list holds, the last moved first."""
-    held = entries(log, holds=_listed, workspace=workspace).entries
-    return tuple(one for one in held if one.source == "goal")
-
-
-def listed_works(log: HostLog, workspace: str) -> frozenset[str]:
-    """The ids of every work the list holds."""
-    return frozenset(
-        one.subject for one in entries(log, holds=_listed, workspace=workspace).entries
-    )
-
-
 def listing(
     host: _Host,
     *,
@@ -449,7 +397,7 @@ def listing(
     cursor: str | None = None,
     limit: int = PAGE,
     faced: bool = False,
-    done_on: _Days | None = None,
+    done_on: OwnDays | None = None,
     under: Mapping[str, int | None] | None = None,
 ) -> dict[str, object]:
     """A page of this workspace's entries, the last moved first.
@@ -482,7 +430,7 @@ def listing(
     sifted = bool(state or (words and words.split()) or on is not None or under is not None)
     page = entries(
         log,
-        holds=_listed,
+        holds=is_listed,
         workspace=workspace,
         kind=kind if on is None else None,
         after=None if sifted else after,
@@ -498,7 +446,7 @@ def listing(
     ]
     total, counts = page.total, dict(page.counts)
     if done_on is not None and on is not None:
-        stood = {one.work for one in done(log, workspace, _listed) if done_on.of(one.at_us) == on}
+        stood = {one.work for one in done(log, workspace, is_listed) if done_on.of(one.at_us) == on}
         rows = [found for found in rows if found[0].subject in stood]
         counts = {name: sum(one.kind == name for one, _ in rows) for name in KINDS}
         rows = [found for found in rows if kind in (None, found[0].kind)]
@@ -540,10 +488,18 @@ def named_here(page: EntryPage, work: str, workspace: str) -> Entry | dict[str, 
 
 
 def works_of(host: _Host, log: HostLog, workspace: str) -> EntryPage:
-    """Every work the list holds, the last moved first."""
-    return _measured(
-        entries(log, holds=_listed, workspace=workspace), host.workspace_session.workspace
-    )
+    """Every work the list holds, with what the scorecards of its tries say (`_measured`)."""
+    return _measured(works_held(log, workspace), host.workspace_session.workspace)
+
+
+def every_work(host: _Host, log: HostLog, workspace: str) -> EntryPage:
+    """Every work of a workspace, those included that the list leaves out (`_listed`)."""
+    return _measured(entries(log, workspace=workspace), host.workspace_session.workspace)
+
+
+def work_elsewhere(log: HostLog, work: str) -> Entry | None:
+    """A work by its whole id in whichever workspace of the store holds it, None for none."""
+    return next((one for one in entries(log, work=work).entries if one.subject == work), None)
 
 
 def faced_rows(
@@ -559,6 +515,20 @@ def faced_rows(
         for one in chosen
     ]
     return _faced(rows, page)
+
+
+def listed_title(host: _Host, log: HostLog, page: EntryPage, entry: Entry) -> str | None:
+    """The name alone that the list has for a work, of a page read without its words: only the
+    words that this name is made of are read."""
+    if not of_the_host(entry):
+        return _title(entry, page) or title_of(log, entry)
+    if entry.day is not None:
+        return _title(entry._replace(title=None), page)
+    if len({one.label for one in entry.tries if one.label}) > 1:
+        first, *others = entry.tries  # several files are named by the idea of the first
+        idea = idea_of(log, entry.subject, first.trial)
+        entry = entry._replace(tries=(first._replace(idea=idea), *others))
+    return _done_in(host, log, entry, spoken())[0]
 
 
 def show(host: _Host, work: str, *, export: bool = False, faced: bool = False) -> dict[str, object]:
@@ -594,6 +564,10 @@ def show(host: _Host, work: str, *, export: bool = False, faced: bool = False) -
     if faced:
         (row,) = _faced([(entry, row)], page)
     body = row | _rest(log, entry, goal, row, page, language, host.workspace_session.workspace)
+    if faced:
+        told = [one["line"] for one in body["taught"]] if teaching(log, (entry,)) else []
+        told = lessons.for_a_person(log, told) if told else []
+        body["taught"] = [one for one in body["taught"] if one["line"] in told]
     body |= _about(log, entry, goal, body["rests_on"], host)
     if entry.source in {"goal", "set"}:
         of_a_goal = entry.source == "goal"
@@ -618,7 +592,7 @@ def show(host: _Host, work: str, *, export: bool = False, faced: bool = False) -
             said, record, document = read(host, log, body, language, export)
             body |= said
         except (ValueError, LookupError, OSError) as error:
-            code, why = _why(public_failure(error, UNREADABLE))
+            code, why = why_of(public_failure(error, UNREADABLE))
             body |= {"state": "unreadable", "reason_code": code, "reason": why}
     if export:
         body = {name: value for name, value in body.items() if name not in STAYS}
@@ -730,7 +704,7 @@ def _filings(host: _Host, review: str, language: Language) -> list[dict[str, Any
     try:
         shown = host.review_page(review, language)
     except (ValueError, LookupError, OSError) as error:
-        code, why = _why(public_failure(error, UNREADABLE))
+        code, why = why_of(public_failure(error, UNREADABLE))
         return [_basis("filing", None, why, code=code)]
     known = {row["entity"]: row["name"] or row["ticker"] for row in shown.get("holdings", ())}
     return [
@@ -821,7 +795,7 @@ def recorded(store: GoalStore, entry: Entry) -> tuple[Goal | None, dict[str, Any
         code = "goal.head_invalid"
     except (ValueError, OSError) as error:
         code = public_failure(error, UNREADABLE)
-    known, why = _why(code)
+    known, why = why_of(code)
     return None, {"state": "unreadable", "reason_code": known, "reason": why}
 
 
@@ -840,13 +814,13 @@ def _as_recorded(entry: Entry, goal: Goal) -> Entry:
 
 
 def _row(
-    entry: Entry, page: EntryPage, language: Language, ends: _Ends | None = None
+    entry: Entry, page: EntryPage, language: Language, ends: Ends | None = None
 ) -> dict[str, Any]:
     """One entry as the list says it."""
-    standing, code, reason = _standing(entry, ends)
+    standing, code, reason = stands(entry, ends)
     judged = [_try_word(one, page.files_now) for one in entry.tries]
     came = [WORDS[one] for one in judged]
-    ended = None if entry.ended_us is None else _moment(entry.ended_us)
+    ended = None if entry.ended_us is None else moment(entry.ended_us)
     concluded = _conclusion(entry, judged, page, language)
     return {
         "id": entry.subject,
@@ -863,8 +837,8 @@ def _row(
         "word": _first_of(came),
         "tries": len(came),
         "passed": came.count("passed"),
-        "opened_at": _moment(entry.opened_us),
-        "moved_at": _moment(entry.moved_us),
+        "opened_at": moment(entry.opened_us),
+        "moved_at": moment(entry.moved_us),
         "finished_at": ended,
     }
 
@@ -874,9 +848,24 @@ def _first_of(came: Sequence[str]) -> str:
     return next((one for one in _WORD_ORDER if one in came), "none")
 
 
-def _of_the_host(entry: Entry) -> bool:
-    """Whether the Host opened it by itself for a session, so that nobody asked it by a question."""
-    return entry.source == "goal" and opened_by_host(entry.title)
+def _moment_of(log: HostLog, until: int | None) -> float:
+    """When a place in the log was written, past every moment where none is named."""
+    held = "SELECT recorded_us FROM event WHERE seq <= ? ORDER BY seq DESC LIMIT 1"
+    return math.inf if until is None else next((one[0] for one in log.read(held, (until,))), 0)
+
+
+def teaching(log: HostLog, works: Iterable[Entry], until: int | None = None) -> frozenset[str]:
+    """Those of these works whose lessons are for the person who reads them, by what each had done
+    at a place in the log, else by now. A first use teaches its agent the commands, and so does
+    session work the Host opened by itself that tested no file and no factor: how a command wants
+    its fields is no finding of a research. A lesson of any other work that is about a command says
+    so itself (`lessons.for_a_person`)."""
+    asked = [one for one in works if not one.first_use]
+    session = [one for one in asked if of_the_host(one)]
+    by = _moment_of(log, until) if session else 0
+    tested = {one.subject for one in session if any(x.asked_us <= by for x in one.tries)}
+    tested |= factor_works(log, until) if len(tested) < len(session) else set()
+    return frozenset(one.subject for one in asked if not of_the_host(one) or one.subject in tested)
 
 
 def _by_itself(
@@ -887,19 +876,13 @@ def _by_itself(
     by the idea or the names of its files and by its studies, what its tests were asked and what
     each came to, with the lesson a review of its files recorded. What its agent closed it with is
     the agent's own and stands on the goal's record alone."""
-    if not _of_the_host(entry):
+    if not of_the_host(entry):
         return {}
     said: dict[str, Any] = dict.fromkeys(("asked", "conclusion", "outcome", "lesson"))
     if entry.day is not None:
         named = _title(entry._replace(title=None), page)
-        return said | {"title": named, "conclusion_in_report": _delivered(entry.day)}
-    ran = studies(log, entry.subject)
-    files = [(one.label, one.idea) for one in entry.tries]
-    screens = [] if files else [one.task_id for one in ran if one.study.startswith("factor.")]
-    tests = [_tested(host, task) for task in screens]
-    asked = {asked_said(one, language): one for one in tests if one is not None}
-    studied = ((one.study, one.horizon) for one in ran)
-    said["title"] = work_name(files, studied, language, factors_asked(tests, language))
+        return said | {"title": named, "conclusion_in_report": delivered(entry.day)}
+    said["title"], asked = _done_in(host, log, entry, language)
     if entry.tries:
         idea = (entry.tries[0].idea or "").strip()
         said["asked"] = None if idea.rstrip(".\u3002") == said["title"] else idea or None
@@ -913,6 +896,20 @@ def _by_itself(
         said |= {"word": _first_of(came), "passed": came.count("passed")}
         said["lesson"] = next(iter(_lessons(entry)), None)
     return said
+
+
+def _done_in(
+    host: _Host, log: HostLog, entry: Entry, language: Language
+) -> tuple[str | None, dict[str, FactorCame]]:
+    """What a work that nobody asked by a question is called, by what was done in it, and what each
+    of its factor tests came to, by what it was asked."""
+    ran = studies(log, entry.subject)
+    files = [(one.label, one.idea) for one in entry.tries]
+    screens = [] if files else [one.task_id for one in ran if one.study.startswith("factor.")]
+    tests = [_tested(host, task) for task in screens]
+    studied = ((one.study, one.horizon) for one in ran)
+    named = work_name(files, studied, language, factors_asked(tests, language))
+    return named, {asked_said(one, language): one for one in tests if one is not None}
 
 
 def _came(one: EntryTry, files: int) -> FileCame:
@@ -947,14 +944,6 @@ def _tested(host: _Host, task: str) -> FactorCame | None:
         return None
 
 
-def _delivered(day: EntryTask | None) -> bool:
-    """Whether an update brought the strategies up to a date, whose report is that day's; a saved
-    book's own update has none."""
-    if day is None or day.lifecycle != "SUCCEEDED":
-        return False
-    return day.kind != PORTFOLIO_UPDATE_TASK_KIND
-
-
 def _faced(shown: Sequence[tuple[Entry, dict[str, Any]]], page: EntryPage) -> list[dict[str, Any]]:
     """Rows with what a page needs of them and an agent has no use for: where each is from, what
     names one that nobody gave a title, the finished update whose own report it opens, what its
@@ -978,52 +967,12 @@ def _faced(shown: Sequence[tuple[Entry, dict[str, Any]]], page: EntryPage) -> li
                 "strategy": named,
                 "session": _positions_day(day, page),
                 "first_use": entry.first_use,
-                "session_work": _of_the_host(entry),
-                "update": day.task_id if day is not None and _delivered(day) else None,
+                "session_work": of_the_host(entry),
+                "update": day.task_id if day is not None and delivered(day) else None,
                 "why": why_said(row, entry.source, language),
             }
         )
     return faced
-
-
-def _standing(entry: Entry, ends: _Ends | None) -> tuple[str, str | None, str | None]:
-    """How an entry stands, and, where it stopped, was dropped or cannot be read, the code and the
-    words of why. A goal whose own record this Host has not read yet is never said to have
-    ended or to go on."""
-    if entry.source == "goal" and entry.state is None and ends is not None:
-        if (lost := ends.refused(entry.subject)) is not None:
-            return "unreadable", *_why(lost)
-        if ends.waits(entry.subject):
-            return "reading", None, None
-    standing = _STANDING[entry.state or "running"]
-    if standing == "running" and entry.task and entry.task.lifecycle in _HELD_UP:
-        standing = "stopped"
-    if standing == "running" and entry.source == "goal":
-        # nobody closes what the Host opened for a session: it ends with its update or its work
-        if _of_the_host(entry):
-            standing = "finished" if _delivered(entry.day) or _left(entry) else standing
-        elif _left(entry):
-            standing = "open"
-    if entry.source == "goal" and standing == "dropped":
-        return standing, "goal.abandoned", entry.came
-    if standing == "dropped":
-        code = entry.task.failure_code if entry.task else None
-        known = None if code is None else refusal_words(code).get("detail")
-        return standing, code, str(known or worded("record.cancelled"))
-    failed = entry.task.failure_code if standing == "stopped" and entry.task else None
-    return standing, *_why(failed)
-
-
-def _left(entry: Entry) -> bool:
-    """Whether nothing works on a goal that nobody closed: no Task of it runs, and nothing of it
-    moved for as long as the Host waits."""
-    runs = entry.task is not None and entry.task.lifecycle not in _TASK_ENDS
-    return not runs and wall_time_ns() // 1000 - entry.moved_us > _QUIET_US
-
-
-def _why(code: str | None) -> tuple[str | None, str | None]:
-    """A code and the words it has; none where the record names none."""
-    return code, None if code is None else str(refusal_words(code).get("detail") or code)
 
 
 def _title(entry: Entry, page: EntryPage) -> str | None:
@@ -1042,7 +991,7 @@ def _positions_day(day: EntryTask | None, page: EntryPage) -> str | None:
     if day is None or day.session is None:
         return None
     if (opens_us := page.opens.get(day.session)) is not None:
-        return _moment(opens_us)[:10]
+        return moment(opens_us)[:10]
     return next_us_session(date.fromisoformat(day.session)).isoformat()
 
 
@@ -1126,7 +1075,7 @@ def _rest(
         for ref in (() if goal is None else goal.references)
         if ref.request["operation"] != "EXPERIENCE_RESEARCH"  # its tries, each on its own line
     ]
-    noted = None if entry.noted_us is None else _moment(entry.noted_us)
+    noted = None if entry.noted_us is None else moment(entry.noted_us)
     return {
         "rests_on": [
             _basis("try", one["name"], one["value"], **{k: one[k] for k in _OF_A_TRY})
@@ -1150,7 +1099,7 @@ def _rest(
         "opened_by": _opened_by(goal, facts),
         "opened_in_workbench_at": None
         if facts is None or facts.opened_us is None
-        else _moment(facts.opened_us),
+        else moment(facts.opened_us),
         "by": _by(goal, facts),
         "tries_list": tried,
         "next_requests": _onward(entry),
@@ -1189,7 +1138,7 @@ def _about(
             "steps": steps,
             "request": {"operation": "GOAL_NARRATIVE", "goal_hash": goal.goal_hash},
         },
-        "to_test": [{"idea": one.text, "stated_at": _moment(one.stated_us)} for one in ideas],
+        "to_test": [{"idea": one.text, "stated_at": moment(one.stated_us)} for one in ideas],
     }
 
 
@@ -1369,7 +1318,7 @@ def _tries(
             else entry_word("ranking", language, ic=f"{one.lead:.3f}"),
             **_led(one),
             "word": WORDS[_try_word(one, page.files_now)],
-            "asked_at": _moment(one.asked_us),
+            "asked_at": moment(one.asked_us),
             **_change(facts.get(one.trial), workspace),
         }
         for one, name in zip(entry.tries, names, strict=True)
@@ -1446,6 +1395,11 @@ def _by(goal: Goal | None, facts: WorkFacts | None) -> dict[str, str | None] | N
     return None if host is None else {"host": host, "model": facts and facts.model}
 
 
+def done_by(host: _Host, log: HostLog, entry: Entry) -> dict[str, str | None] | None:
+    """The program whose session did a work, as the work's own page says it (`_by`)."""
+    return _by(recorded(host.goals.store, entry)[0], _facts(log, entry))
+
+
 def _onward(entry: Entry) -> dict[str, dict[str, Any]]:
     """The reads that open the entry's own record, and the one that writes its report."""
     report = {"operation": "RECORD_SHOW", "record_id": entry.subject, "record_export": True}
@@ -1479,13 +1433,10 @@ def _asked_for(row: Mapping[str, Any], state: str | None, words: str | None) -> 
     return all(one in said for one in (words or "").casefold().split())
 
 
-def _moment(at_us: int) -> str:
-    return datetime.fromtimestamp(at_us / 1e6, UTC).isoformat()
-
-
 __all__ = ["PAGE", "STATES", "entry_title", "goal_entry", "listing", "read_workbench_process"]
 __all__ += [
     "faced_rows",
+    "listed_title",
     "named_here",
     "read_workbench_record",
     "recorded",

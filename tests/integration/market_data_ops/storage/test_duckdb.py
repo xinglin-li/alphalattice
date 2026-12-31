@@ -145,9 +145,6 @@ def test_set_scoped_quality_evidence_reads_match_the_per_listing_readers(tmp_pat
     known = ("listing-msft", "listing-aapl")
     read_through = coverage.actions_read_through(market_data, (*known, "listing-none"))
     assert read_through == {"listing-aapl": sessions[-1]}
-    unqualified = coverage.unqualified(market_data, manifest.profile.market_profile_id)
-    counted = {name: read[:2] for name, read in unqualified.items()}
-    assert counted == dict.fromkeys(("AAPL", "MSFT"), ("QUALITY_FIXTURE", 4))
     through = sessions[-2]
     inputs = market_data.quality_governance_inputs((*known, "listing-none"), through=through)
     assert inputs.admissions == {
@@ -219,7 +216,6 @@ _REGISTRATION = (
     "universe_manifest",
     "listing",
     "provider_symbol_mapping",
-    "data_quality",
     "universe_manifest_listing",
 )
 
@@ -246,13 +242,9 @@ def test_a_repeat_bootstrap_keeps_its_registration_and_restores_a_removed_row(
     market_data.bootstrap(manifest)
     assert registration() == first
     with market_data.database.transaction() as connection:
-        connection.execute("DELETE FROM data_quality WHERE listing_id = 'listing-msft'")
+        connection.execute("DELETE FROM provider_symbol_mapping WHERE listing_id = 'listing-msft'")
     market_data.bootstrap(manifest)
-    restored = registration()
-    assert [row[0] for row in restored["data_quality"]] == [row[0] for row in first["data_quality"]]
-    assert {table: rows for table, rows in restored.items() if table != "data_quality"} == {
-        table: rows for table, rows in first.items() if table != "data_quality"
-    }
+    assert registration() == first
 
 
 HELD = ("listing-aapl", "listing-msft")
@@ -448,7 +440,6 @@ def test_failures_membership_and_retractions_take_one_statement_per_table(tmp_pa
     )
     assert [
         into(failed, "provider_attempt"),
-        sum(s.startswith("UPDATE data_quality") for s in failed),
         into(appended, "universe_membership_event"),
         into(retracted, "corporate_action_revision"),
         replaced,
@@ -461,7 +452,7 @@ def test_failures_membership_and_retractions_take_one_statement_per_table(tmp_pa
             sum(s.startswith("UPDATE current_universe_maintenance_listing") for s in logged)
             for logged in (begun, updated)
         ),
-    ] == [1] * 11
+    ] == [1] * 10
     assert [
         (unit.listing_id, unit.state, unit.attempt_count, unit.raw_through, unit.change_document)
         for unit in market.current_universe_maintenance_listings("run")

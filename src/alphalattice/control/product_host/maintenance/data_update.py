@@ -1215,10 +1215,11 @@ class WorkspaceDataUpdateApplication:
         )
 
         tasks, registry = self.session.task_control_registry, self._registry()
-        if not restore_owed(registry, tasks, derived):
+        market = MarketDataRepository(self.session.workspace)
+        if not restore_owed(registry, market, tasks, derived):
             return {}
         with self.session.mutation_gate.hold():
-            return restore_orphaned_membership(registry, tasks, self.clock(), derived)
+            return restore_orphaned_membership(registry, market, tasks, self.clock(), derived)
 
     def _planned(self, fresh: bool, recovery_task_id: UUID | None) -> dict[str, object]:
 
@@ -1246,7 +1247,11 @@ class WorkspaceDataUpdateApplication:
                 stopped_holder,
             )
 
-            holder = stopped_holder(self._registry(), self.session.task_control_registry)
+            holder = stopped_holder(
+                self._registry(),
+                MarketDataRepository(self.session.workspace),
+                self.session.task_control_registry,
+            )
             if holder is None:
                 raise ValueError("workspace_data_update.transition_not_verified")
             return self._owner_action(state, holder)
@@ -1403,7 +1408,11 @@ class WorkspaceDataUpdateApplication:
             stopped_holder,
         )
 
-        holder = stopped_holder(self._registry(), self.session.task_control_registry)
+        holder = stopped_holder(
+            self._registry(),
+            MarketDataRepository(self.session.workspace),
+            self.session.task_control_registry,
+        )
         return holder is not None and holder.task_id == task.task_id
 
     def bound_the_list(self, task: TaskRecord, derived: Callable[[str], str | None]) -> bool:
@@ -1413,7 +1422,9 @@ class WorkspaceDataUpdateApplication:
             list_holder,
         )
 
-        return list_holder(self._registry(), derived) == str(task.task_id)
+        return list_holder(
+            self._registry(), MarketDataRepository(self.session.workspace), derived
+        ) == str(task.task_id)
 
     def transition_owner(self) -> TaskRecord | None:
         """The unfinished update that owns the approved membership transition whose onboarding
@@ -2413,9 +2424,7 @@ class WorkspaceDataUpdateApplication:
 
     def _registry(self) -> DuckDbWorkspaceMaintenanceRegistry:
 
-        return DuckDbWorkspaceMaintenanceRegistry(
-            self.session.workspace / "market-data.duckdb", gate=self.session.mutation_gate
-        )
+        return DuckDbWorkspaceMaintenanceRegistry(self.session.task_control_registry.workspace_id)
 
     def _accepts(
         self,

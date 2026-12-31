@@ -69,6 +69,9 @@ MEMBERS: Final = Path("held-state") / "members-world"
 """Where it leaves those of the companies that have left a list, which no store selects."""
 _ADMITTED: Final = "-admitted"
 """After a folder's name: the same folder once world has the rows, while it is being removed."""
+OWN: Final = ("listing_quality",)
+"""The tables whose rows are each one workspace's own and name it. One of them stands in a backup
+where the workspace has a row of it; an earlier backup has none."""
 CARRIED: Final = (
     "session",
     "listing",
@@ -77,6 +80,7 @@ CARRIED: Final = (
     "corporate_action",
     "sector",
     "universe_member",
+    "listing_quality",
 )
 """World's tables a workspace's prices stand in, in the order they are written back. A market has
 no row of its own here: a listing and a session name it."""
@@ -88,6 +92,7 @@ DATED: Final = (
     "corporate_action",
     "sector",
     "universe_member",
+    "listing_quality",
     "superseded",
     "rewritten",
     "admission",
@@ -180,6 +185,70 @@ def read_members(connection: Any, workspace_id: str) -> tuple[Prices, Iterator[P
     return Prices(format=FORMAT, snapshot=snapshot), _parts(connection)
 
 
+ROW_AT_MOST: Final = 256
+"""More bytes than one of these rows takes in a backup: a bar takes 80 in a store of a million, and
+at most what replaced it (34) and the workspace's own selection of it (110) stand beside it."""
+PART_AT_MOST: Final = 4096
+"""More bytes than a part takes beside its rows: its columns' names and bounds, which are all of a
+month that has one row (3.5 thousand measured, the row among them)."""
+
+
+def bytes_at_most(connection: Any, workspace_id: str) -> int:
+    """What the prices of the workspace in `connection` may take in a backup (`read`, with those of
+    `read_members`), counted and not read: every row world has of its companies, every session, and
+    every row of the workspace's own, whatever companies it chose, with what each says; and a file
+    for each month a table has rows of."""
+    port = history.store()
+    where = history.data_root() if port is None else port.root
+    if not (where / "machine" / "catalog.sqlite").is_file():
+        return 0
+    connection.attach_market_catalog(where)
+    snapshot = _snapshot(connection)
+    selected = market_snapshots.enabled(connection) and market_snapshots.anchored(connection)
+    mine = f" UNION SELECT catalog_listing_id FROM {market_snapshots.VERSIONS}" if selected else ""
+    filed = f"FROM {_world(snapshot, 'provider_symbol')} WHERE starts_with(symbol, $filed)"
+    (made,) = _columns(
+        connection.sql(
+            "SELECT table_name FROM duckdb_tables() WHERE database_name = ?"
+            " AND schema_name = 'world'",
+            params=[_CATALOG],
+        )
+    )
+    standing = set(made)  # the catalog makes a workspace's own table at its first row
+    chosen = {
+        table: ("0", "")
+        if table == "session"
+        else ("strlen(r::VARCHAR)", " WHERE r.workspace_id = $mine")
+        if table in OWN
+        else ("0", " WHERE r.listing_id IN (SELECT listing_id FROM company)")
+        for table in CARRIED
+        if table in standing
+    }
+    counted = " UNION ALL ".join(
+        f"SELECT count(*) AS n, count(DISTINCT date_trunc('month', known_asof)) AS months,"
+        f" sum({said}) AS said FROM {_world(snapshot, table)} r{where_it_is}"
+        for table, (said, where_it_is) in chosen.items()
+    )
+    rows, months, said, members = storage.first(
+        connection.execute(
+            f"WITH company AS MATERIALIZED (SELECT listing_id {filed}{mine})"
+            f" SELECT sum(n), sum(months), sum(said), (SELECT count(*) {filed}) FROM ({counted})",
+            {"filed": f"{FILING}/{workspace_id}/"}
+            | ({"mine": workspace_id} if standing & set(OWN) else {}),
+        )
+    )
+    ((admitted,),) = _log_rows(
+        "SELECT count(DISTINCT strftime('%Y-%m', known_us / 1000000, 'unixepoch')) FROM admission",
+        (),
+    )
+    months_of = {table: int(admitted) for table in ("superseded", "rewritten", "admission")}
+    months_of |= {"selection": int(months), "every other": int(months)}  # it names rows of theirs
+    # beside its months a table may have a part of what is undated, and one that has no row is one
+    parts = sum(months_of.values()) + len(DATED) + len(CARRIED)
+    parts += parts if members else 0  # those that left a list stand in parts of their own
+    return int(rows) * ROW_AT_MOST + int(said or 0) + parts * PART_AT_MOST
+
+
 def _snapshot(connection: Any) -> int:
     found = connection.execute(f"SELECT max(snapshot_id) FROM {_CATALOG}.snapshots()")
     return int(storage.first(found)[0])
@@ -261,6 +330,8 @@ def _select(
             f" {world('market')} m JOIN {world('listing')} r USING (market_id){of_company}",
         )
         chosen["session"] = " WHERE r.market_id IN (SELECT market_id FROM held_market)"
+        its_own = "r.workspace_id = '{}'".format(workspace_id.replace("'", "''"))
+        chosen |= dict.fromkeys(OWN, f" WHERE {'false' if members else its_own}")
         for table in CARRIED:
             (columns,) = _columns(
                 connection.sql(
@@ -270,6 +341,14 @@ def _select(
                     params=[_CATALOG, table],
                 )
             )
+            if not columns:  # the catalog makes a workspace's own table at its first row
+                assert table in OWN
+                make(
+                    f"held_{table}",
+                    "SELECT NULL::UUID AS version_id, NULL::VARCHAR AS admission_id,"
+                    " NULL::TIMESTAMPTZ AS known_asof WHERE false",
+                )
+                continue
             make(
                 f"held_{table}",
                 f"SELECT {', '.join(map(_named, columns))}, r.admission_id"
@@ -379,7 +458,7 @@ def _define(connection: Any, log: Any) -> None:
             + "".join(
                 f" UNION SELECT 'lag_rule', lag_rule FROM held_{table} WHERE lag_rule IS NOT NULL"
                 for table in CARRIED
-                if table != "session"
+                if table not in ("session", *OWN)
             )
             + " ORDER BY ALL"
         )
@@ -464,7 +543,9 @@ def _parts(connection: Any) -> Iterator[Part]:
             f"SELECT CASE WHEN isfinite({at}) THEN {_MONTH.format(at)} END AS held_month,"
             f" *{dropped} FROM {source} ORDER BY ALL NULLS FIRST"
         )
-        yield from _months(table, ordered)
+        for part in _months(table, ordered):
+            if part.rows.num_rows or table not in OWN:
+                yield part
 
 
 def _months(table: str, ordered: Any) -> Iterator[Part]:
@@ -526,6 +607,12 @@ def _files(folder: Path, table: str) -> list[Path]:
     return [*found, *([whole] if whole.is_file() else [])]
 
 
+def _has(folders: Sequence[Path], table: str) -> bool:
+    """Whether a restore left a file of the table: it leaves none of a workspace's own table that
+    had no row, or that the backup's product did not keep."""
+    return any(_files(folder, table) for folder in folders)
+
+
 def _rows(folders: Sequence[Path], table: str) -> str:
     """One table's rows in the files a restore left, as a relation: of several stores each row
     once, since a company may stand in more than one."""
@@ -542,7 +629,9 @@ def _load(connection: Any, *folders: Path) -> None:
 
 
 def _load_one(connection: Any, folders: Sequence[Path], table: str) -> None:
-    if not any(_files(folder, table) for folder in folders):  # made before it was kept
+    if not _has(folders, table):  # made before it was kept, or empty
+        if table in OWN:
+            return
         assert table == "admission"
         connection.execute(
             "CREATE OR REPLACE TEMP TABLE held_admission AS SELECT NULL::VARCHAR AS admission_id,"
@@ -617,6 +706,7 @@ def _refuse_conflicts(lake: Any, log: Any, *folders: Path) -> None:
         {
             table: (_by_this_log(_rows(folders, table), ids, kinds), kinds)
             for table, kinds in columns.items()
+            if kinds and (table not in OWN or _has(folders, table))
         },
     )
 
@@ -636,10 +726,14 @@ def admit(workspace: Path, workspace_id: str) -> int | None:
     if port is None or not left:
         return None
     started = port.log.clock()
+    lacking = {table for table in OWN if not _has(tuple(left.values()), table)}
     own = "starts_with(r.universe_id, '{}/')".format(workspace_id.replace("'", "''"))
     with port.writing() as lake:
         with port.log.reading() as log:
             _refuse_conflicts(lake, log, *left.values())  # before the first table is carried
+        for table in OWN:
+            if table not in lacking:
+                port.stand(table)
         try:
             # The stores as one set: a version one of them has and another lacks is not this
             # machine's own, which it would be to a second carry.
@@ -681,6 +775,8 @@ def admit(workspace: Path, workspace_id: str) -> int | None:
                 return carried
 
             for table in CARRIED:
+                if table in lacking:
+                    continue
                 written += carry(table, f"NOT {own}" if table == "universe_member" else "true")
             # A profile's own universe has its id from its first manifest, whose symbols are read
             # from the prices just written. A company that was asked about is in no universe.

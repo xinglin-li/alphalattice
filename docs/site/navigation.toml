@@ -142,16 +142,6 @@ group = "start"
 kind = "prose"
 
 [[pages]]
-path = "guide/what-it-does.md"
-group = "start"
-kind = "prose"
-
-[[pages]]
-path = "guide/index-fund.md"
-group = "start"
-kind = "prose"
-
-[[pages]]
 path = "guide/strategy-lead.md"
 group = "strategy"
 kind = "prose"

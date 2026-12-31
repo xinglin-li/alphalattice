@@ -411,11 +411,33 @@ def lower_worker_priority() -> None:
                         os.setpriority(os.PRIO_PROCESS, int(task), WORKER_NICENESS)
 
 
-def watch_parent() -> None:
+@contextmanager
+def parent_channel(args: list[str], options: dict[str, Any]) -> Iterator[list[str]]:
+    """Keep a parent's pipe open for a child that watches it. The Windows Job already owns it."""
+    if sys.platform == "win32":
+        yield args
+        return
+    read, write = os.pipe()
+    with os.fdopen(read, "rb") as child_end, os.fdopen(write, "wb"):
+        options["pass_fds"] = (*options.get("pass_fds", ()), child_end.fileno())
+        yield [*args, str(child_end.fileno())]
+
+
+def watch_spawn_parent(pipe: int) -> None:
+    """End a one-shot child when its spawn owner disappears, including during native work."""
+    os.set_inheritable(pipe, False)
+    threading.Thread(target=watch_parent, args=(pipe,), name="parent-watch", daemon=True).start()
+
+
+def watch_parent(pipe: int | None = None) -> None:
     """End a kept worker after its parent's sentinel becomes ready."""
-    parent = multiprocessing.parent_process()
-    if parent is not None:
-        multiprocessing.connection.wait([parent.sentinel])
+    if pipe is None:
+        parent = multiprocessing.parent_process()
+        if parent is not None:
+            multiprocessing.connection.wait([parent.sentinel])
+    else:
+        with os.fdopen(pipe, "rb", buffering=0) as owner:
+            owner.read(1)
     os._exit(3)
 
 

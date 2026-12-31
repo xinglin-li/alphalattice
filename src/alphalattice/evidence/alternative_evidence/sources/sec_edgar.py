@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, JsonValue, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.capabilities.domain_contracts.spans import active_ledger, span
 from alphalattice.capabilities.domain_contracts.waits import pause
 from alphalattice.evidence.live_evidence.errors import LiveEvidenceError
@@ -1076,12 +1077,11 @@ class SecEdgarSource:
                 # request's: deferred by that record's name, no transfer.
                 record(
                     "DEFERRED",
-                    detail=(
-                        f"known oversize: {known.observed_bytes:,}+ bytes observed on "
-                        f"{known.observed_at.date().isoformat()} under a "
-                        f"{known.admitted_cap_bytes:,}-byte cap; not transferred again under "
-                        f"this request's {cap:,}-byte cap, and not read: the SEC shows it under "
-                        "its accession number"
+                    detail=message_entries()["evidence.oversize.known"]["words"]["en"].format(
+                        observed=f"{known.observed_bytes:,}",
+                        date=known.observed_at.date().isoformat(),
+                        cap=f"{known.admitted_cap_bytes:,}",
+                        limit=f"{cap:,}",
                     ),
                 )
                 continue

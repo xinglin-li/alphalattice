@@ -1,0 +1,763 @@
+"""Tests for the upgrade that brings an old workspace's own tables to the data root's."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sqlite3
+from collections import namedtuple
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from dataclasses import replace
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.product_host.composition import first_start
+from alphalattice.control.product_host.composition.first_start import FirstStart
+from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
+from alphalattice.control.product_host.storage.backup import WorkspaceBackups
+from alphalattice.control.product_host.upgrades import owed as owed_upgrade
+from alphalattice.control.product_host.upgrades import store_move
+from alphalattice.control.product_host.upgrades.owed import OwedUpgrade
+from alphalattice.control.product_host.upgrades.store_move import StoreMove, owed
+from alphalattice.control.workspace_runtime.database import (
+    ASKED_NAMES_DATABASE_FILENAME,
+    WorkspaceDatabase,
+)
+from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
+from alphalattice.foundation.data_layer import carried_record, carried_tables, history, told_move
+from alphalattice.foundation.data_layer.backup import (
+    backup_data_root,
+    relocate_catalog,
+    restore_data_root,
+)
+from alphalattice.foundation.data_layer.project import LATER_TABLES
+from alphalattice.foundation.data_layer.root import schema_text
+from alphalattice.foundation.data_layer.upgrade import Family
+from alphalattice.foundation.market_data_ops.storage import (
+    listing_quality,
+    listing_quality_move,
+    world_backup,
+)
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.world_upgrade import BEFORE_THE_LAKE
+from alphalattice.kernel import storage
+from tests._support.old_stores import QUALITY, TOLD, old_workspace
+
+pytestmark = pytest.mark.proves("product_host.an_old_store_moves_whole_or_stands")
+TEST_SOURCE = "src/alphalattice/control/product_host/upgrades/store_move.py"
+
+
+class Cut(BaseException):
+    """The process ending: nothing after it runs, no refusal is written."""
+
+
+@pytest.fixture
+def old(tmp_path: Path) -> Iterator[tuple[MarketDataRepository, str]]:
+    """A workspace of an earlier release, on a log that release made."""
+    made = old_workspace(tmp_path / "workspace")
+    path = history.data_root() / "machine" / "log.sqlite"
+    history.close_history()
+    with closing(sqlite3.connect(path)) as log:
+        for table in LATER_TABLES:
+            log.execute(f"DROP TABLE {table}")
+    yield made
+    history.close_history()
+
+
+def start(store: MarketDataRepository) -> StoreMove | None:
+    """What a Host start of the workspace owes, its history open as the Host opens it first."""
+    folder = store.path.parent
+    if not history.recording():
+        history.open_history(str(named_workspace_id(folder)), "old", folder)
+    found = owed(history.data_root(), history.held(), store.path.parent)
+    assert found is None or isinstance(found, StoreMove)
+    return found
+
+
+def asked(store: MarketDataRepository) -> StoreMove:
+    """A start whose plan the person has acknowledged."""
+    move = start(store)
+    assert move is not None and move.plan is not None and move.state in {"PENDING", "ENDED"}
+    move.admit(move.plan.plan_hash)
+    return move
+
+
+def old_table(store: MarketDataRepository) -> int | None:
+    """How many rows the list's old table holds; None once it is gone, from both stores."""
+    named = "SELECT count(*) FROM duckdb_tables() WHERE table_name = 'data_quality'"
+    asked = WorkspaceDatabase(store.path.parent, filename=ASKED_NAMES_DATABASE_FILENAME)
+    beside = None  # a backup gives a store without a price no file
+    if asked.path.is_file():
+        with asked.read_transaction(bind_relations=False) as connection:
+            beside = storage.first(connection.execute(named))[0]
+    with store.database.read_transaction(bind_relations=False) as connection:
+        if not storage.first(connection.execute(named))[0]:
+            assert not beside, "the store of the companies asked about kept its own"
+            return None
+        assert beside != 0
+        counted = connection.execute("SELECT count(*) FROM data_quality")
+        return int(storage.first(counted)[0])
+
+
+def moved(workspace_id: str) -> dict[str, str]:
+    """What the new home says of the workspace's companies, by the reason."""
+    port = history.store()
+    assert port is not None
+    with storage.cursor(port.lake) as cursor:
+        rows = cursor.execute(
+            "SELECT summary, judgement FROM listing_quality_latest WHERE workspace_id = ?",
+            [workspace_id],
+        ).fetchall()
+    return dict(rows)
+
+
+def listed(workspace_id: str) -> dict[str, int]:
+    """How many events of the workspace's list the log has, by kind."""
+    kinds = ", ".join(f"'{kind}'" for kind in TOLD)
+    rows = history.held().read(
+        f"SELECT type, count(*) FROM event WHERE workspace_id = ? AND type IN ({kinds})"
+        " GROUP BY type",
+        (workspace_id,),
+    )
+    return {str(kind): int(count) for kind, count in rows}
+
+
+def later_tables() -> tuple[list[Any], list[Any]]:
+    """What an earlier release's log lacks, with indexes and guards: here, and in a new log."""
+    named = "SELECT name, sql FROM sqlite_schema WHERE tbl_name IN ({}) AND sql IS NOT NULL"
+    named = named.format(", ".join(f"'{table}'" for table in LATER_TABLES)) + " ORDER BY name"
+    with closing(sqlite3.connect(":memory:")) as new:
+        new.executescript(schema_text("log.sql"))
+        return [tuple(row) for row in history.held().read(named)], new.execute(named).fetchall()
+
+
+WHOLE = {why: state for state, why, _ in QUALITY.values()} | {"asked": "READY"}
+"""Every judgement of the lists, and the one of the company asked about."""
+
+
+def cut_at(owner: Any, name: str, when: str) -> Any:
+    """The step, with the process ending before it does its work, or after."""
+    name, _, part = name.partition(":")
+    real = getattr(owner, name)
+    if part:  # one of what the switch returns
+        return lambda *said: real(*said)._replace(**{part: cut_at(real(*said), part, when)})
+
+    def step(*args: Any, **kwargs: Any) -> Any:
+        if when == "after":
+            real(*args, **kwargs)
+        raise Cut
+
+    return step
+
+
+@pytest.fixture
+def backed_up(monkeypatch: pytest.MonkeyPatch) -> Iterator[pytest.MonkeyPatch]:
+    """The upgrade's own backups answered for, where a case looks at none of them. Undone, they
+    are real again."""
+    with monkeypatch.context() as patch:
+        kept: dict[str, Any] = {"machine": {"generation": "kept", "head": ""}, "workspaces": []}
+        patch.setattr(WorkspaceBackups, "create", lambda *_, **__: None)
+        patch.setattr(owed_upgrade, "backup_data_root", lambda root, _: root)
+        patch.setattr(owed_upgrade, "verify_upgrade_backups", lambda *_, **__: kept)
+        patch.setattr(store_move, "read_manifest", lambda _: kept["machine"])
+        yield patch
+
+
+STEPS = {
+    "backup": (WorkspaceBackups, "create"),
+    "carry": (listing_quality_move, "carry"),
+    "proof": (listing_quality_move, "proof"),
+    "take": (listing_quality_move, "take"),
+    "told": (told_move, "tell"),
+    "ready": (store_move, "switch:ready"),
+    "switch": (store_move, "switch:take"),
+    "settle": (StoreMove, "settle"),
+}
+"""What a run does in turn. The record that switches stands between `ready` and `switch`; every
+family is taken in one snapshot, which `switch` ends."""
+
+
+def cut_in_turn(
+    store: MarketDataRepository,
+    workspace_id: str,
+    patches: pytest.MonkeyPatch,
+    cuts: tuple[Any, ...],
+) -> None:
+    """The process ends at each of these steps, one start after another. Until the switch the old
+    table is whole and in use; after it the new home is, the lake's part before the log's."""
+    for place, (step, when, begins) in enumerate(cuts):
+        owner, name = STEPS[step]
+        with patches.context() as patch:
+            patch.setattr(owner, name.partition(":")[0], cut_at(owner, name, when))
+            move = begins(store)
+            assert move is not None and move.state == "RUNNING", (step, when)
+            with pytest.raises(Cut):
+                move.run()
+        switched = step == "settle"
+        assert (old_table(store) is None) == (switched and when == "after"), (step, when)
+        taken = switched or (step, when) == ("switch", "after")
+        between = step == "told" and ("switch", "before", start) in cuts[:place]
+        assert moved(workspace_id) == (WHOLE if taken or between else {}), (step, when)
+        assert listed(workspace_id) == (TOLD if taken else {}), (step, when)
+        history.close_history()
+
+    last = start(store)
+    if last is not None:
+        last.run()
+    assert old_table(store) is None and moved(workspace_id) == WHOLE and start(store) is None
+    assert listed(workspace_id) == TOLD
+    given, new = later_tables()
+    assert given == new and len(new) > len(LATER_TABLES)
+    assert not (store.path.parent / store_move.FOLDER).exists()
+
+
+def test_a_move_cut_while_its_backups_are_made_goes_on_by_itself_and_is_whole(
+    old: tuple[MarketDataRepository, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The person said yes once: that is recorded before the first backup, and asked for no more."""
+    cuts = (("backup", "before", asked), ("backup", "after", start), ("carry", "before", start))
+    cut_in_turn(*old, monkeypatch, cuts)
+
+
+@pytest.mark.usefixtures("backed_up")
+def test_a_move_cut_at_every_step_once_begun_goes_on_by_itself_and_is_whole(
+    old: tuple[MarketDataRepository, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each state a stop can leave, once: before any other step is after the one it follows."""
+    cuts = (
+        ("carry", "after", asked),
+        ("proof", "after", start),
+        ("take", "after", start),
+        ("told", "after", start),
+        ("ready", "after", start),
+        ("switch", "before", start),
+        ("told", "after", start),
+        ("switch", "after", start),
+        ("settle", "before", start),
+        ("settle", "after", start),
+    )
+    cut_in_turn(*old, monkeypatch, cuts)
+
+
+@pytest.mark.usefixtures("backed_up")
+def test_a_second_start_while_the_first_still_takes_is_refused_by_name(
+    old: tuple[MarketDataRepository, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The workspace's one writer decides; the one refused takes nothing, and the next is whole."""
+    store, workspace_id = old
+    with monkeypatch.context() as patch:
+        patch.setattr(store_move, "switch", cut_at(store_move, "switch:take", "before"))
+        with pytest.raises(Cut):
+            asked(store).run()
+    history.close_history()
+    second = start(store)
+    assert second is not None and second.state == "RUNNING"
+    with closing(WorkspaceWriterLease.acquire(store.path.parent)):
+        with pytest.raises(RuntimeError, match="writer_already_owned"):
+            second.run()
+        assert (moved(workspace_id), listed(workspace_id)) == ({}, {})
+    history.close_history()
+    last = start(store)
+    assert last is not None
+    last.run()
+    assert (moved(workspace_id), listed(workspace_id)) == (WHOLE, TOLD)
+
+
+@contextmanager
+def full(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """A drive with five bytes free."""
+    usage = namedtuple("usage", "total used free")
+    with monkeypatch.context() as patch:
+        patch.setattr(store_move.shutil, "disk_usage", lambda _: usage(1 << 40, 1 << 40, 5))
+        yield
+
+
+def test_too_little_room_is_said_with_its_number_before_a_byte_is_written(
+    old: tuple[MarketDataRepository, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The plan says it and refuses its acknowledgement; once there is room the same yes begins."""
+    store, _ = old
+    with full(monkeypatch):
+        move = start(store)
+        assert move is not None and move.plan is not None
+        shown: Any = move.view()["first_start"]
+        assert "MiB free and needs" in shown["refusal"] and shown["room"][0]["free"] == 5
+        with pytest.raises(DataError) as short:
+            move.admit(move.plan.plan_hash)
+    assert short.value.failure.code == "upgrade.backup_space"
+    begun = "SELECT 1 FROM event WHERE json_extract(attrs, '$.kind') = 'started'"
+    assert not history.held().read(begun)
+    move.admit(move.plan.plan_hash)
+    assert move.state == "RUNNING"
+
+
+def test_the_plan_counts_the_results_a_backup_takes_from_the_data_root(
+    old: tuple[MarketDataRepository, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A workspace's backup holds more than its folder: its room and its time are said with it,
+    and the tables its strategies were judged on."""
+    store, workspace_id = old
+
+    def told() -> tuple[int, Any]:
+        move = start(store)
+        assert move is not None and move.plan is not None
+        (counted,) = (row["bytes"] for row in move.plan.backups if row["kind"] == "workspace")
+        return counted, move.view()["first_start"]
+
+    bare, before = told()
+    history.keep_array(packed=os.urandom(4_000_000), use="score")
+    counted, after = told()
+    kept = WorkspaceBackups(
+        store.path.parent, workspace_id=workspace_id, root=tmp_path / "backups"
+    ).create(reason="REQUEST")
+
+    assert counted - bare >= 4_000_000
+    assert counted >= sum(entry.size for entry in kept.entries) >= 4_000_000
+    assert after["seconds"] > before["seconds"]
+    needed = [sum(drive["needed"] for drive in one["room"]) for one in (before, after)]
+    assert needed[1] - needed[0] >= 2 * 4_000_000  # once in each of the two backups
+    monkeypatch.setattr(carried_tables, "bytes_at_most", lambda _, mine: {workspace_id: 7}[mine])
+    assert told()[0] == counted + 7
+
+
+@pytest.mark.usefixtures("backed_up")
+def test_a_cut_run_that_finds_too_little_room_ends_by_name_and_waits_for_the_same_yes(
+    old: tuple[MarketDataRepository, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It is not taken up by itself: the page says why, and what is left to move needs."""
+    store, workspace_id = old
+    with monkeypatch.context() as patch:
+        patch.setattr(*STEPS["carry"], cut_at(*STEPS["carry"], "before"))
+        move = asked(store)
+        with pytest.raises(Cut):
+            move.run()
+    history.close_history()
+    with full(monkeypatch):
+        cut = start(store)
+        assert cut is not None and cut.state == "RUNNING"
+        with pytest.raises(DataError):
+            cut.run()
+    assert cut.state == "ENDED"
+    history.close_history()
+
+    waits = start(store)
+    assert waits is not None and waits.state == "ENDED" and "MiB free" in str(waits.failure)
+    assert old_table(store) == len(QUALITY)
+    told: Any = waits.view()
+    assert told["next_requests"] and told["first_start"]["room"][0]["needed"] > 0
+    assert waits.plan is not None
+    owed_whole, owed_once_proved = (
+        waits._room(waits.plan, frozenset(done))[0]["needed"] for done in ((), waits.plan.families)
+    )
+    assert owed_whole == 2 * owed_once_proved, "what is proved is still owed to the data root"
+    asked(store).run()
+    assert moved(workspace_id) == WHOLE and start(store) is None
+
+
+def test_room_gone_since_the_yes_ends_the_run_before_its_first_backup(
+    old: tuple[MarketDataRepository, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The yes stands, and the same one begins it again once there is room."""
+    store, workspace_id = old
+    move = asked(store)
+    with full(monkeypatch), monkeypatch.context() as patch:
+        patch.setattr(WorkspaceBackups, "create", lambda *_, **__: pytest.fail("a backup began"))
+        patch.setattr(owed_upgrade, "backup_data_root", lambda *_: pytest.fail("a backup began"))
+        with pytest.raises(DataError) as short:
+            move.run()
+    assert short.value.failure.code == "upgrade.backup_space"
+    history.close_history()
+
+    waits = start(store)
+    assert waits is not None and waits.state == "ENDED" and "MiB free" in str(waits.failure)
+    cuts = (("backup", "before", asked), ("backup", "after", start))  # cut after the second yes
+    cut_in_turn(store, workspace_id, monkeypatch, cuts)
+
+
+def test_a_backup_gone_since_the_run_began_ends_it_by_name_and_the_next_yes_makes_another(
+    old: tuple[MarketDataRepository, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No start takes the run up by itself without the backups it rests on: the page says which is
+    gone, and offers a plan that makes them anew."""
+    store, workspace_id = old
+    with monkeypatch.context() as patch:
+        patch.setattr(*STEPS["carry"], cut_at(*STEPS["carry"], "after"))
+        with pytest.raises(Cut):
+            asked(store).run()
+    history.close_history()
+    cut = start(store)
+    assert cut is not None and cut.plan is not None and cut.state == "RUNNING"
+    machine = Path(cut.plan.backups[0]["generation"])
+    shutil.rmtree(machine)
+    with pytest.raises(DataError, match="no longer where it was written"):
+        cut.run()
+    history.close_history()
+
+    waits = start(store)
+    assert waits is not None and waits.plan is not None and waits.state == "ENDED"
+    assert str(machine) in str(waits.failure) and waits.view()["next_requests"]
+    assert [row["generation"] for row in waits.plan.backups if row["kind"] == "machine"] == [None]
+    assert old_table(store) == len(QUALITY) and moved(workspace_id) == {}
+    asked(store).run()
+    assert moved(workspace_id) == WHOLE and start(store) is None
+
+
+def test_a_backup_the_plan_offered_and_that_is_gone_ends_the_run_by_name_before_it_begins(
+    old: tuple[MarketDataRepository, str],
+) -> None:
+    """The page offered to rest on a backup that stood. The yes finds it gone: the run says so and
+    waits, with a plan that makes one, as it does for one gone later."""
+    store, workspace_id = old
+    first = start(store)
+    assert first is not None
+    kept = WorkspaceBackups(store.path.parent, workspace_id=workspace_id)
+    kept.create(reason="REQUEST")
+    move = asked(store)
+    assert move.plan is not None
+    offered = [row["generation"] for row in move.plan.backups if row["kind"] == "workspace"]
+    assert offered == [kept.generations()[0].generation_hash]
+    shutil.rmtree(kept.root)
+    with pytest.raises(DataError, match="no longer where it was written"):
+        move.run()
+    kinds = "SELECT json_extract(attrs, '$.kind') FROM event WHERE subject_id = ? ORDER BY seq"
+    told = [kind for (kind,) in history.held().read(kinds, (move.plan.subject,))]
+    assert told == ["accepted", "ended"] and move.state == "ENDED"
+    history.close_history()
+
+    waits = start(store)
+    assert waits is not None and waits.plan is not None and waits.state == "ENDED"
+    assert str(kept.root) in str(waits.failure) and waits.view()["next_requests"]
+    assert [row["generation"] for row in waits.plan.backups] == [None, None]
+    assert old_table(store) == len(QUALITY) and moved(workspace_id) == {}
+    asked(store).run()
+    assert moved(workspace_id) == WHOLE and start(store) is None
+
+
+@pytest.mark.usefixtures("backed_up")
+@pytest.mark.parametrize("cut", ["before", "after"])
+def test_rows_the_lake_has_committed_are_not_charged_for_room_again(
+    old: tuple[MarketDataRepository, str], monkeypatch: pytest.MonkeyPatch, cut: str
+) -> None:
+    """The process ends about the lake's commit, before the run's own record. Past it nothing
+    is charged or staged, and a drive below the store's floor ends the move; before it the rows are
+    owed still, and the run ends by name."""
+    store, workspace_id = old
+    usage, free = namedtuple("usage", "total used free"), [1 << 40]
+    monkeypatch.setattr(store_move.shutil, "disk_usage", lambda _: usage(1 << 40, 0, free[0]))
+    little = 1 << 20  # what the yes itself adds to the log, and more
+    heavy = tuple(
+        replace(one, bytes_per_row=one.bytes_per_row << 20) for one in store_move.ROAD.families
+    )
+    monkeypatch.setattr(store_move, "ROAD", replace(store_move.ROAD, families=heavy))
+    move = asked(store)
+    assert move.plan is not None
+    (drive,) = move._room(move.plan, frozenset())
+    free[0] = drive["needed"] + store_move.FREE_FLOOR_BYTES + little
+    with monkeypatch.context() as patch:
+        patch.setattr(store_move, "switch", cut_at(store_move, "switch:take", cut))
+        with pytest.raises(Cut):
+            move.run()
+    history.close_history()
+    free[0] = 5 if cut == "after" else store_move.FREE_FLOOR_BYTES + little
+
+    again = start(store)
+    assert again is not None and again.state == "RUNNING"
+    if cut == "after":
+        port, commit = history.store(), move.plan.subject
+        assert port is not None and (stood := port.committed_for(commit)) is not None
+        assert port.newest_snapshot() == stood
+        again.run()
+        told = "SELECT json_extract(attrs, '$.snapshot') FROM event WHERE subject_id = ?"
+        told += " AND json_extract(attrs, '$.kind') = 'taken'"
+        assert [taken for (taken,) in history.held().read(told, (commit,))] == [stood]
+        assert port.newest_snapshot() == stood, "the lake was asked for them again"
+        assert moved(workspace_id) == WHOLE and start(store) is None
+    else:
+        with pytest.raises(DataError, match="too little room"):
+            again.run()
+        assert moved(workspace_id) == {} and old_table(store) == len(QUALITY)
+
+
+@pytest.mark.usefixtures("backed_up")
+@pytest.mark.parametrize("stands", ["beside", "in its place", "renamed", "another computer"])
+def test_a_data_root_that_is_a_copy_or_was_moved_ends_the_run_it_brings_by_name(
+    old: tuple[MarketDataRepository, str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    stands: str,
+) -> None:
+    """A copy is another folder; the first itself is another by its path once renamed, and by the
+    computer it is opened on. It takes nothing up and opens no backup of the run; the page says why
+    and offers a plan of its own."""
+    store, workspace_id = old
+    with monkeypatch.context() as patch:
+        patch.setattr(*STEPS["carry"], cut_at(*STEPS["carry"], "after"))
+        with pytest.raises(Cut):
+            asked(store).run()
+    root = history.data_root()
+    history.close_history()
+    first = root
+    if stands == "another computer":
+        monkeypatch.setattr(store_move.socket, "gethostname", lambda: "another")
+    elif stands == "in its place":
+        first = root.rename(tmp_path / "aside")
+    else:
+        root = tmp_path / "elsewhere"
+        monkeypatch.setenv("ALPHALATTICE_DATA_ROOT", str(root))
+    if stands == "renamed":
+        first.rename(root)
+    elif root != first:
+        shutil.copytree(first, root)
+    relocate_catalog(root / "machine/catalog.sqlite", root / "data")
+
+    opened = lambda _: pytest.fail("a backup the run recorded was opened")
+    monkeypatch.setattr(store_move, "read_manifest", opened)
+    copy = start(store)
+    assert history.data_root() == root and copy is not None and copy.plan is not None
+    assert copy.state == "ENDED" and copy.failure == store_move.COPIED
+    assert not copy.plan.recorded and copy.view()["next_requests"]
+    asked(store).run()
+    assert moved(workspace_id) == WHOLE and start(store) is None
+
+
+def test_a_store_of_before_the_lake_is_refused_for_good_with_the_two_ways_on(
+    old: tuple[MarketDataRepository, str],
+) -> None:
+    """No yes is asked for, no backup is worked out, and nothing is written."""
+    store, _ = old
+    with store.database.transaction() as connection:
+        connection.execute("COMMENT ON TABLE market_profile IS NULL")
+    move = start(store)
+    assert move is not None and move.plan is not None
+    before = history.held().read("SELECT max(seq) FROM event")
+
+    told: Any = move.view()
+    assert not told["next_requests"] and told["first_start"]["backups"] == []
+    assert told["first_start"]["refusal"] == BEFORE_THE_LAKE
+    with pytest.raises(DataError, match=r"before 0\.2\.8"):
+        move.admit(move.plan.plan_hash)
+    assert history.held().read("SELECT max(seq) FROM event") == before
+    assert old_table(store) == len(QUALITY)
+    assert not (store.path.parent / store_move.FOLDER).exists()
+
+
+@pytest.mark.usefixtures("backed_up")
+@pytest.mark.parametrize("later", [True, False], ids=["later", "of the same moment"])
+def test_a_judgement_the_data_root_holds_already_is_asked_for_before_the_switch(
+    old: tuple[MarketDataRepository, str], later: bool
+) -> None:
+    """One later than the store's stands, as after an old backup is restored beside a newer data
+    root. Another of the same moment cannot both be kept: the run ends by name, the store in use."""
+    store, workspace_id = old
+    move = asked(store)
+    state, _, at = QUALITY["listing-msft"]
+    kept = listing_quality.Judged("listing-msft", state, "held here", at + timedelta(days=later))
+    listing_quality.record(workspace_id, [kept])
+    if later:
+        move.run()
+        assert old_table(store) is None
+        assert moved(workspace_id) == {
+            why: said for why, said in WHOLE.items() if why != QUALITY["listing-msft"][1]
+        } | {"held here": state}
+        return
+    with pytest.raises(DataError, match="does not take this workspace's rows"):
+        move.run()
+    assert move.state == "ENDED" and old_table(store) == len(QUALITY)
+    assert moved(workspace_id) == {"held here": state}
+
+
+@pytest.mark.parametrize("case", ["unknown", "unknown but empty", "damaged"])
+def test_what_cannot_move_is_named_before_anything_is_written(
+    old: tuple[MarketDataRepository, str], monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """A table no release made that holds a row, and one that does not read."""
+    store, _ = old
+    with store.database.transaction() as connection:
+        connection.execute(
+            "CREATE TABLE somebodys AS SELECT 1 AS one LIMIT ?", [int(case[-1] == "n")]
+        )
+    if case == "damaged":
+        real = store_move.pending_table
+        broken = {"data_quality": "broken.data_quality"}  # one of them all, found by its name
+        monkeypatch.setattr(
+            store_move, "pending_table", lambda path, name: broken.get(name) or real(path, name)
+        )
+
+    move = start(store)
+
+    assert move is not None and move.plan is not None
+    refusal = str(move.plan.refusal)
+    assert ("somebodys" in refusal) == (case == "unknown")
+    named = "does not read: data_quality in market-data.duckdb" in refusal
+    assert named == (case == "damaged")
+    assert (move.plan.refusal is None) == (case == "unknown but empty")
+    assert old_table(store) == len(QUALITY)
+
+
+@pytest.mark.usefixtures("backed_up")
+@pytest.mark.parametrize("restored", ["the data root", "the workspace"])
+def test_a_run_recorded_before_either_side_was_restored_is_history(
+    old: tuple[MarketDataRepository, str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    restored: str,
+) -> None:
+    """The log says a run was begun at these very paths. A data root restored in the place of the
+    one that began it is another, and a workspace restored has not the run's own folder: each is
+    asked about anew."""
+    store, workspace_id = old
+    with monkeypatch.context() as patch:
+        patch.setattr(*STEPS["carry"], cut_at(*STEPS["carry"], "after"))
+        with pytest.raises(Cut):
+            asked(store).run()
+    root = history.data_root()
+    history.close_history()
+    if restored == "the workspace":
+        shutil.rmtree(store.path.parent / store_move.FOLDER)
+    else:
+        generation = backup_data_root(root, tmp_path / "machine")
+        root.rename(tmp_path / "aside")
+        restore_data_root(generation, root)
+
+    anew = start(store)
+    assert anew is not None and anew.state == "PENDING"
+    assert anew.plan is not None and not anew.plan.recorded
+    asked(store).run()
+    assert moved(workspace_id) == WHOLE and start(store) is None
+
+
+def test_a_plan_made_in_another_place_is_history(
+    old: tuple[MarketDataRepository, str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A folder moved or restored elsewhere begins anew, whatever its log was in the middle of."""
+    store, _ = old
+    monkeypatch.setattr(*STEPS["carry"], cut_at(*STEPS["carry"], "before"))
+    move = asked(store)
+    with pytest.raises(Cut):
+        move.run()
+    elsewhere = tmp_path / "elsewhere"
+    shutil.copytree(store.path.parent, elsewhere)
+
+    there = StoreMove(history.data_root(), history.held(), elsewhere)
+
+    assert there.state == "PENDING" and there.plan is not None and not there.plan.recorded
+    assert [row["workspace"] for row in there.plan.backups[1:]] == [str(elsewhere.resolve())]
+
+
+@pytest.mark.usefixtures("backed_up")
+def test_an_upgrade_begun_by_the_earlier_list_ends_by_it_before_the_move_begins(
+    old: tuple[MarketDataRepository, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run to 0.2.8 that a stop left goes on by itself, by the list it recorded; only then is
+    the move planned, and it waits for an acknowledgement of its own."""
+    store, workspace_id = old
+    brought = store.path.parent / "brought"
+    stops = [RuntimeError("the disk was busy")]
+
+    def step(_runner: Any) -> None:
+        if stops:
+            raise stops.pop()
+        brought.touch()
+
+    earlier = Family("held", step, lambda _: brought.is_file(), lambda _: not brought.is_file())
+    monkeypatch.setattr(first_start, "FAMILIES", (lambda: earlier,))
+
+    def begins() -> OwedUpgrade:
+        if not history.recording():
+            history.open_history(workspace_id, "old", store.path.parent)
+        found = owed(history.data_root(), history.held(), store.path.parent)
+        assert found is not None and found.plan is not None
+        return found
+
+    first = begins()
+    assert isinstance(first, FirstStart) and first.plan is not None
+    first.admit(first.plan.plan_hash)
+    with pytest.raises(DataError, match="held stopped at step"):
+        first.run()
+    history.close_history()
+
+    resumed = begins()
+    assert isinstance(resumed, FirstStart) and resumed.state == "RUNNING"
+    assert resumed.plan is not None and resumed.plan.families == ("held",)
+    assert old_table(store) == len(QUALITY)
+    resumed.run()
+
+    move = begins()
+    assert isinstance(move, StoreMove) and move.state == "PENDING"
+    assert move.plan is not None and move.plan.families == (
+        "listing-quality",
+        "list-updates",
+        "list-decisions",
+    )
+    asked(store).run()
+    assert moved(workspace_id) == WHOLE and start(store) is None
+
+
+@pytest.mark.usefixtures("backed_up")
+def test_an_unequal_family_never_switches(
+    old: tuple[MarketDataRepository, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A row lost on the way stops the run at the comparison."""
+    store, workspace_id = old
+    rows = listing_quality.rows_of
+    monkeypatch.setattr(listing_quality, "rows_of", lambda *said: rows(*said).slice(1))
+    with pytest.raises(DataError, match="ALL EQUAL"):
+        asked(store).run()
+    assert old_table(store) == len(QUALITY) and moved(workspace_id) == {}
+
+
+@pytest.mark.parametrize("made", ["before the move", "before it, without prices", "after it"])
+def test_a_backup_made_on_either_side_of_the_move_gives_every_judgement_back(
+    old: tuple[MarketDataRepository, str],
+    monkeypatch: pytest.MonkeyPatch,
+    backed_up: pytest.MonkeyPatch,
+    tmp_path: Path,
+    made: str,
+) -> None:
+    """On a computer that never saw the workspace. An earlier release's backup lays its table down
+    and the same upgrade brings it over; a later one has the judgements among its prices."""
+    store, workspace_id = old
+    backups = WorkspaceBackups(
+        store.path.parent, workspace_id=workspace_id, root=tmp_path / "backups"
+    )
+    if made == "after it":
+        asked(store).run()
+    else:
+        start(store)
+    backed_up.undo()
+    if made.endswith("without prices"):
+        monkeypatch.setattr(world_backup, "read", lambda *_: None)
+    kept = backups.create(reason="REQUEST")
+    assert not [entry.path for entry in kept.entries if "store-move" in entry.path]
+    paths = {entry.path for entry in kept.entries}
+    assert ("market/data_quality" in paths) == (made != "after it")
+    assert ("world/listing_quality" in paths) == (made == "after it")
+    history.close_history()
+    monkeypatch.setenv("ALPHALATTICE_DATA_ROOT", str(tmp_path / "another"))
+    restored = tmp_path / "restored"
+    told: Any = backups.restore(restored)
+    assert "market/data_quality" not in told["absent"] and "columns_left_out" not in told
+
+    back = MarketDataRepository(restored)
+    history.open_history(workspace_id, "restored", restored)
+    world_backup.admit(restored, workspace_id)
+    if made != "after it":
+        assert old_table(back) == len(QUALITY)
+        asked(back).run()
+
+    assert moved(workspace_id) == WHOLE and old_table(back) is None and start(back) is None
+    if made == "after it":  # the updates are in its record, which a first open takes in
+        assert carried_record.admit(restored)
+    assert listed(workspace_id) == TOLD
+
+
+def test_every_known_table_and_family_is_declared() -> None:
+    """The families' tables are among those the releases made, each moved once."""
+    named = [table for one in store_move.ROAD.families for table in one.open().tables]
+    assert len(named) == len(set(named)) and set(named) <= store_move.ROAD.known
+    assert {"universe_waiting_list", "raw_bar_rebase"} <= store_move.ROAD.known

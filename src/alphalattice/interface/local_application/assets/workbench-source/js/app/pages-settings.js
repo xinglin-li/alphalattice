@@ -228,15 +228,15 @@ const Settings = (() => {
     catch (e) { upgrade = {...upgrade, refused: String(e?.message || e)}; }
     finally { repaint(); followFirstStart(was); }
   }
-  /* While the first start runs, its progress is read again each FIRST_START_FOLLOW; once the answer has no
-   * first start, the Host composed in full on the same socket and session, and the Workbench loads it. */
+  /* While an upgrade runs, and once it is done until the Host has opened or shows the next one, it is read
+   * again each FIRST_START_FOLLOW; once the answer has no first start, the Host composed in full on the same socket and session, and the Workbench loads it. */
   const FIRST_START_FOLLOW = 2000; // ms
   function followFirstStart(was) {
     const first = upgrade.value?.first_start;
     if (was && !first && !upgrade.refused) return void location.replace(location.pathname + location.search);
     if (upgrade.follow) clearTimeout(upgrade.follow);
-    // Host timer: first-start progress has no wait on the upgrade route. Follow only while the first start runs.
-    if (first?.state === 'RUNNING' && typeof setTimeout === 'function') upgrade.follow = setTimeout(() => void readUpgrade(true), FIRST_START_FOLLOW);
+    // Host timer: first-start progress has no wait on the upgrade route. Follow only until the Host has opened.
+    if (['RUNNING', 'COMPLETED'].includes(first?.state) && typeof setTimeout === 'function') upgrade.follow = setTimeout(() => void readUpgrade(true), FIRST_START_FOLLOW);
   }
   async function acknowledge() {
     const hash = upgrade.value?.next_requests?.acknowledge?.upgrade_set_hash;
@@ -258,7 +258,7 @@ const Settings = (() => {
    * with its progress, and each backup the Host keeps (an existing verified generation) or writes (its
    * repository, about how much, and the space left after). Its refusal says why nothing moves. */
   const FAMILY_MARKS = {done: ['verified', 'Done'], failed: ['failed', 'Stopped'], waiting: ['metadata', 'Waiting']};
-  const FAMILY_WORDS = {'market-data': 'upgrade.first_start.family.market_data', 'execution-outcomes': 'upgrade.first_start.family.execution_outcomes', 'strategy-lab-lanes': 'upgrade.first_start.family.strategy_lab_lanes', 'alpha-arrays': 'upgrade.first_start.family.alpha_arrays', 'protected-validation': 'upgrade.first_start.family.protected_validation', 'risk-covariance': 'upgrade.first_start.family.risk_covariance', 'sector-results': 'upgrade.first_start.family.sector_results', 'portfolio-benchmark': 'upgrade.first_start.family.portfolio_benchmark', 'portfolio-results': 'upgrade.first_start.family.portfolio_results', 'panel-closure': 'upgrade.first_start.family.panel_closure', 'research-inputs': 'upgrade.first_start.family.research_inputs', 'research-input-copies': 'upgrade.first_start.family.research_input_copies'}; // every family first_start_families declares; an undeclared one says its name
+  const FAMILY_WORDS = {'market-data': 'upgrade.first_start.family.market_data', 'execution-outcomes': 'upgrade.first_start.family.execution_outcomes', 'strategy-lab-lanes': 'upgrade.first_start.family.strategy_lab_lanes', 'alpha-arrays': 'upgrade.first_start.family.alpha_arrays', 'protected-validation': 'upgrade.first_start.family.protected_validation', 'risk-covariance': 'upgrade.first_start.family.risk_covariance', 'sector-results': 'upgrade.first_start.family.sector_results', 'portfolio-benchmark': 'upgrade.first_start.family.portfolio_benchmark', 'portfolio-results': 'upgrade.first_start.family.portfolio_results', 'panel-closure': 'upgrade.first_start.family.panel_closure', 'research-inputs': 'upgrade.first_start.family.research_inputs', 'research-input-copies': 'upgrade.first_start.family.research_input_copies', 'listing-quality': 'upgrade.first_start.family.listing_quality', 'list-updates': 'upgrade.first_start.family.list_updates', 'list-decisions': 'upgrade.first_start.family.list_decisions'}; // every family first_start_families and store_move_families declare; an undeclared one says its name
   const folder = (path) => String(path || '').split(/[/\\]/).filter(Boolean).pop() || String(path || '');
   function firstStartBody(f) {
     const done = new Set(f.families_done || []);
@@ -268,7 +268,13 @@ const Settings = (() => {
     const stopped = f.refusal ? noteLine(t('upgrade.first_start.not_moving'), f.refusal, 'warning') : '';
     return html`${stopped}${upgradeGroup(t('upgrade.first_start.workspaces'), workspaces)}${upgradeGroup(t('upgrade.first_start.families'), (f.families || []).map(family))}${upgradeGroup(t('Backups'), (f.backups || []).map(backup))}`;
   }
-  const FIRST_START_STATES = {RUNNING: ['running', 'upgrade.first_start.running'], FAILED: ['failed', 'Stopped'], COMPLETED: ['verified', 'upgrade.first_start.completed']};
+  /* What it takes, said before it begins: its time in whole minutes, rounded up, and the space on each drive. */
+  function firstStartTakes(f) {
+    if (!['PENDING', 'ENDED'].includes(f.state) || !f.room) return '';
+    const time = durationText(Math.max(1, Math.ceil(f.seconds / 60)) * 60000);
+    return html`${plainRow({name: t('upgrade.first_start.time'), line: t('upgrade.first_start.time_about', {time})})}${f.room.map((d) => plainRow({name: t('upgrade.first_start.room', {drive: d.drive}), line: t('upgrade.first_start.room_needed', {size: size(d.needed), free: size(d.free)})}))}`;
+  }
+  const FIRST_START_STATES = {RUNNING: ['running', 'upgrade.first_start.running'], ENDED: ['failed', 'Stopped'], FAILED: ['failed', 'Stopped'], COMPLETED: ['verified', 'upgrade.first_start.completed']};
   function upgradePage() {
     if (!upgrade.read && typeof queueMicrotask === 'function') queueMicrotask(() => void readUpgrade());
     const v = upgrade.value, first = v?.first_start;
@@ -289,7 +295,7 @@ const Settings = (() => {
     const taskRefusals = (v.refusals || []).map(r=>refusal(r,'warning',{catalog:true,more:html`<p>${t('Task')} ${hashCell(r.task_id)}</p>`,next:prerequisiteWays(r.next_requests)}));
     const none = !studies.length && !reviews.length && !tasks.length;
     const body = none ? '' : html`${upgradeGroup(t('Studies'), studies)}${upgradeGroup(t('Reviews'), reviews)}${upgradeGroup(t('Waiting Tasks'), tasks)}`;
-    if (first) return drawn(html`${refused}${stands(html`<p class="sheet-body">${t('upgrade.first_start.lede')}</p>`, state, primary)}${firstStartBody(first)}`);
+    if (first) return drawn(html`${refused}${stands(html`<p class="sheet-body">${t('upgrade.first_start.lede')}</p>${firstStartTakes(first)}`, state, primary)}${firstStartBody(first)}`);
     // what the new version asks of the person, before the records: what runs again, what only reads back
     const again = (v.studies || []).filter((x) => x.state === 'CHANGED').length + (v.reviews || []).filter((x) => x.state === 'CHANGED').length, broken = [...(v.studies || []), ...(v.reviews || [])].filter((x) => ['INTEGRITY_FAILED', 'UNREADABLE'].includes(x.state)).length, held = (v.tasks || []).filter((x) => x.state !== 'RESUMABLE').length;
     const impact = broken ? t('workbench.page.settings_impact_broken', {n: count(broken)}) : held ? t('workbench.page.settings_impact_held', {n: count(held)}) : again ? t('workbench.page.settings_impact_again', {n: count(again)}) : say('impact_none');

@@ -440,7 +440,7 @@ def seed(*, source: Path, output: Path) -> dict[str, object]:
                 'raw_daily_bar_current', 'provider_adjusted_close_current',
                 'corporate_action_current', 'sector_classification_current',
                 'market_reference_current', 'universe_manifest',
-                'feature_input_admission', 'current_universe_quality_admission'
+                'current_universe_quality_admission'
             ) ORDER BY table_name
             """
         ).fetchnumpy()

@@ -19,8 +19,8 @@ BUNDLE: Final = Path("src/alphalattice/foundation/resources/knowledge/library-gu
 RECORDS: Final = Path("src/alphalattice/methods")
 UPSTREAM: Final = {
     "scikit-learn": (
-        "1.9.1",
-        "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+        "1.10.0",
+        "6bc0bbcca5e0d30fec68ec4be8363e5a1a787516",
         "COPYING",
         "50d6a9d340f19ab355609917993114daf5f47e3161067bcf34955bbd05cd9cb0",
     ),
@@ -41,7 +41,7 @@ UPSTREAM: Final = {
 # kept outside the bundle so the wheel can verify its contents offline.
 SECTION_DIGESTS: Final = {
     (
-        "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+        "6bc0bbcca5e0d30fec68ec4be8363e5a1a787516",
         "doc/modules/model_evaluation.rst",
         "Brier score loss",
     ): "3cde53578e1f134cf47a664a7eb073a3d83dd074456c9cc8d17d14c2652a9e84",
@@ -51,7 +51,7 @@ SECTION_DIGESTS: Final = {
         "Multiple Tests and Multiple Comparison Procedures",
     ): "cc3d449004a243254f9c0f8a60475dfebcf534f3bd940d6d76dbc0dcbc416059",
     (
-        "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+        "6bc0bbcca5e0d30fec68ec4be8363e5a1a787516",
         "doc/modules/decomposition.rst",
         "Exact PCA and probabilistic interpretation",
     ): "d8d4b0afd59f739936db643e8e0beebc92dfb424f3378b5b90d5d89b864cc869",
@@ -61,7 +61,7 @@ SECTION_DIGESTS: Final = {
         "Spearman correlation coefficient",
     ): "bb9e8bdf257263f960b3284047257a15b1462b329c1a281bd82dbb2852ea2c54",
     (
-        "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+        "6bc0bbcca5e0d30fec68ec4be8363e5a1a787516",
         "doc/modules/cross_validation.rst",
         "Time Series Split",
     ): "40e6ba246552269d4561a45c592f19aa2965bd111b123fd07aecbd9818d77d37",

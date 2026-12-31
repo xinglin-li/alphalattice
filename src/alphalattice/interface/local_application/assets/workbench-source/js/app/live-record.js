@@ -237,7 +237,7 @@ const LiveRecord = (() => {
    * found, taught and left to do. What nobody wrote in a report is named on one line at the end. */
   function report(x, picture) {
     if (x.source === 'file') return picture;
-    const done = x.state === 'finished', rests = basis(x), next = onwards(x), taught = x.first_use || x.session_work && !x.lesson ? [] : x.taught.map((one) => one.line), asked = askedOf(x), told = answer(x);
+    const done = x.state === 'finished', rests = basis(x), next = onwards(x), taught = x.taught.map((one) => one.line), asked = askedOf(x), told = answer(x);
     const part = (key, body, n = null) => isBlank(body) ? '' : Panel.section(word(key), body, {n}), listed = (key, all) => part(key, all.length ? lines(all) : '', all.length);
     const sentence = x.session_work ? x.sentence : '', idea = byIdea(x) && (sentence || !told) ? part(askedAs(x), text(asked)) : '', later = x.later?.length ? Panel.section(steps('next'), lines(x.later)) : '';
     const came = part('conclusion', html`${asked && !byIdea(x) && !told ? html`<p class="page-note">${asked}</p>` : ''}${x.update ? byDay(x) : text(x.conclusion)}`);
@@ -314,7 +314,7 @@ const LiveRecord = (() => {
   /* ---- the page ---- */
   function page() {
     if (Board.opened()) return work(Board.opened());
-    const head = objectHead(html`<span class="kind is-tile is-blue" aria-hidden="true">${icon('note')}</span>${t(dockWord('requests'))}`, '', '', '', [], {object: true, cls: 'is-thing is-place', views: ''}), day = dayIn(), {value: all, error} = Researches.record(day);
+    const head = objectHead(html`<span class="kind is-tile is-blue" aria-hidden="true">${icon('note')}</span>${t(dockWord('requests'))}`, '', '', '', [], {object: true, cls: 'is-thing is-place'}), day = dayIn(), {value: all, error} = Researches.record(day);
     if (error && !all) return html`${head}${unread(error)}`;
     if (all && !all.total && !day.day) return html`${head}<div class="page-column is-thing">${Panel.own(directions)}</div>${emptyState(say('none'), '', 'page-empty', '', {ic: 'note', ask: Researches.say('none_ask')})}`;
     clearTimeout(S.lapse);

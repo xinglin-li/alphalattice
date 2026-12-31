@@ -194,7 +194,13 @@ class Decisions:
                 raise DoorRefusal("door.decision_not_pending", decision.operation)
 
     def plugin_confirmation(
-        self, name: str, fingerprint: str, effects: tuple[str, ...], *, attended: bool
+        self,
+        name: str,
+        fingerprint: str,
+        effects: tuple[str, ...],
+        *,
+        attended: bool,
+        detail: str | None = None,
     ) -> tuple[bool, Decision | None]:
         """Lapse older fingerprints and read or ask for this exact workspace confirmation.
 
@@ -227,7 +233,7 @@ class Decisions:
                 assert request is not None
                 words = request.get("words")
                 if words is None:
-                    words = _plugin_question_words(name, fingerprint, asked)
+                    words = _plugin_question_words(name, fingerprint, asked, detail)
                     request["words"] = words
                     connection.execute(
                         "UPDATE decision SET request = ? WHERE id = ?",
@@ -239,7 +245,7 @@ class Decisions:
                     _PLUGIN_LAPSE + "AND external_key = ?", (utc_now().isoformat(), name, key)
                 )
                 effects = tuple(dict.fromkeys((*asked, *effects)))
-            words = _plugin_question_words(name, fingerprint, effects)
+            words = _plugin_question_words(name, fingerprint, effects, detail)
             question = Decision(self._mint(), "plugin_activation", name, words)
             request = {
                 "plugin_name": name,
@@ -806,14 +812,17 @@ def _plugin_request_words(name: str, request: Mapping[str, Any]) -> str:
     return _plugin_question_words(name, request["fingerprint"], tuple(request["effects"]))
 
 
-def _plugin_question_words(name: str, fingerprint: str, effects: tuple[str, ...]) -> str:
+def _plugin_question_words(
+    name: str, fingerprint: str, effects: tuple[str, ...], detail: str | None = None
+) -> str:
     descriptions = {
         "result": "record results",
         "network": "access the network",
         "data_layer": "change workspace data",
     }
     described = ", ".join(descriptions[effect] for effect in effects)
-    return f"Allow plugin {name} (fingerprint {fingerprint}) to {described}?"
+    question = f"Allow plugin {name} (fingerprint {fingerprint}) to {described}?"
+    return question if detail is None else f"{question} {detail}"
 
 
 def _plugin_key(name: str, fingerprint: str) -> str:

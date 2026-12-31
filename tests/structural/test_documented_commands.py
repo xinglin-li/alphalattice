@@ -339,17 +339,10 @@ def test_generated_interfaces_read_their_owners_and_refuse_an_edit(
         registry.parent.mkdir(parents=True)
         table = json.loads((root / interface_registry.COMMAND_TABLE).read_text(encoding="utf-8"))
         registry.write_text(json.dumps(table), encoding="utf-8")
-        chinese = interface_registry.CHINESE_COMMAND_REFERENCE
+        for name in (interface_registry.REQUESTS_RESOURCE, interface_registry.COMMAND_EXAMPLES):
+            (tmp_path / name).write_bytes((root / name).read_bytes())
         page = tmp_path / interface_registry.COMMAND_REFERENCE
         page.parent.mkdir(parents=True)
-        for name in (
-            interface_registry.REQUESTS_RESOURCE,
-            interface_registry.COMMAND_EXAMPLES,
-            interface_registry.CHINESE_COMMANDS,
-            chinese,
-        ):
-            (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-            (tmp_path / name).write_bytes((root / name).read_bytes())
         published = (root / interface_registry.COMMAND_REFERENCE).read_text(encoding="utf-8")
 
         def entry(command: str) -> str:
@@ -369,15 +362,6 @@ def test_generated_interfaces_read_their_owners_and_refuse_an_edit(
         assert interface_registry.command_reference_problems(tmp_path) == [
             f"interface_registry.stale_command_reference: {interface_registry.COMMAND_REFERENCE}",
         ]
-        words = json.loads((tmp_path / interface_registry.CHINESE_COMMANDS).read_text("utf-8"))
-        told = words["commands"].pop("task cancel")
-        (tmp_path / interface_registry.CHINESE_COMMANDS).write_text(json.dumps(words), "utf-8")
-        assert interface_registry.command_reference_problems(tmp_path) == [
-            "interface_registry.chinese_commands_differ: task cancel"
-        ]
-        assert told in (root / chinese).read_text(encoding="utf-8")
-        words["commands"] |= {"task cancel": told, "experience unnamed": "一条没有说明的命令。"}
-        (tmp_path / interface_registry.CHINESE_COMMANDS).write_text(json.dumps(words), "utf-8")
         table["commands"]["experience unnamed"] = ["EXPERIENCE_UNNAMED"]
         table["fields"]["EXPERIENCE_UNNAMED"] = {"allowed": [], "required": []}
         registry.write_text(json.dumps(table), encoding="utf-8")

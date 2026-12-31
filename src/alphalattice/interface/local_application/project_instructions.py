@@ -41,7 +41,11 @@ from alphalattice.interface.local_application.native_bridge import (
     NativeBridgeError,
     session_project,
 )
-from alphalattice.interface.local_application.native_setup import RESOURCE_ROOT, shipped_guidance
+from alphalattice.interface.local_application.native_setup import (
+    RESOURCE_ROOT,
+    generated_apps,
+    shipped_guidance,
+)
 from alphalattice.interface.local_application.native_usage import native_profile
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.config import AGENT_HOSTS
@@ -288,8 +292,9 @@ def whose(
 def shipped_digests() -> Mapping[str, frozenset[str]]:
     """The digests each guidance file of this release may have in a project that has it whole."""
     known: defaultdict[str, set[str]] = defaultdict(set)
+    generated = generated_apps(RESOURCE_ROOT)
     for host in AGENT_HOSTS:
-        for version in shipped_guidance(host).versions:
+        for version in shipped_guidance(host, generated.get(host)).versions:
             for path, body in version.items():
                 known[path].add(digest(body))
     return {path: frozenset(digests) for path, digests in known.items()}

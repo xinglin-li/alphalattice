@@ -731,6 +731,17 @@ class GoalApplication:
             return False
         return goal is not None and (goal_id is None or str(goal.goal_id) == goal_id)
 
+    def own_session(self, provenance: RequestProvenance | None, goal_id: str) -> bool:
+        """Whether a request comes from a session of a goal's own work: one bound to the goal, or
+        one its record names. A request that gives no session is none of them: nothing says whose
+        it is."""
+        session = self._session(provenance)
+        if provenance is None or session is None:
+            return False
+        named = sessions_of(self.store.attributed(UUID(goal_id)))
+        own = {"vendor": session.vendor, "session_id": session.session_id}
+        return own in named or self.workbench_session(provenance, goal_id)
+
     def attributed_goal(
         self,
         provenance: RequestProvenance | Goal | None,

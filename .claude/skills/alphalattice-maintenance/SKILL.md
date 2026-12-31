@@ -6,8 +6,6 @@ description: Keep the person's AlphaLattice user layer (.alphalattice/user/), th
 # AlphaLattice Maintenance
 Date: 2026-10-10
 
-What you do not know of AlphaLattice, ask it: `search_docs`, with a plain sentence in the person's language, the tool or `alphalattice search docs "<sentence>"`. It answers from the documents, the commands, the ways out of a refusal and what is known of the trade. Ask before you guess, read this folder's code or search the web for how AlphaLattice works.
-
 The checkout ships the guide, the Skills and the cards. The person's tuning lives beside them in
 `.alphalattice/user/`, which no release contains or writes. Each shipped file reads its matching
 user file, so one change there reaches Codex and Claude sessions alike, from the next session on.
@@ -133,7 +131,7 @@ count before and after; there is no separate ledger.
 1. Before: copy `.alphalattice/user/` (without `backups/`) and each shipped file that
    `git status --porcelain` shows modified into `.alphalattice/user/backups/<YYYY-MM-DD>/`.
 2. Upgrade: inspect the current installation, and use its checkout branch (`git pull`) or release-wheel install route. Follow the upgrade and readiness answers. Ask about the target version only when the installation and request leave it unresolved. Stop your own Host through the existing release's launcher, preserving the absolute workspace and data-root paths. The [operating reference](../alphalattice-research/references/operating.md) explains shutdown. Wait for the workspace lease to be released before replacing the installation.
-   - **Moving to 0.3.3.1:** from 0.3.3, 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, 0.3.3.1 opens the same data root and workspace in place. Back up `.alphalattice/user/` and stop the old Host first, as the upgrade steps say.
+   - **Moving to 0.3.2:** from 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, 0.3.2 opens the same data root and workspace in place. Back up `.alphalattice/user/` and stop the old Host first, as the upgrade steps say.
    - **Moving to 0.2.10 or later from an earlier release:** 0.2.10 and every later release refuse an earlier-format workspace or backup by name and open only data in their BLAKE3 format. Preserve the old data root, workspace and backups for their original release. Use a fresh, absolute data root and a new workspace when starting the new Host. A named earlier-format refusal means the original release is needed to read or restore that store. Keep the person's layer backed up independently of these stores.
    - For other version changes, use the workspace and data root admitted by that release's upgrade instructions. The installation routes leave `.alphalattice/user/` in place.
    - A detached Host stops when idle by default. If the person chooses residency, pass
@@ -153,9 +151,12 @@ hypothesis, method, conclusion and lesson to the agent authorized to run
 the research's page. The experience record belongs to the Host's history.
 Say what each lesson is about, so that later work on the same finds it:
 `{"lesson": "The merger closes only after a vote.", "about": [{"kind": "instrument", "name": "TPL"}]}`.
+One on how a command is used is about that command (`{"kind": "command", "name": "strategy judge"}`):
+later agents are handed it, and no page the person reads shows it.
 A new lesson is `unverified` until a later goal finds the same or that it holds. The answer names
 earlier lessons about the same: where one says the same as yours, or your work shows that it holds
-or fails, record that word with `alphalattice experience weigh`. Where a lesson was put about the
+or fails, record that word with `alphalattice experience weigh`, from a session of the work that
+found it: it counts once that work has ended with its result. Where a lesson was put about the
 wrong thing, `alphalattice experience about` gives it the right list. An opening relies on `verified`
 lessons, hands you at most one `unverified` to test, and never shows a broken one.
 Keep a separate user-layer lesson only when it changes how the next session should act.

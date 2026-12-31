@@ -52,6 +52,7 @@ from alphalattice.protocols.plugin_contract import (
 from alphalattice.protocols.plugin_contract.agent_host import HostProfile, HostReply, HostRequest
 from alphalattice.protocols.plugin_contract.contracts import JsonObject
 from alphalattice.protocols.plugin_contract.data_source import (
+    DATABASE_FETCH,
     INPUT_SCHEMA,
     KIND,
     OUTPUT_SCHEMA,
@@ -253,6 +254,15 @@ class _Registration:
             self.expected_hash is not None and role != self.expected_hash
         ):
             raise PluginRefused("plugin_registry.closure_changed", self.name)
+        if self.source is not None and self.source.database is not None:
+            module, _, function = self.entry.partition(":")
+            path = module.replace(".", "/") + ".py"
+            if (
+                function != "fetch"
+                or set(sources) != {path}
+                or sources[path][0].strip() != DATABASE_FETCH.encode()
+            ):
+                raise PluginRefused("plugin_registry.manifest_invalid", DATABASE_FETCH)
         spec = ActionSpec(
             capability_id=self.name,
             plugin_id=self.name,
@@ -522,7 +532,8 @@ class PluginRegistry:
                 verified.spec,
                 attended=attended,
                 records_result=records_result,
-                asks_the_network=verified.source is not None and verified.source.file is None,
+                asks_the_network=verified.source is not None and verified.source.asks_network,
+                source=verified.source,
             )
         return verified
 
@@ -775,19 +786,48 @@ class PluginRegistry:
         attended: bool,
         records_result: bool = False,
         asks_the_network: bool = False,
+        source: DataSource | None = None,
     ) -> None:
         effects = _effects(spec, records_result=records_result, asks_the_network=asks_the_network)
-        allowed, decision = self._decisions.plugin_confirmation(
-            spec.plugin_id, spec.code_role_hash, effects, attended=attended
+        _confirm_plugin(self._decisions, spec, effects, attended=attended, source=source)
+
+
+def confirm_database_sample(workspace: Path, verified: VerifiedPlugin) -> None:
+    """Ask for the same fingerprint and effects before the first live sample is taken."""
+    source = verified.source
+    assert source is not None and source.database is not None
+    decisions = Decisions(workspace / DECISIONS_DATABASE, uuid7)
+    effects = _effects(verified.spec, records_result=True, asks_the_network=source.asks_network)
+    _confirm_plugin(decisions, verified.spec, effects, attended=True, source=source)
+
+
+def _confirm_plugin(
+    decisions: Decisions,
+    spec: ActionSpec,
+    effects: tuple[str, ...],
+    *,
+    attended: bool,
+    source: DataSource | None,
+) -> None:
+    database = None if source is None else source.database
+    detail = None
+    if database is not None:
+        if database.file is not None:
+            detail = f"Read a local copy of {database.endpoint}."
+        else:
+            security = "with encrypted, certificate-verified TLS" if database.tls else "without TLS"
+            detail = f"Connect to {database.engine} at {database.endpoint} {security}."
+    allowed, decision = decisions.plugin_confirmation(
+        spec.plugin_id, spec.code_role_hash, effects, attended=attended, detail=detail
+    )
+    if not allowed:
+        raise PluginRefused(
+            "plugin_registry.confirmation_required",
+            spec.plugin_id,
+            fingerprint=spec.code_role_hash,
+            effects=effects,
+            decision=decision,
         )
-        if not allowed:
-            raise PluginRefused(
-                "plugin_registry.confirmation_required",
-                spec.plugin_id,
-                fingerprint=spec.code_role_hash,
-                effects=effects,
-                decision=decision,
-            )
 
 
 def _effects(
@@ -811,7 +851,11 @@ def _admission(
     if registration.source is None or registration.expected_hash is None:
         return None
     answer, given = answers.get((registration.name, registration.expected_hash), (None, ()))
-    asked = _effects(registration.manifest, records_result=True, asks_the_network=True)
+    asked = _effects(
+        registration.manifest,
+        records_result=True,
+        asks_the_network=registration.source.database is None or registration.source.asks_network,
+    )
     if answer is None or not {*asked} <= {*given}:
         return Admission.UNANSWERED
     return Admission(answer)

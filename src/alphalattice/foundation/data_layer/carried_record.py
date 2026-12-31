@@ -28,7 +28,7 @@ from pyarrow import parquet
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import project, scripts
-from alphalattice.foundation.data_layer.chain import ENVELOPE, canonical
+from alphalattice.foundation.data_layer.chain import ENVELOPE, canonical, told_of_a_row
 from alphalattice.foundation.data_layer.history_file_results import YEAR_OPENED, YEAR_SHOWN
 from alphalattice.foundation.data_layer.history_file_tries import (
     BACKUP_FILE_COUNT,
@@ -39,6 +39,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
 )
 from alphalattice.foundation.data_layer.history_forward_record import BOOK
 from alphalattice.foundation.data_layer.history_runtime import held, holding
+from alphalattice.foundation.data_layer.list_updates import AUDIT, audit_says
 from alphalattice.foundation.data_layer.log import (
     HostLog,
     define_in,
@@ -122,6 +123,26 @@ CARRIED: Final[Mapping[str, str]] = {
     "workbench.opened": _HERE,
     "work.sent_on": _HERE,
     "agent.activity": f"{_HERE} AND e.event_id IN (SELECT id FROM cited)",
+    "maintenance.admitted": _HERE,
+    "maintenance.moved": _HERE,
+    "maintenance.settled": _HERE,
+    "maintenance.noted": _HERE,
+    "action_audit.received": _HERE,
+    "data_update.received": _HERE,
+    "remediation.failed": _HERE,
+    "listing.set_aside": _HERE,
+    "listing.taken_back": _HERE,
+    "listing.withdrawn": _HERE,
+    "listing.set_aside_again": _HERE,
+    "input_question.asked": _HERE,
+    "input_question.moved": _HERE,
+    "input_question.decided": _HERE,
+    "input_source.put_off": _HERE,
+    "input_source.tried_again": _HERE,
+    "input.admitted": _HERE,
+    "input_candidate.bound": _HERE,
+    "input_grant.given": _HERE,
+    "input_grant.taken_back": _HERE,
     "record.forgotten": (
         "EXISTS (SELECT 1 FROM event f"
         " WHERE f.seq = json_extract(e.attrs, '$.seq') AND f.workspace_id = :workspace)"
@@ -571,14 +592,17 @@ class _Here:
         """Whether this log has what the event says: the event itself, or the same definition,
         recipe or selection, which stands once whoever wrote it. Refused by name where it has
         another content."""
+        if row["type"] == AUDIT:
+            return self._received(row, attrs)
         found = self.con.execute(
             f"SELECT attrs, {', '.join(_CONTENT)} FROM event WHERE event_id = ?", (row["event_id"],)
         ).fetchone()
         if found is not None:
-            said, *content = found
-            if _plain(json.loads(said)) != _plain(attrs) or content != [
-                row[one] for one in _CONTENT
-            ]:
+            said, *held = found
+            other = {one for one, has in zip(_CONTENT, held, strict=True) if has != row[one]}
+            if told_of_a_row(row["event_id"]):  # each data root took the row in at its own hour
+                other.discard("recorded_us")
+            if other or _plain(json.loads(said)) != _plain(attrs):
                 raise _conflict(f"{row['type']} {row['event_id']}")
             return True
         if row["type"] == "definition.registered":
@@ -592,6 +616,20 @@ class _Here:
                 self.now[row["subject_id"]] = str(one[0])
                 return True
         return False
+
+    def _received(self, row: Mapping[str, Any], attrs: Mapping[str, Any]) -> bool:
+        """An audit of a company's actions is one by its receipt, whenever and on whichever data
+        root it was seen: the one that stands keeps its hour and its text."""
+        found = self.con.execute(
+            "SELECT e.attrs, t.text FROM action_audit a JOIN event e ON e.seq = a.received_seq"
+            " LEFT JOIN event_text t USING (seq) WHERE a.workspace_id = ? AND a.receipt_hash = ?",
+            (row["workspace_id"], row["subject_id"]),
+        ).fetchone()
+        if found is None:
+            return False
+        if audit_says(json.loads(found[0]), found[1]) != audit_says(attrs, row["text"]):
+            raise _conflict(f"{row['type']} {row['subject_id']}")
+        return True
 
     def _universe_here(self, attrs: Mapping[str, Any]) -> bool:
         name = attrs.get("universe")

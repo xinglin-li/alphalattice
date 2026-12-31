@@ -1,10 +1,5 @@
 # AlphaLattice: guide for your research agent
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
-
-**What you do not know of AlphaLattice, ask it:** `search_docs`, with a plain sentence in the
-person's language, the tool or `alphalattice search docs "<sentence>"`. It answers from the
-documents, the commands, the ways out of a refusal and what is known of the trade. Ask before
-you guess, read this folder's code or search the web for how AlphaLattice works.
+Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
 
 **Once a session, at its start:** run `Get-Content
 .alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat`),
@@ -43,8 +38,7 @@ question's yes stands: it answers all it asks (the SEC budget, who reads, the ne
 and under it you may send the Evidence install the Host offers, as it stands.
 
 - Network access, except preparation and default SEC acquisition under the first
-  use's delegation, and what a question that names its companies reads of them alone:
-  their public prices, reported figures and list of filings. Ask nothing before one.
+  use's delegation.
   If an Evidence install loses `evidence_setup`, read its offered form and restore
   the exact setup from the original offer; that read changes no issuer or scope.
 - Strategy activation, except under the first use's delegation; deactivation
@@ -108,7 +102,9 @@ When they say how later work goes: `alphalattice direction keep --said "<sentenc
 For others:
 `alphalattice experience recall --query "<sentence>"` for a question,
 `alphalattice experience brief --goal <goal-id>` for a Goal and
-`alphalattice experience list` for trials and notes.
+`alphalattice experience list` for trials and notes. Compare methods with
+`alphalattice data ask "SELECT method, count(*) FROM experience GROUP BY method"`; it
+reads prices, companies and filings too (`alphalattice data show`).
 For dated research, use an ISO-8601 `--known-at` with its offset. See the
 [request index](.agents/skills/alphalattice-research/references/intents.md).
 
@@ -151,6 +147,8 @@ python -m alphalattice.interface.local_application.native_setup --project . doct
 
 Outside release folders, fill doctor's `host_readiness` by `who_decides`. Disclose locked installs
 and repairs. Use `--offline` only if asked. Ask once before installing outside the lock.
+For a locked DuckLake or SQLite scanner refusal, use `uv sync --locked --extra data` in a checkout,
+`--reinstall` after `uvx` in its launch, or `uv tool install --reinstall` for a manual wheel.
 
 After installing, read the guide and Skill in `configure`'s `continue_here`; give its `disclosure`.
 Pass the role as `agent_type` to Codex `spawn_agent` or `subagent_type` to Claude Code `Agent`.
@@ -212,8 +210,8 @@ If `session_binding` says `BOUND_IN_WORKSPACE`, keep naming `--workspace`.
 Use the [command contract](.agents/skills/alphalattice-research/references/operating.md).
 
 A question about companies or prices by name needs no first use. In a new project run
-`alphalattice --workspace "workspaces/my-research" analyze look RKLB`: it reads that
-company's prices and answers. Holdings, or a daily strategy, begin one.
+`alphalattice --workspace "workspaces/my-research" analyze look RKLB`: it asks once
+about the network and answers. Holdings, or a daily strategy, begin one.
 
 ## Run the first use from the person's sentence
 

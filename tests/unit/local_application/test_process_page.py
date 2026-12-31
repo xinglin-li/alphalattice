@@ -266,8 +266,8 @@ def test_a_lost_step_says_what_refused_it_and_each_attempt(
     code: int, category: str | None, said: str
 ) -> None:
     calls = [
-        call("experience record", 10, 12, code),
-        call("experience record", 13, 15, code),
+        call("experience record", 10, 12, code, failure_code="a.b"),
+        call("experience record", 13, 15, code, failure_code="a.b"),
         call("experience record", 20, 25),
     ]
     refused = [{"trace": one["trace_id"], "category": category} for one in calls[:2]]
@@ -278,6 +278,7 @@ def test_a_lost_step_says_what_refused_it_and_each_attempt(
     assert (lost["step"], lost["seconds"], step["more"]) == (step["key"], 10.0, "submissions: 3")
     assert said in lost["said"]
     assert [one["ok"] for one in step["gives"][0]["attempts"]] == [False, False, True]
+    assert step["refused"] == [{"call": one["span_id"], "code": "a.b"} for one in calls[:2]]
 
 
 @pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")

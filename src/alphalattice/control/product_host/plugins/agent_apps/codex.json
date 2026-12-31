@@ -6,7 +6,7 @@
   "usage_channel": "CODEX_OTLP",
   "shell": "powershell",
   "follow": "on Codex with no active goal, register the wake with --notify codex-queue (activity wait --task, or an agent verb) and end your turn; the Host's queued line wakes you. Under an active goal (get_goal), keep this one call and read its output again at each yield: the goal's next turn starts before a queued line is taken. Save the output and use head or tail only on the saved file after completion",
-  "start_member": "spawn_agent(agent_type=\"{role}\", fork_turns=\"none\", message=<pack assignment>)",
+  "start_member": "spawn_agent(task_name=\"<task name>\", agent_type=\"{role}\", fork_turns=\"none\", message=<pack assignment>)",
   "session_variable": "CODEX_THREAD_ID",
   "home_variable": "CODEX_HOME",
   "default_home": ".codex",

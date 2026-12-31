@@ -1,5 +1,23 @@
 {
  "tables": {
+  "log.action_audit": {
+   "home": "projection",
+   "key": [
+    "received_seq"
+   ],
+   "id": {
+    "received_seq": "link"
+   },
+   "up": "workspace_id",
+   "links": [
+    "received_seq"
+   ],
+   "times": {
+    "received_seq": "log_seq",
+    "covered_session": "market_date",
+    "observed_us": "utc_us"
+   }
+  },
   "log.artifact": {
    "home": "projection",
    "key": [
@@ -492,6 +510,149 @@
     "workspace_id": "the parent of a hypothesis under no goal its workspace holds; a CHECK keeps exactly one parent"
    }
   },
+  "log.input_admission": {
+   "home": "projection",
+   "key": [
+    "admitted_seq"
+   ],
+   "id": {
+    "admitted_seq": "link",
+    "workspace_id": "link",
+    "manifest_id": "value: the list's own id in the market's store",
+    "admission_hash": "value: a digest of the admission, unique in its workspace"
+   },
+   "up": "workspace_id",
+   "links": [
+    "admitted_seq"
+   ],
+   "times": {
+    "admitted_seq": "log_seq",
+    "market_session": "market_date",
+    "created_us": "utc_us"
+   }
+  },
+  "log.input_candidate": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "market_profile"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "manifest_id": "value: the list's own id in the market's store",
+    "market_profile": "value: the market's own name, the list being one a market"
+   },
+   "up": "workspace_id",
+   "times": {
+    "bound_us": "utc_us"
+   }
+  },
+  "log.input_grant": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "grant_id"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "given_seq": "link",
+    "task_id": "link",
+    "grant_id": "value: a digest of the grant as the person gave it"
+   },
+   "up": "workspace_id",
+   "links": [
+    "given_seq"
+   ],
+   "times": {
+    "given_seq": "log_seq",
+    "given_us": "utc_us",
+    "revoked_us": "utc_us"
+   }
+  },
+  "log.input_question": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "case_token"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "asked_seq": "link",
+    "decided_seq": "link",
+    "case_token": "value: a digest of the question, so the same one asked twice is one"
+   },
+   "up": "workspace_id",
+   "links": [
+    "asked_seq",
+    "decided_seq"
+   ],
+   "times": {
+    "asked_seq": "log_seq",
+    "status_seq": "log_seq",
+    "decided_seq": "log_seq",
+    "created_us": "utc_us"
+   },
+   "status": {
+    "status": {
+     "states": [
+      "open",
+      "waiting",
+      "resolved",
+      "superseded",
+      "cleared_by_evidence"
+     ],
+     "terminal": [],
+     "moves": {
+      "open": [
+       "waiting",
+       "resolved",
+       "superseded",
+       "cleared_by_evidence"
+      ],
+      "waiting": [
+       "open",
+       "resolved",
+       "superseded",
+       "cleared_by_evidence"
+      ],
+      "resolved": [
+       "open"
+      ],
+      "superseded": [
+       "open",
+       "resolved"
+      ],
+      "cleared_by_evidence": [
+       "open",
+       "resolved"
+      ]
+     },
+     "enforced_by": "trigger input_question_status_moves"
+    }
+   }
+  },
+  "log.input_source_deferral": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "retry_id"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "put_off_seq": "link",
+    "retry_id": "value: a digest of the list, the source and the hour"
+   },
+   "up": "workspace_id",
+   "links": [
+    "put_off_seq"
+   ],
+   "times": {
+    "put_off_seq": "log_seq",
+    "retry_us": "utc_us",
+    "created_us": "utc_us",
+    "ended_us": "utc_us"
+   }
+  },
   "log.ledger_entry": {
    "home": "projection",
    "key": [
@@ -508,6 +669,31 @@
    ],
    "times": {
     "seq": "log_seq"
+   }
+  },
+  "log.listing_set_aside": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "aside_id"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "set_aside_seq": "link",
+    "listing_id": "value: the market's own name of the company",
+    "aside_id": "value: a digest of the company, the cause and the evidence, and part of what a Panel left out"
+   },
+   "up": "workspace_id",
+   "links": [
+    "set_aside_seq"
+   ],
+   "times": {
+    "set_aside_seq": "log_seq",
+    "recheck_us": "utc_us",
+    "first_session": "market_date",
+    "created_us": "utc_us",
+    "cleared_us": "utc_us",
+    "cleared_session": "market_date"
    }
   },
   "log.live_ref": {
@@ -528,6 +714,85 @@
    ],
    "times": {
     "since_seq": "log_seq"
+   }
+  },
+  "log.maintenance_cycle": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "cycle_id"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "cycle_id": "value: a digest of the request alone, so one list asked for one day has one name; its workspace beside it keeps two apart"
+   },
+   "up": "workspace_id",
+   "times": {
+    "target_session": "market_date",
+    "retry_us": "utc_us",
+    "created_us": "utc_us",
+    "updated_us": "utc_us",
+    "status_seq": "log_seq"
+   },
+   "status": {
+    "status": {
+     "states": [
+      "running",
+      "deferred",
+      "review_pending",
+      "blocked",
+      "cancelled",
+      "completed",
+      "noop"
+     ],
+     "terminal": [
+      "completed",
+      "noop"
+     ],
+     "moves": {
+      "running": [
+       "deferred",
+       "review_pending",
+       "blocked",
+       "cancelled",
+       "completed",
+       "noop"
+      ],
+      "deferred": [
+       "running",
+       "review_pending",
+       "blocked",
+       "cancelled",
+       "completed",
+       "noop"
+      ],
+      "review_pending": [
+       "running",
+       "deferred",
+       "blocked",
+       "cancelled",
+       "completed",
+       "noop"
+      ],
+      "blocked": [
+       "running",
+       "deferred",
+       "review_pending",
+       "cancelled",
+       "completed",
+       "noop"
+      ],
+      "cancelled": [
+       "running",
+       "deferred",
+       "review_pending",
+       "blocked",
+       "completed",
+       "noop"
+      ]
+     },
+     "enforced_by": "trigger maintenance_cycle_status_moves"
+    }
    }
   },
   "log.measure": {

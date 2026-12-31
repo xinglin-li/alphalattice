@@ -30,7 +30,7 @@ from alphalattice.interface.local_application.cli_contract import (
     worded,
 )
 from alphalattice.interface.local_application.failure_codes import located_failure
-from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.portfolio_research import (
     validate_request_document,
 )
@@ -243,8 +243,7 @@ _STRATEGY_ACTIVATION_WORDS = {
     ),
     "strategy_activation.book_task_absent": "No Task has this id; `study list` names the books.",
     "strategy_activation.result_unreadable": (
-        "The activation's recorded answer could not be read. Open the strategy's book controls "
-        "to see whether it runs forward."
+        filled("strategy_activation.unreadable_result_guidance", {}, locale="en")
     ),
     "strategy_activation.book_task_required": (
         "A strategy runs forward from one of its books: name a completed run of an installed "
@@ -608,10 +607,7 @@ def explain(
         }
     if base == "data.sentinel.bar_session_not_trading":
         return {
-            "detail": (
-                "The provider supplied a price on a day the listing's exchange was closed. "
-                "Refresh the provider's history and send the same plan again."
-            ),
+            "detail": filled("data.sentinel.bar_session_not_trading", {}, locale="en"),
         }
     if base == "alternative_evidence.unit_not_prepared":
         # A Task that stops on a unit reads these words whole in its recovery view, so they fit

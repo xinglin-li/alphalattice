@@ -241,8 +241,7 @@ def asked(body: Mapping[str, Any], language: Literal["en", "zh"]) -> tuple[str, 
 
 def _ways(answer: Mapping[str, Any], head: Head) -> list[tuple[str, str, Any]]:
     """The offers the answer goes on by, its next one first: each one's key, its name and what it
-    prints. The road's run comes last where it waits on a condition, or on the step a blocked Task
-    owes first. A way back the client itself gives as plain lines has no name."""
+    prints. A way back the client itself gives as plain lines has no name."""
     if line := answer.get("next_command"):
         return [("next_command", "", line)]
     if isinstance(lines := answer.get("next_commands"), list):
@@ -254,11 +253,7 @@ def _ways(answer: Mapping[str, Any], head: Head) -> list[tuple[str, str, Any]]:
         if not (isinstance(offer, Mapping) and "mcp_tool" in offer)
     ]
     order = {name: at for at, name in enumerate(head.leads)}
-    if "run" in (answer.get("next_templates") or {}) or (
-        at(answer, "data.checkpoint.lifecycle") == "BLOCKED"
-    ):
-        order["run"] = len(ways) + len(order)
-    return sorted(ways, key=lambda way: order.get(way[1], len(head.leads)))  # stable: then its own
+    return sorted(ways, key=lambda way: order.get(way[1], len(order)))  # stable: then its own
 
 
 def _of_one_choice(ways: list[tuple[str, str, Any]]) -> tuple[dict[str, Any], set[str]]:

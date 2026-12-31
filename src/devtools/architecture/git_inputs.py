@@ -463,6 +463,9 @@ class CensusInputs:
             else []
         )
         self.sources = {p for p in listing if p.startswith("src/") and p.endswith(".py")}
+        self.message_scripts = {
+            p for p in listing if p.startswith("src/") and p.endswith((".js", ".cjs"))
+        }
         self.registries = [
             p
             for p in listing

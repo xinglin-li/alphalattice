@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from alphalattice.capabilities.data.errors import DataError
@@ -49,6 +50,7 @@ _KINDS: Final = {
     "source": "A source of data the subject is about.",
     "filing": "A kind of company filing the subject is about.",
     "request": "A standing request of the person's the subject is about.",
+    "command": "A command of the product the subject is about: what its agent learned of its use.",
 }
 _KIND: Final = re.compile(r"[a-z][a-z_]{1,31}")
 _NAME: Final = 120
@@ -200,7 +202,41 @@ def _stand(log: HostLog, lessons: Iterable[str], until: int | None = None) -> di
     for lesson, at, seq, findings in log.read(_FINDINGS, (json.dumps(list(lessons)), until)):
         known[lesson] = (at, seq)
         found += [(place, lesson, attrs) for place, attrs in json.loads(findings)]
-    return standings([(lesson, attrs) for _, lesson, attrs in sorted(found)], known)
+    return standings([one[1:] for one in _counting(log, sorted(found), until)], known)
+
+
+_RESULTS: Final = (
+    "SELECT 'goal' AS kind, subject_id AS id, min(seq) AS seq FROM event"
+    " WHERE type = 'goal.closed' AND subject_id IN (SELECT value FROM json_each(?1))"
+    " AND json_extract(attrs, '$.state') = 'done' GROUP BY subject_id UNION ALL"
+    " SELECT 'task', task_id, ended_seq FROM task WHERE lifecycle = 'SUCCEEDED'"
+    " AND task_id IN (SELECT value FROM json_each(?1)) UNION ALL"
+    " SELECT 'trial', trial_id, ended_seq FROM trial WHERE state = 'completed'"
+    " AND trial_id IN (SELECT value FROM json_each(?1))"
+)
+"""Where in the log each of these works came to its result; one that came to none is not among
+them. A goal's is its own end: its row is done from the first note on it, open or not."""
+
+
+def _counting(
+    log: HostLog, found: Iterable[tuple[int, str, str]], until: int | None = None
+) -> list[tuple[int, str, str]]:
+    """Those of these findings that count by a place in the log, else by now, in the order they came
+    to count, each its place, its lesson and its attributes. A finding counts once the work that
+    made it, or that taught the later lesson it names, ended with its result, and only where a
+    session of that work recorded it; one from before the log said whose session it was is asked
+    the first alone. `apart` takes back a join whoever says it."""
+    said = [(place, lesson, attrs, json.loads(attrs)) for place, lesson, attrs in found]
+    asked = sorted({a["by"]["id"] for _, _, _, a in said})
+    ended = {(r["kind"], r["id"]): r["seq"] for r in log.read(_RESULTS, (json.dumps(asked),))}
+    counted: list[tuple[int, int, str, str]] = []
+    for place, lesson, attrs, a in said:
+        at = ended.get((a["by"]["kind"], a["by"]["id"]))
+        if a["found"] != "apart" and not a.get("own", True):
+            continue
+        if at is not None and (until is None or at <= until):
+            counted.append((max(place, at), place, lesson, attrs))
+    return [(place, lesson, attrs) for _, place, lesson, attrs in sorted(counted)]
 
 
 _GOAL: Final = (
@@ -244,11 +280,14 @@ def record_finding(
     *,
     workspace: str,
     actor: tuple[str, str],
+    own: Callable[[str], bool] | None = None,
 ) -> dict[str, Any]:
     """Record what `by`, a later lesson, goal, task or trial of `workspace`, found of `lesson`, and
-    how the lesson stands then. Refused by name: a lesson the log does not hold, a word that needs
-    a later lesson and has none, a work that is not on the log or has no goal, and a goal that
-    taught the lesson or began before it was known."""
+    how the lesson stands then. `own` says whether the call is from a session of the goal it names;
+    a finding that does not count (`_counting`) is kept, and the answer says what it `waits_for`.
+    Refused by name: a lesson the log does not hold, a word that needs a later lesson and has none,
+    a work that is not on the log or has no goal, a goal that taught the lesson or began before it
+    was known."""
     if found not in FINDINGS:
         raise _refuse("finding_unknown", f"a finding is one of {', '.join(FINDINGS)}")
     kind, unit = by
@@ -279,12 +318,15 @@ def record_finding(
         define_in(log, con, "event_type", FOUND, *_FOUND_DEFINITION, workspace=workspace)
         attrs = {"found": found, "by": {"kind": kind, "id": unit}, "goal": goal}
         attrs |= {} if later is None else {"lesson": later}
+        attrs |= {} if own is None else {"own": own(goal)}
         subject = ("lesson", lesson)
         seq = log.record(FOUND, subject, attrs, text=why, workspace=workspace, actor=actor)
         ((made,),) = log.read("SELECT event_id FROM event WHERE seq = ?", (seq,))
+        counts = bool(_counting(log, [(seq, lesson, json.dumps(attrs))]))
         return {
             "finding_id": made,
             "lesson_id": lesson,
+            "waits_for": None if counts else "result" if attrs.get("own", True) else "session",
             **_stand(log, [lesson])[lesson]._asdict(),
         }
 
@@ -348,6 +390,28 @@ def _named(
     ):
         about[lesson].append({"kind": kind, "name": name})
     return about
+
+
+def of_commands(log: HostLog, until: int | None = None) -> frozenset[str]:
+    """The lessons about a command of the product, at a place in the log or now: they are for the
+    agents, whose openings are handed them, and stand on no page a person reads."""
+    rows = log.read(
+        f"WITH tagged AS ({_TAGGED}) SELECT DISTINCT t.subject_id FROM tagged t"
+        " JOIN definition_lineage m ON m.definition_id = t.key_id"
+        " WHERE t.subject_kind = 'lesson' AND m.name = 'command' AND ?1 IS NULL",
+        (None, until),
+    )
+    return frozenset(str(row[0]) for row in rows)
+
+
+def for_a_person(log: HostLog, said: Iterable[str]) -> list[str]:
+    """Those of a work's lessons, by their sentences, that are not about a command."""
+    words = (
+        "SELECT x.text FROM json_each(?) j JOIN event l ON l.event_id = j.value"
+        " JOIN event_text x ON x.seq = l.seq"
+    )
+    own = {row[0] for row in log.read(words, (json.dumps(sorted(of_commands(log))),))}
+    return [one for one in said if one not in own]
 
 
 def of_note(log: HostLog, note: int) -> list[str]:
@@ -580,3 +644,219 @@ def by_themselves(log: HostLog, reviews: Sequence[Mapping[str, Any]]) -> list[di
         stale = [m | {"lesson": named.get(m["lesson"], m["lesson"])} for m in one["stale"]]
         shown.append(dict(one) | {"lessons": [], "stale": stale})
     return shown
+
+
+# ---- everything a workspace's works taught, for the person who reads it ----------------------
+
+PAGE: Final = 50
+"""The lessons one page holds."""
+STATES: Final = ("verified", "unverified", "broken")
+_EVERY: Final = (
+    "SELECT l.*, e.workspace_id AS workspace, e.occurred_us"
+    f" FROM ({_LESSON} AND l.seq <= ?1) l JOIN event e ON e.seq = l.seq"
+)
+_FOUND_OF_EVERY: Final = (
+    "SELECT f.seq, f.subject_id, f.attrs, f.occurred_us, x.text FROM event f"
+    f" LEFT JOIN event_text x ON x.seq = f.seq WHERE f.type = '{FOUND}' AND f.seq <= ?"
+    " ORDER BY f.seq"
+)
+_HANDED_WORKS: Final = (
+    "SELECT j.value AS work, g.goal_id, e.occurred_us FROM goal g JOIN event e ON e.seq = g.set_seq"
+    " JOIN json_each(e.attrs, '$.handed') j"
+    " WHERE g.workspace_id = ?1 AND g.set_seq <= ?2 AND j.value IS NOT NULL ORDER BY g.set_seq DESC"
+)
+"""Each later goal of a workspace with each earlier work its opening was handed. The log keeps the
+work and not the line, so nothing here says that a lesson was used."""
+
+
+class Learned(NamedTuple):
+    """What a workspace's works taught, as of one place in the log."""
+
+    until: int
+    counts: dict[str, int]
+    """How many lessons there are, and how many of these stand in each state."""
+    works: list[str]
+    """The works that taught them, the last to teach first."""
+    handed: list[str]
+    """The later works whose opening was handed one of `works`, the newest first."""
+    rows: list[dict[str, Any]]
+    after: str | None
+    """Where the next page begins, None at the end; it holds `until`, so a lesson recorded
+    meanwhile moves no page."""
+
+
+def place(after: str) -> tuple[int, str]:
+    """The place in the log a page was read at, and what it ended on, as its `after` says them."""
+    at, _, last = after.partition(":")
+    if not (at.isascii() and at.isdigit() and last):
+        raise _refuse("lesson_cursor_invalid", "the page asked for begins at no lesson")
+    return int(at), last
+
+
+_Group = tuple[Standing, Sequence[Mapping[str, Any]]]
+"""Lessons that are read as one, the first of them first, and how they stand."""
+
+
+def _ordered(groups: Iterable[_Group], states: Sequence[str]) -> list[_Group]:
+    """Those in these `states`: what a later work bore out first, then the newest, an undated one
+    last."""
+    shown = [one for one in groups if one[0].state in states]
+    return sorted(shown, key=lambda one: (STATES.index(one[0].state), _newest(one[1][0])))
+
+
+def _paged(
+    shown: Sequence[_Group], begin: str | None, limit: int
+) -> tuple[Sequence[_Group], str | None]:
+    """The page after the lesson `begin`, and the lesson it ends on where another follows."""
+    ids = [group[0]["event_id"] for _, group in shown]
+    if begin is not None and begin not in ids:
+        raise _refuse("lesson_cursor_invalid", "the page asked for begins at no lesson")
+    start = 0 if begin is None else ids.index(begin) + 1
+    end = start + limit
+    return shown[start:end], ids[end - 1] if end < len(ids) else None
+
+
+def learned(
+    log: HostLog,
+    workspace: str,
+    *,
+    seen: Callable[[str], bool] = lambda _work: True,
+    heard: Callable[[str], bool] = lambda _work: True,
+    states: Sequence[str] = STATES[:2],
+    until: int | None = None,
+    begin: str | None = None,
+    opened: str | None = None,
+    limit: int = PAGE,
+) -> tuple[Learned, dict[str, Any] | None]:
+    """The lessons of `workspace` in these `states`, a page after the lesson `begin`: those a later
+    work bore out first, then the newest, an undated one last. Lessons joined as the same are one
+    row, read as the first of them. It is read as of a place in the log, `until`, else of now
+    (`place` gives both of a page's `after`). A lesson about a command, and one whose work is not
+    `seen` at that place, is its agent's alone: it is in no row and no number, and neither is what
+    it or such a work found of another. Nor is what a work found that is not `heard` here. With it,
+    the one lesson `opened`, whichever page holds it, else the first.
+
+    Raises:
+        DataError: `begin` ends no page, `until` is no place yet, or `opened` no lesson they see.
+    """
+    ((now,),) = log.read("SELECT coalesce(max(seq), 0) FROM event")
+    until = now if until is None else until
+    if until > now:
+        raise _refuse("lesson_cursor_invalid", "the page asked for is of no place in the log yet")
+    own, shown = of_commands(log, until), cache(seen)
+    known = {
+        row["event_id"]: dict(row)
+        for row in log.read(_EVERY, (until,))
+        if row["event_id"] not in own
+    }
+
+    def read(lesson: str | None) -> bool:
+        return lesson is None or (lesson in known and shown(_work(known[lesson])))
+
+    of = {
+        row["seq"]: row
+        for row in log.read(_FOUND_OF_EVERY, (until,))
+        if read(row["subject_id"])
+        and shown((said := json.loads(row["attrs"]))["goal"])
+        and heard(said["goal"])
+        and read(said.get("lesson"))
+    }
+    counted = _counting(log, ((seq, r["subject_id"], r["attrs"]) for seq, r in of.items()), until)
+    found = [of[seq] for seq, _, _ in counted]
+    stands = standings(
+        [(row["subject_id"], row["attrs"]) for row in found],
+        {lesson: (row["known"], row["seq"]) for lesson, row in known.items()},
+    )
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for lesson, row in sorted(known.items(), key=lambda one: (one[1]["known"], one[1]["seq"])):
+        if row["workspace"] == workspace and read(lesson):
+            groups.setdefault(stands[lesson].under or lesson, []).append(row)
+    taught = sorted((row for group in groups.values() for row in group), key=_newest)
+    works = list(dict.fromkeys(_work(row) for row in taught))
+    handed: dict[str, list[sqlite3.Row]] = {work: [] for work in works}
+    later: dict[str, None] = {}
+    for row in log.read(_HANDED_WORKS, (workspace, until)):
+        if row["work"] in handed and shown(row["goal_id"]):
+            handed[row["work"]].append(row)
+            later[row["goal_id"]] = None
+    counts = {state: sum(stands[one].state == state for one in groups) for state in STATES}
+    whole = [(stands[first], group) for first, group in groups.items()]
+    page, last = _paged(_ordered(whole, states), begin, limit)
+    named = _named(log, [group[0]["event_id"] for _, group in page], until)
+    rows = [_row_of(how, group, named[group[0]["event_id"]]) for how, group in page]
+    one = None
+    if opened is None and begin is None and page:
+        opened = page[0][1][0]["event_id"]
+    if opened is not None:
+        held = next((x for x in whole if any(row["event_id"] == opened for row in x[1])), None)
+        if held is None:
+            raise _refuse("lesson_unknown", f"no lesson {opened} is on the log")
+        about = _named(log, [held[1][0]["event_id"]], until)
+        one = _row_of(*held, about[held[1][0]["event_id"]]) | _history(
+            held[1], known, found, handed
+        )
+    end = None if last is None else f"{until}:{last}"
+    counts["lessons"] = len(groups)
+    return Learned(until, counts, works, list(later), rows, end), one
+
+
+def _work(row: Mapping[str, Any]) -> str:
+    """The work that taught a lesson, as an opening is handed it: its goal, else itself."""
+    return str(row["goal"] or row["subject_id"])
+
+
+def day(us: int) -> str | None:
+    """When something happened; None for what an earlier release kept without its day."""
+    return None if us <= 0 else (_EPOCH + timedelta(microseconds=us)).isoformat()
+
+
+def _newest(row: Mapping[str, Any]) -> tuple[bool, int, int]:
+    return row["occurred_us"] <= 0, -row["occurred_us"], -row["seq"]
+
+
+def _row_of(
+    how: Standing, group: Sequence[Mapping[str, Any]], about: list[dict[str, str]]
+) -> dict[str, Any]:
+    first = group[0]
+    return {
+        "id": first["event_id"],
+        "said": first["text"],
+        "state": how.state,
+        "borne_out": how.borne_out,
+        "same": len(group),
+        "about": about,
+        "work": _work(first),
+        "at": day(first["occurred_us"]),
+    }
+
+
+def _history(
+    group: Sequence[Mapping[str, Any]],
+    known: Mapping[str, Mapping[str, Any]],
+    found: Sequence[sqlite3.Row],
+    handed: Mapping[str, Sequence[sqlite3.Row]],
+) -> dict[str, Any]:
+    """What later works found of a lesson and of those joined to it, the newest first, and the later
+    works that were handed one that taught it."""
+    ids, told = {row["event_id"] for row in group}, []
+    for row in reversed(found):
+        if row["subject_id"] in ids:
+            said = json.loads(row["attrs"])
+            later = known.get(said.get("lesson", ""))
+            told.append(
+                {
+                    "found": said["found"],
+                    "work": said["goal"],
+                    "at": day(row["occurred_us"]),
+                    "why": row["text"],
+                    "lesson": None if later is None else later["text"],
+                }
+            )
+    after = {row["goal_id"]: row for one in group for row in handed.get(_work(one), ())}
+    return {
+        "found": told,
+        "handed": [
+            {"work": goal, "at": day(row["occurred_us"])}
+            for goal, row in sorted(after.items(), key=lambda one: -one[1]["occurred_us"])
+        ],
+    }

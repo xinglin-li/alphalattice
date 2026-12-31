@@ -12,6 +12,7 @@ from typing import Any, Final
 
 import numpy as np
 
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.capabilities.validation.chance import bar, error_of, fell, in_errors, spoken_from
 from alphalattice.foundation.data_layer.history_file_results import StandingResult, TryResult
 from alphalattice.investment.alpha_research.evaluation.record import by_month, sessions_missing
@@ -222,7 +223,11 @@ def _in_words(
     """The scorecard in a few sentences, what a person asks first said first."""
     if standing.lead is None:
         failed = scorecard["failed"]
-        return [f"It did not run: {failed['what']}. {failed['change']}."]
+        return [
+            message_entries()["report.strategy.did_not_run"]["words"]["en"].format(
+                what=failed["what"], change=failed["change"]
+            )
+        ]
     span, ahead, names = scorecard["span"], scorecard["ahead"], scorecard["names_read"]
     needed = (
         f"as {counted_as(standing.files_then)} it needed"

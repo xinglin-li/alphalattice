@@ -1230,6 +1230,22 @@ def _query(con: sqlite3.Connection) -> Callable[[str, tuple[Any, ...]], list[Any
 
 
 @contextmanager
+def read_by_name(where: Path) -> Iterator[None]:
+    """Say a log that cannot be read by name, wherever in a read SQLite finds it so.
+
+    Raises:
+        DataError: `data_layer.history_unavailable`, with the way on.
+    """
+    try:
+        yield
+    except sqlite3.Error as error:
+        raise DataError(
+            f"the log at {where} cannot be read ({error}); start the Host on its data root",
+            code="data_layer.history_unavailable",
+        ) from error
+
+
+@contextmanager
 def _array_reader() -> Iterator[tuple[Path, Callable[..., Any]]]:
     """The data root and a query on its log: the log this process holds, else a read-only
     attachment for this read."""
@@ -1242,13 +1258,8 @@ def _array_reader() -> Iterator[tuple[Path, Callable[..., Any]]]:
         yield where, lambda _sql, _args: []  # a root with no log yet holds no array
         return
     with ExitStack() as stack:
-        try:
+        with read_by_name(where):
             con = stack.enter_context(read_committed_log(where))
-        except sqlite3.Error as error:
-            raise DataError(
-                f"the log at {where} cannot be read ({error}); start the Host on its data root",
-                code="data_layer.history_unavailable",
-            ) from error
         yield where, _query(con)
 
 
@@ -1502,15 +1513,23 @@ def record_review(
 
 
 def record_finding(
-    lesson: str, found: str, by: tuple[str, str], why: str, attribution: str
+    lesson: str,
+    found: str,
+    by: tuple[str, str],
+    why: str,
+    attribution: str,
+    own: Callable[[str], bool] | None = None,
 ) -> dict[str, Any]:
-    """Record what a later work or lesson of this workspace found of `lesson`."""
+    """Record what a later work or lesson of this workspace found of `lesson`; `own` says whether
+    the call is from a session of the goal it names."""
     with _held_log() as held_log:
         if held_log is None or held_log[1] is None:
             raise ValueError("experience.history_unavailable")
         log, workspace, _ = held_log
         actor = ("agent", attribution)
-        held = lessons.record_finding(log, lesson, found, by, why, workspace=workspace, actor=actor)
+        held = lessons.record_finding(
+            log, lesson, found, by, why, workspace=workspace, actor=actor, own=own
+        )
         log.flush()
         return held
 

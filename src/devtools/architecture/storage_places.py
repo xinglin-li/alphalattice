@@ -32,7 +32,7 @@ _DATA_LAYER_FILE = re.compile(
     rf"(?:blobs/(?:{TOKEN['uuid']}|[0-9a-f]{{64}}|blake3-(?:{TOKEN['digest']}))"
     r"|data/(?:world|derived|results|telemetry)/(?:[a-z_0-9]+/)+(?:year=\d{4}/)?"
     rf"ducklake-{TOKEN['uuid']}\.parquet"
-    r"|machine/(?:log|catalog)\.sqlite(?:-wal|-shm)?)"
+    r"|machine/(?:identity|(?:log|catalog)\.sqlite(?:-wal|-shm)?))"
 )
 
 
@@ -210,8 +210,5 @@ def data_places_table(places: Mapping[str, Place]) -> str:
     if any(key.startswith("workspace:") and "#" not in key for key in places):
         rows.append("| Workspace folder | Local records and your strategies, models and outputs |")
     if any(key.startswith("data-root:") and row.get("stays") for key, row in places.items()):
-        rows.append(
-            "| Separate folders in the data root | The libraries a source of your own installed |"
-        )
-    rows.append("| Cache folder, outside the data root | Rebuildable caches |")
+        rows.append("| Separate folders in the data root | Rebuildable caches and installs |")
     return "\n".join(rows)

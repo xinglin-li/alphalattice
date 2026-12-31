@@ -33,6 +33,7 @@ from tests._support.identity_fixtures import fixture_digest
 from tests.feature_engine.panel_workspace import panel_machine as panel_machine
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
 from tests.workspace_maintenance.audit_workspace import audit_one
+from tests.workspace_maintenance.registries import registry_of
 
 SESSIONS = tuple(date(2026, 5, 1) + timedelta(n) for n in range(92))
 
@@ -455,9 +456,6 @@ def test_a_splits_moved_cells_are_owed_across_a_crash_until_the_panel_holds_them
     from alphalattice.control.data_platform.maintenance import (
         rebase_reach as reach,
     )
-    from alphalattice.control.data_platform.maintenance import (
-        registry as maintenance_registry,
-    )
     from alphalattice.foundation.feature_engine.contracts import (
         FeatureBuildRequest,
         FeatureBuildStatus,
@@ -498,7 +496,7 @@ def test_a_splits_moved_cells_are_owed_across_a_crash_until_the_panel_holds_them
             2 / 3, 1.5, 0.0, at.replace(tzinfo=None),
         ) for name in listings]  # fmt: skip
         record(db, rebases, "fixture")
-    registry = maintenance_registry.DuckDbWorkspaceMaintenanceRegistry(store.path, gate=space.gate)
+    registry = registry_of(store.path)
     arguments = dict(
         market_profile_id=manifest.profile.market_profile_id, target_market_session=as_of,
         trigger=contracts.MaintenanceTrigger.STARTUP, membership_revision=manifest.revision_sha256,

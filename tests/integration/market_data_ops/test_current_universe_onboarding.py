@@ -59,6 +59,24 @@ PROFILE = (
 )
 
 
+def _admit(store, name: str, candidate, research, *, at: datetime) -> None:
+    """The gateway found `research` fit, checked from `candidate`."""
+    with world_reads.decisions(store.path).deciding() as decided:
+        decided.admit(
+            "blake3:" + name * 64,
+            {
+                "candidate_revision": candidate.revision_sha256,
+                "manifest_id": research.manifest_id,
+                "manifest_revision": research.revision_sha256,
+                "market_session": AS_OF.isoformat(),
+                "admitted": 1,
+                "set_aside": 0,
+            },
+            round(at.timestamp() * 1_000_000),
+            "{}",
+        )
+
+
 @pytest.fixture(scope="module")
 def session_dates() -> tuple[date, ...]:
     schedule = materialize_calendar_schedule(
@@ -655,31 +673,7 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
         revision_sha256="blake3:" + "f" * 64,
     )
     store.bootstrap(gateway_manifest)
-    connection = store._connect()
-    try:
-        connection.execute(
-            """
-            INSERT INTO feature_input_admission VALUES (
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-            )
-            """,
-            [
-                "blake3:" + "a" * 64,
-                resumed.research_manifest.revision_sha256,
-                gateway_manifest.manifest_id,
-                gateway_manifest.revision_sha256,
-                "blake3:" + "b" * 64,
-                "blake3:" + "c" * 64,
-                AS_OF,
-                OBSERVED_AT.replace(tzinfo=None),
-                1,
-                1,
-                "{}",
-                OBSERVED_AT.replace(tzinfo=None),
-            ],
-        )
-    finally:
-        connection.close()
+    _admit(store, "a", resumed.research_manifest, gateway_manifest, at=OBSERVED_AT)
 
     rebound = store.bind_available_action_audit_receipts_to_manifest(
         gateway_manifest,
@@ -747,31 +741,8 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
         revision_sha256="blake3:" + "e" * 64,
     )
     store.bootstrap(terminal_manifest)
-    connection = store._connect()
-    try:
-        connection.execute(
-            """
-            INSERT INTO feature_input_admission VALUES (
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-            )
-            """,
-            [
-                "blake3:" + "d" * 64,
-                gateway_manifest.revision_sha256,
-                terminal_manifest.manifest_id,
-                terminal_manifest.revision_sha256,
-                "blake3:" + "b" * 64,
-                "blake3:" + "c" * 64,
-                AS_OF,
-                (OBSERVED_AT + timedelta(minutes=1)).replace(tzinfo=None),
-                1,
-                0,
-                "{}",
-                (OBSERVED_AT + timedelta(minutes=1)).replace(tzinfo=None),
-            ],
-        )
-    finally:
-        connection.close()
+    later = OBSERVED_AT + timedelta(minutes=1)
+    _admit(store, "d", gateway_manifest, terminal_manifest, at=later)
     store.readiness.save(
         market_profile_id="us-current-index-research",
         status="FEATURE_BUILDING",

@@ -5,7 +5,7 @@
  *   Panel.follow({tables: ['tries'], list: [keys], at: 'card', read: (key) => ({kind, name, state, tools, measures, body, aside})})
  *
  * A page says so each time it is drawn: the tables the arrows go through (`list`: the keys of a list that is no table), and what
- * a key opens; `read` gives nothing for one it does not hold. On a page whose `card` names what is read on the page itself, what
+ * a key opens; `read` gives nothing for one it does not hold. One that is in no list (`alone`) has no arrows. On a page whose `card` names what is read on the page itself, what
  * opens over it is named by its `part` (`at`), so that it closes on what was read. Its head holds the chip of its `kind`, its name, its state and
  * what can be done with it (`tools`); under it stand two to five `measures`, [name, value, tone, note]. What it did is the
  * `body`: `Panel.section`s, or `Panel.parts(steps, one)`. What it is stands in a column at the right, `aside`: groups of
@@ -27,7 +27,7 @@ const Panel = (() => {
   const measure = ([name, value, tone = '', note = '']) => html`<div><dt>${name}</dt><dd><span class="num ${tone}">${value}</span>${note ? html`<small>${note}</small>` : ''}</dd></div>`;
   const headOf = (thing, key) => ({
     title: thing.name, kind: '', tabs: null,
-    lead: html`<span class="panel-arrows">${arrow(-1, 'above', key)}${arrow(1, 'below', key)}</span>${thing.kind || ''}`,
+    lead: html`${now.alone ? '' : html`<span class="panel-arrows">${arrow(-1, 'above', key)}${arrow(1, 'below', key)}</span>`}${thing.kind || ''}`,
     facts: thing.state ? html`<span class="panel-state">${thing.state}</span>` : '',
     tools: thing.tools || '',
     under: thing.measures?.length ? html`<dl class="panel-measures">${thing.measures.map(measure)}</dl>` : '',

@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import experiences, lessons
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/lessons.py"
@@ -141,3 +142,79 @@ def test_each_lessons_things_are_read_by_its_place():
     with pytest.raises(experiences.NoteIncomplete) as refused:
         experiences.about([{"lesson": "Wait.", "about": "merger"}])
     assert refused.value.key == "lessons"
+
+
+def _shelf(*said: tuple[str, str, int]) -> list[tuple[lessons.Standing, list[dict[str, object]]]]:
+    """Lessons by name, each in a state and taught at a moment, 0 where nobody knows when."""
+    return [
+        (lessons.Standing(state), [{"event_id": name, "occurred_us": at, "seq": place}])
+        for place, (name, state, at) in enumerate(said)
+    ]
+
+
+def _names(shown) -> list[object]:
+    return [group[0]["event_id"] for _, group in shown]
+
+
+@pytest.mark.proves("data_layer.a_shelf_of_lessons_has_one_order_and_whole_pages")
+def test_lessons_stand_by_their_state_and_then_the_newest():
+    """What was borne out leads, of two taught at once the later recorded, and an undated one ends
+    its state; a state that is not asked for is left out."""
+    shelf = _shelf(
+        ("undated", "unverified", 0),
+        ("old", "unverified", 5),
+        ("broken", "broken", 9),
+        ("new", "unverified", 7),
+        ("beside", "unverified", 7),
+        ("borne", "verified", 1),
+    )
+
+    assert _names(lessons._ordered(shelf, lessons.STATES[:2])) == [
+        "borne",
+        "beside",
+        "new",
+        "old",
+        "undated",
+    ]
+    assert _names(lessons._ordered(shelf, ["broken"])) == ["broken"]
+
+
+@pytest.mark.proves("data_layer.a_shelf_of_lessons_has_one_order_and_whole_pages")
+@pytest.mark.parametrize(
+    ("begin", "limit", "read", "last"),
+    [
+        pytest.param(None, 2, ["a", "b"], "b", id="the-first"),
+        pytest.param("b", 2, ["c", "d"], None, id="the-last-exactly"),
+        pytest.param("b", 1, ["c"], "c", id="one-between"),
+        pytest.param(None, 4, ["a", "b", "c", "d"], None, id="all-in-one"),
+        pytest.param("d", 2, [], None, id="after-the-last"),
+    ],
+)
+def test_a_page_of_lessons_says_where_the_next_begins(begin, limit, read, last):
+    """A page that ends the shelf, exactly or short, says that nothing follows."""
+    shelf = _shelf(*((name, "unverified", 1) for name in "abcd"))
+
+    page, end = lessons._paged(shelf, begin, limit)
+
+    assert (_names(page), end) == (read, last)
+
+
+@pytest.mark.proves("data_layer.a_shelf_of_lessons_has_one_order_and_whole_pages")
+@pytest.mark.parametrize(
+    "after",
+    ["", "none", "9:", ":a", "-1:a", "\u0663:a"],
+    ids=["empty", "a-word", "no-lesson", "no-place", "before-the-log", "another-script"],
+)
+def test_a_page_that_begins_at_no_place_is_refused(after):
+    """A cursor is a place in the log and a lesson; anything else is refused by name."""
+    with pytest.raises(DataError) as refused:
+        lessons.place(after)
+    assert refused.value.failure.code == "experience.lesson_cursor_invalid"
+
+
+@pytest.mark.proves("data_layer.a_shelf_of_lessons_has_one_order_and_whole_pages")
+def test_a_page_that_begins_at_a_lesson_not_on_the_shelf_is_refused():
+    """One that has left the state asked for begins no page: the reader starts again."""
+    with pytest.raises(DataError) as refused:
+        lessons._paged(_shelf(("a", "unverified", 1)), "gone", 2)
+    assert refused.value.failure.code == "experience.lesson_cursor_invalid"

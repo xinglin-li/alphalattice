@@ -1,0 +1,7 @@
+{
+  "name": "listing-quality",
+  "factory": "alphalattice.foundation.market_data_ops.storage.listing_quality_move:moved_family",
+  "tables": ["data_quality"],
+  "bytes_per_row": 400,
+  "seconds_per_million_rows": 60
+}

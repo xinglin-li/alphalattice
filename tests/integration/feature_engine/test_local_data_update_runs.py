@@ -100,6 +100,7 @@ from tests.workspace_maintenance.local_data_provider import (
     recording_provider,
     unchanged_membership_source,
 )
+from tests.workspace_maintenance.registries import registry_of
 
 
 @pytest.fixture(scope="module")
@@ -2441,15 +2442,11 @@ def resumed_cycle_seed(cancelled_cycle_seed, tmp_path_factory):
 
 def _seed_registry(seed, tmp_path: Path):
     """A copy of `seed`'s workspace and its maintenance registry, read with no Host."""
-    from alphalattice.control.data_platform.maintenance.registry import (
-        DuckDbWorkspaceMaintenanceRegistry,
-    )
 
     source, metadata = seed
     restore_seed(source)  # its published market rows live in the machine it was built on
     workspace = copy_workspace(source, tmp_path / "workspace")
-    gate = WorkspaceMutationGate()
-    return DuckDbWorkspaceMaintenanceRegistry(workspace / "market-data.duckdb", gate=gate), metadata
+    return registry_of(workspace / "market-data.duckdb"), metadata
 
 
 @pytest.mark.proves("data_platform.an_honoured_cancel_marks_its_cycle_at_the_safe_checkpoint")

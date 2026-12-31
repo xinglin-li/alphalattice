@@ -41,6 +41,7 @@ from alphalattice.control.product_host.plugins.registry import (
     PluginRefused,
     VerifiedPlugin,
     confined_file,
+    confirm_database_sample,
     plugin_name_valid,
     workspace_plugin,
 )
@@ -484,7 +485,30 @@ def record_plugin(
         _check_input(verified, sample)
 
         source = verified.source
-        if source.file is not None:
+        if source.database is not None:
+            try:
+                confirm_database_sample(workspace.resolve(), verified)
+            except PluginRefused as error:
+                decision = error.decision
+                if decision is None:
+                    raise _Fault(
+                        "yes",
+                        error.code,
+                        f"the person has not approved {name}",
+                        "use a database source the person has approved",
+                    ) from error
+                from ..composition.pending_decisions import (  # lazy: a sample needs approval
+                    plugin_activation_question,
+                )
+
+                return {
+                    "status": "CONFIRMATION_REQUIRED",
+                    "plugin": name,
+                    "fingerprint": fingerprint,
+                    "question": plugin_activation_question(decision),
+                }
+            say(f"{name} reads its declared database")
+        elif source.file is not None:
             say(f"{name} reads {source.file} here and sends nothing")
         elif _network_open(workspace):
             say(
@@ -506,7 +530,7 @@ def record_plugin(
     return {
         "status": "RECORDED",
         "plugin": name,
-        "asked": list(source.reach),
+        "asked": [name] if source.database is not None else list(source.reach),
         "requests": brought.run.requests,
         "rows": brought.table.num_rows,
         "absent": list(brought.absent),
@@ -542,7 +566,8 @@ def library_plugin(
     try:
         verified = _verified(workspace, name)
         fingerprint, source = verified.spec.code_role_hash, verified.source
-        if source is None or source.library is None:
+        library = None if source is None else library_environment.for_source(source)
+        if source is None or library is None:
             raise _Fault(
                 "kind",
                 "plugin_library.none_declared",
@@ -558,18 +583,18 @@ def library_plugin(
                 "and the question with --asked",
             )
         try:
-            found = library_environment.held(source.library)
+            found = library_environment.held(library)
             if found is None or not found.installed:
                 if not _network_open(workspace):
                     raise refused("task_control.source_network_closed", "PyPI was not asked")
                 found = (
-                    library_environment.plan(source.library)
+                    library_environment.plan(library)
                     if confirm is None
                     else library_environment.make(
-                        source.library, UUID(confirm), said=said or "", asked=asked or ""
+                        library, UUID(confirm), said=said or "", asked=asked or ""
                     )
                 )
-            library_environment.use(source.library, workspace, name)
+            library_environment.use(library, workspace, name)
         except StagingRefused as error:
             raise _guard_fault(error, verified) from error
         except ValueError as error:
@@ -585,11 +610,17 @@ def library_plugin(
     told = {
         "plugin": name,
         "plan": found.folder.name,
-        "python": source.library.python,
+        "python": library.python,
         "packages": packages,
         "bytes": _bytes(packages),
         "hosts": list(source.reach),
-        "sends_by": source.library.sends_by,
+        **(
+            {"sends_by": source.library.sends_by}
+            if source.library is not None
+            else {"engine": source.database.engine}
+            if source.database
+            else {}
+        ),
     }
     if found.installed:
         next_step = {"next_action": "PLUGIN_RECORD", "next": f"`plugin record {name}`"}
@@ -624,6 +655,21 @@ def library_question(
 ) -> dict[str, str]:
     """What the person is asked before a library is installed: what it is, how much, where it may
     go, and where that does not hold it."""
+    if source.database is not None:
+        database = source.database
+        size = _bytes(packages)
+        wheel = packages[0]["name"]
+        en_size = f" ({math.ceil(size / 1e6)} MB)" if size is not None else ""
+        zh_size = f"?{math.ceil(size / 1e6)} MB?" if size is not None else ""
+        en_tls = "with verified TLS" if database.tls else "without TLS"
+        zh_tls = "??????? TLS" if database.tls else "??? TLS"
+        return {
+            "en": (
+                f"Install {wheel}{en_size} from PyPI for {name}, which reads "
+                f"{database.endpoint} {en_tls}?"
+            ),
+            "zh-CN": f"??? {name} ? PyPI ?? {wheel}{zh_size}?????{zh_tls}?? {database.endpoint}?",
+        }
     assert source.library is not None
     size = _bytes(packages)
     values = {
