@@ -50,9 +50,7 @@ from alphalattice.control.product_host.composition.local_web_connection import (
     workspace_web,
 )
 from alphalattice.control.product_host.composition.local_web_query import (
-    PUBLICATION_FIELD,
     _optional,
-    publication_of,
     read_workbench_today,
 )
 from alphalattice.control.product_host.composition.local_web_recovery import (
@@ -1893,7 +1891,7 @@ def read_workbench_portfolio(
         "performance",
         "scope",
         "update_task_id",
-        PUBLICATION_FIELD,
+        "update_publication_hash",
     }:
         raise LocalWebError("workbench.query_field_unknown")
     task = _optional(query, "task_id")
@@ -1906,7 +1904,9 @@ def read_workbench_portfolio(
     if scope not in {None, "holdings"}:
         raise LocalWebError("local_web.query_parameter_invalid:scope")
     session, update = (_optional(query, name) for name in ("portfolio_session", "update_task_id"))
-    publication = publication_of(query, update)
+    publication = _optional(
+        query, "update_publication_hash", publication_task_field="update_task_id"
+    )
     request = PortfolioResearchOperationRequest(
         operation="PORTFOLIO_READBACK",
         task_id=UUID(task),
@@ -2419,10 +2419,14 @@ def _maintenance_routes(web: LocalWebApplication, operations: PortfolioResearchO
     def _research_update_readback(
         query: Mapping[str, list[str]], _payload: dict[str, Any]
     ) -> object:
+        task = _optional(query, "task_id")
         return operations.execute(
             PortfolioResearchOperationRequest(
                 operation="RESEARCH_UPDATE_READBACK",
-                task_id=UUID(_one(query, "task_id")) if query.get("task_id") else None,
+                task_id=UUID(task) if task else None,
+                update_publication_hash=_optional(
+                    query, "update_publication_hash", publication_task_field="task_id"
+                ),
                 strategy_package_id=_one(query, "strategy_package_id")
                 if query.get("strategy_package_id")
                 else None,
@@ -2466,10 +2470,14 @@ def _planning_routes(web: LocalWebApplication, operations: PortfolioResearchOper
     def _portfolio_update_readback(
         query: Mapping[str, list[str]], _payload: dict[str, Any]
     ) -> object:
+        task = _optional(query, "task_id")
         return operations.execute(
             PortfolioResearchOperationRequest(
                 operation="PORTFOLIO_UPDATE_READBACK",
-                task_id=UUID(_one(query, "task_id")) if query.get("task_id") else None,
+                task_id=UUID(task) if task else None,
+                update_publication_hash=_optional(
+                    query, "update_publication_hash", publication_task_field="task_id"
+                ),
                 strategy_package_id=_one(query, "strategy_package_id")
                 if query.get("strategy_package_id")
                 else None,

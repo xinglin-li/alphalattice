@@ -127,7 +127,7 @@ def test_calls_that_do_one_thing_are_one_step_with_what_ran_under_them() -> None
     assert (shown["total"], shown["more"], shown["busy"], shown["lost"]) == (10, 0, 199.0, [])
     assert [line["said"] for line in shown["next"]] == [
         "First data download: 1 min. The result is retained and can be reused.",
-        "Variants tested: 2, passed: 1. Refer to these results before adding a variant.",
+        "Variants tested: 2, passed: 1.",
     ]
 
 

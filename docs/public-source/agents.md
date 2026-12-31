@@ -34,6 +34,6 @@ When your agent brings you a decision, reply in the conversation. You can also a
 
 ## Where can I see the result and who did the work?
 
-Open the review report to see the verdict, the holdings to watch, and each objection with its ruling. In the Workbench, **Goals** shows the work in progress and its results. Your lead agent assigns work to specialists. **Team** and **Conversation** show who took part and what the workspace recorded.
+Open the review report to see the verdict, the holdings to watch, and each objection with its ruling. In the Workbench, **Research log** lists the work in progress and its results. Open one to read its **Conversation**, which holds what was said. Your lead agent assigns work to specialists. **Team** lists them, each with its instructions and its studies.
 
 See [Filing review and committee](https://alphalattice.dev/docs/positions/review/) for when a review runs, or [the committee procedure](../agents/convene-the-committee.md) for the rules the agent follows.

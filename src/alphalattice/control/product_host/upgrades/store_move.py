@@ -14,8 +14,7 @@ the workspace, which no backup holds either: without it the workspace is planned
 stays the one in use until the switch (`data_layer.store_move`), and after it nothing of it is
 removed: what the run carried stays where the earlier release left it, for that release alone.
 
-So the way back is one thing: the data root's own backup from before the first workspace moved.
-Restored to its path, the earlier release finds the root and each workspace as it left them.
+The data root's own backup, made before anything moves, stays until the person removes it.
 """
 
 from __future__ import annotations
@@ -58,15 +57,10 @@ from alphalattice.control.workspace_runtime.named_files import holds_documents
 from alphalattice.control.workspace_runtime.storage.capacity import FREE_FLOOR_BYTES
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.data_layer import history
-from alphalattice.foundation.data_layer.backup import (
-    before_the_move,
-    last_event,
-    read_manifest,
-    written_since,
-)
+from alphalattice.foundation.data_layer.backup import read_manifest
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
-from alphalattice.foundation.data_layer.root import UNMOVED, local_identity, schema_number
+from alphalattice.foundation.data_layer.root import local_identity
 from alphalattice.foundation.data_layer.store import StorePort
 from alphalattice.foundation.data_layer.store_move import (
     FOLDER,
@@ -392,34 +386,24 @@ class StoreMove(OwedUpgrade):
             "seconds": round(moved + backup, 1),
             "measured_on": ROAD.measured_on,
             "afterwards": self._afterwards(),
-            "return_command": "backup restore --data-root-backup",
             "room": self._room(self.plan, frozenset()),
         }
 
     def _afterwards(self) -> dict[str, str] | None:
-        """Which releases open this data root once a workspace of it has moved, what stays, and the
-        way back, in both languages. None of a store that is refused for good, which moves
-        nothing."""
+        """Which releases open this data root once a workspace of it has moved, what stays, and
+        where its backup is, in both languages. None of a store that is refused for good, which
+        moves nothing."""
         assert self.plan is not None
         machine = next((row for row in self.plan.backups if row["kind"] == "machine"), None)
         if machine is None:
             return None
         ((_, release),) = package_versions(("alphalattice",))
-        kept = machine["generation"]
-        way = "backup" if kept else "written"
-        if schema_number(self.root / "machine/log.sqlite") != UNMOVED:
-            kept = before_the_move(Path(machine["repository"]), self.root)
-            way = "none" if kept is None else "backup"
-            if kept is not None and written_since(
-                self.root / "machine/log.sqlite", last_event(kept / "machine/log.sqlite")[0]
-            ):
-                way = "passed"
-        slots = {"release": release, "backup": str(kept or machine["repository"])}
+        slots = {"release": release, "backup": machine["generation"] or machine["repository"]}
         return {
             locale: ("" if locale == "zh-CN" else " ").join(
                 (
                     filled("upgrade.store_move.opens", slots, locale=locale),
-                    filled(f"upgrade.store_move.back_{way}", slots, locale=locale),
+                    filled("upgrade.store_move.backup", slots, locale=locale),
                 )
             )
             for locale in _LOCALES
@@ -496,11 +480,11 @@ class StoreMove(OwedUpgrade):
 
                 def proved(runner: UpgradeRunner) -> None:
                     """The last thing before the marker the earlier releases refuse: what the new
-                    home would take, then the way back, each backup read whole."""
+                    home would take, then the backups, each read whole."""
                     taking.ready(runner)
                     assert runner.started is not None
                     try:
-                        self._way_back(runner.started["backups"])
+                        self._whole_backups(runner.started["backups"])
                     except (DataError, WorkspaceBackupError, OSError) as error:
                         self.plan = self._planned(self._new_subject()) or self.plan
                         raise UpgradeEnded(DAMAGED, code="upgrade.refused") from error
@@ -523,7 +507,7 @@ class StoreMove(OwedUpgrade):
             raise
         self.state = "COMPLETED"
 
-    def _way_back(self, recorded: dict[str, Any]) -> None:
+    def _whole_backups(self, recorded: dict[str, Any]) -> None:
         """Verify the backups the run began with by their own owners, every body read: raise where
         one would not give back what it holds."""
         kept = tuple(
@@ -628,10 +612,9 @@ WRITTEN_SINCE: Final = (
 
 
 DAMAGED: Final = (
-    "A backup this upgrade rests on does not read whole any more, so there would be no way back."
-    " Nothing was switched: the earlier release still opens this data root and this workspace, and"
-    " their own store still holds what is left to move. Acknowledge the plan to make new backups"
-    " and begin again."
+    "A backup this upgrade rests on does not read whole any more. Nothing was switched: the earlier"
+    " release still opens this data root and this workspace, and their own store still holds what"
+    " is left to move. Acknowledge the plan to make new backups and begin again."
 )
 
 

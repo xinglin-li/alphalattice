@@ -137,10 +137,9 @@ count before and after; there is no separate ledger.
    - For other version changes, use the workspace and data root admitted by that release's upgrade instructions. The installation routes leave `.alphalattice/user/` in place.
    - A detached Host stops when idle by default. If the person chooses residency, pass
      `--resident` for that launch or set `ALPHALATTICE_HOST_RESIDENT=1` for future launches.
-   - **To return to an earlier release**, while the newer one is still installed:
-     `alphalattice --workspace <workspace> backup restore --data-root-backup`. It changes nothing
-     yet: it names the whole data root's backup from before the upgrade and gives the one question
-     for the person. What was recorded since stays in the folder that is set aside.
+   - **From 0.3.4 there is no way back to an earlier release**, which refuses a data root once a
+     workspace of it has moved. Say so before the person acknowledges that upgrade, and say where
+     the data root's backup is: the upgrade makes it, checks it, and it stays until they remove it.
 3. After: in a project that setup configured, run its `configure` again, as the operating reference
    gives it. It renews each shipped text nobody changed, and names in `kept` each that was, with the
    current text in `new`. Move that local edit into its user file, rewritten for the new version,

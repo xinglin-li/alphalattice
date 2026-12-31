@@ -29,7 +29,7 @@ import os
 import sys
 import threading
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from errno import EACCES, EAGAIN
@@ -39,7 +39,6 @@ from pathlib import Path
 from typing import IO, Any, Final, Protocol, cast
 from weakref import WeakKeyDictionary, finalize
 
-from alphalattice.kernel.files import retry_held
 from alphalattice.kernel.resources import (
     TaskResource,
     active_task_resources,
@@ -80,13 +79,8 @@ def lock_byte(handle: IO[bytes]) -> None:
 
 def host_lease_held(root: Path) -> bool:
     """Probe the existing lease without creating its file or changing its holder record."""
-    return lease_held(host_lease_path(root))
-
-
-def lease_held(path: Path) -> bool:
-    """Whether another handle has the lease of this file; none has that of one that is not there."""
     try:
-        handle = path.open("rb", buffering=0)
+        handle = host_lease_path(root).open("rb", buffering=0)
     except FileNotFoundError:
         return False
     with handle:
@@ -104,11 +98,6 @@ def hold(path: Path) -> IO[bytes] | None:
     handle, in this process or another, holds it, or when the file it locked is no longer the one
     at `path` (`drop` removed it between the open and the lock). The holder's death releases it."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    return hold_there(path)
-
-
-def hold_there(path: Path) -> IO[bytes] | None:
-    """`hold` in a folder that stands: it makes none, so it never makes a data root's."""
     handle = path.open("a+b", buffering=0)
     try:
         lock_byte(handle)
@@ -135,31 +124,6 @@ def drop(handle: IO[bytes], path: Path) -> None:
         path.unlink(missing_ok=True)
     except PermissionError:
         return  # another handle opened it after the hold ended: the file is that holder's now
-
-
-def hold_soon(
-    path: Path,
-    delays: Sequence[float],
-    *,
-    take: Callable[[Path], IO[bytes] | None] | None = None,
-    meanwhile: Callable[[], object] | None = None,
-) -> IO[bytes]:
-    """The `hold` of a file, or what `take` takes, that another process has only for a moment, asked
-    for again after each delay; `meanwhile` is asked first and may refuse by its own name. One that
-    outlasts them is `ReplaceBlocked`. A folder that takes no file raises at once, but on Windows,
-    where a file that is being removed refuses the same way."""
-    got: list[IO[bytes]] = []
-
-    def taken() -> None:
-        if (one := (take or hold)(path)) is None:
-            if meanwhile is not None:
-                meanwhile()
-            raise BlockingIOError(EAGAIN, "another process has it", str(path))
-        got.append(one)
-
-    again = (BlockingIOError, PermissionError) if os.name == "nt" else (BlockingIOError,)
-    retry_held(taken, path, delays=delays, held=lambda error: isinstance(error, again))
-    return got[0]
 
 
 class Driver(Protocol):

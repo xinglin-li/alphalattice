@@ -747,14 +747,10 @@ def read_portfolio(
         package = cast(dict[str, str], body["spec"])["strategy_package_id"]
         updates: list[dict[str, Any]]
         if update_publication_hash is not None:
-            from .review_updates import (  # lazy: only exact reads
-                read_review_update,
-            )
-
             assert update_task_id is not None
             updates = [
-                read_review_update(
-                    operations, update_task_id, update_publication_hash, proved=False
+                operations._read_review_update(
+                    update_task_id, update_publication_hash, proved=False
                 )
             ]
         else:

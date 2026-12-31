@@ -126,7 +126,9 @@ function assertLocators(markup,ids,label,{row=null}={}) {
     const copy=copies.find(n=>n.attrs['data-value']===id&&(!row||ancestors(n).some(a=>a.attrs['data-key']===row))&&ancestors(n).some(a=>hasClass(a,'run-ref')));
     assert.ok(copy,label+': full identity has the shared copy control: '+id);
     const cell=ancestors(copy).find(n=>hasClass(n,'run-ref'));
-    assert.ok(nodes.some(n=>n.attrs['data-tip']===id&&ancestors(n).includes(cell)),label+': hover holds the same full identity: '+id);
+    const hover = nodes.some(n=>n.attrs['data-tip']===id&&ancestors(n).includes(cell));
+    if (hasClass(cell, 'is-copy-only')) assert.equal(hover, false, label+': an ID is offered by copy');
+    else assert.ok(hover, label+': hover holds the same full identity: '+id);
     assert.ok(copy.attrs['aria-label'],label+': copy control has accessible words');
   }
 }

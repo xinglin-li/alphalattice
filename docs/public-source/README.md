@@ -14,7 +14,7 @@ claims and limits. AlphaLattice executes no trades and promises no future return
 Start with [what AlphaLattice can do](https://alphalattice.dev/docs/guide/what-it-does/): every function,
 how to ask for it and how far it goes.
 
-| Guide | Owner topic |
+| Guide | What it covers |
 | --- | --- |
 | [Getting started](getting-started.md) | Installation, first use, measured capacity |
 | [CLI](cli.md) | Answers, files, continuations, refusals |
@@ -27,13 +27,12 @@ how to ask for it and how far it goes.
 | [Agent apps](agent-apps.md) | Add your agent app with one file |
 | [Formula factors](formula-factors.md) | Formulas, recipes, trial, review |
 | [Data and care](data-and-care.md) | Updates, issues, backup, storage |
+| [Upgrading](upgrading.md) | A new release with the workspace and data you have |
 | [Privacy](privacy.md) | Usage reader and controls |
 | [Telemetry conventions](verification/telemetry.md) | Span, event, and attribute names |
 | [Third-party data](third-party-and-data.md) | Models, sources, terms |
 | [Temporal statements](temporal-statements.md) | Dates, membership, Sector, prices |
 | [Release notes](release-notes.md) | Capabilities and platform context |
-
-For generated API documentation, use the [reference index](../index.md).
 
 ## Read results within their scope
 

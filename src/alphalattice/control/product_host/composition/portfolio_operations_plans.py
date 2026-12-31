@@ -439,14 +439,16 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             held=updated.get("inputs") is not None,
         )
 
-    def _research_update_readback(self, task_id: UUID | None) -> dict[str, Any]:
+    def _research_update_readback(
+        self, task_id: UUID | None, *, publication_hash: str | None = None
+    ) -> dict[str, Any]:
         """A research update's readback by its Task, with its way on (STATUS's deferral reader)."""
         from ..maintenance.daily_health import (  # lazy: to project a Daily receipt
             daily_health_body,
         )
 
         assert self.research_updates is not None and task_id is not None
-        read = self._advancement_readback(task_id)
+        read = self._advancement_readback(task_id, publication_hash=publication_hash)
         if read.get("status") == "RECOVERY_REQUIRED":
             visible = self.dispatcher.status(task_id)
             if visible.lifecycle in (TaskLifecycle.QUEUED, TaskLifecycle.RUNNING):

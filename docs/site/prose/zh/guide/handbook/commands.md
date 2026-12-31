@@ -2650,7 +2650,7 @@ alphalattice issue revoke --grant=blake3:9c02e7d1b6a4 "--person-said=@said.txt" 
 
 显示一个组合更新任务，或某策略最新的更新，以及它发布的持仓。
 
-- 可选：`--package`、`--task`。
+- 可选：`--package`、`--task`、`--update-publication`。
 
 ### preparation confirm
 
@@ -2796,7 +2796,7 @@ alphalattice research-update run --plan=blake3:4109b7592132
 
 显示一个研究更新任务，或某策略最新的更新，以及它发布的持仓。
 
-- 可选：`--package`、`--task`。
+- 可选：`--package`、`--task`、`--update-publication`。
 
 **示例**
 
@@ -2834,9 +2834,9 @@ alphalattice research-update show --task=01a2bfb2-020
 
 ### backup restore
 
-只凭备份根目录，把工作区的某一代备份恢复到一个新文件夹；如需退回旧版本，则把整个数据文件夹恢复为升级前的备份。
+只凭备份根目录，把工作区的某一代备份恢复到一个新文件夹。
 
-- 接受的参数：`--output`、`--dir`、`--data-root-backup`、`--confirm`、`--person-said`、`--asked`、`--generation`、`--workspace-id`、`--root`。
+- 接受的参数：`--output`、`--dir`、`--generation`、`--workspace-id`、`--root`。
 
 **示例**
 

@@ -43,7 +43,7 @@ ANSWER_SECONDS: Final = 20.0
 
 type Kind = Literal[
     "work", "try", "strategy", "factor", "model", "company", "task", "book", "study", "update",
-    "review", "foundation", "day", "step",
+    "review", "foundation", "day", "step", "update_publication",
 ]  # fmt: skip
 type Outcome = Literal["opened", "offered", "waiting"]
 _ANSWERS: Final[tuple[Outcome, ...]] = ("opened", "offered")
@@ -67,7 +67,7 @@ _FORMS: Final[Mapping[Kind, str]] = {
     "step": _NAME,
 }
 
-_HASHED: Final = frozenset({"work", "review", "foundation"})
+_HASHED: Final = frozenset({"work", "review", "foundation", "update_publication"})
 """What a page names by a digest: a goal by the revision it shows, and a sealed record."""
 
 KEYS: Final[Mapping[str, Kind]] = {
@@ -81,6 +81,7 @@ KEYS: Final[Mapping[str, Kind]] = {
     "alpha_right_task": "study",
     "compare": "book",
     "forward_update": "update",
+    "update_publication_hash": "update_publication",
     "update": "task",
     "task": "task",
     "review_publication": "review",
@@ -178,7 +179,10 @@ def read_address(said: str) -> Address | None:
     if page == "portfolio" and keys.get("performance") == "forward":
         del of["session"]  # it shows the book as it runs, on its `date` or the newest day
     things: list[tuple[Kind, str]] = []
+    update = ("update", keys.get("forward_update", ""))
     for key, kind in of.items():
+        if kind == "update_publication" and update not in things:
+            continue
         # a table's row is said behind the table's name: `held:NVDA`
         value = keys.get(key, "")
         value = value.rpartition(":")[2] if kind == "company" else value

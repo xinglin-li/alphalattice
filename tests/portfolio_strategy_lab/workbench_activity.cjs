@@ -132,8 +132,8 @@ library.context(c, root);vm.runInContext(fs.readFileSync(path.join(root,'status.
   await A.refresh();await A.open('task-2');
   assert.deepEqual(opened.at(-1),'experiment:task-2');
   // both published artifact kinds read through the shared words in Activity and Record.
-  const captionWords=library.words(root),savedWords={t:c.t,codeWords:c.codeWords};
-  Object.assign(c,{t:captionWords.t,codeWords:captionWords.codeWords});
+  const captionWords=library.words(root),savedWords={t:c.t,codeWords:c.codeWords,hashCell:c.hashCell};
+  Object.assign(c,{t:captionWords.t,codeWords:captionWords.codeWords,hashCell:captionWords.hashCell});
   for(const lang of ['en','zh']) {
     captionWords.I18N.set(lang);
     for(const [task,observation] of [['task-1',artifact],['task-2',study]]) {
@@ -143,9 +143,10 @@ library.context(c, root);vm.runInContext(fs.readFileSync(path.join(root,'status.
       assert.equal(A.facts(group).artifactHash,hash);
       for(const markup of [A.recordOf(task),A.section()]) {
         const renderedText=markup.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
-        assert.ok(renderedText.includes(captionWords.codeWords(kind)+' '+hash.slice(0,8)),lang+' artifact caption');
-        assert.ok(!renderedText.includes(kind+' '+hash.slice(0,8)),lang+' no raw artifact caption');
-        assert.ok(markup.includes(hash),'exact observation keeps the complete artifact ID');
+        assert.ok(renderedText.includes(captionWords.codeWords(kind)),lang+' artifact caption');
+        assert.ok(!renderedText.includes(captionWords.codeWords(kind)+' '+hash.slice(0,8)),lang+' no raw artifact caption');
+        assert.ok(markup.includes('data-action="copy-text"')&&markup.includes('data-value="'+hash+'"'),
+          'the exact observation offers the complete artifact ID on its copy control');
       }
     }
   }

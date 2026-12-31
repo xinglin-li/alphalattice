@@ -3877,7 +3877,7 @@ Runs a planned Portfolio update as a Task, or reuses the identical published one
 
 Shows a Portfolio update Task, or a strategy's latest, with the book it published.
 
-- Optional `--package`, `--task`.
+- Optional `--package`, `--task`, `--update-publication`.
 
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
@@ -4092,7 +4092,7 @@ Shows how a strategy's latest update went and the positions it gave.
 
 Shows a research update Task, or a strategy's latest, with the book it published.
 
-- Optional `--package`, `--task`.
+- Optional `--package`, `--task`, `--update-publication`.
 
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
@@ -4160,14 +4160,10 @@ This command has no command-specific arguments.
 
 ### backup restore
 
-Restore a workspace's backup onto a new directory, from the backup root alone; or, to return to an earlier release, the whole data root's from before the upgrade.
+Restore a workspace's backup onto a new directory, from the backup root alone.
 
 - `--output` — Save the full answer.
 - `--dir` — A new or empty directory the held state is restored onto.
-- `--data-root-backup` — Put the whole data root back to this backup of it, to return to an earlier release; the newest from before the upgrade when no folder is named.
-- `--confirm` — With --data-root-backup, the backup the plan named. Use only with the person's approval.
-- `--person-said` — With --confirm, the person's own approval.
-- `--asked` — With --confirm, the question as asked to the person.
 - `--generation` — The generation to restore, by its hash; the newest when omitted.
 - `--workspace-id` — The workspace's identity, when its manifest cannot be read.
 - `--root` — The backup root, when not ALPHALATTICE_BACKUP_ROOT or the default.

@@ -50,7 +50,6 @@ from alphalattice.foundation.data_layer.log import (
     read_committed_log,
     uuid7,
 )
-from alphalattice.foundation.data_layer.root import DATA_ROOT_RESTORED
 from alphalattice.kernel.files import resolved_path
 
 _EPOCH: Final = datetime.fromtimestamp(0, UTC)
@@ -207,7 +206,6 @@ _OWN: Final = "it is of this computer's store"
 _PANEL: Final = "no backup keeps a Panel: after a restore none is in use until one is built again"
 _UNWRITTEN: Final = "no release writes one"
 LEFT_OUT: Final[Mapping[str, str]] = {
-    DATA_ROOT_RESTORED: "it marks the backup boundary of the source machine's whole log",
     **dict.fromkeys(
         (
             "feature_panel.activated",
@@ -312,7 +310,6 @@ LEFT_OUT: Final[Mapping[str, str]] = {
             "knowledge.revision_published",
             "knowledge.source_retired",
             "knowledge.snapshot_published",
-            "data_root.restored",
         ),
         _OWN,
     ),

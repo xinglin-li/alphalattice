@@ -37,7 +37,7 @@ run('workbench_strategies',async()=>{
     assert.ok(text.includes(RUNS.said+' Annual 22.3% S&P 500 14.8% Excess +7.5%'),text);
     assert.deepEqual(figuresOf(markup)[0],['Annual','22.3%','S&P 500 14.8%'],'each figure beside the index\'s own');
     assert.ok(markup.includes('data-tip="What Sharpe means"'),'what a term means is on its hover');
-    const about=words(markup.split('class="panel-about">')[1].split('</aside>')[0]);assert.ok(about.includes(said(RUNS.built))&&about.includes(RUNS.key),about);
+    const about=words(markup.split('class="panel-about">')[1].split('</aside>')[0]);assert.ok(about.includes(said(RUNS.built))&&about.includes('Copy the reference'),about);assert.ok(pressed(markup,'copy-text').some(([id])=>id===RUNS.key));
     assert.deepEqual(figuresOf(markup).map(([name])=>name),['Annual','Excess','Sharpe','Max drawdown'],'what trading takes stands with its rule');
     assert.equal(r.reads.filter(url=>url.includes('strategies')).length,1,'one read of the strategies');
   });

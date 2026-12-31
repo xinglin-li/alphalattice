@@ -190,7 +190,9 @@ run('workbench_tries',async()=>{
     assert.ok(part(body,'Changes').startsWith(TRIES[2].idea+' Based on Always invested'));assert.deepEqual(rowsOf(body,'try-changed').slice(0,2),[['Annual excess','+8.2%','+8.3%','\u2013'],['t value','1.66','2.95','\u2013']]);
     assert.ok(part(body,'Monthly excess').startsWith('Beat the equal-weight benchmark in 9 of 14 months'),part(body,'Monthly excess'));assert.ok(part(body,'Final holdings').startsWith('Top 10 hold 90.0% 2025-12-18 \u00b7 Cash 2.0%'),part(body,'Final holdings'));assert.equal(rowsOf(body,'try-held').length,10);
     await r.press('try-whole','try-3');assert.equal(rowsOf(opened().body,'try-held').length,12);
-    const said=facts(aside);assert.deepEqual(Object.keys(said),['About this test','Trading rules','Verdict','Against earlier files','Robustness']);assert.deepEqual(said.Robustness,{'Cost sensitivity':'2\u00d7 cost +6.1% \u00b1 2.8% \u00b7 3\u00d7 cost +3.8% \u00b1 2.8%','Out of sample':'1 session Assessed from 504 sessions'});assert.deepEqual(said['Verdict'],{'At evaluation':'Passed Threshold 2.15','Current':'Passed Threshold 2.83 \u00b7 18 tests run'});assert.equal(said['About this test'].ID,'try-3');
+    const said=facts(aside);assert.deepEqual(Object.keys(said),['About this test','Trading rules','Verdict','Against earlier files','Robustness']);assert.deepEqual(said.Robustness,{'Cost sensitivity':'2\u00d7 cost +6.1% \u00b1 2.8% \u00b7 3\u00d7 cost +3.8% \u00b1 2.8%','Out of sample':'1 session Assessed from 504 sessions'});assert.deepEqual(said['Verdict'],{'At evaluation':'Passed Threshold 2.15','Current':'Passed Threshold 2.83 \u00b7 18 tests run'});assert.equal(said['About this test'].ID,'Copy the reference');
+    const [, reference] = aside[0].rows.find(([key]) => key === 'ID');
+    assert.ok(markupNodes(reference).some(n=>n.attrs['data-action']==='copy-text'&&n.attrs['data-value']===TRIES[2].trial));
     assert.equal(r.in('LiveTries').opened(whole(WINNERS,TRIES),'no-such-try'),null);
     assert.ok(!rowsOf(body,'try-changed').some(row=>row[0]==='Average cash'));
     for (const [cash, expected] of [[0.1, false], [0.5, true]]) {

@@ -6,22 +6,20 @@ import json
 import os
 import shutil
 import sqlite3
-import subprocess
 import sys
 from collections import namedtuple
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
-from unittest.mock import Mock
 
 import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.control.product_host.composition import entry, first_start
+from alphalattice.control.product_host.composition import first_start
 from alphalattice.control.product_host.composition.first_start import FirstStart
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
@@ -46,10 +44,8 @@ from alphalattice.foundation.data_layer import (
     backup,
     carried_tables,
     history,
-    root_return,
     told_move,
 )
-from alphalattice.foundation.data_layer import programs_using as file_users
 from alphalattice.foundation.data_layer import store_move as data_move
 from alphalattice.foundation.data_layer import upgrade as data_upgrade
 from alphalattice.foundation.data_layer.backup import (
@@ -58,11 +54,9 @@ from alphalattice.foundation.data_layer.backup import (
     restore_data_root,
 )
 from alphalattice.foundation.data_layer.chain import digest
-from alphalattice.foundation.data_layer.log import HostLog, attach
-from alphalattice.foundation.data_layer.programs_using import programs_using
+from alphalattice.foundation.data_layer.log import attach
 from alphalattice.foundation.data_layer.project import LATER_TABLES
 from alphalattice.foundation.data_layer.root import SCHEMA_VERSION, UNMOVED, schema_text
-from alphalattice.foundation.data_layer.root_return import RootReturnError
 from alphalattice.foundation.data_layer.store import CHOICES
 from alphalattice.foundation.data_layer.upgrade import Family
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
@@ -77,16 +71,14 @@ from alphalattice.foundation.market_data_ops.storage import (
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.world_upgrade import BEFORE_THE_LAKE
-from alphalattice.interface.local_application import cli
 from alphalattice.kernel import storage
-from alphalattice.kernel.files import ReplaceBlocked
 from tests._support.old_stores import FACTOR_DAYS, QUALITY, TOLD, old_workspace
 
 pytestmark = pytest.mark.proves("product_host.an_old_store_moves_whole_or_stands")
 TEST_SOURCE = "src/alphalattice/control/product_host/upgrades/store_move.py"
 
 if sys.platform == "win32":
-    import _winapi
+    pass
 
 
 class Cut(BaseException):
@@ -574,7 +566,7 @@ def test_no_marker_stands_without_a_way_back_that_was_read_whole(
             move = asked(store)
             real = listing_quality_move.proof
             patch.setattr(listing_quality_move, "proof", lambda *said: (harm(), real(*said))[1])
-        with pytest.raises(DataError, match="there would be no way back"):
+        with pytest.raises(DataError, match="does not read whole any more"):
             move.run()
     assert number(history.data_root()) == UNMOVED and moved(workspace_id) == {}
     history.close_history()
@@ -584,8 +576,8 @@ def test_no_marker_stands_without_a_way_back_that_was_read_whole(
     assert waits.failure == store_move.DAMAGED and waits.view()["next_requests"]
     asked(store).run()
     assert moved(workspace_id) == WHOLE and start(store) is None
-    taken = backup.before_the_move(default_backup_root("machine"), history.data_root())
-    assert taken is not None and backup.verify_data_root(taken)
+    taken, *_ = backup.machine_generations(default_backup_root("machine"))
+    assert backup.verify_data_root(taken)
 
 
 def _size(path: Path) -> int:
@@ -761,254 +753,26 @@ def test_a_data_root_a_workspace_has_moved_in_is_refused_by_the_releases_before_
     assert str(kept) in refused.value.failure.message
 
 
-def test_a_data_root_goes_back_whole_to_before_the_first_of_its_workspaces_moved(
-    old: tuple[MarketDataRepository, str], tmp_path: Path
+def test_the_backup_an_upgrade_made_is_kept_until_the_person_removes_it(
+    old: tuple[MarketDataRepository, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A second workspace's plan names the backup from before the first one's move, since its own
-    is of a root the earlier release refuses. On the person's yes it stands in the data root's
-    place, with each workspace's old tables where they were; what stood there is set aside."""
-    store, workspace_id = old
-    folder, root = store.path.parent, history.data_root()
-    yes = {"said": "yes", "asked": "May I?"}
-
-    def back(confirm: str | None = None, named: Path | None = None, **words: Any) -> Any:
-        said = {"said": None, "asked": None} | words
-        return entry.return_root(folder, named, confirm=confirm, **said)
-
-    history.close_history()
-    with pytest.raises(RootReturnError, match="no_backup"):
-        back()
-    assert backup.before_the_move(tmp_path, tmp_path / "gone") is None
+    """Past the bound every other backup of a data root goes, and never that one, which the
+    answer names; when the person has removed it, nothing asks for it."""
+    store, _ = old
     move = asked(store)
-    other, other_id = old_workspace(tmp_path / "other")  # made beside a Host, as the case above
+    repository = default_backup_root("machine")
+    told = move._afterwards()
+    assert told is not None and all(str(repository) in words for words in told.values())
     move.run()
+    (upgrades,) = backup.machine_generations(repository)
     history.close_history()
-    planned = back()
-    second = asked(other)
-    told = second._afterwards()
-    assert told is not None and all(planned["backup"] in words for words in told.values())
-    second.run()
-    assert moved(other_id) == WHOLE
-    with pytest.raises(RootReturnError, match="still_running"):
-        back(planned["confirm"], **yes)
-    history.close_history()
-
-    again = back()
-    assert again["status"] == "DATA_ROOT_RETURN_PLANNED"
-    assert again["backup"] == planned["backup"] and again["entries_since"] > 0
-    assert all(str(root) in words for words in again["question"].values())
-    with pytest.raises(RootReturnError, match="person_required"):
-        back(again["confirm"], said="yes")
-    with pytest.raises(RootReturnError, match="other_backup"):
-        back("another", **yes)
-    elsewhere = tmp_path / "elsewhere"
-    restore_data_root(Path(again["backup"]), elsewhere)
-    with closing(HostLog.open(elsewhere)) as log:
-        log.record("workspace.created", ("workspace", "w"), {"folder": "w", "name": "w"})
-    with pytest.raises(RootReturnError, match="other_root"):
-        back(named=backup_data_root(elsewhere, tmp_path / "machine"))
-    assert number(root) == SCHEMA_VERSION
-
-    done = back(again["confirm"], **yes)
-
-    aside = Path(done["set_aside"])
-    assert number(root) == UNMOVED and number(aside) == SCHEMA_VERSION
-    _, cutoff = backup.last_event(Path(again["backup"]) / LOG)
-    with HostLog.open(root) as log:
-        [marker] = log.read(
-            "SELECT workspace_id, json_extract(attrs, '$.backup_cutoff_us') FROM event"
-            " WHERE type = 'data_root.restored'"
-        )
-        assert tuple(marker) == (None, cutoff)
-    assert json.loads((aside / "set-aside.json").read_text("utf-8"))["said"] == "yes"
-    for one, its in ((store, workspace_id), (other, other_id)):
-        assert old_table(one) == len(QUALITY)
-        waits = start(one)  # what the first run left is the earlier release's again
-        assert waits is not None and waits.state == "PENDING" and moved(its) == {}
-        assert not left_behind(one)
-        history.close_history()
-    asked(store).run()
-    assert moved(workspace_id) == WHOLE and start(store) is None
-    history.close_history()
-    assert back()["status"] == "DATA_ROOT_RETURN_PLANNED"
-    with closing(HostLog.open(root)) as log:  # the later release's first write
-        log.record("workspace.created", ("workspace", "n"), {"folder": "n", "name": "n"})
-    refused = back()
-    assert refused["failure_code"] == "data_root_return.written_since"
-    assert Path(refused["written"]["backup"]).is_dir() and number(root) == SCHEMA_VERSION
-
-
-@pytest.mark.parametrize(
-    ("raised", "next_action", "recovery"),
-    [
-        (RootReturnError("data_root_return.no_backup"), "NAME_THE_BACKUP", None),
-        (
-            DataError("the catalog does not read", code="data_layer.backup_unreadable"),
-            "NAME_THE_BACKUP",
-            None,
-        ),
-        (RuntimeError("no code of its own"), "LOOK_AT_BOTH_FOLDERS_AND_PLAN_AGAIN", None),
-        (
-            RootReturnError("data_root_return.no_room", original=Path("original root")),
-            "FREE_DISK_SPACE_AND_RUN_AGAIN",
-            None,
-        ),
-        (
-            RootReturnError("data_root_return.failed"),
-            "LOOK_AT_BOTH_FOLDERS_AND_PLAN_AGAIN",
-            "RESTARTED",
-        ),
-        (
-            TimeoutError("the stop acknowledgment did not arrive"),
-            "STOP_ALPHALATTICE_AND_RUN_AGAIN",
-            "RESTART_REQUIRED",
-        ),
-        (
-            TimeoutError("the stop acknowledgment did not arrive"),
-            "STOP_ALPHALATTICE_AND_RUN_AGAIN",
-            "SERVING",
-        ),
-    ],
-    ids=[
-        "named",
-        "unreadable backup",
-        "unnamed",
-        "full disk names the original",
-        "host restarted",
-        "departing host still answers",
-        "replacement host answers",
-    ],
-)
-def test_a_data_root_that_did_not_go_back_says_why_in_its_own_words(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    raised: Exception,
-    next_action: str,
-    recovery: str | None,
-) -> None:
-    """The person is about to give up a release: a general word would not say what stands where."""
-
-    def back(*_: object, stop: Callable[[], None] | None = None, **__: object) -> dict[str, object]:
-        if stop is not None:
-            stop()
-        if isinstance(raised, RootReturnError) and raised.original is not None:
-            return {
-                "status": "REFUSED",
-                "failure_code": str(raised),
-                "original_path": str(tmp_path / raised.original),
-            }
-        raise raised
-
-    line = ["--workspace", str(tmp_path), "backup", "restore", "--data-root-backup"]
-    operation = back
-    if recovery is not None:
-        from alphalattice.foundation.data_layer import root_return
-        from alphalattice.interface.local_application import thin_cli
-
-        root, workspace = tmp_path / "root", tmp_path / "the serving workspace"
-        monkeypatch.setattr(entry, "recorded_workspace", lambda _: (str(root), None))
-        monkeypatch.setattr(root_return, "return_data_root", back)
-        if isinstance(raised, TimeoutError):
-            version, code = thin_cli.host_build()
-            endpoint = thin_cli.endpoint_path(root, workspace)
-            endpoint.parent.mkdir(parents=True)
-            record = {
-                "workspace": str(workspace),
-                "workspace_id": "fixture",
-                "url": "http://127.0.0.1:8765",
-                "instance": "test-instance-identity",
-                "token": "x" * 32,
-                "build_version": version,
-                "build_code": code,
-            }
-            endpoint.write_text(json.dumps(record), encoding="utf-8")
-            exchange = Mock()
-            confirmed = Mock(status=200, read=Mock(return_value=b'{"cli":"local"}'))
-            exchange.getresponse.side_effect = [confirmed, raised, confirmed]
-            monkeypatch.setattr(thin_cli, "loopback_connection", lambda *_: exchange)
-            monkeypatch.setattr(entry, "command_prefix", lambda: ("uvx", "alphalattice==0.3.4"))
-        else:
-
-            def stop_owner(stopped_root: Path, requested: Callable[[Path, str], None]) -> None:
-                assert stopped_root == root
-                requested(workspace, "test-instance-identity")
-
-            monkeypatch.setattr(thin_cli, "stop_host_of", stop_owner)
-        attempts = []
-
-        def start(owner: Path) -> thin_cli.HostStartOutcome:
-            attempts.append(owner)
-            if recovery == "RESTARTED":
-                return thin_cli.HostStartOutcome.READY
-            if recovery == "SERVING":
-                record["instance"] = "replacement-instance"
-                endpoint.write_text(json.dumps(record), encoding="utf-8")
-            return thin_cli.HostStartOutcome.REUSED
-
-        monkeypatch.setattr(thin_cli, "start_host", start)
-        operation = entry.return_root
-    assert cli.main(line, serve=lambda _: 99, return_root=operation) != 0
-    answer = json.loads(capsys.readouterr().out)
-    assert answer["outcome"] == "REFUSED" and answer["next_action"] == next_action
-    if isinstance(raised, DataError):
-        assert answer["failure_code"] == "data_layer.backup_unreadable"
-        assert "--data-root-backup" in answer["detail"]
-    if isinstance(raised, RootReturnError) and raised.original is not None:
-        original = str(tmp_path / raised.original)
-        assert answer["failure_code"] == "data_root_return.no_room"
-        assert f"The prior data folder is at {original}." in answer["detail"]
-        assert cli.main(["--lang", "zh", *line], serve=lambda _: 99, return_root=operation) != 0
-        translated = json.loads(capsys.readouterr().out)
-        assert original in translated["detail"] and translated["detail"] != answer["detail"]
-    if recovery is not None:
-        assert attempts == [workspace]
-        host = answer["data"]["host_recovery"]
-        assert host["status"] == recovery
-        if isinstance(raised, TimeoutError):
-            asked = [json.loads(call.kwargs["body"]) for call in exchange.request.call_args_list]
-            assert asked[1] == {"operation": "HOST_STOP"}
-            assert len(asked) == 3
-        if recovery == "RESTART_REQUIRED":
-            assert host["command"].startswith("uvx alphalattice==0.3.4 ")
-            assert "--data-root" in host["command"] and str(root) in host["command"]
-            assert str(workspace) in host["command"]
-
-
-def test_the_last_backup_from_before_the_move_outlives_every_later_one(tmp_path: Path) -> None:
-    """A release from before the move opens no other. Of two of one data root the later serves;
-    that of another data root is kept beside it."""
-    names = {"early": ("a", 1), "late": ("a", 2), "another": ("b", 2)}
-    moved = {f"since-{index}": ("a", 3 + index) for index in range(backup.GENERATIONS_KEPT + 1)}
-    for age, (name, (whose, events)) in enumerate((names | moved).items()):
-        machine = tmp_path / "generations" / name / "machine"
-        machine.mkdir(parents=True)
-        said = {
-            "of": whose,
-            "version": 4,
-            "databases": list(backup.DATABASES),
-            "files": [],
-            "let_go": [],
-        }
-        head = {"seq": 0, "head": "", "chain_version": 1}
-        (machine.parent / "manifest.json").write_text(json.dumps(said | {"head": head}), "utf-8")
-        with closing(sqlite3.connect(machine / "log.sqlite")) as log, log:
-            log.execute(f"PRAGMA user_version = {UNMOVED + (name in moved)}")
-            log.execute("CREATE TABLE event (seq INTEGER PRIMARY KEY, event_id, occurred_us)")
-            told = [(seq, f"{whose}-{seq}", seq) for seq in range(1, events + 1)]
-            log.executemany("INSERT INTO event VALUES (?, ?, ?)", told)
-        os.utime(machine.parent, (1e9 + age,) * 2)
-    (tmp_path / "files").mkdir()
-
-    backup._prune(tmp_path, backup.GENERATIONS_KEPT)
-
-    left = [path.name for path in backup.machine_generations(tmp_path)]
-    assert left == [*reversed(list(moved)[1:]), "another", "late"]
-    # The one way back is not let go because it did not read this once.
-    (tmp_path / "generations/late/manifest.json").write_text("{", "utf-8")
-    with pytest.raises(DataError, match="late"):
-        backup._prune(tmp_path, 1)
-    assert [path.name for path in backup.machine_generations(tmp_path)] == left
+    monkeypatch.setattr(backup, "GENERATIONS_KEPT", 1)
+    root = history.data_root()
+    first, last = (backup_data_root(root, repository) for _ in range(2))
+    assert set(backup.machine_generations(repository)) == {last, upgrades} and not first.exists()
+    assert backup.verify_data_root(upgrades)
+    shutil.rmtree(upgrades)
+    assert backup.keep_generations(repository, 1) == [last] and start(store) is None
 
 
 @pytest.mark.usefixtures("backed_up")
@@ -1402,57 +1166,3 @@ def test_every_known_table_and_family_is_declared() -> None:
     named = [table for one in store_move.ROAD.families for table in one.open().tables]
     assert len(named) == len(set(named)) and set(named) <= store_move.ROAD.known
     assert {"universe_waiting_list", "raw_bar_rebase"} <= store_move.ROAD.known
-
-
-def test_a_program_that_uses_a_folders_files_is_named(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """On Windows, where an open file keeps its folder in place, each is named by its own file and
-    number, or its number alone; what a junction leads to is no file of the folder."""
-    outside, root = tmp_path / "outside", tmp_path / "data"
-    log = outside / "log.sqlite"
-    outside.mkdir()
-    root.mkdir()
-    log.write_bytes(b"x")
-    if sys.platform == "win32":
-        _winapi.CreateJunction(str(outside), str(root / "elsewhere"))
-    reads = f"held = open({str(log)!r}, 'rb'); print(os.getpid(), flush=True); sys.stdin.read()"
-    with subprocess.Popen(
-        [sys.executable, "-c", f"import os, sys; {reads}"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),  # no window on Windows
-    ) as reader:
-        assert reader.stdout is not None
-        user = int(reader.stdout.readline())  # a virtual environment's launcher is another
-        named, through = programs_using(outside), programs_using(root)
-        unreadable = Mock(side_effect=file_users.psutil.AccessDenied)
-        monkeypatch.setattr(file_users.psutil, "Process", unreadable)
-        untold = programs_using(outside)
-        reader.communicate(b"", timeout=30)
-    windows = sys.platform == "win32"
-    assert [f"({user})" in one for one in named] == [True] * windows
-    assert (untold, through) == ((f"process {user}",) * windows, ())
-    assert programs_using(outside) == ()
-    if windows:
-        (root / "elsewhere").rmdir()  # the junction alone
-
-
-@pytest.mark.parametrize(("nth", "moving"), [(1, "data"), (2, ".data.staged")])
-def test_a_refused_move_names_who_uses_the_folder_it_moved(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, nth: int, moving: str
-) -> None:
-    """Of a return's two moves the second is of the staged copy: its own files are asked about."""
-    moved: list[Path] = []
-
-    def rename(built: Path, target: Path) -> None:
-        moved.append(built)
-        if len(moved) == nth:
-            raise ReplaceBlocked(target)
-
-    monkeypatch.setattr(root_return, "rename_folder", rename)
-    monkeypatch.setattr(root_return, "programs_using", lambda at: (at.name,))
-    record = {"aside": "data-other", "staged": ".data.staged"}
-    with pytest.raises(RootReturnError, match="held") as refused:
-        root_return._switch(tmp_path / "data", record, lambda: None)
-    assert refused.value.in_use_by == (moving,)

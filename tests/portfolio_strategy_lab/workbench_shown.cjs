@@ -51,6 +51,11 @@ function itSaysItsAddressAndNothingTyped() {
   w.c.location.hash = '#page=strategies&card=held:NVDA'; assert.equal(w.said().at, 'page=strategies&strategy=a&card=held%3ANVDA', 'the strategy it shows where its address names none');
   w.c.location.hash = '#page=strategies&strategy=b'; assert.equal(w.said().at, 'page=strategies&strategy=b', 'never another than the one its address names');
   assert.equal(w.c.W.readingAddress(), held, 'what opens over a page ends no read of it');
+  for (const publication of ['blake3:' + 'a'.repeat(64), 'blake3:' + 'b'.repeat(64)]) {
+    w.c.location.hash = '#' + new URLSearchParams({page: 'portfolio', forward_update: WORK, update_publication_hash: publication});
+    const address = new URLSearchParams(w.said().at);
+    assert.deepEqual([address.get('forward_update'), address.get('update_publication_hash')], [WORK, publication]);
+  }
 }
 /* The lab opened by the product's own link from a curation, whose draft names a receipt, an input and its binding. */
 function aDraftsSourceStaysOnThePage() {

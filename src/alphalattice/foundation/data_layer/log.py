@@ -79,7 +79,6 @@ from alphalattice.foundation.data_layer.root import (
     add_later_tables,
     build_log,
     data_root,
-    refuse_return,
     require_log_schema,
     seed_rows,
     sqlite_read_only_uri,
@@ -87,7 +86,7 @@ from alphalattice.foundation.data_layer.root import (
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.execution import EVENTS
-from alphalattice.kernel.storage import hold_there, host_lease_path
+from alphalattice.kernel.storage import hold, host_lease_path
 
 BATCH_SIZE: Final = 64
 """Events per batch commit: appends per second level off from 64 (12.7k at 64, 13.1k at 256).
@@ -204,17 +203,13 @@ class HostLog:
         It verifies the chain from its last checkpoint, seeds a new log with `registry.seeded`,
         and checkpoints the head in a month that has none. Refused by name:
         `data_layer.host_running` when another Host holds the lock, `data_layer.chain_broken` when
-        the log no longer matches its head, and `data_layer.root_return_running` or
-        `data_layer.root_return_cut` while the root changes places with a backup.
+        the log no longer matches its head.
         """
         log_path = root / "machine" / "log.sqlite"
-        refuse_return(root)
         require_log_schema(log_path, before_writer=True)
         lock = _take_lock(host_lease_path(root))
         con = None
         try:
-            refuse_return(root)  # one that began since finds the lease held, or is seen here
-            refuse_return(root, settle=True)
             con = sqlite3.connect(log_path, isolation_level=None, check_same_thread=False)
             require_log_schema(log_path, con)
             con.row_factory = sqlite3.Row
@@ -1018,7 +1013,7 @@ def _take_lock(path: Path) -> IO[bytes]:
     The locked byte lies past the file's end, so the holder's name at its start stays
     readable to the process the refusal names it to.
     """
-    handle = hold_there(path)
+    handle = hold(path)
     if handle is None:
         holder = path.read_bytes()[:512].decode(errors="replace").strip() or "an unnamed process"
         raise DataError(

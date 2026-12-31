@@ -125,7 +125,7 @@ from alphalattice.kernel.resources import (
     safe_intra_op_threads,
     workspace_cpu_ceiling,
 )
-from alphalattice.kernel.storage import CUT, RUNNING, host_lease_held
+from alphalattice.kernel.storage import host_lease_held
 
 from .composition.process_job import ChildJob
 from .composition.workspace_folder import holds_foreign_files
@@ -756,8 +756,6 @@ def _failed_start(
         code, detail = refused
         if code == "data_layer.extension_unavailable":
             return _refusal(code, detail, "RESTORE_LOCKED_DATA_DEPENDENCIES")
-        if code in RETURNING:
-            return _refusal(code, detail, RETURNING[code])
         result = _root_held(workspace, detail, seconds)
         if result is HostStartOutcome.REUSED:
             log_path.unlink(missing_ok=True)
@@ -852,16 +850,9 @@ def _report_reuse(
     return HostStartOutcome.REUSED
 
 
-RETURNING: Final = {
-    RUNNING: "WAIT_UNTIL_THE_RETURN_HAS_ENDED",
-    CUT: "GO_ON_WITH_THE_RETURN",
-}
-"""What a start is told whose data root changes places with a backup, or was left by one cut."""
-
-
 def _data_start_refusal(text: str) -> tuple[str, str] | None:
     """Read the detached child's final relayable data-start refusal."""
-    codes = ("data_layer.host_running", "data_layer.extension_unavailable", *RETURNING)
+    codes = ("data_layer.host_running", "data_layer.extension_unavailable")
     line = next(
         (
             line
@@ -1391,8 +1382,6 @@ def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
                 )
             if error.failure.code == "data_layer.extension_unavailable":
                 return _refusal(error.failure.code, str(error), "RESTORE_LOCKED_DATA_DEPENDENCIES")
-            if error.failure.code in RETURNING:
-                return _refusal(error.failure.code, str(error), RETURNING[error.failure.code])
             if error.failure.code != "data_layer.host_running":
                 raise
             if handed:

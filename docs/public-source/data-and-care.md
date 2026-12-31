@@ -8,7 +8,7 @@ Find where your research is stored, make a backup, and see what you can safely r
 
 Your workspace folder holds your files and outputs. AlphaLattice keeps shared data and research results in a separate data folder. On Windows the default is the AlphaLattice folder under your local app data. On macOS and Linux it is the alphalattice folder under your user data. Copying the workspace alone leaves shared data behind.
 
-The cache can be rebuilt. To find your existing backups, open **Storage**, go to **Backups**, and select **Copy path**. Keep a copy you can reach if this disk fails.
+The cache can be rebuilt. To find your existing backups, open **Settings** in the Workbench, then **Storage and backup**. Go to **Backups** and select **Copy path**. Keep a copy you can reach if this disk fails.
 
 <a id="prepare"></a>
 <a id="updates-and-data-issues"></a>
@@ -34,7 +34,7 @@ Open the issue on **Data** to see the affected company and the available choices
 
 Make a workspace backup before moving your work to another computer.
 
-1. Open **Storage** in the Workbench and find **Backups**.
+1. Open **Settings** in the Workbench, then **Storage and backup**, and find **Backups**.
 2. Select **Back up now**, then confirm. The backup is written outside the workspace.
 3. Check that the new backup appears before relying on it.
 
@@ -66,13 +66,13 @@ Use the workspace from one computer at a time. To continue on another computer, 
 
 ## How do I recover after an upgrade fails?
 
-Start the same release again: an upgrade that was cut goes on from where it stopped, and what it had not moved stays as it was. If it refuses again, follow the step that the answer gives. The backup of the whole data folder from before the upgrade stays [where the upgrade put it](upgrading.md#return-to-an-earlier-release).
+Start the same release again: an upgrade that was cut goes on from where it stopped, and what it had not moved stays as it was. If it refuses again, follow the step that the answer gives. The backup made before [the data upgrade](upgrading.md) stays on this computer.
 
 <a id="storage"></a>
 
 ## What can I clear when disk space is low?
 
-Open **Storage** in the Workbench to see what your workspace and shared data occupy, and how much free space is on the disk.
+Open **Settings** in the Workbench, then **Storage and backup**, to see what your workspace and shared data occupy, and how much free space is on the disk.
 
 1. Select **Check removable space** and review what cleanup proposes to remove.
 2. Confirm only if the proposed removal is what you want.

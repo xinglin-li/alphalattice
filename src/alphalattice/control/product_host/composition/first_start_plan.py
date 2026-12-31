@@ -21,7 +21,7 @@ from alphalattice.control.product_host.storage.backup import (
     folder_bytes,
 )
 from alphalattice.control.workspace_runtime.storage.capacity import FREE_FLOOR_BYTES
-from alphalattice.foundation.data_layer.backup import verify_data_root
+from alphalattice.foundation.data_layer.backup import UPGRADE, verify_data_root
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.upgrade import Family
 
@@ -77,12 +77,13 @@ def _free(path: Path) -> int:
 
 
 def _machine_backup(root: Path, written: int, *, repository: Path | None = None) -> dict[str, Any]:
-    """The data root's latest generation if it holds the current head, else a new one's place."""
+    """The latest generation an upgrade made if it holds the current head, else a new one's place:
+    no later backup removes an upgrade's."""
     repository = default_backup_root("machine") if repository is None else repository
     generations = repository / "generations"
-    named = os.listdir(generations) if generations.is_dir() else []  # a partial is .<name>
+    named = os.listdir(generations) if generations.is_dir() else []
     latest = max(
-        (generations / n for n in named if not n.startswith(".") and (generations / n).is_dir()),
+        (generations / n for n in named if n.startswith(UPGRADE) and (generations / n).is_dir()),
         key=lambda p: p.stat().st_mtime,
         default=None,
     )

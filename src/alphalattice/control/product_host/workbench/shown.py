@@ -99,7 +99,7 @@ class Owners:
         self.tried = cache(self._tried)
         self.entry = cache(self._entry)
 
-    def told(self, kind: Kind, value: str) -> _Told | None:
+    def told(self, kind: Kind, value: str, *, publication: str | None = None) -> _Told | None:
         """A thing of this workspace; None for one it does not hold."""
         try:
             read: Callable[[str], _Told | None] | None = {
@@ -113,13 +113,30 @@ class Owners:
                 "foundation": self._foundation,
             }.get(kind)
             if read is None and kind in _TASKS:
-                return self._task(kind, value)
+                return self._task(kind, value, publication)
             return None if read is None else read(value)
         except (ValueError, LookupError, OSError):
             return None  # what its owner cannot read is not told
 
-    def _task(self, kind: Kind, value: str) -> _Told:
+    def _task(self, kind: Kind, value: str, publication: str | None) -> _Told:
         task = self.operations.workspace_session.task_control_registry.task(UUID(value))
+        if kind == "update" and publication is not None:
+            operation = next(
+                (
+                    read
+                    for read in ("RESEARCH_UPDATE_READBACK", "PORTFOLIO_UPDATE_READBACK")
+                    if _STRATEGY_READS[read].kind(task)
+                ),
+                None,
+            )
+            if operation is None:
+                raise LookupError(kind)
+            self.operations._read_review_update(UUID(value), publication, proved=False)
+            return None, {
+                "operation": operation,
+                "task_id": value,
+                "update_publication_hash": publication,
+            }
         row = self.strategies().get(value) if kind == "book" else None  # a book by its strategy
         if row is None and not _READ_AS[kind](task):
             raise LookupError(kind)  # another owner's Task, which that read would refuse
@@ -219,14 +236,26 @@ class Owners:
         return any(one["ticker"] == company and one["now"] > 0 for one in rows)
 
     def held(
-        self, company: str, *, book: str | None, day: str | None, update: str | None
+        self,
+        company: str,
+        *,
+        book: str | None,
+        day: str | None,
+        update: str | None,
+        publication: str | None = None,
     ) -> dict[str, object] | None:
         """Why a book's day holds a company, in the page's own words, with its rank by each score
         when it was chosen and now; None where the records say no reason. The page has read the
         same day, which is kept (`company_days`)."""
         from ..composition.company_days import read_workbench_company  # lazy: a book's days, on use
 
-        asked = {"company": company, "book": book, "date": day, "update": update}
+        asked = {
+            "company": company,
+            "book": book,
+            "date": day,
+            "update": update,
+            "update_publication_hash": publication,
+        }
         asked["language"] = spoken()
         try:
             page = read_workbench_company(
@@ -289,20 +318,34 @@ def page_told(one: ShownPage, owners: Owners) -> dict[str, object]:
         return said | {"page": None}
     title, reads = PAGES[one.address.page]
     opens, days, things = list[dict[str, object]](), list[str](), dict(one.address.things)
+    publication = things.get("update_publication")
+    request: dict[str, object] | None = {"operation": reads} if publication is None else None
     for kind, value in one.address.things:
         if kind == "day":
             days.append(value)
-        elif kind == "step":
-            continue  # of its work, below
-        elif (found := owners.told(kind, value)) is not None:
-            opens.append({"kind": kind, "id": value, "name": found[0], "request": found[1]})
+        elif kind in {"step", "update_publication"}:
+            continue  # context of its work or update
+        else:
+            exact = publication if kind == "update" else None
+            if (found := owners.told(kind, value, publication=exact)) is None:
+                continue
+            opened = {"kind": kind, "id": value, "name": found[0], "request": found[1]}
+            opens.append(opened)
+            if kind == "update" and publication is not None:
+                request = found[1]
             if kind == "company" and one.address.page in _ON_A_BOOK:
                 book = things.get("book") or things.get("strategy")
                 if one.address.page == "strategies" and book is None:
                     continue  # still reading which strategy it shows
-                of = {"day": things.get("day"), "update": things.get("update")}
-                if (held := owners.held(value, book=book, **of)) is not None:
-                    opens[-1]["held"] = held
+                held = owners.held(
+                    value,
+                    book=book,
+                    day=things.get("day"),
+                    update=things.get("update"),
+                    publication=publication,
+                )
+                if held is not None:
+                    opened["held"] = held
     work = next((str(one["id"]) for one in opens if one["kind"] == "work"), None)
     step = things.get("step")
     if work is not None and step is not None and (name := owners.step(work, step)) is not None:
@@ -312,7 +355,7 @@ def page_told(one: ShownPage, owners: Owners) -> dict[str, object]:
         "title": title,
         "opens": opens,
         "days": days,
-        "request": {"operation": reads},
+        **({"request": request} if request is not None else {}),
     }
 
 

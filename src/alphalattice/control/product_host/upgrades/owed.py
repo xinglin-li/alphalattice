@@ -142,7 +142,10 @@ class OwedUpgrade:
                 if machine["generation"] is None:
                     self._backing_up = "machine", utc_now(), None
                     generation = backup_data_root(
-                        self.root, Path(machine["repository"]), written=self._backup_bytes
+                        self.root,
+                        Path(machine["repository"]),
+                        upgrade=True,
+                        written=self._backup_bytes,
                     )
                     self._backed_up |= {"machine"}
                 else:

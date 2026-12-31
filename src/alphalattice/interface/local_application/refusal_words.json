@@ -2160,64 +2160,6 @@
   "detail": "The backup was made and can be restored; older ones could not be removed, so they stay and take space. Close what holds a file under the backup root; the next backup removes them.",
   "next_action": "CLOSE_WHAT_HOLDS_THE_BACKUP_ROOT"
  },
- "data_layer.root_return_cut": {
-   "message_id": "data_layer.root_return_cut.detail",
-  "detail": "The data root {root} was being put back to a backup, and that was cut while the root was away from its place. It is whole beside its place, under a name that has `-set-aside-` in it, and no new one was made. Run `alphalattice backup restore --data-root-backup`: it goes on with the return on the yes it had.",
-  "next_action": "GO_ON_WITH_THE_RETURN"
- },
- "data_layer.root_return_running": {
-   "message_id": "data_layer.root_return_running.detail",
-  "detail": "The data root {root} is being put back to a backup now, so nothing was started. Wait until that has ended, then ask again.",
-  "next_action": "WAIT_UNTIL_THE_RETURN_HAS_ENDED"
- },
- "data_root_return.cut_held": {
-  "detail": "The data root's return was cut, and the data root could not be given its place again, since another program holds a file of it or of what stands there. Nothing was deleted: it is whole beside its place, under a name that has `-set-aside-` in it. Close what reads those folders (a virus scan, an open Explorer window), then run the same line again.",
-  "next_action": "CLOSE_WHAT_HOLDS_THE_FOLDER_AND_RUN_AGAIN"
- },
- "data_root_return.going_on": {
-  "detail": "Another return of this data root runs now. This one changed nothing. Wait until that has ended, then run the command without --confirm to see what stands.",
-  "next_action": "WAIT_UNTIL_THE_RETURN_HAS_ENDED"
- },
- "data_root_return.no_room": {
-  "detail": "The disk has too little room for a whole copy of the backup beside the data root. Free as much space as the backup takes, then run the same line again.",
-  "next_action": "FREE_DISK_SPACE_AND_RUN_AGAIN"
- },
- "data_root_return.failed": {
-  "detail": "The data root was not put back: its own record did not read, or a step of the exchange failed. Nothing was deleted. It stands in its place, or beside it under a name that has `-set-aside-` in it. Look at both, then run the command without --confirm.",
-  "next_action": "LOOK_AT_BOTH_FOLDERS_AND_PLAN_AGAIN"
- },
- "data_root_return.held": {
-  "detail": "Another program holds a file of the data root, so it could not be set aside. It stands as it was and nothing was changed. Close what reads that folder (a virus scan, an open Explorer window), then run the same line again.",
-  "next_action": "CLOSE_WHAT_HOLDS_THE_FOLDER_AND_RUN_AGAIN"
- },
- "data_layer.backup_unreadable": {
-  "detail": "The backup could not be read in full. The data folder was not replaced and AlphaLattice was not stopped. To use another backup, pass its folder to --data-root-backup.",
-  "next_action": "NAME_THE_BACKUP"
- },
- "data_root_return.no_backup": {
-  "detail": "No backup of this data root from before an upgrade is on this computer, so there is none to return to. Nothing was changed. If it is kept in another folder, name that folder in --data-root-backup.",
-  "next_action": "NAME_THE_BACKUP"
- },
- "data_root_return.other_backup": {
-  "detail": "The yes is to another backup than the one this command would put back. Nothing was changed. Run the command without --confirm, and ask the person the question it gives.",
-  "next_action": "PLAN_AGAIN_AND_ASK_THE_PERSON"
- },
- "data_root_return.other_root": {
-  "detail": "That backup is of another data root: this one's record does not go on from it. Nothing was changed. Leave the folder out to take this data root's own backup.",
-  "next_action": "NAME_THIS_DATA_ROOTS_BACKUP"
- },
- "data_root_return.written_since": {
-  "detail": "This release has written to a workspace since the upgrade, so there is no way back to the earlier release: it could not go on from what the workspace holds now. Nothing was changed. Go on with this release. The backup from before the upgrade stays where it is.",
-  "next_action": "GO_ON_WITH_THIS_RELEASE"
- },
- "data_root_return.person_required": {
-  "detail": "Putting a data root back needs the person's own yes. Nothing was changed. Ask them the question the plan gives, then pass their words with --person-said and the question with --asked.",
-  "next_action": "ASK_THE_PERSON"
- },
- "data_root_return.still_running": {
-  "detail": "AlphaLattice still runs on this data root and did not stop when asked. Nothing was changed. Stop it with `alphalattice host stop`, or close its terminal, then run the same line again.",
-  "next_action": "STOP_ALPHALATTICE_AND_RUN_AGAIN"
- },
  "workspace_backup.restore_blocked": {
   "detail": "The workspace was restored whole beside the target, and another program held one of its files, so it could not be given its name. Nothing was left behind and the target is as it was. Close what reads that folder (a virus scan, an open Explorer window), then restore again.",
   "next_action": "CLOSE_WHAT_HOLDS_THE_FOLDER_AND_RESTORE_AGAIN"

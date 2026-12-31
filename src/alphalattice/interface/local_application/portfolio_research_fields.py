@@ -491,7 +491,7 @@ requirements = {
     # A Task, or a strategy's latest update, never another strategy's.
     "RESEARCH_UPDATE_READBACK": (
         frozenset(),
-        frozenset({"task_id", "strategy_package_id"}),
+        frozenset({"task_id", "strategy_package_id", "update_publication_hash"}),
     ),
     # The client's own commands, operations like any other (OP1).
     "OPERATION_LIST": (frozenset(), frozenset({"strategy_package_id", "schema_operation"})),
@@ -615,7 +615,7 @@ requirements = {
     # A Task, or a strategy's latest update, never another strategy's.
     "PORTFOLIO_UPDATE_READBACK": (
         frozenset(),
-        frozenset({"task_id", "strategy_package_id"}),
+        frozenset({"task_id", "strategy_package_id", "update_publication_hash"}),
     ),
     "STRATEGY_CALIBRATION_PLAN": (
         frozenset({"strategy_package_id", "score_snapshot_hash"}),

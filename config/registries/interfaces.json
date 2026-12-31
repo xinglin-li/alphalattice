@@ -4664,7 +4664,8 @@
         "request": {
           "allowed": [
             "strategy_package_id",
-            "task_id"
+            "task_id",
+            "update_publication_hash"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": []
@@ -5228,7 +5229,8 @@
         "request": {
           "allowed": [
             "strategy_package_id",
-            "task_id"
+            "task_id",
+            "update_publication_hash"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": []
@@ -6627,7 +6629,6 @@
         "portfolio_strategy_lab",
         "product_host",
         "sector_research",
-        "storage",
         "task_control",
         "workspace_runtime"
       ],
@@ -6787,7 +6788,6 @@
       "consumers": [
         "alternative_evidence",
         "data_layer",
-        "domain_contracts",
         "feature_engine",
         "knowledge",
         "local_application",
@@ -6817,12 +6817,9 @@
           "drop": "(handle: 'IO[bytes]', path: 'Path') -> 'None'",
           "first": "(result: 'Any') -> 'Any'",
           "hold": "(path: 'Path') -> 'IO[bytes] | None'",
-          "hold_soon": "(path: 'Path', delays: 'Sequence[float]', *, take: 'Callable[[Path], IO[bytes] | None] | None' = None, meanwhile: 'Callable[[], object] | None' = None) -> 'IO[bytes]'",
-          "hold_there": "(path: 'Path') -> 'IO[bytes] | None'",
           "host_lease_held": "(root: 'Path') -> 'bool'",
           "host_lease_path": "(root: 'Path') -> 'Path'",
           "install_driver": "(driver: 'Driver | None') -> 'Driver | None'",
-          "lease_held": "(path: 'Path') -> 'bool'",
           "lock_byte": "(handle: 'IO[bytes]') -> 'None'",
           "memory": "(config: 'Mapping[str, object] | None' = None) -> 'Iterator[Any]'",
           "on_outside": "(callback: 'Callable[[tuple[PathLike[str], ...], bool], Callable[[], None]]') -> 'None'",
@@ -6830,15 +6827,8 @@
           "opens": "() -> 'dict[str, int]'",
           "outside": "(*paths: 'PathLike[str]', replacing: 'bool' = False) -> 'Iterator[None]'",
           "raw_relation": "(value: 'Any') -> 'Any'",
-          "read_return": "(root: 'Path') -> 'dict[str, Any] | None'",
-          "return_lock": "(root: 'Path') -> 'Path'",
-          "return_record": "(root: 'Path') -> 'Path'",
-          "returning": "(root: 'Path', *, alone: 'bool' = False) -> 'str | None'",
           "schema": "(root: 'str', table: 'str | tuple[str, str]', revision: 'int', read: 'Callable[[], T]', *, installed_revision: 'Callable[[], int] | None' = None, recheck: 'Callable[[T], T] | None' = None) -> 'T'",
-          "settle_return": "(root: 'Path', *, alone: 'bool' = False, keep_yes: 'bool' = False) -> 'str | None'",
-          "transaction": "(connection: 'Any', *, begin: 'str' = 'BEGIN TRANSACTION') -> 'Iterator[Transaction]'",
-          "what_stands": "(root: 'Path', record: 'dict[str, Any]') -> \"Literal['NONE', 'NEW', 'OLD', 'OTHER']\"",
-          "write_return": "(root: 'Path', record: 'dict[str, Any]') -> 'None'"
+          "transaction": "(connection: 'Any', *, begin: 'str' = 'BEGIN TRANSACTION') -> 'Iterator[Transaction]'"
         }
       },
       "stability": "internal"

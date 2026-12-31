@@ -59,6 +59,7 @@ from alphalattice.foundation.causal_outcomes.execution.methods import (
     build_one_session_recipe,
 )
 from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
+from alphalattice.foundation.data_layer.calls import record_price_read
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     ListOver,
     workspace_manifest,
@@ -390,6 +391,13 @@ def read_list_market(
             raise ListBookRefused(f"No reference price is held for {venue.reference}.")
     read = scope if reference is None else sorted({*listings, reference})
     snapshot = store.raw_market(read, first=first, through=through)
+    # The loaded bars include the earlier sessions that initialized the holdings.
+    # The store orders each table by session, so the observed bounds need no second read.
+    days = [bars.column("session_date") for bars in snapshot.bars.values() if bars.num_rows]
+    if days:
+        record_price_read(
+            (min(axis[0].as_py() for axis in days), max(axis[-1].as_py() for axis in days))
+        )
     lots = None
     if venue is not None and venue.paper_capital is not None:
         if known_us is None:

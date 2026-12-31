@@ -271,9 +271,6 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
         ("control/product_host/composition/entry.py", "serve_defaults"): (
             "bare `serve` in an empty folder names the workspace it makes there"
         ),
-        ("control/product_host/composition/entry.py", "return_root"): (
-            "the start a person makes by hand of a Host the return stopped and could not start"
-        ),
         ("control/product_host/composition/entry.py", "meant_workspace"): (
             "a folder named that is no workspace means the one that stands in it"
         ),

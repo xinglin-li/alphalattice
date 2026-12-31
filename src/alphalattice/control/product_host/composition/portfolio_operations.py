@@ -159,11 +159,16 @@ def execute(
                     plan, now = operations.research_updates.plan, operations.dispatcher.clock()
                     return dated_plan(plan, request, now)
                 if request.operation == "RESEARCH_UPDATE_READBACK":
+                    if request.update_publication_hash is not None and request.task_id is None:
+                        raise ValueError("portfolio_update.publication_not_bound_to_task")
                     chosen = operations._strategy_task(request)
                     if isinstance(chosen, dict):
                         return chosen
                     return operations._positions(
-                        operations._research_update_readback(chosen), caller
+                        operations._research_update_readback(
+                            chosen, publication_hash=request.update_publication_hash
+                        ),
+                        caller,
                     )
                 assert request.update_plan_hash is not None
                 updates = operations.research_updates
@@ -245,10 +250,16 @@ def execute(
                         else date.fromisoformat(request.observed_through),
                     )
                 if request.operation == "PORTFOLIO_UPDATE_READBACK":
+                    if request.update_publication_hash is not None and request.task_id is None:
+                        raise ValueError("portfolio_update.publication_not_bound_to_task")
                     chosen = operations._strategy_task(request)
                     if isinstance(chosen, dict):
                         return chosen
-                    return operations._positions(operations.updates.readback(chosen))
+                    return operations._positions(
+                        operations.updates.readback(
+                            chosen, publication_hash=request.update_publication_hash
+                        )
+                    )
                 assert request.update_plan_hash is not None
                 plan = operations.updates.prepare(request.update_plan_hash)
                 reused = operations.updates.reusable(plan)

@@ -8123,16 +8123,6 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "A data root's log did not open; its own message names the root and the last backup."
 },
-"data_layer.root_return_cut": {
-"owner": "data_layer",
-"category": "FAILED_PRECONDITION",
-"classification_note": "A return of this data root to a backup was cut while the root was away from its place; the command that began it goes on with it, and no start makes another root there."
-},
-"data_layer.root_return_running": {
-"owner": "data_layer",
-"category": "UNAVAILABLE",
-"classification_note": "The data root changes places with a backup now; a start waits for its end."
-},
 "data_layer.host_running": {
 "owner": "data_layer",
 "category": "FAILED_PRECONDITION",
@@ -20311,54 +20301,6 @@
 "owner": "workspace_backup",
 "category": "NOT_FOUND",
 "classification_note": "The source looks up or opens a specifically named resource and does not find the requested artifact, Goal, attached reference, statement, Task or backup generation."
-},
-"data_root_return.cut_held": {
-"owner": "data_root_return",
-"category": "FAILED_PRECONDITION"
-},
-"data_root_return.going_on": {
-"owner": "data_root_return",
-"category": "FAILED_PRECONDITION"
-},
-"data_root_return.no_room": {
-"owner": "data_root_return",
-"category": "FAILED_PRECONDITION"
-},
-"data_root_return.failed": {
-"owner": "data_root_return",
-"category": "FAILED_PRECONDITION"
-},
-"data_root_return.held": {
-"owner": "data_root_return",
-"category": "FAILED_PRECONDITION"
-},
-"data_layer.backup_unreadable": {
-"owner": "data_layer",
-"category": "FAILED_PRECONDITION"
-},
-"data_root_return.no_backup": {
-"owner": "data_root_return",
-"category": "FAILED_PRECONDITION"
-},
-"data_root_return.written_since": {
-"owner": "data_root_return",
-"category": "FAILED_PRECONDITION"
-},
-"data_root_return.other_backup": {
-"owner": "data_root_return",
-"category": "FAILED_PRECONDITION"
-},
-"data_root_return.other_root": {
-"owner": "data_root_return",
-"category": "FAILED_PRECONDITION"
-},
-"data_root_return.person_required": {
-"owner": "data_root_return",
-"category": "FAILED_PRECONDITION"
-},
-"data_root_return.still_running": {
-"owner": "data_root_return",
-"category": "FAILED_PRECONDITION"
 },
 "workspace_backup.generation_unreadable": {
 "owner": "workspace_backup",

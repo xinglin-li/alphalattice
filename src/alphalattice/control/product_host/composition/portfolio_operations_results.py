@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from functools import partial
 from typing import (
@@ -48,8 +49,11 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.committee import Floor
-    from alphalattice.control.product_host.composition.published_day import PublishedDay
-    from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
+    from alphalattice.control.product_host.composition.published_day import PublishedDay, ReadUpdate
+    from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
+        BookSelector,
+        SealedBook,
+    )
 from alphalattice.control.product_host.composition.portfolio_operations_core import (
     _PUBLISHED_ARTIFACTS,
     _REVIEW_TASK_KIND,
@@ -665,8 +669,20 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
         """A day as a page opens it: its update as published, no stage of it proved again."""
         from .published_day import PublishedDay  # lazy: a page's own read of a day
 
+        review = self.review
+
+        def open_book(selector: BookSelector, read_update: ReadUpdate) -> SealedBook:
+            assert review is not None
+            return review._open_book(replace(review.inputs(), read_update=read_update), selector)
+
         read = partial(self._read_review_update, floor=floor, proved=False)
-        return PublishedDay(selector, self.review, read, every_record)
+        return PublishedDay(
+            selector,
+            read,
+            open_book if review is not None else None,
+            review._require_evidence_publications if review is not None else None,
+            every_record,
+        )
 
     def evidence_refresh(
         self, selector: BookSelector | None, *, caller: str = "HUMAN"

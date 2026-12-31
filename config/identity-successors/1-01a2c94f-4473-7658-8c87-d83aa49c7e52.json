@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:7dd7a1ffc7040851ce37f44cc237d216a016a73febaf3a1b0dd6ea943fe48d2f",
+   "successor": "blake3:7d210ec3153d4b13643195546225e61463aa1f698ebd7170ca2b0daa2d2e6f86",
+   "change": "Strategy Watch records the workspace price dates it reads for the benchmark of a running strategy file.",
+   "reason": "Strategy Watch records the workspace price dates it reads for the benchmark of a running strategy file."
+  }
+ ]
+}

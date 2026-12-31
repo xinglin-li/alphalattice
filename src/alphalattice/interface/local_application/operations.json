@@ -2521,7 +2521,8 @@
   "PORTFOLIO_UPDATE_READBACK": {
    "allowed": [
     "strategy_package_id",
-    "task_id"
+    "task_id",
+    "update_publication_hash"
    ],
    "required": []
   },
@@ -2711,7 +2712,8 @@
   "RESEARCH_UPDATE_READBACK": {
    "allowed": [
     "strategy_package_id",
-    "task_id"
+    "task_id",
+    "update_publication_hash"
    ],
    "required": []
   },

@@ -194,6 +194,10 @@ def test_a_company_opens_on_the_shares_its_book_sealed(tmp_path, monkeypatch):
         )["forward_holdings"]
         assert forward["reading_publication_hash"] == publication
         assert forward["entry_session"] == old["date"]
+        named_update = _json(
+            live, f"/api/portfolio-update?task_id={update}&update_publication_hash={publication}"
+        )
+        assert named_update["review_selector"] == selector
         # a reviewed day's company has what its review found, by the review's own read
         ticker, asked = next(iter(rows)), []
         found = {"accession": "0001-26-1", "form": "10-K", "said": "A tax dispute."}

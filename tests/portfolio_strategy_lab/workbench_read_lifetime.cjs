@@ -187,16 +187,44 @@ async function portfolioOpen() {
   assert.equal(f.D.status, 'ready'); assert.equal(f.c.app.page, 'portfolio');
   await f.D.openPortfolio(task, day); assert.equal(prefixCount(f, '/api/workbench/portfolio?'), 2, 'a later open revalidates the owner');
   const priorPublication = 'blake3:' + 'a'.repeat(64), newerPublication = 'blake3:' + 'b'.repeat(64);
+  f.D.today = () => ({value: {status: 'TODAY', date: day, book_task_id: task, selector: {
+    update_task_id: task, update_publication_hash: new URLSearchParams(f.c.location.hash.slice(1)).get('update_publication_hash'),
+  }}, loading: false});
+  f.c.LiveToday.facts = () => [];
+  f.c.kv = rows => JSON.stringify(rows);
+  f.c.hashCell = value => value;
+  f.c.isBlank = value => !value;
+  vm.runInContext(fs.readFileSync(path.join(appDir, 'live-holdings.js'), 'utf8'), f.c, {filename: 'live-holdings.js'});
+  const facts = () => JSON.stringify(vm.runInContext('LiveHoldings.facts()', f.c));
+  const published = (publication, tag) => ({
+    ...book(), forward_holdings: {entry_session: day, reading_task_id: task, reading_publication_hash: publication},
+    forward_performance: {selected_window_metric_provenance: {publication_hash: tag + '-positions', window_hash: tag + '-window'}},
+    rolling_performance: {head_hash: tag + '-curve'},
+  });
+  const exact = publication => url => new URLSearchParams(url.split('?')[1]).get('update_publication_hash') === publication;
+  const open = publication => f.D.openPortfolio(task, day, 'portfolio', null, null, 'forward', null, task, publication);
+  const initial = f.hold(exact(priorPublication)), firstRead = open(priorPublication);
+  await entered(initial); initial.release({value: published(priorPublication, 'older')}); await firstRead;
+  assert.match(facts(), /older-positions.*older-window.*older-curve/);
   const older = f.hold(url => new URLSearchParams(url.split('?')[1]).get('update_publication_hash') === priorPublication);
   const newer = f.hold(url => new URLSearchParams(url.split('?')[1]).get('update_publication_hash') === newerPublication);
-  const first = f.D.openPortfolio(task, day, 'portfolio', null, null, 'forward', null, task, priorPublication);
+  const first = open(priorPublication);
   await entered(older);
-  const second = f.D.openPortfolio(task, day, 'portfolio', null, null, 'forward', null, task, newerPublication);
+  const second = open(newerPublication);
   await entered(newer);
-  newer.release({value: book()}); await second;
-  older.release({value: book()}); await first;
+  assert.doesNotMatch(facts(), /older-positions|older-window|older-curve/);
+  newer.release({value: published(newerPublication, 'newer')}); await second;
+  older.release({value: published(priorPublication, 'older')}); await first;
+  assert.match(facts(), /newer-positions.*newer-window.*newer-curve/);
+  assert.doesNotMatch(facts(), /older-positions|older-window|older-curve/);
   assert.equal(f.D.portfolioPublication(), newerPublication);
   assert.equal(new URLSearchParams(f.c.location.hash.slice(1)).get('update_publication_hash'), newerPublication);
+  const refused = f.hold(exact(priorPublication)), unread = open(priorPublication);
+  await entered(refused);
+  refused.release({value: {status: 'REFUSED', failure_code: 'fixture.unreadable'}});
+  await unread;
+  assert.equal(new URLSearchParams(f.c.location.hash.slice(1)).get('update_publication_hash'), priorPublication);
+  assert.doesNotMatch(facts(), /newer-positions|newer-window|newer-curve/);
 
   const launch = fixture({}, '', '?history=result%3Acold');
   const discovery = launch.hold(url => url.includes('history_entry_id=result%3Acold'));

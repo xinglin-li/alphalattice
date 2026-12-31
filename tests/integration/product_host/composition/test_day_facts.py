@@ -28,10 +28,13 @@ from alphalattice.control.product_host.verdicts.index_days import (
     index_sessions,
     replayed_days,
 )
+from alphalattice.control.task_control.file_list import read_list
+from alphalattice.foundation.data_layer.calls import tracking_price_reads
 from alphalattice.foundation.feature_engine.runtime.strategy_days import ListThen
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.storage import duckdb as market_store
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
     PortfolioFileCheckpoint,
 )
@@ -122,10 +125,33 @@ def test_the_index_is_read_from_its_own_prices_alone(told, monkeypatch):
         monkeypatch.setattr(
             owner, name, lambda *a, _r=real, _n=name, **k: asked.append(_n) or _r(*a, **k)
         )
-    index = index_returns(told, settled)
+    with tracking_price_reads() as reads:
+        index = index_returns(told, settled)
+    assert reads.days == (sessions[1], sessions[-1])
     assert list(index.values()) == list(sealed.simple_returns)
     assert list(index) == [day.isoformat() for day in sessions[:10]]
     assert asked == []
+
+    # A strategy file's benchmark actually reads the named list's bars, including the
+    # preceding month used to initialize the equal-weight holding.
+    store = MarketDataRepository(told)
+    listing = FeatureStateRepository(told, market_data=store).market_reference("SPY")["listing_id"]
+    own = read_list("names: SPY")
+    assert own is not None
+    monkeypatch.setattr(
+        strategy_trial,
+        "named_list",
+        lambda _workspace, _of, days, **_known: SimpleNamespace(
+            members=dict.fromkeys(days, (listing,))
+        ),
+    )
+    month_before = (sessions[0].replace(day=1) - timedelta(days=1)).replace(day=1)
+    held = store.raw_bar_tables({listing: month_before}, through=sessions[-1])[listing]
+    actual = held.column("session_date")
+    with tracking_price_reads() as reads:
+        beside = day_facts.held_list_returns(told, own, settled, {"records": []})
+    assert set(beside) == set(index)
+    assert reads.days == (actual[0].as_py(), actual[-1].as_py())
 
 
 @pytest.mark.proves("product_host.todays_first_read_loads_only_what_it_shows")

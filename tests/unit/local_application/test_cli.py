@@ -5,6 +5,7 @@ from contextlib import redirect_stdout
 from contextvars import copy_context
 from io import BytesIO, StringIO, TextIOWrapper
 from typing import Literal
+from unittest.mock import Mock
 
 import pytest
 
@@ -112,29 +113,15 @@ def test_an_answer_matches_its_readers_encoding(
         assert output == json.dumps(value)
 
 
-@pytest.mark.proves("local_application.a_stopped_return_names_the_program")
-def test_a_return_that_is_stopped_names_the_programs_to_close(
+@pytest.mark.proves("local_application.a_restore_with_no_host_says_its_owners_refusal")
+def test_a_restore_that_is_refused_says_its_owners_code(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    used = ["python.exe (7), started by an-app.exe (5)", "a-scanner.exe (9)"]
-    refused = {"status": "REFUSED", "failure_code": "data_root_return.held", "in_use_by": used}
-    line = ["--workspace", "one", "backup", "restore", "--data-root-backup"]
+    line = ["--workspace", "one", "backup", "restore", "--dir", "new"]
+    owner = Mock(side_effect=ValueError("workspace_backup.generation_not_found"))
 
-    def run() -> int:
-        return main(line, serve=lambda _: 99, return_root=lambda *_, **__: refused)
+    code = copy_context().run(lambda: main(line, serve=lambda _: 99, restore=owner))
 
-    assert copy_context().run(run) != 0
     answer = json.loads(capsys.readouterr().out)
-    assert answer["failure_code"] == "data_root_return.held" and answer["data"]["in_use_by"] == used
-    assert answer["detail"].endswith(f"are using files of the folder: {'; '.join(used)}.")
-
-    written = {"since": "2026-12-30T20:40:00+00:00", "backup": "a kept backup"}
-    refused = {
-        "status": "REFUSED",
-        "failure_code": "data_root_return.written_since",
-        "written": written,
-    }
-    assert copy_context().run(run) != 0
-    answer = json.loads(capsys.readouterr().out)
-    assert answer["next_action"] == "GO_ON_WITH_THIS_RELEASE"
-    assert all(one in answer["detail"] for one in written.values())
+    assert code != 0 and answer["failure_code"] == "workspace_backup.generation_not_found"
+    assert answer["next_action"] == "NAME_A_KEPT_GENERATION"

@@ -4,7 +4,7 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -189,9 +189,12 @@ def test_a_company_is_told_with_the_reason_its_page_gives(owners, monkeypatch) -
         company_days, "read_workbench_company", lambda _, query: asked.append(query) or page
     )
 
-    def held(at: str) -> object:
+    def said(at: str) -> dict[str, object]:
         shown = ShownPage(read_address(at), utc_now(), hidden=False, touched=0.0, heard=0.0)
-        opens: Any = workbench_shown.page_told(shown, owners)["opens"]
+        return workbench_shown.page_told(shown, owners)
+
+    def held(at: str) -> object:
+        opens: Any = said(at)["opens"]
         return opens[-1 if opens[-1]["kind"] == "company" else 0].get("held")
 
     reason = {"day": DAY, "why": page["said"], "ranks": page["places"]}
@@ -204,6 +207,23 @@ def test_a_company_is_told_with_the_reason_its_page_gives(owners, monkeypatch) -
     older = f"page=portfolio&book={TASK}&date={DAY}&forward_update={UPDATE}&card=held:NVDA"
     assert held(older) == reason
     assert asked[-1]["update"] == [UPDATE], "of the update the page shows"
+    verified = []
+    owners.operations._read_review_update = lambda task, publication, *, proved: verified.append(
+        (task, publication, proved)
+    )
+    for publication in ("blake3:" + "a" * 64, "blake3:" + "b" * 64):
+        whole = said(older + "&update_publication_hash=" + publication)
+        request = {
+            "operation": "RESEARCH_UPDATE_READBACK",
+            "task_id": UPDATE,
+            "update_publication_hash": publication,
+        }
+        assert whole["request"] == request
+        opens = cast(list[dict[str, Any]], whole["opens"])
+        assert next(one for one in opens if one["kind"] == "update")["request"] == request
+        assert next(one for one in opens if one["kind"] == "company")["held"] == reason
+        assert asked[-1]["update_publication_hash"] == [publication]
+        assert verified[-1] == (UUID(UPDATE), publication, False)
     assert held("page=strategies&card=held:NVDA") is None, "of a strategy nobody named"
     assert held("page=evidence&card=held:NVDA") is None
     del page["said"]

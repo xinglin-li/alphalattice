@@ -2013,14 +2013,16 @@
       "description": "If a cut return were not mended first, or took a root that a Host has, a refusal would leave the person's data root without its name.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
-      "seconds": 1
+      "seconds": 1,
+      "retired": "2026-12-30: a data root goes back to no earlier release, so there is no return to prove"
     },
     "data_layer.a_cut_return_of_a_data_root_is_gone_on_with": {
       "description": "If a return to a backup that is cut, raced by a start or met by a full disk left the data root without its name, a person would find an empty one in its place.",
       "lower_layer": "The locks, the renames and the end of a process are the system's own.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
-      "seconds": 20
+      "seconds": 20,
+      "retired": "2026-12-30: a data root goes back to no earlier release, so there is no return to prove"
     },
     "data_layer.a_date_read_holds_only_what_was_known_then": {
       "description": "If a date's read showed a fact recorded or happening after that date, another workspace's or one with no known time of its own, or a trial in its later state, a workspace's past would leak its future.",
@@ -6605,6 +6607,12 @@
       "seconds": 1,
       "lower_layer": "It holds what the typed command prints, what it saves and what the saved file is read back by, together."
     },
+    "local_application.a_restore_with_no_host_says_its_owners_refusal": {
+      "description": "If a restore's refusal lost its owner's code, a person whose workspace is gone would not know which backup to name.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_review_page_counts_every_holding_once": {
       "description": "A review's page puts every holding of the book in exactly one group and one total, and counts a holding the review never listed as unread.",
       "owner": "alphalattice.interface.local_application",
@@ -6728,7 +6736,8 @@
       "description": "If the refusal of a return only said that something holds the data folder, a person would not know which program to close.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
-      "seconds": 1
+      "seconds": 1,
+      "retired": "2026-12-30: a data root goes back to no earlier release, so there is no return to prove"
     },
     "local_application.a_strategy_is_named_where_an_author_wrote_its_code": {
       "description": "If an author's words kept the code of an installed strategy, a reader of the review would meet a name no page has said.",
@@ -6814,7 +6823,7 @@
       "seconds": 1
     },
     "local_application.a_tool_server_keeps_no_file_of_the_data_root": {
-      "description": "If the server an app starts kept a file of the data root open between two calls, Windows would refuse a return to the earlier release for as long as the app stays open.",
+      "description": "If the server an app starts kept a file of the data root open between two calls, Windows would refuse to move or remove that folder for as long as the app stays open.",
       "lower_layer": "Whether a process holds a file is known to the operating system alone, of a server that runs.",
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",

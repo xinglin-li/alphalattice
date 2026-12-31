@@ -265,9 +265,7 @@ def test_an_answer_keeps_its_room_in_the_form_it_is_sent() -> None:
             ["--task --receipt --session or --update --update-publication --basis"],
             id="either-of-two-groups",
         ),
-        pytest.param(
-            "backup restore", ["--dir or --data-root-backup"], id="the-clients-own-option"
-        ),
+        pytest.param("backup restore", ["--dir"], id="the-clients-own-option"),
         pytest.param("strategy new", ["<name>"], id="the-clients-own-subject"),
         pytest.param("model scaffold", ["--file or --save-declaration"], id="the-clients-own-pair"),
     ],

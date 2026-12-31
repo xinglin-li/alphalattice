@@ -150,12 +150,19 @@ async function evidenceBookChoices() {
     }
   }
   const withSameTail = {...entries[1], entry_id: 'result:' + 'e'.repeat(64), task_id: '1' + entries[1].task_id.slice(1)};
-  const tied = fixture(undefined, [...entries, withSameTail]);
+  const longName = 'An installed strategy with a name long enough to be clipped on a narrow phone';
+  const tied = fixture(undefined, [entries[0], entries[2], entries[3],
+    ...[entries[1], withSameTail].map(entry => ({...entry, strategy_name: longName, book: {...entry.book, portfolio_session: '2026-08-01'}}))]);
   await tied.c.D.connect();
   await tied.c.D.openPortfolio(entries[0].task_id, '', 'compare');
+  const project = tied.c.D.history;
+  let projections = 0;
+  tied.c.D.history = () => { projections++; return project(); };
   const choiceList = String(tied.c.V.comparePage());
+  assert.equal(projections, 1, 'one history projection for the Compare page');
   for (const entry of [entries[1], withSameTail]) {
-    assert.ok(words(choiceList).includes(entry.task_id), 'the open list says the exact reference if tails collide');
+    assert.ok(choiceList.includes(`<span class="list-row-why">Task ${entry.task_id}</span>`),
+      'the exact reference is visible below the clipped title when tails collide');
   }
   await tied.c.D.openPortfolio(entries[0].task_id, '', 'compare', withSameTail.task_id);
   const tiedOptions = pickerChoices(tied.c.V.comparePage());

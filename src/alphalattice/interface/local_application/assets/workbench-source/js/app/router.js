@@ -192,7 +192,7 @@ function readingAddress(q = hashParams()) {
 /* What the page shows, as the Host is told it: the selectors the Host reads (`shown_pages.py`) and no other, so what an
  * address carries for the page alone, a draft's source or a search, stays here. The strategies' page shows one where its
  * address names none, and says which. */
-const SHOWN_KEYS = ['goal', 'case', 'strategy', 'book', 'study', 'test', 'alpha_left_task', 'alpha_right_task', 'compare', 'forward_update', 'update', 'task', 'review_publication', 'foundation', 'card', 'part', 'step', 'day', 'date', 'session', 'performance'];
+const SHOWN_KEYS = ['goal', 'case', 'strategy', 'book', 'study', 'test', 'alpha_left_task', 'alpha_right_task', 'compare', 'forward_update', 'update_publication_hash', 'update', 'task', 'review_publication', 'foundation', 'card', 'part', 'step', 'day', 'date', 'session', 'performance'];
 function shownAddress(q = hashParams()) {
   const page = q.get('page') || app.page, said = (key) => q.get(key) || (key === 'strategy' && page === 'strategies' ? LiveStrategies.standing() : '');
   return new URLSearchParams([['page', page], ...SHOWN_KEYS.map((key) => [key, said(key)]).filter(([, value]) => value)]).toString();

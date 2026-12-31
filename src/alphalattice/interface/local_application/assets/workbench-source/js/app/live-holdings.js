@@ -13,14 +13,15 @@ const LiveHoldings = (() => {
   const replayed = () => Boolean(app.book) && !ran();
   const changesAsked = () => app.page === 'portfolio' && hashParams().get('list') === 'changes';
   /* The read of the book in view; a book or a day still on its way lends nothing to the one asked for. */
-  const book = () => Data.ready && app.book && Data.subject()?.task_id === app.book ? Data.raw() : null;
+  function book() {
+    const read = Data.ready && app.book && Data.subject()?.task_id === app.book ? Data.raw() : null;
+    if (!read || !publication()) return read;
+    const selected = current()?.selector, held = read.forward_holdings;
+    return selected && held?.reading_task_id === selected.update_task_id && held.reading_publication_hash === selected.update_publication_hash ? read : null;
+  }
   function dated() {
     if (!ran()) return book()?.holdings_basis || null;
     const read = book()?.forward_holdings, day = running()?.date || Data.todayAsked();
-    if (publication()) {
-      const selected = current()?.selector;
-      if (!selected || read?.reading_task_id !== selected.update_task_id || read?.reading_publication_hash !== selected.update_publication_hash) return null;
-    }
     return read && (day ? read.entry_session === day : !Data.today().loading) ? read : null;
   }
   const rowsRead = () => (ran() ? dated()?.holdings : book() && Data.holdings()) || [];
@@ -36,7 +37,9 @@ const LiveHoldings = (() => {
   const publication = () => hashParams().get('update_publication_hash') || '';
   /* The day's own value, where it is of the update in view; a day of the backtest has none, and borrows no other day's. */
   function current() {
-    const v = replayed() || publication() && Data.today().other ? null : running();
+    const {value, other, loading} = Data.today();
+    if (!publication() && other && loading && value?.status === 'TODAY') return value;
+    const v = replayed() || publication() && other ? null : running();
     return v && (!named() || [v.earlier_update, v.selector.update_task_id].includes(named())) ? v : null;
   }
 
@@ -147,7 +150,7 @@ const LiveHoldings = (() => {
     return cards.length ? html`<div class="page-cards">${cards}</div>` : '';
   }
   function holdings(v) {
-    const day = running(), {held, net} = v.counts, n = held ?? v.holdings.filter((row) => row.move !== 'exited').length;
+    const day = current(), {held, net} = v.counts, n = held ?? v.holdings.filter((row) => row.move !== 'exited').length;
     return html`${Board.title(say('stocks', {n: count(n)}), html`${day ? strategyOf(day) : html`<span>${LiveViews.bookTitle(Data.subject())}</span>`}${net ? html`<span>${say(net > 0 ? 'more' : 'fewer', {n: count(Math.abs(net))})}</span>` : ''}${standing()}${leftOut(v)}`)}${figures(v)}${pictures(v)}${LiveToday.positions(v)}`;
   }
 
@@ -188,7 +191,7 @@ const LiveHoldings = (() => {
   /* ---- the facts panel: every other date, window and state of the day in view; a strategy's measures stand on its own page,
    * beside whether it passed ---- */
   function facts() {
-    const v = ran() ? current() : null, d = dated(), risk = ran() ? d?.date_risk : null, run = Data.forwardPerformance(), p = run?.selected_window_metric_provenance || {}, whole = Data.rollingPerformance();
+    const v = ran() ? current() : null, d = dated(), risk = ran() ? d?.date_risk : null, read = book(), run = read?.forward_performance, p = run?.selected_window_metric_provenance || {}, whole = read?.rolling_performance;
     const some = (rows) => { const said = rows.filter(([, value]) => value !== '' && value != null); return said.length ? kv(said) : ''; };
     const span = (from, to) => from && to ? dateRange(from, to) : '';
     const sections = [
@@ -204,5 +207,5 @@ const LiveHoldings = (() => {
   const BASES = {HISTORICAL_REPLAY: 'weights_replay', CONDITIONAL_ESTIMATE: 'weights_estimate', OBSERVED_RESEARCH_ENTRY: 'weights_entry'};
   const basisWords = (d) => BASES[d?.basis] ? say(BASES[d.basis]) : '';
 
-  return {page, noneRuns, none, compare, choose, switcher, standing, facts};
+  return {page, noneRuns, none, compare, choose, switcher, standing, facts, book};
 })();

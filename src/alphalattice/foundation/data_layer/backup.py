@@ -16,7 +16,7 @@ import sqlite3
 import subprocess
 import sys
 import uuid
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, closing, contextmanager, suppress
 from functools import partial
 from pathlib import Path
@@ -32,11 +32,9 @@ from alphalattice.foundation.data_layer.array_uses import bodies_let_go
 from alphalattice.foundation.data_layer.chain import CHAIN_VERSION, LINKS, fold_segments
 from alphalattice.foundation.data_layer.governance import COPYING
 from alphalattice.foundation.data_layer.history_runtime import host_duckdb
-from alphalattice.foundation.data_layer.log import HostLog, define_in, verify_whole
+from alphalattice.foundation.data_layer.log import HostLog, verify_whole
 from alphalattice.foundation.data_layer.root import (
-    DATA_ROOT_RESTORED,
     FOLDERS,
-    UNMOVED,
     bound_reads,
     catalog,
     catalog_matches,
@@ -47,7 +45,6 @@ from alphalattice.foundation.data_layer.root import (
     load_extensions,
     make_body_directory,
     publish_body,
-    schema_number,
     sql_path,
     sqlite_read_only_uri,
     sync_body,
@@ -74,7 +71,6 @@ from alphalattice.foundation.data_layer.root import (
     portable_body_handle as _handle,
 )
 from alphalattice.foundation.data_layer.store import StorePort
-from alphalattice.foundation.data_layer.upgrade import PROGRESS
 from alphalattice.foundation.data_layer.world_tables import WORLD
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
@@ -87,37 +83,15 @@ READ_VERSIONS: Final = (3, MANIFEST_VERSION)
 """A generation of version 3 names no array body that was let go before it was taken."""
 GENERATIONS_KEPT: Final = 7
 """How many generations a machine repository keeps, newest first, as a workspace's backups do:
-each new one removes the oldest past it, then every pooled body no kept generation names."""
+each new one removes the oldest past it but an upgrade's (`UPGRADE`), then every pooled body no
+kept generation names."""
 REPOSITORY_LOCK: Final = "repository.lock"
 """The repository's one writer across processes: every data root's Host may share the machine's
 default repository, so a generation's pool writes and publication, and each prune, hold it."""
 
-READS: Final = frozenset(
-    {
-        "agent.activity",
-        "agent.turn",
-        "artifact.verified",
-        "backup.made",
-        "chain.checkpointed",
-        "cli.call",
-        "clock.correlated",
-        "data_root.restored",
-        "definition.registered",
-        "gen_ai.retrieval",
-        "goal.session_bound",
-        "host.request",
-        "registry.seeded",
-        "request.refused",
-        "search_memory",
-        "tool.call",
-        "upgrade.input_facts",
-        "workspace.opened",
-    }
-)
-"""The events of a release that was started, asked and read, and wrote nothing a workspace rests
-on. Any other event after an upgrade is a write, one that a later release adds included."""
-SWEEP: Final = "study_verification_sweep"
-"""The one Task a Host begins by itself: it reads the kept studies again and says if one moved."""
+UPGRADE: Final = "upgrade-"
+"""How the name of a generation begins that an upgrade made: it is kept until the person removes
+it, whatever is made after it."""
 
 
 def _valid_digest(value: Any) -> bool:
@@ -459,10 +433,15 @@ def _files(root: Path, machine: Path, owner: Any) -> tuple[list[dict[str, Any]],
 
 
 def backup_data_root(
-    root: Path, repository: Path, *, written: Callable[[int], None] | None = None
+    root: Path,
+    repository: Path,
+    *,
+    upgrade: bool = False,
+    written: Callable[[int], None] | None = None,
 ) -> Path:
-    """Snapshot index, log, catalog and admitted files; return the published generation. No
-    collection removes a body the snapshot names while it copies (governance.COPYING)."""
+    """Snapshot index, log, catalog and admitted files; return the published generation, which one
+    made for an `upgrade` stays until the person removes it. No collection removes a body the
+    snapshot names while it copies (governance.COPYING)."""
     with COPYING, ExitStack() as writer:
         root, repository = root.resolve(), repository.resolve()
         if repository.is_relative_to(root):
@@ -473,7 +452,7 @@ def backup_data_root(
         owner = host_duckdb(root)
         catalog(root, owner=owner)  # a backup is a use of the catalog
         generations, pool = repository / "generations", repository / "files"
-        name = uuid.uuid4().hex
+        name = (UPGRADE if upgrade else "") + uuid.uuid4().hex
         partial, generation = generations / ("." + name + ".partial"), generations / name
         try:
             writer.enter_context(WorkspaceLock(_real(repository / REPOSITORY_LOCK)))
@@ -551,120 +530,16 @@ def machine_generations(repository: Path) -> list[Path]:
     return sorted(named, key=lambda path: path.stat().st_mtime, reverse=True)
 
 
-def before_the_move(repository: Path, root: Path) -> Path | None:
-    """The newest backup an upgrade of this data root began with while no workspace of it had moved
-    its own tables here, by the root's own log: the one way back to a release that refuses the root
-    since. None where none is left, as for a root that never was an earlier release's, and where the
-    root itself is gone."""
-    log = root.resolve() / "machine/log.sqlite"
-    if not log.is_file():
-        return None
-    begun = "SELECT attrs ->> '$.backups.machine.generation' AS one FROM event WHERE type = ?"
-    begun += " AND attrs ->> '$.kind' = 'started' ORDER BY seq DESC"
-    begun = f"SELECT json_group_array(one) FROM ({begun}) WHERE one IS NOT NULL"
-    with closing(sqlite3.connect(sqlite_read_only_uri(_real(log)), uri=True)) as told:
-        ((paths,),) = told.execute(begun, (PROGRESS,))
-    named = [Path(one).name.partition(".")[0] for one in json.loads(paths)]
-    # One rewritten since goes by the next of its names (`_successor`).
-    held = {one.name.partition(".")[0]: one for one in machine_generations(repository)}
-    for one in named:
-        if one in held and _unmoved(held[one], required=True):
-            return held[one]
-    return None
-
-
-def written_since(log: Path, tail: int) -> int | None:
-    """When the release that upgraded this data root first wrote (`first_write`), by the events of
-    its log past `tail`."""
-    asked = (
-        "SELECT type, subject_id, attrs ->> '$.kind', attrs ->> '$.type', occurred_us FROM event"
-        " WHERE seq > ? OR (type = 'task.requested' AND attrs ->> '$.type' = ?) ORDER BY seq"
-    )
-    with closing(sqlite3.connect(sqlite_read_only_uri(_real(log)), uri=True)) as reader:
-        return first_write(reader.execute(asked, (tail, SWEEP)))
-
-
-def first_write(
-    events: Iterable[tuple[str, str | None, str | None, str | None, int]],
-) -> int | None:
-    """The time of the first write after an upgrade was begun; None while the release has only
-    been started, asked and read, or where none was begun. What an upgrade itself writes, from
-    its start to its end, is the move of what was there.
-
-    Args:
-        events: Each event's type, subject, `kind` and `type`, and its time, in order.
-    """
-    begun, running, sweeps = False, set[str | None](), set[str | None]()
-    for name, subject, kind, task, at in events:
-        if name == PROGRESS:
-            begun |= kind == "started"
-            (running.discard if kind in {"completed", "ended"} else running.add)(subject)
-        elif name == "task.requested" and task == SWEEP:
-            sweeps.add(subject)
-        elif begun and not running and name not in READS and subject not in sweeps:
-            return int(at)
-    return None
-
-
-def _unmoved(generation: Path, *, required: bool = False) -> bool:
-    """Whether a generation is of a data root the releases before the move open."""
-    log = _real(generation / "machine/log.sqlite")
-    if not required:
-        return log.is_file() and schema_number(log) == UNMOVED
-    try:
-        number = schema_number(log)
-    except OSError as error:
-        raise _refuse(
-            "backup_unreadable", f"could not read the saved log in {generation}"
-        ) from error
-    if number is None:
-        raise _refuse("backup_unreadable", f"could not read the saved log in {generation}")
-    return number == UNMOVED
-
-
-def return_backup_tail(generation: Path, log: Path | None) -> tuple[int, int] | None:
-    """Read the saved tail. When the prior root stands, require that same event in its log."""
-    saved = sqlite_read_only_uri(_real(generation / "machine/log.sqlite"))
-    try:
-        with closing(sqlite3.connect(saved, uri=True)) as reader:
-            newest = "SELECT seq, event_id, occurred_us FROM event ORDER BY seq DESC LIMIT 1"
-            tail = next(reader.execute(newest), None)
-    except (OSError, sqlite3.Error) as error:
-        raise _refuse(
-            "backup_unreadable", f"could not read the saved log in {generation}"
-        ) from error
-    if tail is None:
-        if log is None:
-            return 0, 0
-        raise _refuse("backup_unreadable", f"the saved log in {generation} has no lineage event")
-    seq, event, occurred = tail
-    if log is not None:
-        with closing(sqlite3.connect(sqlite_read_only_uri(_real(log)), uri=True)) as reader:
-            same = reader.execute("SELECT event_id FROM event WHERE seq = ?", (seq,))
-            if next(same, None) != (event,):
-                return None
-    return int(seq), int(occurred)
-
-
 def _kept_of(named: list[Path], kept: int) -> list[Path]:
-    """The newest `kept`, and past them the last of each data root from before the move: without it
-    nothing leads back to the release before. One of these that does not read refuses by name, as a
-    kept one does, since it may be that one."""
-    held = named[:kept]
-    whose: list[Any] = []
-    for one in named:
-        if _unmoved(one) and (of := read_manifest(one).get("of")) not in whose:
-            whose.append(of)
-            held += [] if one in held else [one]
-    return held
+    """The newest `kept`, and past them each that an upgrade made."""
+    return named[:kept] + [one for one in named[kept:] if one.name.startswith(UPGRADE)]
 
 
 def keep_generations(repository: Path, kept: int = GENERATIONS_KEPT) -> list[Path]:
-    """Keep the newest `kept` generations, with the last from before the move (`_kept_of`), and
-    remove the rest, then each pooled body no kept generation names; return the kept ones, newest
-    first. Each path it opens, reads or removes is
-    admitted first (`_prune`). It holds the repository's lock, and a repository another Host is
-    writing is left for the next one. A removal that fails is raised."""
+    """Keep the newest `kept` generations and each an upgrade made, and remove the rest, then each
+    pooled body no kept generation names; return the kept ones, newest first. Each path it opens,
+    reads or removes is admitted first (`_prune`). It holds the repository's lock, and a repository
+    another Host is writing is left for the next one. A removal that fails is raised."""
     repository = repository.resolve()
     if not (repository / "generations").is_dir():
         return []
@@ -966,35 +841,6 @@ def generation_reads(generation: Path) -> Iterator[tuple[Path, Any]]:
         yield generation.resolve().parent.parent / "files", read
 
 
-def last_event(log: Path) -> tuple[int, int]:
-    """A log's last event, by its place and when it happened in microseconds; zeros where it has
-    none."""
-    with closing(sqlite3.connect(sqlite_read_only_uri(_real(log)), uri=True)) as reader:
-        held = "SELECT seq, occurred_us FROM event ORDER BY seq DESC LIMIT 1"
-        return next(reader.execute(held), (0, 0))
-
-
-def record_data_root_restored(log: HostLog, backup_cutoff_us: int) -> None:
-    """Record the gap after this backup while the restored live root is still staged."""
-    with log.unit() as con:
-        define_in(
-            log,
-            con,
-            "event_type",
-            DATA_ROOT_RESTORED,
-            "The machine's data root returned to the recording cutoff of a backup.",
-            {
-                "work": False,
-                "subject": None,
-                "required": ["backup_cutoff_us"],
-                "text": "none",
-                "durable": True,
-            },
-            workspace=None,
-        )
-        log.record(DATA_ROOT_RESTORED, attrs={"backup_cutoff_us": backup_cutoff_us}, durable=True)
-
-
 def restore_data_root(generation: Path, target: Path) -> Path:
     """Verify a generation, restore into a fresh root and run the existing owed-event repair.
 
@@ -1004,37 +850,13 @@ def restore_data_root(generation: Path, target: Path) -> Path:
     target = Path(os.path.abspath(target))
     if os.path.lexists(target):
         raise _refuse("restore_target_exists", f"{target} exists; restore into a fresh root")
-    partial = staging_beside(target)
-    with staged_data_root(generation, target, partial):
-        if os.path.lexists(target):
-            raise _refuse("restore_target_exists", f"{target} exists; restore into a fresh root")
-        os.rename(partial, target)
-    return target
-
-
-def staging_beside(target: Path) -> Path:
-    """A new name beside a data root for one that is restored to take its place."""
-    return target.with_name(f".{target.name}.{uuid.uuid4().hex}.restore")
-
-
-@contextmanager
-def staged_data_root(
-    generation: Path, target: Path, partial: Path, *, live: bool = False
-) -> Iterator[tuple[int, int]]:
-    """A generation, verified and restored whole at `partial`, ready to be renamed to `target`;
-    what is still at `partial` at the end is removed. Yield the copied log's tail before repair or
-    recording the return boundary. A failure inside is told as the restore's.
-
-    Raises:
-        DataError: The generation does not verify, or could not be copied.
-    """
     import duckdb  # lazy: only restore opens the optional data extra's DuckDB reader
 
     generation = generation.resolve()
+    partial = target.with_name(f".{target.name}.{uuid.uuid4().hex}.restore")
     doors: dict[str, tuple[str, str]] = {}  # each stays at its door
     manifest = _verified_manifest(generation, doors=doors)
     pool = generation.parent.parent / "files"
-    ready = False
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         partial.mkdir()
@@ -1043,7 +865,6 @@ def staged_data_root(
         for database in DATABASES:
             copy = _snapshot_catalog if database == "catalog.sqlite" else _snapshot
             copy(generation / "machine" / database, partial / "machine" / database)
-        backup_tail = last_event(partial / "machine/log.sqlite")
         with closing(
             sqlite3.connect(
                 sqlite_read_only_uri(_real(generation / "machine/log.sqlite")), uri=True
@@ -1070,14 +891,12 @@ def staged_data_root(
                 raise _refuse("backup_unreadable", "restore needs the installed DuckLake extension")
             with closing(owner), closing(StorePort.open(partial, log, owner=owner)):
                 pass
-            if live:
-                record_data_root_restored(log, backup_tail[1])
         relocate_catalog(partial / "machine/catalog.sqlite", target / "data")
-        ready = True
-        yield backup_tail
+        if os.path.lexists(target):
+            raise _refuse("restore_target_exists", f"{target} exists; restore into a fresh root")
+        os.rename(partial, target)
+        return target
     except (OSError, sqlite3.Error, duckdb.Error) as error:
-        if ready:
-            raise
         raise _refuse(
             "backup_unreadable",
             f"machine restore from {generation} could not copy {error}; use an intact backup",

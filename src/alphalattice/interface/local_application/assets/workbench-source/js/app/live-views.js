@@ -425,8 +425,7 @@ const LiveViews = (() => {
     return LiveToday.dates(read?.formation_session, read?.entry_session, [[t('Target'), target]]);
   }
   /* A saved Portfolio by its declared name and holdings date. Unknown members are named. */
-  function optionLabel(task) {
-    const row = Data.history().find((r) => r.task_id === task && ['portfolio.policy-development','INSTALLED_RESULT'].includes(r.raw.kind));
+  function optionLabel(row) {
     if (!row) return `${t('Task')} · ${t('not in discovered history')}`;
     return `${nameOf(row).name}${row.holdingsSession ? ' · ' + t('holdings') + ' ' + row.holdingsSession : ''}`;
   }
@@ -477,8 +476,8 @@ const LiveViews = (() => {
     // a section on the ground (MA2): its label, the policy caveat as the label's (i), the primary clocks, the rest in Facts
     return panel(t('Research timing'),t('Source availability is declared policy, not measured provider arrival or PIT proof.'),html`${kv(primary,'kv-columns')}${factsRef(t('All research clocks and source policies'),detail)}`);
   }
-  function bookFactsSections() {
-    const s = Data.subject(), raw = Data.raw(), doc = raw.declaration || {}, src = raw.source || {};
+  function bookFactsSections(raw) {
+    const s = raw.subject, doc = raw.declaration || {}, src = raw.source || {};
     const committee=Data.performanceMode?.()==='forward' ? raw.forward_holdings?.committee_context : null, collaboration=collaborationRows(s.task_id,s.result_hash,committee?.update_task_id,committee?.review_selector?.update_publication_hash,committee);
     if (s.source_kind === 'INSTALLED_RESULT') {
       const clock=raw.positionClock || {}, policy=raw.bookPolicy || {};
@@ -586,21 +585,31 @@ const LiveViews = (() => {
     const s = Data.subject(), value = Data.comparison(), other = app.compareOther || '', kind = s.source_kind === 'INSTALLED_RESULT' ? s.source_kind : 'portfolio.policy-development';
     const candidates = Data.portfolioEntries().filter((x) => x.task_id !== s.task_id && x.kind === kind).map((x) => x.task_id);
     if (other && !candidates.includes(other)) candidates.push(other);
-    const labels = new Map([s.task_id, ...candidates].map((id) => [id, optionLabel(id)]));
-    const named = (id) => {
-      const label = labels.get(id);
-      const peers = [...labels].filter(([key, words]) => key !== id && words === label);
-      if (!peers.length) return label;
-      const tail = id.slice(-SHORT.id);
-      return `${label} · ${t('Task')} ${peers.some(([key]) => key.endsWith(tail)) ? id : tail}`;
+    const keys = new Set([s.task_id, ...candidates]), labels = new Map(), counts = new Map();
+    const remember = (id, row) => {
+      const name = optionLabel(row), tail = String(id ?? '').slice(-SHORT.id);
+      const group = counts.get(name) || {total: 0, tails: new Map()};
+      group.total++;
+      group.tails.set(tail, (group.tails.get(tail) || 0) + 1);
+      counts.set(name, group);
+      labels.set(id, {name, tail, group});
     };
+    for (const row of Data.history()) {
+      if (keys.has(row.task_id) && !labels.has(row.task_id) && ['portfolio.policy-development', 'INSTALLED_RESULT'].includes(row.raw.kind)) remember(row.task_id, row);
+    }
+    for (const id of keys) if (!labels.has(id)) remember(id);
+    const reference = (id) => {
+      const {tail, group} = labels.get(id);
+      return group.total < 2 ? '' : `${t('Task')} ${group.tails.get(tail) > 1 ? id : tail}`;
+    };
+    const named = (id) => [labels.get(id).name, reference(id)].filter(Boolean).join(' · ');
     const choices = candidates.map((id) => [id, named(id)]);
     const subject = subjectChoice(t('Compare with'), 'compareSelect', [['', t('Choose a saved study')], ...choices], {selected: other});
     const lede = `${t('Compatibility and comparison values come from the product owner.')} ${t('What is compared: two saved books, both read at study A\'s holdings date -- the position facts of that one date and the whole-report performance over their common support, in the owner\'s units. The owner decides whether the pair is compatible and refuses otherwise with its reason; a larger number is not a recommendation, and no winner is inferred. The exact response is exportable as the owner returned it.')}`;
     const head = objectHead(t(dockWord('compare')), lede, value && Data.comparisonStatus === 'ready' ? btn(t('Export comparison JSON'), 'compare-export', '', 'button') : '', LiveHoldings.switcher(), [], {...(other ? {subject} : {})});
     const book = (id, facts) => html`<div class="doc-facts">${kv([[t('Study'), named(id)], [t('Task'), hashCell(id)], ...facts])}</div>`;
     const a = panel(t('Study A'), t('The open book; the owner reports the exact comparison scope.'), book(s.task_id, [[t('Holdings date shown'), s.session], [t('Declared interval'), `${s.support?.start || ''} — ${s.support?.end || ''}`]]));
-    if (!other) return html`${head}${a}<section class="compare-choice" aria-label="${t('Compare with')}"><h2>${t('Compare with')}</h2>${choices.length ? html`<div class="card-list">${choices.map(([id, words]) => objectRow({lead: icon('portfolio'), name: words, to: {page: 'compare', extra: {compare: id}}}, {key: id}))}</div>` : html`<p class="today-calm">${icon('portfolio')}<span>${t('workbench.page.compare_none')}</span></p>${link(t('New experiment'), 'lab', 'button', {experiment_kind: 'portfolio.policy-development'})}`}</section>`;
+    if (!other) return html`${head}${a}<section class="compare-choice" aria-label="${t('Compare with')}"><h2>${t('Compare with')}</h2>${choices.length ? html`<div class="card-list">${candidates.map((id) => objectRow({lead: icon('portfolio'), name: labels.get(id).name, why: reference(id), to: {page: 'compare', extra: {compare: id}}}, {key: id}))}</div>` : html`<p class="today-calm">${icon('portfolio')}<span>${t('workbench.page.compare_none')}</span></p>${link(t('New experiment'), 'lab', 'button', {experiment_kind: 'portfolio.policy-development'})}`}</section>`;
     const body = Data.comparisonStatus === 'error' ? refusal({code: Data.comparisonError, reason: t('The owner decides compatibility; the selection is kept and nothing is re-aligned, truncated or refitted.')}, TONE.attention, {word: t('Comparison not admitted')})
       : value ? comparisonBody(value, s) : skeleton('body');
     return html`${head}<div class="grid-2" data-stack-box="section">${a}${panel(t('Study B'), t('Choose explicitly; no nearest or best match is picked.'), book(other, []))}</div>${body}`;

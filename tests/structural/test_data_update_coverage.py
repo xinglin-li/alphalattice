@@ -64,7 +64,7 @@ def test_a_tool_that_adds_a_price_reader_must_register_its_operation() -> None:
     def source(reader):
         variables = inspect.getclosurevars(reader)
         parsed = ast.parse(dedent(inspect.getsource(reader)))
-        return parsed.body[0].body, variables.globals | variables.nonlocals
+        return parsed.body[0].body, reader.__globals__ | variables.nonlocals
 
     def reads_held_days(reader, operation, seen):
         reader = inspect.unwrap(reader)
@@ -124,7 +124,13 @@ def test_a_tool_that_adds_a_price_reader_must_register_its_operation() -> None:
 
     assert all(
         reads_held_days(public[operation][0], operation, set())
-        for operation in ("DATA_ASK", "DATA_TAKE", "EXPERIENCE_SQL", "STRATEGY_DAYS")
+        for operation in (
+            "DATA_ASK",
+            "DATA_TAKE",
+            "EXPERIENCE_SQL",
+            "STRATEGY_DAYS",
+            "STRATEGY_WATCH",
+        )
     )
     assert missing(tools | public) == set()
     assert missing(tools | {"FUTURE_TOOL": (future_prices,)}) == {"FUTURE_TOOL"}

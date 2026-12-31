@@ -18,6 +18,7 @@ import pyarrow.compute as pc
 
 from alphalattice.control.product_host.composition.data_question import INDEX, asked_names
 from alphalattice.control.workspace_runtime.database import open_workspace_database
+from alphalattice.foundation.data_layer.calls import record_price_read
 from alphalattice.foundation.feature_engine.producers.reference_data import SPY_REFERENCE_ID
 from alphalattice.foundation.feature_engine.runtime.strategy_day_export import open_until
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
@@ -192,8 +193,11 @@ def index_returns(workspace: Path, days: Sequence[Mapping[str, Any]]) -> dict[st
         for name in ("entry_session", "holding_end_session")
     )
     prices = raw_prices(market, (listing,), min(entered), max(ended)).get(listing)
-    if prices is None:
+    if prices is None or not len(prices.sessions):
         return {}
+    record_price_read(
+        (date.fromisoformat(str(prices.sessions[0])), date.fromisoformat(str(prices.sessions[-1])))
+    )
     lanes = zip(prices.open_split_adjusted.tolist(), prices.dividends.tolist(), strict=True)
     held = {
         str(day): lane

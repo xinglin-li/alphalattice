@@ -2125,7 +2125,7 @@ def client_refusal(code: str) -> ClientRefusal:
             "The Host already received this answer from another copy of the workspace. "
             "Return the first submission's receipt to your lead.",
         )
-    if code.startswith("data_root_return.") or code in {
+    if code in {
         "agent_bundle.not_prepared",
         "example.port_taken",
         "example.unreadable",
@@ -2135,7 +2135,6 @@ def client_refusal(code: str) -> ClientRefusal:
         "data_layer.carried_version_conflict",
         "data_layer.backup_record_newer",
         "data_layer.backup_record_conflict",
-        "data_layer.backup_unreadable",
         "tryout.first_use_workspace",
         "tryout.not_first_use",
     }:

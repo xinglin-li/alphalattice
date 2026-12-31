@@ -333,8 +333,7 @@ LOCAL_COMMANDS = (
     ),
     LocalCommand(
         ("backup", "restore"),
-        "Restore a workspace's backup onto a new directory, from the backup root alone; or, to "
-        "return to an earlier release, the whole data root's from before the upgrade.",
+        "Restore a workspace's backup onto a new directory, from the backup root alone.",
         offline=True,
     ),
     LocalCommand(

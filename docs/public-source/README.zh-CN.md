@@ -45,7 +45,6 @@ AlphaLattice 在本机计算股票研究，并记录其证据。研究报告记�
 
 - [遥测约定](https://alphalattice.dev/docs/zh/reference/telemetry/)：span、事件和属性的名称。
 - [发布记录](https://alphalattice.dev/docs/zh/guide/handbook/release-notes/)：功能和平台情况。
-- [参考索引](../index.md)：生成的 API 文档。
 
 ## 判断证据能支持什么结论 {#evidence}
 

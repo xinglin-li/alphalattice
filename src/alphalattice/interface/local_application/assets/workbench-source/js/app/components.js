@@ -839,7 +839,8 @@ function refCell(uri) {
 }
 /* Copy the full reference without making it the name of the thing it opens. */
 function hashCell(h) {
-  return h ? btn(html`${icon('copy')}${t('Copy the reference')}`, 'copy-text', String(h), 'text-btn compact') : '';
+  const words = t('Copy the reference');
+  return h ? html`<span class="run-ref is-copy-only">${btnAttrs(html`${icon('copy')}${words}`, 'copy-text', String(h), 'text-btn compact', html`aria-label="${words}"`)}</span>` : '';
 }
 /* A locator or a path by its ends -- its scheme and host, then its last segment, the middle elided --
  * cut at its column's edge if even that is too long, whole on hover; `locatorCell` adds the copy glyph. */

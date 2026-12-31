@@ -228,8 +228,6 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             ("interface/local_application/thin_cli.py", "_root_contact"),
             # Both handovers wait on this deadline for the root lease or a named replacement.
             ("interface/local_application/thin_cli.py", "_wait_for_handover"),
-            # A return of the data root stops its Host by the same retirement and the same wait.
-            ("interface/local_application/thin_cli.py", "stop_host_of"),
             ("interface/local_application/thin_cli.py", "connect_current_host"),
             ("interface/local_application/thin_cli.py", "_after_retirement"),
             ("interface/local_application/thin_cli.py", "_after_handover"),

@@ -3,7 +3,7 @@ Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b
 
 ## Upgrade to 0.3.3.1
 
-0.3.3.1 opens the data and the workspace of 0.2.13 or any later release in place. Earlier
+0.3.3.1 opens the data and the workspace of 0.2.13 or any later release. Earlier
 releases are in [Upgrading from earlier releases](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md). An existing workspace
 keeps the method it was made with, and its next daily update runs as before. The first daily update
 after an upgrade may need a one-time rebuild of derived work.
@@ -23,7 +23,13 @@ after an upgrade may need a one-time rebuild of derived work.
     A workspace made by 0.2.10 or later remembers its data folder. For an older one, give the same
     data folder as before with `--data-root <data-folder>`.
 
-5. If your agent project was set up with `configure`, renew what it wrote there. The guides, the
+5. Say yes to the data upgrade. 0.3.4 moves your lists, prices and records into the data folder, once,
+   and the Workbench asks you first. Its data upgrade page shows what moves, the backup it makes
+   before that, and the time and the disk space it takes. Nothing changes until you press
+   **Start data upgrade**. After that an earlier release does not open this data. The backup made
+   before it stays on this computer. The workspace does nothing else until the upgrade has finished.
+
+6. If your agent project was set up with `configure`, renew what it wrote there. The guides, the
    specialists' cards and, on Codex, the line that starts AlphaLattice for your agent stay with the
    version that wrote them until you do. Tell your agent:
 
@@ -54,15 +60,6 @@ again. Then open a new session in the same folder.
 3. Stop AlphaLattice, as in step 2 above. AlphaLattice gives its running work 30 seconds to reach a
    safe point and keeps what it has finished. Wait until its terminal has closed or the stop command
    says it has released the workspace, and only then replace the installation.
-4. Decide before you start: from 0.3.4 there is
-   [no way back to an earlier release](#return-to-an-earlier-release).
-
-## Return to an earlier release
-
-An earlier release does not open data that 0.3.4 has moved, and 0.3.4 has no command that takes it
-back. So decide before you say yes to the upgrade. Before it moves anything, the upgrade backs up the
-whole data folder, checks that backup and says where it is. No command of an earlier release puts that
-backup back.
 
 ## Continue your daily update
 

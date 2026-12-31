@@ -37,11 +37,20 @@ class _Days(Protocol):
     ) -> dict[str, object]: ...
 
 
-def _optional(query: Mapping[str, list[str]], key: str) -> str | None:
+PUBLICATION_FIELD = "update_publication_hash"
+
+
+def _optional(
+    query: Mapping[str, list[str]], key: str, *, publication_task_field: str | None = None
+) -> str | None:
     values = query.get(key) or []
     if not values:
         return None
     if len(values) != 1 or not values[0]:
+        raise LocalWebError(f"local_web.query_parameter_invalid:{key}")
+    if publication_task_field is not None and (
+        _optional(query, publication_task_field) is None or not is_blake3(values[0])
+    ):
         raise LocalWebError(f"local_web.query_parameter_invalid:{key}")
     return values[0]
 
@@ -77,17 +86,6 @@ def dated(query: Mapping[str, list[str]], *own: str) -> dict[str, str | None]:
 def dated_field(query: Mapping[str, list[str]], name: str) -> str | None:
     """One more day a read names, None for one it leaves out."""
     return _read(query, name, _day)
-
-
-PUBLICATION_FIELD = "update_publication_hash"
-
-
-def publication_of(query: Mapping[str, list[str]], update: str | None) -> str | None:
-    """Read a publication by both of its address fields."""
-    publication = _optional(query, PUBLICATION_FIELD)
-    if publication is not None and (update is None or not is_blake3(publication)):
-        raise LocalWebError(f"local_web.query_parameter_invalid:{PUBLICATION_FIELD}")
-    return publication
 
 
 class OwnDays(NamedTuple):
@@ -137,7 +135,7 @@ def read_workbench_today(operations: _Days, query: Mapping[str, list[str]]) -> d
     """Home's one read: the latest delivered date's first screen, or a named day's; of one update,
     or of one saved book's own updates, when the query names it."""
     asked, language = dated(query, PUBLICATION_FIELD), language_of(query)
-    publication = publication_of(query, asked["update"])
+    publication = _optional(query, PUBLICATION_FIELD, publication_task_field="update")
     try:
         return operations.today(
             asked["day"],

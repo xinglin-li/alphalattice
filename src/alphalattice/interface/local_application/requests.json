@@ -570,8 +570,7 @@
     "用备份把最近的数据拿回来，放到新目录。"
    ],
    "tasks": [
-    "bring a workspace back from a backup into a new folder",
-    "go back to an earlier release after an upgrade"
+    "bring a workspace back from a backup into a new folder"
    ],
    "example": {
     "fields": {
@@ -5689,16 +5688,14 @@
     "Will I lose my work when I upgrade?",
     "Does the new version open my old workspace?",
     "Do I have to reinstall it to update?",
-    "Does an update keep my settings and old research?"
+    "Does an update keep my settings and old research?",
+    "Can I go back to the previous version?",
+    "Is there a way back if the newest one does not work?",
+    "How do I downgrade?"
    ],
    "guide/handbook/upgrading#before-you-upgrade": [
     "What should I do before an upgrade?",
     "What do I back up before I install the new version?"
-   ],
-   "guide/handbook/upgrading#return-to-an-earlier-release": [
-    "Can I go back to the previous version?",
-    "Is there a way back if the newest one does not work?",
-    "How do I downgrade?"
    ],
    "guide/handbook/upgrading#if-a-command-refuses": [
     "Something broke after the upgrade.",
@@ -6110,17 +6107,15 @@
     "新版本能打开原来的工作区吗？",
     "更新要重新安装吗？",
     "升级会改掉我的设置吗？",
-    "升级后旧的研究会丢吗？"
-   ],
-   "guide/handbook/upgrading#before-you-upgrade": [
-    "升级之前要备份什么？",
-    "装新版本之前要做什么？"
-   ],
-   "guide/handbook/upgrading#return-to-an-earlier-release": [
+    "升级后旧的研究会丢吗？",
     "能退回旧版本吗？",
     "新版本有问题怎么回退？",
     "怎么降级？",
     "升级之后想用回原来的版本。"
+   ],
+   "guide/handbook/upgrading#before-you-upgrade": [
+    "升级之前要备份什么？",
+    "装新版本之前要做什么？"
    ],
    "guide/handbook/upgrading#if-a-command-refuses": [
     "升级之后出问题了。",
@@ -7751,8 +7746,8 @@
      "note": "Task status shows the data root's allocated bytes by category, the workspace's reclaimable bytes, the size of the workspace's whole `output/` folder (every session's together) and the Host's startup scratch cleanup. Cleanup is the person's decision. Retained research inputs stay with their bindings."
     },
     {
-     "asks": "Back up this workspace, restore it elsewhere, or go back to the release before an upgrade.",
-     "note": "Keeps or restores a generation; a workspace's restore writes a new destination and never replaces the source. `backup restore --data-root-backup` puts the whole data root back to its backup from before an upgrade: it first names that backup and gives the one question, and only the person's yes moves anything.",
+     "asks": "Back up this workspace, or restore it elsewhere.",
+     "note": "Keeps or restores a generation; a restore writes a new destination and never replaces the source.",
      "family": "backup"
     },
     {

@@ -46,11 +46,11 @@ from alphalattice.control.product_host.composition.day_facts import told_industr
 from alphalattice.control.product_host.composition.local_web_query import (
     PUBLICATION_FIELD,
     TodayUnreadable,
+    _optional,
     dated,
     dated_field,
     language_of,
     named,
-    publication_of,
 )
 from alphalattice.control.product_host.composition.portfolio_result_context import (
     DatedRisk,
@@ -373,7 +373,7 @@ def read_workbench_company(
     """One company beside a book on one of its days, for the page that opens it; with the day a
     filing of it came in (`filed`), what it came to since."""
     asked, language = dated(query, PUBLICATION_FIELD, "company", "filed"), language_of(query)
-    asked[PUBLICATION_FIELD] = publication_of(query, asked["update"])
+    asked[PUBLICATION_FIELD] = _optional(query, PUBLICATION_FIELD, publication_task_field="update")
     company, filed = named(query, "company"), dated_field(query, "filed")
     shown = _day_shown(operations, asked, language)
     days = _book_days(operations, asked, shown)
@@ -396,7 +396,7 @@ def read_workbench_companies(
     """Every company a day holds or let go, as its row and the small card of it show it, with what
     the last days that changed the book did, in one read."""
     asked, language = dated(query, PUBLICATION_FIELD), language_of(query)
-    asked[PUBLICATION_FIELD] = publication_of(query, asked["update"])
+    asked[PUBLICATION_FIELD] = _optional(query, PUBLICATION_FIELD, publication_task_field="update")
     days = _book_days(operations, asked, _day_shown(operations, asked, language))
     if days is None:
         return {"status": "NO_BOOK", "date": asked["day"]}

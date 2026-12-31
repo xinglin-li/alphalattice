@@ -1067,29 +1067,12 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             ".claude/settings.local.json. Without this flag, print both agents' settings only.",
         )
     elif (noun, verb) == ("backup", "restore"):
-        onto = child.add_mutually_exclusive_group(required=True)
-        onto.add_argument(
+        child.add_argument(
             "--dir",
             dest="restore_directory",
+            required=True,
             help="A new or empty directory the held state is restored onto.",
         )
-        onto.add_argument(
-            "--data-root-backup",
-            nargs="?",
-            const="",
-            metavar="FOLDER",
-            help="Put the whole data root back to this backup of it, to return to an earlier "
-            "release; the newest from before the upgrade when no folder is named.",
-        )
-        child.add_argument(
-            "--confirm",
-            dest="return_backup",
-            metavar="BACKUP",
-            help="With --data-root-backup, the backup the plan named. Use only with the person's "
-            "approval.",
-        )
-        child.add_argument("--person-said", help="With --confirm, the person's own approval.")
-        child.add_argument("--asked", help="With --confirm, the question as asked to the person.")
         child.add_argument(
             "--generation",
             dest="backup_generation",
@@ -1806,30 +1789,11 @@ def _restore(
     args: argparse.Namespace,
     started: float,
     restore: Callable[..., dict[str, Any]] | None,
-    return_root: Callable[..., dict[str, Any]] | None,
 ) -> int:
-    """Restore a backup with no Host: a workspace's, which may be lost, or the data root's."""
+    """Restore a backup generation with no Host: the workspace it names may be lost."""
     answer: dict[str, Any] | None = None
-    beside: dict[str, Any] | None = None
-    original_path: str | None = None
     code = "local_client.restore_unavailable"
-    if args.data_root_backup is not None and return_root is not None:
-        try:
-            answer = return_root(
-                args.workspace,
-                Path(args.data_root_backup) if args.data_root_backup else None,
-                confirm=args.return_backup,
-                said=_as_said(args.person_said),
-                asked=_as_said(args.asked),
-            )
-        except (RuntimeError, ValueError, OSError) as error:
-            code = public_failure(error, "data_root_return.failed")
-        if answer is not None and answer.get("status") == "REFUSED":
-            code, original_path = answer["failure_code"], answer.get("original_path")
-            told = ("in_use_by", "host_recovery", "written")
-            beside = {key: answer[key] for key in told if key in answer}
-            answer = None
-    elif restore is not None and args.restore_directory is not None:
+    if restore is not None:
         try:
             answer = restore(
                 args.workspace,
@@ -1855,33 +1819,22 @@ def _restore(
         )
         return 0
     refusal = client_refusal(code)
-    detail = (
-        worded("data_root_return.no_room_at", slots={"path": original_path})
-        if original_path is not None
-        else refusal.detail
-    )
-    if beside is not None and "written" in beside:
-        detail = worded("data_root_return.written_since_at", slots=beside["written"])
-    if beside is not None and "in_use_by" in beside:
-        programs = "; ".join(beside["in_use_by"])
-        detail = f"{detail} {worded('data_root_return.in_use_by', slots={'programs': programs})}"
-    refused_body: dict[str, Any] = {
+    refused_body = {
         "status": "REFUSED",
         "failure_code": code,
-        "detail": detail,
+        "detail": refusal.detail,
         "next_action": refusal.next_action,
-        **(beside or {}),
     }
     print(
         answer_json(
             envelope(
                 operation="WORKSPACE_RESTORE",
                 outcome=refusal.outcome,
-                body=beside,
+                body=None,
                 elapsed_seconds=elapsed,
                 status="REFUSED",
                 failure_code=code,
-                detail=detail,
+                detail=refusal.detail,
                 next_action=refusal.next_action,
                 **_saved(args, refused_body),
             ),
@@ -2413,7 +2366,6 @@ def main(
     *,
     serve: Callable[[list[str]], int],
     restore: Callable[..., dict[str, Any]] | None = None,
-    return_root: Callable[..., dict[str, Any]] | None = None,
     sandbox: Callable[..., dict[str, Any]] | None = None,
     plugin: Callable[..., dict[str, Any]] | None = None,
     bind_data_root: Callable[..., Path | None] | None = None,
@@ -2435,7 +2387,6 @@ def main(
                 argv,
                 serve=serve,
                 restore=restore,
-                return_root=return_root,
                 sandbox=sandbox,
                 plugin=plugin,
                 bind_data_root=bind_data_root,
@@ -2474,7 +2425,6 @@ def _command_line(
     *,
     serve: Callable[[list[str]], int],
     restore: Callable[..., dict[str, Any]] | None,
-    return_root: Callable[..., dict[str, Any]] | None,
     sandbox: Callable[..., dict[str, Any]] | None,
     plugin: Callable[..., dict[str, Any]] | None,
     bind_data_root: Callable[..., Path | None] | None,
@@ -2488,8 +2438,6 @@ def _command_line(
         serve: Starts the Local Web Host for ``serve``; the entry point composes it.
         restore: Restores a backup generation for ``backup restore``, with no Host;
             the entry point composes it.
-        return_root: Puts the data root back to its backup from before an upgrade, for
-            ``backup restore --data-root-backup``; the entry point composes it.
         sandbox: Tries a model on a copy for ``model sandbox``, with no Host; the entry
             point composes it.
         plugin: Writes or verifies a workspace plugin for ``plugin new`` and ``plugin
@@ -2669,7 +2617,6 @@ def _command_line(
                 started,
                 serve=serve,
                 restore=restore,
-                return_root=return_root,
                 sandbox=sandbox,
                 plugin=plugin,
             )
@@ -3767,7 +3714,6 @@ def _command(
     *,
     serve: Callable[[list[str]], int],
     restore: Callable[..., dict[str, Any]] | None,
-    return_root: Callable[..., dict[str, Any]] | None,
     sandbox: Callable[..., dict[str, Any]] | None,
     plugin: Callable[..., dict[str, Any]] | None = None,
 ) -> int:
@@ -3810,7 +3756,7 @@ def _command(
         "answer_bundle": getattr(args, "answer_bundle", None),
     }
     if getattr(args, "client_command", None) == ("backup", "restore"):
-        return _restore(args, started, restore, return_root)
+        return _restore(args, started, restore)
     if getattr(args, "client_command", None) == ("model", "sandbox"):
         return _sandbox(args, started, sandbox)
     if getattr(args, "client_command", None) in {

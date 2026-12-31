@@ -5780,13 +5780,8 @@
     "upgrade.first_start.family.list_changes": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Changes to the stock list", "zh-CN": "股票名单变更记录"}},
     "upgrade.first_start.family.company_audits": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Checks of companies' prices", "zh-CN": "公司行情核对记录"}},
     "upgrade.first_start.family.proof_documents": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Proofs of feature panels and outcomes", "zh-CN": "特征面板与执行结果的证明文件"}},
-    "upgrade.first_start.afterwards": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Going back", "zh-CN": "退回旧版"}},
-    "upgrade.first_start.return_window": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "You can return to the earlier version until you first update data or start research with this one. After that you cannot. The backup from before the upgrade stays on this computer.", "zh-CN": "升级后，在用新版更新数据或开始研究之前，可以退回旧版。之后不能退回。升级前的备份会保留在本机。"}},
     "upgrade.store_move.opens": {"owner": "alphalattice.control.product_host", "never_one": "The slot is a release number, not a count.", "kind": "MESSAGE", "arguments": ["release"], "words": {"en": "Once a workspace has moved, AlphaLattice {release} and later open this data folder and earlier releases refuse it. Your workspace's old tables and files stay where they are; this release does not read them.", "zh-CN": "工作区移入后，此数据文件夹仅供 AlphaLattice {release} 及更高版本打开，旧版本会拒绝打开。工作区中原有的表格与文件保留在原处，此版本不再读取。"}},
-    "upgrade.store_move.back_backup": {"by_id": true, "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": ["backup"], "words": {"en": "You can return to an earlier release only until this one first writes to a workspace: a daily update, a goal or a judged strategy. Until then, ask your agent to put back the data folder's backup from before the first move, {backup}. The present folder is then set aside under another name and not deleted. After that first write the return is refused, and the backup stays where it is.", "zh-CN": "只有在新版本首次向工作区写入内容（日更、目标或评判策略）之前，才能退回旧版本。在此之前，可让智能体恢复数据文件夹在首次移入之前的备份：{backup}。届时当前文件夹会移到另一个名称下，不会删除。首次写入之后，退回会被拒绝，备份仍保留在原处。"}},
-    "upgrade.store_move.back_written": {"by_id": true, "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": ["backup"], "words": {"en": "You can return to an earlier release only until this one first writes to a workspace: a daily update, a goal or a judged strategy. Until then, ask your agent to put back the data folder's backup from before the first move, which this upgrade writes to {backup}. The present folder is then set aside under another name and not deleted. After that first write the return is refused, and the backup stays where it is.", "zh-CN": "只有在新版本首次向工作区写入内容（日更、目标或评判策略）之前，才能退回旧版本。在此之前，可让智能体恢复数据文件夹在首次移入之前的备份，本次升级会将其写入 {backup}。届时当前文件夹会移到另一个名称下，不会删除。首次写入之后，退回会被拒绝，备份仍保留在原处。"}},
-    "upgrade.store_move.back_none": {"owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [], "words": {"en": "No backup from before the first move is left on this computer, so there is no way back to an earlier release.", "zh-CN": "本机已没有首次移入之前的备份，因此无法退回旧版本。"}},
-    "upgrade.store_move.back_passed": {"by_id": true, "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": ["backup"], "words": {"en": "This release has already written to a workspace of this data folder, so there is no way back to an earlier release. The backup from before the first move stays at {backup}.", "zh-CN": "新版本已经向使用该数据文件夹的工作区写入内容，因此无法退回旧版本。首次移入之前的备份仍在 {backup}。"}},
+    "upgrade.store_move.backup": {"by_id": true, "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": ["backup"], "words": {"en": "The data folder is backed up before anything moves, to {backup}. That backup is kept until you remove it.", "zh-CN": "移入任何内容之前，数据文件夹会备份到 {backup}。这份备份会一直保留，直到你自行删除。"}},
     "upgrade.first_start.time": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Time it takes", "zh-CN": "所需时间"}},
     "upgrade.first_start.time_about": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["time"], "words": {"en": "About {time}", "zh-CN": "约 {time}"}},
     "upgrade.first_start.room": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["drive"], "words": {"en": "Space on {drive}", "zh-CN": "{drive} 所需空间"}},
@@ -9631,191 +9626,6 @@
         "zh-CN": "备份已经做好，可以恢复；较旧的备份未能移除，仍占用空间。请关闭正在占用备份根目录中文件的程序，下一次备份会移除它们。"
       }
     },
-    "data_layer.root_return_cut.detail": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": [
-        "root"
-      ],
-      "words": {
-        "en": "The data root {root} was being put back to a backup, and that was cut while the root was away from its place. It is whole beside its place, under a name that has `-set-aside-` in it, and no new one was made. Run `alphalattice backup restore --data-root-backup`: it goes on with the return on the yes it had.",
-        "zh-CN": "数据文件夹 {root} 正在恢复为备份时中断，当时它已移开原处。它完整保留在旁边，名称中含有 `-set-aside-`；原处没有新建数据文件夹。请运行 `alphalattice backup restore --data-root-backup`，按先前的同意继续完成恢复。"
-      }
-    },
-    "data_layer.root_return_running.detail": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": [
-        "root"
-      ],
-      "words": {
-        "en": "The data root {root} is being put back to a backup now, so nothing was started. Wait until that has ended, then ask again.",
-        "zh-CN": "数据文件夹 {root} 正在恢复为备份，因此没有启动任何内容。请等待恢复结束后再试。"
-      }
-    },
-    "data_root_return.cut_held": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": [],
-      "words": {
-        "en": "The data root's return was cut, and the data root could not be given its place again, since another program holds a file of it or of what stands there. Nothing was deleted: it is whole beside its place, under a name that has `-set-aside-` in it. Close what reads those folders (a virus scan, an open Explorer window), then run the same line again.",
-        "zh-CN": "恢复数据文件夹的过程曾中断，而数据文件夹未能移回原处，因为另一个程序占用了其中或原处的文件。没有删除任何内容：它完整保留在旁边，名称中含有 `-set-aside-`。请关闭正在读取这些文件夹的程序（例如病毒扫描或打开的资源管理器窗口），然后重新运行同一条命令。"
-      }
-    },
-    "data_root_return.going_on": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": [],
-      "words": {
-        "en": "Another return of this data root runs now. This one changed nothing. Wait until that has ended, then run the command without --confirm to see what stands.",
-        "zh-CN": "该数据文件夹的另一次恢复正在进行，本次没有改动任何内容。请等待其结束，再不带 --confirm 运行该命令，查看当前状态。"
-      }
-    },
-    "data_root_return.no_room": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": [],
-      "words": {
-        "en": "The disk has too little room for a whole copy of the backup beside the data root. Free as much space as the backup takes, then run the same line again.",
-        "zh-CN": "磁盘空间不足，无法在数据文件夹旁写入备份的完整副本。请腾出与备份大小相当的空间，然后重新运行同一条命令。"
-      }
-    },
-    "data_root_return.no_room_at": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": [
-        "path"
-      ],
-      "words": {
-        "en": "The disk has too little room for a whole copy of the backup beside the data root. The prior data folder is at {path}. Free as much space as the backup takes, then run the same line again.",
-        "zh-CN": "磁盘空间不足，无法在数据文件夹旁写入备份的完整副本。恢复前的数据文件夹位于 {path}。请腾出与备份大小相当的空间，然后重新运行同一条命令。"
-      }
-    },
-    "data_root_return.note_kept": {
-      "owner": "alphalattice.control.product_host",
-      "kind": "MESSAGE",
-      "arguments": [
-        "path"
-      ],
-      "words": {
-        "en": "The data root was put back. The folder set aside could not be given its note, which says when it was and on whose word; it is kept at {path}, and the next start writes it.",
-        "zh-CN": "数据文件夹已经恢复。移开的文件夹未能写入说明（记录时间及由谁同意）；说明保存在 {path}，下次启动时会补写。"
-      }
-    },
-    "data_root_return.failed": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": [],
-      "words": {
-        "en": "The data root was not put back: its own record did not read, or a step of the exchange failed. Nothing was deleted. It stands in its place, or beside it under a name that has `-set-aside-` in it. Look at both, then run the command without --confirm.",
-        "zh-CN": "数据文件夹未能恢复：其自身的记录无法读取，或替换过程中某一步失败。没有删除任何内容。它仍在原处，或在旁边，名称中含有 `-set-aside-`。请查看这两处，再不带 --confirm 运行该命令。"
-      }
-    },
-    "data_root_return.held": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": [],
-      "words": {
-        "en": "Another program holds a file of the data root, so it could not be set aside. It stands as it was and nothing was changed. Close what reads that folder (a virus scan, an open Explorer window), then run the same line again.",
-        "zh-CN": "另一个程序占用了数据文件夹中的文件，因此无法将其移开。数据文件夹保持原样，没有改动任何内容。请关闭正在读取该文件夹的程序（例如病毒扫描或打开的资源管理器窗口），然后重新运行同一条命令。"
-      }
-    },
-    "data_root_return.in_use_by": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": ["programs"],
-      "words": {
-        "en": "These programs are using files of the folder: {programs}.",
-        "zh-CN": "正在使用该文件夹中文件的程序：{programs}。"
-      }
-    },
-    "data_layer.backup_unreadable": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": [],
-      "words": {
-        "en": "The backup could not be read in full. The data folder was not replaced and AlphaLattice was not stopped. To use another backup, pass its folder to --data-root-backup.",
-        "zh-CN": "无法完整读取备份。数据文件夹未被替换，AlphaLattice 未被停止。如需使用其他备份，请通过 --data-root-backup 指定其文件夹。"
-      }
-    },
-    "data_root_return.no_backup": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": [],
-      "words": {
-        "en": "No backup of this data root from before an upgrade is on this computer, so there is none to return to. Nothing was changed. If it is kept in another folder, name that folder in --data-root-backup.",
-        "zh-CN": "这台电脑上没有该数据文件夹在升级前的备份，因此无法退回。没有改动任何内容。如果备份保存在别处，请用 --data-root-backup 指明其所在的文件夹。"
-      }
-    },
-    "data_root_return.written_since": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": [],
-      "words": {
-        "en": "This release has written to a workspace since the upgrade, so there is no way back to the earlier release: it could not go on from what the workspace holds now. Nothing was changed. Go on with this release. The backup from before the upgrade stays where it is.",
-        "zh-CN": "升级之后，当前版本已经在工作区写入内容，因此无法再退回旧版本：旧版本无法从工作区现在的内容继续。没有改动任何内容。请继续使用当前版本。升级前的备份仍在原处。"
-      }
-    },
-    "data_root_return.written_since_at": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": [
-        "since",
-        "backup"
-      ],
-      "words": {
-        "en": "This release first wrote to a workspace at {since}, after the upgrade, so there is no way back to the earlier release: it could not go on from what the workspace holds now. Nothing was changed. Go on with this release. The data folder as it was before the upgrade stays in the backup {backup}.",
-        "zh-CN": "当前版本在升级之后，于 {since} 首次在工作区写入内容，因此无法再退回旧版本：旧版本无法从工作区现在的内容继续。没有改动任何内容。请继续使用当前版本。升级前的数据文件夹仍保存在备份 {backup} 中。"
-      }
-    },
-    "data_root_return.other_backup": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": [],
-      "words": {
-        "en": "The yes is to another backup than the one this command would put back. Nothing was changed. Run the command without --confirm, and ask the person the question it gives.",
-        "zh-CN": "所确认的备份与该命令将要恢复的备份不同。没有改动任何内容。请先不带 --confirm 运行该命令，再向本人提出其中给出的问题。"
-      }
-    },
-    "data_root_return.other_root": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": [],
-      "words": {
-        "en": "That backup is of another data root: this one's record does not go on from it. Nothing was changed. Leave the folder out to take this data root's own backup.",
-        "zh-CN": "该备份属于另一个数据文件夹，与当前数据文件夹的记录不相连。没有改动任何内容。不指明文件夹，即可使用当前数据文件夹自己的备份。"
-      }
-    },
-    "data_root_return.person_required": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": [],
-      "words": {
-        "en": "Putting a data root back needs the person's own yes. Nothing was changed. Ask them the question the plan gives, then pass their words with --person-said and the question with --asked.",
-        "zh-CN": "退回数据文件夹须经本人同意。没有改动任何内容。请先向本人提出计划中给出的问题，再用 --person-said 传入其回答，用 --asked 传入该问题。"
-      }
-    },
-    "data_root_return.still_running": {
-      "owner": "alphalattice.interface.local_application",
-      "kind": "MESSAGE",
-      "arguments": [],
-      "words": {
-        "en": "AlphaLattice still runs on this data root and did not stop when asked. Nothing was changed. Stop it with `alphalattice host stop`, or close its terminal, then run the same line again.",
-        "zh-CN": "AlphaLattice 仍在使用该数据文件夹，且未按要求停止。没有改动任何内容。请运行 `alphalattice host stop`，或关闭其所在的终端，然后重新运行同一条命令。"
-      }
-    },
-    "data_root_return.question": {
-      "owner": "alphalattice.control.product_host",
-      "kind": "MESSAGE",
-      "arguments": [
-        "root",
-        "until"
-      ],
-      "words": {
-        "en": "To return to the earlier release, may I put the data folder {root} back to its backup from {until}? AlphaLattice stops first. The present folder is set aside whole under another name and is not deleted, but what was done after that time is in it alone, for every workspace that uses this data folder.",
-        "zh-CN": "要退回旧版本，是否同意将数据文件夹 {root} 恢复为 {until} 的备份？AlphaLattice 会先停止。当前的数据文件夹会完整移到另一个名称下，不会删除；但此后完成的内容只保留在那里，使用该数据文件夹的所有工作区均是如此。"
-      }
-    },
     "workspace_backup.restore_blocked": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -12612,6 +12422,15 @@
       "words": {
         "en": "Another strategy runs here, and a saved book starts only in its place. Run `alphalattice strategy deploy {subject}`: it asks the person, and starts it on their yes. A judged strategy file may also run beside it.",
         "zh-CN": "这里已有另一个策略在运行，已保存的组合策略只能取代它才能开始。请运行 `alphalattice strategy deploy {subject}`：它会询问本人，并在其同意后启动。检验过的策略文件也可以与它一起运行。"
+      }
+    },
+    "strategy_activation.another_runs_without_subject": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Another strategy runs here, and a saved book starts only in its place. Run `alphalattice strategy deploy` with the strategy's name: it asks the person, and starts it on their yes. A judged strategy file may also run beside it.",
+        "zh-CN": "这里已有另一个策略在运行，已保存的组合策略只能取代它才能开始。请运行 `alphalattice strategy deploy` 并填写策略名称：它会询问本人，并在其同意后启动。检验过的策略文件也可以与它一起运行。"
       }
     },
     "strategy_activation.only_their_yes": {
