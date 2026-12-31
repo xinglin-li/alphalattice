@@ -27,6 +27,9 @@ from alphalattice.protocols.research_authoring.selection import load_safe_yaml_d
 _LISTING_NAMESPACE = UUID("1d8862b4-a419-4d1a-999d-cf70583f9957")
 ASKED_FOR: Final = "ASKED_FOR"
 """The membership basis of a company that is kept because it was asked about: it is in no list."""
+FUND: Final = "US_FUND"
+COMPANY: Final = "US_COMPANY"
+"""What an asked name's listing is held as once its source has said what it is."""
 _ASKED_AS_OF: Final = date(1970, 1, 1)
 """An asked name's symbol stands from before any price of it: nothing dates when it took it."""
 CURRENT_ACTIVE_SURVIVORS = "CURRENT_ACTIVE_SURVIVORS"
@@ -291,6 +294,11 @@ def _listing_id(profile: MarketProfile, symbol: str) -> str:
     return str(uuid5(_LISTING_NAMESPACE, f"{profile.market_profile_id}:{symbol}"))
 
 
+def id_of_ticker(profile: MarketProfile, ticker: str) -> str:
+    """The id every list would give a name, by its `ticker` as a file writes it: BRK-B."""
+    return _listing_id(profile, ticker.replace("-", "."))
+
+
 def current_index_profile_id(profile_path: Path) -> str:
     """Read only the stable profile identity needed to locate a resumable task."""
     return read_market_profile(profile_path).market_profile_id
@@ -412,7 +420,11 @@ def _named_acquisition(bootstrap: CurrentUniverseBootstrap) -> UniverseManifest:
 
 
 def asked_name_manifest(
-    profile_path: Path, symbol: str, *, quote_currency: str | None = None
+    profile_path: Path,
+    symbol: str,
+    *,
+    quote_currency: str | None = None,
+    held_as: str | None = None,
 ) -> UniverseManifest:
     """The manifest of one company that no list holds, under the id every list would give it.
 
@@ -420,9 +432,10 @@ def asked_name_manifest(
         profile_path: The market profile the lists of the workspace are of.
         symbol: Its symbol, a share class behind a full stop.
         quote_currency: The provider's validated currency for a source-priced instrument.
+        held_as: `FUND` or `COMPANY`, where its source has said which it is.
     """
     profile = _market_profile(read_market_profile(profile_path), manifest_as_of=_ASKED_AS_OF)
-    mic, provider_symbol = "US_INDEX_CANDIDATE", symbol.replace(".", "-")
+    mic, provider_symbol = held_as or "US_INDEX_CANDIDATE", symbol.replace(".", "-")
     if (of := asked_market(symbol)) is not None:
         source = of.sources[profile.provider]
         profile = replace(

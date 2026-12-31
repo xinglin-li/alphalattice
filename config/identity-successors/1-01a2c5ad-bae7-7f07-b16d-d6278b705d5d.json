@@ -1,0 +1,160 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:162a8b4ee2b07fe977f895f55dfef4fc3795e36703fef36299a2611821378c66",
+   "successor": "blake3:f3fb4ca47013658e7830d23aee98731505d492081d719b3e468cc3c0d1e4b803",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:531012d5953846fb2313399fdd12ddad100cd66c94c7f627d503180ba6bc856e",
+   "successor": "blake3:99231a4653af0ac0e5982861d715781b30b752cef5c17c7bc8ff1710b084fb5a",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:67b72287338a0523eece9a50b518e75b8239b34e2668e5a067b039048710fe82",
+   "successor": "blake3:1d4af86bd60ec84acd05efa86f9655b6cbd98e4b157d50b316ffa862ccee237c",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:793498b8d1c4e8f832374283b0e29510640188332b6a0c668accf238ce8bace5",
+   "successor": "blake3:0ce466ee03fc08264c6bbcd599fe88053720a4b7579ea3187b2bbbeaca0a4179",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:f5011848a48429ad1301a011526f8fadbd39bea879652e37b588182703c274c4",
+   "successor": "blake3:3b21a115dd3f9f1640fb40ebf05659020df57bb06e30cb11eabfe37f59a4f82a",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:58528e201371045a0235752d013c3f7e4a140a73574b5990bf5a83fd6dd6c153",
+   "successor": "blake3:d48b91ba412607003b690429071c3fb026919d31248d27c2788b7a2e4e387252",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:2e73945161ce9216a86486acf5cf60b38a4783d67d729f624a8b2988f37fe7a1",
+   "successor": "blake3:2ead5dd62696f8cfe4614e7158c7819c5e1ba8fb01eea09883a1d1777ccf5f3f",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:92cced911d8a2d618ffc95f34a29096a2e44907985f379943a2c0547fd071bda",
+   "successor": "blake3:f660ae6a31a63d13f43befb4381a8a13288c3fc3f0ee5187caa7aff96bd0c926",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:f9c6c4b90ba3d54b84ee90f18a9a965f9f5b717447594095be86d7e1e4dcf16d",
+   "successor": "blake3:7bfd353d24e35671fce32499fcd1dbe59a11a6da0d1635ad79f32c815bd7e7a8",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:fb6b05c50b1f051d507ff64854d273a9890381414bb63d47344834dbbd764907",
+   "successor": "blake3:0b533e8959d98a0c64a326849b50b722bd1c7a1e26516975981e21570ce5620e",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:e9ef5889c7f04d684cdc249419321ed5682923c19c9ca647d162dbf4e46d7637",
+   "successor": "blake3:0d78871c4b808b5df3beb6f54000ff7209d08cddae35760b196e3aaf4ab5c4a6",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:8be836522925059c78353344aaff5a9ba22d182da7cf0a5abf5fd51b476852d3",
+   "successor": "blake3:c6a72ef29a2897d210034b1f0a80c2656a0c117159cd205681e0f065e82618d1",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:52df999c934d14bbbc4a6aaa01e3f976f6b05a4fd646fbcb947cb77b7f3f3766",
+   "successor": "blake3:cba7b412f41653323ae8aa2385c1da337df6106095724b5efac4674c5383a3c5",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:e50191dfcde8ecc6fad1e73102fdc473db22e6cd6a3005d2280cb49855bedaee",
+   "successor": "blake3:fff84a80235b34f2db837cc745949f0c714a158cb7a9e9e192a9b6a56c7694a4",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:897a13b2df7136c4c2e520d00e28bff926230c5096121463606311960f0cecec",
+   "successor": "blake3:a1886e452cff9cdf4bb6d49f10a82d9a8b77effa442946dbfef5a1df572e97a3",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:cfe9ee9915050b7b86f6486b7b05cecdcfa06e1bf5a892910f18ef1d43df94c3",
+   "successor": "blake3:ad630eed625659520d153dacb0c81c8c2cb08a096416553de89b187c21829e58",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:cfe9ee9915050b7b86f6486b7b05cecdcfa06e1bf5a892910f18ef1d43df94c3",
+   "successor": "blake3:ad630eed625659520d153dacb0c81c8c2cb08a096416553de89b187c21829e58",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:6e45d22fa1105616905af8f9f2a68495d00e0209080950aa6934bf4bfd3b9de7",
+   "successor": "blake3:f77b8af784a5889ca87a54d6174c0577bb226594aaa4507ef42efd4a0d2043a0",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:8d18a53d4a7f0a66d104a7f8be528e8217a5593d17ce4236e9b23dbb1a768c07",
+   "successor": "blake3:63994a8ee9e16bcc7bcce05edbf7ce09fab14dd08d15ba5bef705d792e9af94b",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:c4fb58f95f6a9d86c8f370ca90a2c90e3976ade4e15ac5b3b5299827e086d3ee",
+   "successor": "blake3:002ba6232e3b426b6411739accef1b12fe43091f2ca9c2c9ed1c0b531900970f",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:df33fe69121ad70b0a5b92958a41838c964e9df7957c1413c672351909a67989",
+   "successor": "blake3:79009ea15a427d3d77df3abebabbe0d58984a3c99e7173fc42c2ee396ecffba8",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:bb74f72c62f873c6d15e26d3243b30bf98988ab78d987d311d6fb4a6d248faaf",
+   "successor": "blake3:c6aa6fb0ebdf4a03cdafa1fd42a8c7575f74cf3e2416d27eb6ab81be6b0ba8ec",
+   "change": "A strategy somebody hands over is tested on the names it was written for, one fund or a few names among them, and what its publisher claims is priced beside its verdict",
+   "reason": "No result moves: a file, a list and a study that were judged before are worked out alike. The development replay read ALL EQUAL."
+  }
+ ]
+}

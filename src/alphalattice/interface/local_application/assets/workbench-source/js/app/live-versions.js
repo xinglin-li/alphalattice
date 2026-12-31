@@ -12,8 +12,10 @@ const LiveVersions = (() => {
   const soFar = (set) => word('so_far', {done: count(set.done), of: count(set.of)});
   const told = (set) => [open(set) ? soFar(set) : Researches.tally(set.of, set.passed), set.ends_at && word('until', {at: exactly(set.ends_at)})].filter(Boolean).join(' \u00b7 ');
   const stood = (set) => set.passed ? 'passed' : open(set) ? set.ends_at === undefined ? 'none' : set.rows.some((x) => x.state === 'running') ? 'running' : 'queued' : 'failed';
-  /* What a reader must know of one row: why it did not run, or that its verdict is an earlier one. */
-  const noted = (x) => x.state === 'refused' ? word('refused') : x.state === 'failed' ? LiveTries.whyNot(x) : x.judged_before ? word('before') : '';
+  /* What a reader must know of one row: why it did not run, that its verdict is an earlier one, or that its bar was set again when
+   * the set was ended with versions that never began. */
+  const noted = (x) => x.state === 'refused' ? word('refused') : x.state === 'failed' ? LiveTries.whyNot(x) : x.judged_before ? word('before')
+    : x.files_counted_first ? word('sealed_again', {first: count(x.files_counted_first), files: count(x.files_counted)}) : '';
   const years = (x) => judged(x) ? Researches.years(x.from, x.to) : '';
   /* The excess with its error, which says how far luck alone moves it. */
   const excess = (x) => judged(x) ? html`${Researches.excess(x)}${x.lead.error ? html` <small>\u00b1${plain(x.lead.error)}</small>` : ''}` : '';

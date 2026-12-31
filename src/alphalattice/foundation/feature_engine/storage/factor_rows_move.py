@@ -9,7 +9,8 @@ meets, since the old table told the present state alone.
 A row the store has no receipt for, none of its listing, part and day over the raw input it names,
 comes with all the others, its own hash its digest and the hour it was written its build's. That
 build's body says of such rows which part and days they are of, under no listing: whoever asks for
-the receipt of a listing finds none. How many there were stands in the upgrade's record.
+the receipt of a listing finds none. How many there were stands in the upgrade's record, counted
+by the proof of the rows it proves.
 
 A research input an earlier release froze is not moved: it is read from its own file on
 (`earlier_inputs`).
@@ -23,7 +24,7 @@ no more, the hashes a replaced row had (`feature_daily_revision`) and the catalo
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Iterable, Iterator, Sequence
 from typing import Final
 
 import numpy as np
@@ -55,16 +56,14 @@ from alphalattice.foundation.feature_engine.storage.lake_values import RECEIPTS
 _BUILDS: Final = "factor-builds"
 """Laid down beside the rows: each build's hour, and the body of its receipts with its name."""
 _FORM: Final = pa.schema([("began", pa.int64()), ("body", pa.binary()), ("name", pa.string())])
-_WITHOUT: Final = "factor-rows-without-receipt"
-"""Laid down beside them: how many rows of each hour and part no receipt tells of, and the first
-and the last day of them."""
+_OF_NONE: Final = pc.field("input_digest") == pc.field("row_hash")
+"""A row laid down that no receipt tells of: its own hash is its digest."""
 _ALONE: Final = pa.schema(
     [
         ("part", pa.string()),
         ("began", pa.int64()),
         ("session_date_min", pa.date32()),
         ("session_date_max", pa.date32()),
-        ("session_date_count", pa.int64()),
     ]
 )
 
@@ -87,7 +86,7 @@ class _Laid:
         self.sets = [pa.table({"began": pa.array([], pa.int64()), "cutoff_set_hash": _NO_NAMES})]
         """Which cutoff sets the rows of each hour name."""
         self.alone = [_ALONE.empty_table()]
-        """The rows of each hour and part that no receipt tells of."""
+        """The first and the last day of the rows of each hour and part no receipt tells of."""
 
     def store(self, earlier: EarlierRows) -> None:
         """Gather a store's receipts and the texts of its cutoff sets."""
@@ -97,8 +96,8 @@ class _Laid:
     def rows(self, part: str, rows: pa.Table) -> None:
         """Note the cutoff sets of rows laid down, and which of them name no receipt."""
         self.sets.append(rows.group_by(["began", "cutoff_set_hash"]).aggregate([]))
-        alone = rows.filter(pc.equal(rows["input_digest"], rows["row_hash"]))
-        days = [("session_date", "min"), ("session_date", "max"), ("session_date", "count")]
+        alone = rows.filter(_OF_NONE)
+        days = [("session_date", "min"), ("session_date", "max")]
         told = alone.group_by(["began"]).aggregate(days)
         told = told.append_column("part", pa.repeat(part, len(told)))
         self.alone.append(told.select(_ALONE.names).cast(_ALONE))
@@ -144,28 +143,30 @@ class _Laid:
 def carry(moving: Moving) -> None:
     """Lay down the rows of each part and year, and the builds of them all."""
     parts, laid = _parts(), _Laid()
+    for name in _years(moving, parts):  # a year an earlier try laid down may have gone since
+        (moving.folder / f"{name}.parquet").unlink()
     with moving.source() as store:
         earlier = EarlierRows(store, parts)
         if not earlier:
             moving.keep(_BUILDS, _FORM.empty_table())
-            moving.keep(_WITHOUT, _ALONE.empty_table())
             return
         laid.store(earlier)
         for part, year, rows in earlier.built():
             laid.rows(part, rows)
             moving.keep(f"{feature_table(part)}-{year}", rows)
     moving.keep(_BUILDS, laid.builds(moving))
-    moving.keep(_WITHOUT, pa.concat_tables(laid.alone))
 
 
-def _standing(moving: Moving, part: str, year: int) -> pa.Table | None:
-    """The rows laid down of a part's year; None where the workspace reads none of it now."""
-    name = f"{feature_table(part)}-{year}"
-    return moving.kept(name) if (moving.folder / f"{name}.parquet").is_file() else None
+def _years(moving: Moving, parts: Iterable[str]) -> list[str]:
+    """What is laid down of these parts' rows, a year at a time."""
+    of_parts = tuple(f"{feature_table(part)}-" for part in parts)
+    return sorted(path.stem for path in moving.folder.iterdir() if path.name.startswith(of_parts))
 
 
-def proof(moving: Moving) -> Iterator[tuple[Digest, Digest]]:
-    """Every row of the installed catalog with its values, every receipt and every reason."""
+def proof(moving: Moving) -> Generator[tuple[Digest, Digest], None, dict[str, object]]:
+    """Every row of the installed catalog with its digest, its build's hour and its values, every
+    receipt and every reason, and no year beside them. It says how many of the rows it proved no
+    receipt tells of."""
     parts, builds = _parts(), moving.kept(_BUILDS)
     bodies = [arrays.parquet_table(one) for one in builds["body"].to_numpy(zero_copy_only=False)]
     told = pa.concat_tables([RECEIPTS.empty_table(), *bodies])
@@ -174,18 +175,23 @@ def proof(moving: Moving) -> Iterator[tuple[Digest, Digest]]:
     yield (len(names), "kept"), (standing, "kept")
     with moving.source() as store:
         earlier = EarlierRows(store, parts)
-        if not earlier:
-            return
-        yield from _told_equal(earlier, told)
-        for part, year, old in earlier.kept():
-            columns = ("row_hash", "cutoff_set_hash", *parts[part])
-            yield _equal(old, _standing(moving, part, year), columns)
+        years, alone = [], 0
+        if earlier:
+            yield from _told_equal(earlier, told)
+            for part, year, old in earlier.built():
+                years.append(f"{feature_table(part)}-{year}")
+                laid = moving.kept(years[-1])
+                yield _equal(old, laid)
+                alone += len(laid.filter(_OF_NONE))
+        found = _years(moving, parts)
+        yield (len(years), " ".join(sorted(years))), (len(found), " ".join(found))
+    return {"rows_without_receipt": alone}
 
 
-def _equal(old: pa.Table, laid: pa.Table | None, columns: Sequence[str]) -> tuple[Digest, Digest]:
+def _equal(old: pa.Table, laid: pa.Table) -> tuple[Digest, Digest]:
     """What a part's year comes to in a store and in the rows laid down."""
-    said = ", ".join(f'"{name}"' for name in ("listing_id", "session_date", *columns))
-    with beside(old=old, new=old.slice(0, 0) if laid is None else laid) as both:
+    said = ", ".join(f'"{name}"' for name in old.column_names)
+    with beside(old=old, new=laid) as both:
         return digest(both, f"SELECT {said} FROM old"), digest(both, f"SELECT {said} FROM new")
 
 
@@ -223,10 +229,8 @@ def take(moving: Moving) -> None:
 
     for part in _parts():
         table = feature_table(part)
-        for path in sorted(moving.folder.iterdir()):
-            if not path.name.startswith(f"{table}-"):
-                continue
-            rows = moving.kept(path.stem)
+        for year in _years(moving, [part]):
+            rows = moving.kept(year)
             named = rows.append_column("build", of(rows, "began", events))
             named = named.append_column("receipt", of(rows, "began", kept)).drop_columns("began")
             port.choose(table, named, part, workspace, None, restored=True)
@@ -253,15 +257,9 @@ def take(moving: Moving) -> None:
         port.owe(one | {"attrs": canonical(attrs).decode()})
 
 
-def told(moving: Moving) -> dict[str, object]:
-    """How many of the rows no receipt tells of."""
-    alone = moving.kept(_WITHOUT)["session_date_count"]
-    return {"rows_without_receipt": pc.sum(alone, min_count=0).as_py()}
-
-
 def moved_family() -> MovedFamily:
     """The family the factor rows and all that told of them move in."""
-    return MovedFamily("factor-rows", TABLES, carry, proof, take, told=told)
+    return MovedFamily("factor-rows", TABLES, carry, proof, take)
 
 
-__all__ = ["TABLES", "carry", "moved_family", "proof", "take", "told"]
+__all__ = ["TABLES", "carry", "moved_family", "proof", "take"]

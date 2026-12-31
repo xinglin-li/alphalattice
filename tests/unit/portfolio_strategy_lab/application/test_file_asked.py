@@ -151,7 +151,7 @@ def test_a_held_name_and_a_new_one_of_the_same_symbol_hold_the_day() -> None:
     [
         pytest.param(StrategyRefused(FAILED, "ZeroDivisionError", 7), FAILED, 7, id="it-failed"),
         pytest.param(StrategyRefused(SLOW, "too long"), SLOW, None, id="too-slow"),
-        pytest.param([("NEW", 2.0)], "task_control.strategy_answer_invalid", None, id="too-much"),
+        pytest.param([("NEW", 2.0)], "task_control.strategy_borrows", None, id="too-much"),
     ],
 )
 def test_what_the_file_did_wrong_is_its_sessions_answer(

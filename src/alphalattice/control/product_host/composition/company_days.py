@@ -42,10 +42,7 @@ from alphalattice.control.product_host.composition.company_prices import (
     known,
     list_prices,
 )
-from alphalattice.control.product_host.composition.day_facts import (
-    index_sessions,
-    told_industries,
-)
+from alphalattice.control.product_host.composition.day_facts import told_industries
 from alphalattice.control.product_host.composition.local_web_query import (
     dated,
     dated_field,
@@ -59,6 +56,7 @@ from alphalattice.control.product_host.composition.portfolio_result_context impo
     saved_sector_context,
 )
 from alphalattice.control.product_host.data_preparation.left_out import listed
+from alphalattice.control.product_host.verdicts.index_days import index_sessions
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.listing_markets import listing_market

@@ -70,6 +70,7 @@ from alphalattice.protocols.plugin_contract.readers import (
     TableRows,
 )
 from alphalattice.tools.book_risk import work
+from devtools.architecture.answer_continuations import request_line
 from tests.integration.market_data_ops.runtime.test_asked_names import (
     FIRST,
     FRIDAY,
@@ -665,6 +666,21 @@ def test_two_questions_at_once_send_for_a_company_once(host: Any) -> None:
     assert {one["subjects"][0]["prices_from"] for one in told} == {"2026-05-01"}
 
 
+@pytest.mark.proves("product_host.a_question_needs_no_list")
+def test_a_curve_of_the_latest_year_is_set_beside_nothing(bare: Any, tmp_path: Path) -> None:
+    """Every price here is of the year that stays closed until a strategy is put to work, those
+    this question itself has brought included."""
+    seen = tmp_path / "seen.csv"
+    days = np.arange("2026-05-04", "2026-08-01", dtype="datetime64[D]")
+    worth = np.linspace(1.0, 1.4, len(days))
+    lines = [f"{day},{one:.4f}" for day, one in zip(days, worth, strict=True)]
+    seen.write_text("\n".join(["day,worth", *lines]) + "\n", encoding="utf-8")
+    asked = _table(str(seen), [{"do": "curve", "of": "worth"}])
+    request = PortfolioResearchOperationRequest(**asked)
+    told = tool_calls.route(WorkspaceOperationCall(bare, request, "EXTERNAL_AUTOMATION"))
+    assert told.get("failure_code") == "analysis.prices_not_held", told
+
+
 @pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
 def test_the_figures_end_on_the_last_day_all_asked_have_and_the_index_on_its_own(host: Any) -> None:
     """The list stands a session behind the fund that was fetched: alone it is told to its own last
@@ -1125,7 +1141,6 @@ def test_bounded_answers_name_where_a_conclusion_can_go_wrong(
     request_file = tmp_path / "request.json"
 
     def ask(document: dict[str, Any], language: str = "en") -> dict[str, Any]:
-        request_file.write_text(json.dumps(document), encoding="utf-8")
         capsys.readouterr()
         entry.main(
             [
@@ -1135,9 +1150,7 @@ def test_bounded_answers_name_where_a_conclusion_can_go_wrong(
                 "compact",
                 "--lang",
                 language,
-                "request",
-                "--file",
-                str(request_file),
+                *request_line(document, request_file),
             ]
         )
         printed = capsys.readouterr().out.strip()

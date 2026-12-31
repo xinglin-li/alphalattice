@@ -27,7 +27,12 @@ STRATEGY_FILE_NAME: Final = (
     "The strategy: its file's name in the workspace's strategies/, without .py."
 )
 STRATEGY_FILE_ARGUMENTS: Final = {
-    ("strategy", "check"): {"<name>": STRATEGY_FILE_NAME},
+    ("strategy", "check"): {
+        "<name>": (
+            f"{STRATEGY_FILE_NAME} The full path of a file somebody handed over says what kind of "
+            "strategy it is and what to bring for it; left out, every kind's."
+        )
+    },
     ("strategy", "new"): {
         "<name>": STRATEGY_FILE_NAME,
         "--like": (
@@ -38,8 +43,13 @@ STRATEGY_FILE_ARGUMENTS: Final = {
             "(momentum), or a ridge over every factor that learns each quarter (slow-ridge)."
         ),
         "--from-table": (
-            "Write the file from a rule instead: hold the names a kept table's column puts first. "
-            "This names the table, and --score its column."
+            "Write the file over a kept table instead: hold the names its --score column puts "
+            "first, or the shares its --weight column gives for each day."
+        ),
+        "--weight": (
+            "With --from-table, the column of shares by day: positions somebody handed over, once "
+            "`analyze table` laid them out with its `positions` step. The file holds just those, "
+            "and no other option of a rule goes with it."
         ),
         "--score": "With --from-table, the column to rank by, the highest first.",
         "--names": "With --from-table, how many names it holds; 20 when omitted.",
@@ -60,6 +70,7 @@ STRATEGY_FILE_ARGUMENTS: Final = {
 }
 RULE_OPTIONS: Final[Mapping[str, Mapping[str, Any]]] = {
     "--from-table": {"dest": "from_table", "metavar": "TABLE"},
+    "--weight": {"metavar": "COLUMN"},
     "--score": {"metavar": "COLUMN"},
     "--names": {"type": int, "metavar": "N"},
     "--keep": {"type": int, "metavar": "N"},
@@ -71,13 +82,18 @@ RULE_OPTIONS: Final[Mapping[str, Mapping[str, Any]]] = {
 
 
 def rule_asked(args: argparse.Namespace) -> dict[str, Any] | None:
-    """The rule `strategy new` was asked to write, by its parts; None where it was asked for none.
+    """The rule `strategy new` was asked to write, by its parts, or the table and its column of
+    shares; None where it was asked for neither.
 
     Raises:
         ValueError: `strategy_new.score_needed`.
     """
     named = ("score", "names", "keep", "days", "largest", "cash")
     given = {name: said for name in named if (said := getattr(args, name)) is not None}
+    if args.weight is not None:
+        if args.from_table is None or given or args.start is not None:
+            raise ValueError("strategy_new.score_needed")
+        return {"table": args.from_table, "weight": args.weight}
     if args.from_table is None and not given:
         return None
     if args.from_table is None or "score" not in given or args.start is not None:
@@ -367,7 +383,8 @@ LOCAL_COMMANDS = (
     LocalCommand(
         ("strategy", "check"),
         "Run a strategy's file on a few made-up days in its own guarded process: it passes, or "
-        "the first fault names what is wrong and what to change.",
+        "the first fault names what is wrong and what to change. Of a strategy seen elsewhere, "
+        "say what to bring: words, code, positions by day or a curve.",
         offline=True,
     ),
     LocalCommand(

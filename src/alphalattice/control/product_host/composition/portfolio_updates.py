@@ -72,6 +72,7 @@ from alphalattice.foundation.data_layer.owner_limits import OwnerLimits
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 from alphalattice.foundation.market_data_ops.storage.coverage import written_names
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.listing_ids import ASKED
 from alphalattice.foundation.market_data_ops.storage.rebase import RawBarRebase
 from alphalattice.foundation.market_data_ops.storage.rebase import recorded as recorded_rebases
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
@@ -412,6 +413,17 @@ class PortfolioUpdateApplication:
             )
         return result
 
+    def names_apart(self) -> tuple[str, ...]:
+        """The names on no list here that the files at work wrote by hand, as their source calls
+        them: the day's update brings their prices as it brings a list's."""
+        found = set()
+        for binding in self.manifest.decision_updates or ():
+            book = self.running(binding.strategy_package_id, current=False)
+            if isinstance(book, PortfolioFileCheckpoint):
+                called = zip(book.ordered_listing_ids, book.listing_labels, strict=True)
+                found |= {name.replace("-", ".") for one, name in called if one.startswith(ASKED)}
+        return tuple(sorted(found))
+
     def closing(self) -> tuple[str, ...]:
         """The strategies another one took the place of, whose rows still stand."""
         rows = self.manifest.decision_updates or ()
@@ -500,7 +512,8 @@ class PortfolioUpdateApplication:
             if isinstance(value, PortfolioFileCheckpoint):
                 of = read_list(value.universe)  # a hand may name a company of no list here
                 written = () if of is None else of.names
-                labels = written_names(written, market, universe) | labels
+                standing = value.ordered_listing_ids
+                labels = written_names(written, market, universe, standing) | labels
             value = value.on_todays_names(labels, source_hash=universe.revision_sha256)
             self.store.publish_decision_checkpoint(value)
         return value

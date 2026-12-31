@@ -129,7 +129,13 @@ def _own_file(
     workspace: Path, command: tuple[str, str], name: str, **chosen: Any
 ) -> dict[str, object]:
     """Write or check a strategy's file or a model's. A model's name stands for one model alone:
-    one the product has is refused."""
+    one the product has is refused. A check of what somebody handed over says what it needs."""
+    if command == ("strategy", "check"):
+        from alphalattice.control.task_control import handed_over  # lazy: as below
+
+        _bound_module(handed_over.__name__)
+        if (told := handed_over.what_to_bring(name, workspace)) is not None:
+            return _what_to_bring(told, workspace)
     from alphalattice.capabilities.alpha_modeling.catalog import (  # lazy: its call
         build_installed_alpha_model_catalog,
     )
@@ -172,8 +178,10 @@ def _own_file(
     rule = chosen.pop("rule", None)
     if rule is not None:
         with _its_tables(workspace) as (own, root, ident):
-            rule = own.Rule(**rule)
-            return dict(own.new_by_rule(workspace, name, factors, rule, root=root, ident=ident))
+            held = {"root": root, "ident": ident}
+            if "weight" in rule:
+                return dict(own.new_by_positions(workspace, name, factors, **rule, **held))
+            return dict(own.new_by_rule(workspace, name, factors, own.Rule(**rule), **held))
     if verb == "new":
         written = model_authoring.new_model if noun == "model" else strategy_authoring.new_strategy
         return dict(written(workspace, name, factors, **chosen))
@@ -195,6 +203,33 @@ def _own_file(
             data_root(), named_workspace, str(answer["universe"])
         )
     return answer
+
+
+def _what_to_bring(told: dict[str, Any], workspace: Path) -> dict[str, object]:
+    """What a strategy seen elsewhere needs, in the language spoken and as commands to type."""
+    from alphalattice.interface.local_application.cli_contract import (  # lazy: its call
+        entry,
+        worded,
+    )
+    from alphalattice.interface.local_application.request_offers import (  # lazy: as above
+        join,
+        shell,
+    )
+
+    begins, quoting = entry(workspace), shell()
+    needs = [
+        {
+            "kind": one["kind"],
+            "bring": str(worded(f"strategy_check.bring_{one['bring']}")),
+            "commands": {
+                name: join([*begins, *line], quoting, native=True)
+                for name, line in one["commands"].items()
+            },
+        }
+        for one in told["needs"]
+    ]
+    claimed = {"claim": str(worded("strategy_check.bring_claim"))} if "claim" in told else {}
+    return told | claimed | {"needs": needs}
 
 
 @contextmanager

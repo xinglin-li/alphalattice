@@ -121,7 +121,7 @@ def test_population_refusal_does_not_become_an_empty_diagnoser_retry(tmp_path, m
     owner.feature_input = SimpleNamespace(
         gateway=SimpleNamespace(policy=policy), assess_and_record=assess
     )
-    owner.feature_foundation.sector_activation = SimpleNamespace(bind_to_manifest=lambda _: None)
+    owner.feature_foundation.sector_activation = SimpleNamespace(bind_to_manifest=lambda *_: None)
     monkeypatch.setattr(owner.feature_state, "current_sector_state", lambda _: sector_state)
     request = WorkspaceMaintenanceRequest.create(
         market_profile_id=PROFILE,

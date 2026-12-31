@@ -9,7 +9,6 @@ from uuid import UUID
 import numpy as np
 import pytest
 
-from alphalattice.control.product_host.composition import day_facts
 from alphalattice.control.product_host.composition import strategy_board as owner
 from alphalattice.control.product_host.composition.research_experiments import (
     ResearchExperimentApplication,
@@ -24,6 +23,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     STRATEGY_JUDGE_TASK_KIND,
     YEARS_BEHIND_TASK_KIND,
 )
+from alphalattice.control.product_host.verdicts import index_days
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.foundation.data_layer.history_file_results import StandingResult
 from alphalattice.interface.local_application.web import LocalWebError
@@ -121,8 +121,8 @@ def host(monkeypatch):
     )
     monkeypatch.setattr(owner, "book_record", lambda _host, _package, task: record(task))
     monkeypatch.setattr(owner, "study_record", lambda _host, task: record(task))
-    monkeypatch.setattr(day_facts, "index_sessions", lambda _workspace: held["sessions"])
-    monkeypatch.setattr(day_facts, "closed_sessions", every_day)
+    monkeypatch.setattr(index_days, "index_sessions", lambda _workspace: held["sessions"])
+    monkeypatch.setattr(index_days, "closed_sessions", every_day)
     monkeypatch.setattr(
         owner,
         "index_returns",
@@ -276,7 +276,7 @@ def test_a_session_the_index_has_no_price_for_moves_no_holding(host, monkeypatch
 
     monkeypatch.setattr(owner, "index_returns", told)
     _board(host(_book(9, ONE)))
-    monkeypatch.setattr(day_facts, "index_sessions", lambda _: (*SESSIONS[:100], *SESSIONS[101:]))
+    monkeypatch.setattr(index_days, "index_sessions", lambda _: (*SESSIONS[:100], *SESSIONS[101:]))
     _board(host(_book(9, ONE)))
     assert asked[0] == asked[1] and len(asked[0]) == len(SESSIONS) - 2
 

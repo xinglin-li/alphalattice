@@ -31,7 +31,7 @@ from alphalattice.foundation.data_layer import goal_record, project, scripts
 from alphalattice.foundation.data_layer.chain import ENVELOPE, canonical, told_of_a_row
 from alphalattice.foundation.data_layer.history_file_results import YEAR_OPENED, YEAR_SHOWN
 from alphalattice.foundation.data_layer.history_file_tries import (
-    BACKUP_FILE_COUNT,
+    BACKUP_START_COUNT,
     METHOD,
     SET_ENDED,
     SET_ENTERED,
@@ -373,7 +373,7 @@ SELECT e.*, x.text, b.body, c.event_id AS cause, (SELECT u.name FROM definition_
   CASE WHEN e.type = 'trial' AND e.phase = 'started' AND EXISTS (
     SELECT 1 FROM tried t JOIN recipe r USING (recipe_key)
     WHERE t.trial_id = e.subject_id AND r.method_id = {_FILE_METHOD}
-  ) THEN coalesce({BACKUP_FILE_COUNT.format(trial="e.subject_id")},
+  ) THEN coalesce({BACKUP_START_COUNT.format(trial="e.subject_id")},
     json_extract(e.attrs, '$.files'),
     CASE WHEN NOT EXISTS (
       SELECT 1 FROM event restored WHERE restored.type = '{BROUGHT}'

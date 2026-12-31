@@ -202,12 +202,13 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
         "items": {"type": "object"},
         "maxItems": 20,
         "description": (
-            "Steps in order: transform adds columns or declares a model with "
-            "made_by, describe reads columns and optional expected keys, check "
-            "reads data coverage and limitations without counting a look, sort "
-            "groups by a signal, regress tests a numeric signal (on) against a "
-            "forward return (outcome) with one to six controls (beside), and test "
-            "compares outcomes or a sort spread by regime."
+            "Steps in order: transform adds columns or declares a model "
+            "(made_by), describe reads columns, check reads coverage and counts "
+            "no look, sort groups by a signal, regress tests a signal (on) "
+            "against a forward return (outcome) with controls (beside), and test "
+            "compares outcomes or a sort by regime. Asked first, positions lays "
+            "out shares held by day (of), and curve sets an account's worth (of) "
+            "beside a fund."
         ),
     },
     "save_as": {
@@ -646,12 +647,14 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "yearly lead these days would take to tell the two apart, either way; "
                 "`more_years` (years): How many more whole years would tell them "
                 "apart, at this lead and as they swing now; absent past 50. "
-                "`verdict`: `better` or `worse` than the first, `not told apart`, or "
-                "`too short` under 504 sessions. `beside`: The first name, which each "
-                "of the others is compared with. A share no index list here holds "
-                "says so in `in_a_list`, with the first day of its prices in "
-                "`prices_from` and whether they came for this very question in "
-                "`fetched_now`."
+                "`verdict`: `better` or `worse` than the first, `not told apart`, "
+                "`cannot be told` where the one ahead is a strategy tested on today's "
+                "companies, or `too short` under 504 sessions. Absent for a strategy "
+                "file that was judged beside the index: its own judge gave its one "
+                "verdict, over its own list. `beside`: The first name, which each of "
+                "the others is compared with. A share no index list here holds says "
+                "so in `in_a_list`, with the first day of its prices in `prices_from` "
+                "and whether they came for this very question in `fetched_now`."
             ),
         },
         _FORM["lacks"],
@@ -861,6 +864,7 @@ WORK: Final[dict[str, tuple[str, tuple[str, ...]]]] = {
     "ANALYZE_TABLE": (
         "table",
         (
+            "courses",
             "keep_table",
             "table_bars",
             "table_cases",

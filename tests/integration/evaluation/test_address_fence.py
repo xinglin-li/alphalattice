@@ -6,6 +6,7 @@ import subprocess
 import pytest
 
 from devtools.evaluation import address_fence as fence
+from devtools.evaluation import place_fence, process_fence
 
 TEST_SOURCE = "src/devtools/evaluation/address_fence.py"
 WHO = "a.person" + "@mail.example.org"
@@ -49,6 +50,13 @@ def test_the_fence_refuses_through_the_shells_own_line_also_where_it_cannot_star
     refused = {"hookEventName": "PreToolUse", "permissionDecision": "deny"}
     assert answer(held) == refused | {"permissionDecisionReason": fence.REFUSED}
     assert answer(clean) is None
+    ends = {"tool_name": "Bash", "tool_input": {"command": "taskkill /F /IM python.exe"}}
+    assert answer(json.dumps(ends)) == refused | {"permissionDecisionReason": process_fence.REFUSED}
+    writes = {"tool_name": "Write", "tool_input": {"file_path": str(tmp_path.parent / "x.md")}}
+    writes["cwd"] = str(tmp_path)
+    for name in ("HOME", "USERPROFILE", "TEMP", "TMPDIR", "CLAUDE_PROJECT_DIR"):
+        monkeypatch.setenv(name, str(tmp_path))
+    assert answer(json.dumps(writes)) == refused | {"permissionDecisionReason": place_fence.REFUSED}
     assert answer("no call") == refused | {"permissionDecisionReason": fence.BROKEN}
     monkeypatch.setattr(fence.sys, "executable", "no-such-python")
     assert answer(clean) == refused | {"permissionDecisionReason": fence.BROKEN}

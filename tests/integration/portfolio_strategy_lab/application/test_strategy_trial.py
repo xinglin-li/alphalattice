@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.task_control.strategy_authoring import STARTS
 from alphalattice.control.task_control.strategy_file import read_strategy
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.task_control.strategy_learning import Learns
@@ -22,15 +23,19 @@ from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCata
 from alphalattice.foundation.feature_engine.runtime.strategy_days import closed_sessions
 from alphalattice.foundation.feature_engine.runtime.strategy_tables import KeptRows, TableDays
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
-from alphalattice.investment.portfolio_strategy_lab.application.dated_trial import DatedInputs
+from alphalattice.investment.portfolio_strategy_lab.application.dated_trial import (
+    YEARS_NOT_IN,
+    DatedInputs,
+)
 from tests.integration.portfolio_strategy_lab.application.test_strategy_judge import (
     days_of,
-    entered,
+    entry_and_start,
     market,
 )
 
 TEST_SOURCE = "src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py"
 
+EQUAL_SHARES = STARTS["hold-the-list"]
 NOW = int(datetime(2026, 12, 23, 12, tzinfo=UTC).timestamp() * 1_000_000)
 
 
@@ -190,6 +195,66 @@ def test_a_table_with_less_than_a_year_to_judge_is_refused_with_both_days(
     assert error.retry_on > date(2026, 11, 29)
 
 
+@pytest.mark.proves("portfolio_strategy_lab.a_file_is_judged_where_it_can_be_shown_a_year")
+def test_a_try_starts_once_the_prices_of_its_list_are_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While they are still to come the file has asked nothing, so nothing starts and nothing is
+    counted; the same entry starts later."""
+    side, started = market(rows=73), []
+    strategy = read_strategy(EQUAL_SHARES.encode())
+    asked, begin = entry_and_start(tmp_path, side, strategy.hash)
+
+    def owed(*_: object, **__: object) -> None:
+        raise DataError("prices of 3 are still to come in", code=YEARS_NOT_IN)
+
+    monkeypatch.setattr(strategy_trial, "is_dated", lambda _: True)
+    monkeypatch.setattr(strategy_trial, "dated_inputs", owed)
+    monkeypatch.setattr(strategy_trial, "ledger", lambda: (None, "w"))
+    monkeypatch.setattr(strategy_trial, "judged_before", lambda *_: True)
+    with pytest.raises(DataError, match="still to come in"):
+        strategy_trial.judge_try(
+            *(tmp_path, FeatureCatalog.load(), strategy, asked, lambda: started.append(1)),
+            *(tmp_path,),
+            now_us=NOW,
+            lived={},
+            keep=str,
+        )
+
+    assert (asked.state, started) == ("registered", [])
+    assert begin().trial_id
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_file_is_judged_where_it_can_be_shown_a_year")
+def test_a_list_that_cannot_be_held_starts_no_try(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It is tried before the try starts, so the file is asked nothing and nothing is counted."""
+    side, started, asked = market(rows=73), list[int](), list[object]()
+    strategy = read_strategy(EQUAL_SHARES.encode())
+    days, entered = days_of(side), entry_and_start(tmp_path, side, strategy.hash)[0]
+    side = replace(side, tradable=np.zeros_like(side.tradable))
+    monkeypatch.setattr(strategy_trial, "is_dated", lambda _: True)
+    monkeypatch.setattr(
+        strategy_trial, "dated_inputs", lambda *_, **__: DatedInputs(side, days, {})
+    )
+    monkeypatch.setattr(strategy_trial, "ledger", lambda: (None, "w"))
+    monkeypatch.setattr(strategy_trial, "judged_before", lambda *_: True)
+    monkeypatch.setattr(strategy_trial, "FileRun", lambda *of, **_: asked.append(of))
+
+    with pytest.raises(DataError) as refused:
+        strategy_trial.judge_try(
+            *(tmp_path, FeatureCatalog.load(), strategy, entered, lambda: started.append(1)),
+            *(tmp_path,),
+            now_us=NOW,
+            lived={},
+            keep=str,
+        )
+
+    assert refused.value.failure.code == "strategy_judge.list_cannot_be_held"
+    assert (started, asked) == ([], [])
+
+
 @pytest.mark.proves("portfolio_strategy_lab.a_table_is_judged_on_the_days_and_names_it_has")
 def test_a_table_that_lacks_a_member_is_refused_before_any_child_is_asked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -219,7 +284,7 @@ def test_a_table_that_lacks_a_member_is_refused_before_any_child_is_asked(
     with pytest.raises(StrategyRefused, match=r"N02\.US on 73 days") as refused:
         strategy_trial.judge_try(
             *(tmp_path, FeatureCatalog.load(), strategy),
-            *(entered(tmp_path, side, strategy.hash), tmp_path),
+            *(*entry_and_start(tmp_path, side, strategy.hash), tmp_path),
             now_us=NOW,
             lived={},
             keep=str,

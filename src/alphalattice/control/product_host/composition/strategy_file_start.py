@@ -23,7 +23,10 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.data_platform.readiness import latest_settled_session
 from alphalattice.control.product_host.composition import strategy_documents
-from alphalattice.control.product_host.composition.data_question import names_told
+from alphalattice.control.product_host.composition.data_question import (
+    bring_written,
+    names_told,
+)
 from alphalattice.control.product_host.composition.strategy_activation import Opening
 from alphalattice.control.product_host.composition.strategy_judge_task import checked_file
 from alphalattice.control.product_host.research_authoring.feature_activations import (
@@ -202,6 +205,7 @@ def file_opening(host: FileHost, file: NamedFile, *, asked: bool = False) -> Ope
         list_revision=_revision(_listed(host, of=venue), judged_on),
         judged_on=judged_on,
         opened=date.fromisoformat(shut["opened"]) if "opened" in shut else None,
+        seen=date.fromisoformat(shut["seen_through"]) if "seen_through" in shut else None,
         package_hash=file.strategy.hash,
         universe=file.strategy.universe if of is None else of.shown,
         decides_on=decides_on,
@@ -396,13 +400,12 @@ def _list_today(host: FileHost, of: FileList, trial: str) -> DayList:
     if of.form is Form.INDEX:
         names_told(cast(Any, host))  # the question says of which day the list is
     workspace = host.workspace_session.workspace
+    through = sessions_held(workspace, of=of.venue)[1]
+    written = of.names if of.venue is None else ()  # another market's list holds its own prices
+    if (lacks := bring_written(written, cast(Any, host), "HUMAN", through=through)) is not None:
+        raise DataError(str(lacks["detail"]), code=str(lacks["failure_code"]))
     _, judged_on, short = list_of_day(
-        *(
-            workspace,
-            workspace_feature_catalog(workspace, of=of.venue),
-            of,
-            sessions_held(workspace, of=of.venue)[1],
-        ),
+        *(workspace, workspace_feature_catalog(workspace, of=of.venue), of, through),
         now_us=world_reads.cutoff(utc_now()),
         across=by_the_whole(entry_of(ledger()[0], trial)),
     )

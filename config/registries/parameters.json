@@ -320,6 +320,46 @@
 "count": 1,
 "description": "More bytes than one month's file of a table takes in a backup beside its rows, by which the room a backup needs is said before it is written."
 },
+"src/alphalattice/investment/portfolio_strategy_lab/application/carried_by.py::BEST::5": {
+"class": "METHOD",
+"count": 1,
+"description": "The names a lead is asked to stand without, the five that gave most and as many that took most."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/priced_again.py::_not_judged::3": {
+"class": "METHOD",
+"count": 1,
+"description": "Fortnights looked over after a publisher's period for its first session that was not judged."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/priced_again.py::_unpriced::-2": {
+"class": "METHOD",
+"count": 1,
+"description": "The first and the last day of a run, which no close prices from both sides."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/priced_again.py::_unpriced::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The days a run needs before one of them is priced from close to close; the first and the last are not."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/priced_again.py::between::-2": {
+"class": "METHOD",
+"count": 1,
+"description": "The days whose session in between lies in the run: all but its last two."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/priced_again.py::days::14": {
+"class": "METHOD",
+"count": 1,
+"description": "Calendar days that hold a session of any exchange: longer than any stays shut."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/priced_again.py::night::-2": {
+"class": "METHOD",
+"count": 1,
+"description": "The days whose next night is in the run: all but its last two."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/priced_again.py::at_the_close::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The fewest days with a night between two of them, once the last day's own is left out."
+},
 "src/alphalattice/investment/portfolio_strategy_lab/application/strategy_book.py::NOTHING::1e-12": {
 "class": "EXECUTION",
 "count": 1,
@@ -335,10 +375,45 @@
 "count": 1,
 "description": "Days of a run asked again in another order, which finds a file that answers one day in twenty differently 96 times in a hundred."
 },
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_direction.py::enough::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The square by which more days narrow an error."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_direction.py::_rests::2": {
+"class": "METHOD",
+"count": 3,
+"description": "A lead's two best years, and half of its years."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_direction.py::TRIES::12": {
+"class": "METHOD",
+"count": 1,
+"description": "The most tries a question has where its person named no number."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_direction.py::_A_LIFE::50": {
+"class": "METHOD",
+"count": 1,
+"description": "The most years of days a lead is said to need; past it none will tell."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_direction.py::_TAKEN::0.5": {
+"class": "METHOD",
+"count": 1,
+"description": "What took from a lead is a cause from half of the lead's own size on."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_direction.py::MOST_TOLD::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The most causes and the most changes an answer names, those that weigh most."
+},
 "src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::MANY::100": {
 "class": "METHOD",
 "count": 1,
 "description": "The most tries a lead is said to bear: this many says so many or more."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::holds::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The sessions after a decision at which its holding ends: bought at the next open, held to the one after."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::JUDGE::1": {
 "class": "METHOD",
@@ -384,6 +459,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "Calendar days read for each session wanted, which holds that many sessions whatever the holidays."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::_FEW_CHANGES::30": {
+"class": "METHOD",
+"count": 1,
+"description": "The changes of position under which a file that times what it holds is said to have chosen too seldom to tell."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::_PRINTED::3": {
 "class": "METHOD",
@@ -5181,6 +5261,11 @@
 "count": 1,
 "description": "The most sessions back the last close of the month thirteen before stands, which a factor chosen by the calendar's months reads."
 },
+"src/alphalattice/foundation/feature_engine/runtime/own_prices.py::days::1095": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Three years of calendar days before the first day asked: the longest any factor looks back, with room for the days no session closes on."
+},
 "src/alphalattice/foundation/feature_engine/runtime/past_rows.py::key::2": {
 "class": "METHOD",
 "count": 1,
@@ -5568,14 +5653,9 @@
 "count": 1,
 "description": "With 3, calendar days for sessions: the days read back for a year of them; it changes no value."
 },
-"src/alphalattice/foundation/feature_engine/runtime/dated_days.py::days::365": {
-"class": "EXECUTION",
-"count": 1,
-"description": "With 3, how far before the first day a name's bars are read from: past every one the list's own older prices hold."
-},
 "src/alphalattice/foundation/feature_engine/runtime/dated_days.py::days::3": {
 "class": "EXECUTION",
-"count": 2,
+"count": 1,
 "description": "With 2, calendar days for sessions: the days read back for a year of them; it changes no value."
 },
 "src/alphalattice/foundation/feature_engine/runtime/dated_days.py::days::30": {
@@ -13546,6 +13626,11 @@
 "count": 1,
 "description": "The monthly tuple's 9, passed as the profile's minimum calendar years."
 },
+"src/alphalattice/control/task_control/handed_over.py::_CURVES::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The most columns of a table with no names that are read as a curve and one beside it."
+},
 "src/alphalattice/control/task_control/strategy_day.py::FEWEST::5": {
 "class": "METHOD",
 "count": 1,
@@ -14045,6 +14130,11 @@
 "class": "LIMIT",
 "count": 1,
 "description": "The most versions one set names: more is a search, which no reader weighs by eye, and at a minute a version thirty end within a night."
+},
+"src/alphalattice/foundation/data_layer/history_file_tries.py::_LONGEST::200": {
+"class": "LIMIT",
+"count": 1,
+"description": "The characters that say where a strategy seen elsewhere was seen."
 },
 "src/alphalattice/foundation/data_layer/history_file_tries.py::_LONGEST::110": {
 "class": "LIMIT",

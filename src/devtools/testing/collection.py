@@ -1116,6 +1116,19 @@ def _stage_admits(stage: str, size: str, layer: str) -> bool:
     return stage != "commit" or (size != "large" and layer not in {"e2e", "native"})
 
 
+def _named_structural_files(config: Any, root: Path) -> frozenset[str]:
+    """Structural files named in the pytest invocation, including exact test selectors."""
+    targets = (
+        (config.invocation_params.dir / selector.partition("::")[0]).resolve()
+        for selector in config.args
+    )
+    return frozenset(
+        path.relative_to(root).as_posix()
+        for path in targets
+        if path.suffix == ".py" and path.is_relative_to(root / "tests" / "structural")
+    )
+
+
 def _size_included(
     item: Any,
     size: str,
@@ -1127,12 +1140,17 @@ def _size_included(
     permitted: set[str],
     *,
     floor: bool = False,
+    named_structural: frozenset[str] = frozenset(),
 ) -> bool:
-    """Keep required families and other admitted nodes under the existing lane policy."""
+    """Keep required families, named nightly guards and other nodes admitted by the lane."""
+    file = item.nodeid.split("::", 1)[0].replace("\\", "/")
     return any(requirements.node_matches(item.nodeid, n) for n in required) or (
-        item.nodeid.split("::", 1)[0].replace("\\", "/") in permitted
-        and included(item.nodeid, size, lane, policy, changed, floor=floor)
+        file in permitted
         and not item.nodeid.startswith(deselect)
+        and (
+            (lane == "nightly" and file in named_structural)
+            or included(item.nodeid, size, lane, policy, changed, floor=floor)
+        )
     )
 
 
@@ -1261,6 +1279,9 @@ def pytest_collection_modifyitems(config: Any, items: list[Any]) -> None:
                 policy, stage, files, lane=lane, read=lambda path: (root / path).read_text("utf-8")
             )
         )
+        named_structural = (
+            _named_structural_files(config, root) if lane == "nightly" else frozenset()
+        )
         for item in items:
             if (lane or required) and item.nodeid in seen:
                 omitted.append(item)
@@ -1294,7 +1315,16 @@ def pytest_collection_modifyitems(config: Any, items: list[Any]) -> None:
             target = (
                 kept
                 if _size_included(
-                    item, size, lane, policy, changed, required, deselect, permitted, floor=floor
+                    item,
+                    size,
+                    lane,
+                    policy,
+                    changed,
+                    required,
+                    deselect,
+                    permitted,
+                    floor=floor,
+                    named_structural=named_structural,
                 )
                 else omitted
             )

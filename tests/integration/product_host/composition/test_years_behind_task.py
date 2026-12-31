@@ -26,7 +26,13 @@ from alphalattice.control.task_control.strategy_authoring import example
 from alphalattice.control.task_control.strategy_file import STRATEGY
 from alphalattice.control.workspace_runtime.network_access import set_network_access
 from alphalattice.foundation.data_layer.history_file_results import judged_before, newest_try
-from alphalattice.foundation.data_layer.history_file_tries import FileFault, fail, ledger
+from alphalattice.foundation.data_layer.history_file_tries import (
+    FileFault,
+    entry_of,
+    fail,
+    ledger,
+    start,
+)
 from alphalattice.foundation.market_data_ops.runtime.filing_prices import FilingPrices
 from alphalattice.foundation.market_data_ops.sources.filings import FilingMember, FundFiling
 from alphalattice.foundation.market_data_ops.sources.providers import (
@@ -433,6 +439,10 @@ def test_a_split_after_the_prices_came_sends_the_years_back_before_the_first_ver
     assert len(began) == 2 and began[1] > began[0]
     log, held = ledger()  # and only its first verdict waits so
     assert not judged_before(log, held, example().hash)
+    entered = entry_of(log, trial)
+    assert entered.state == "registered", "a run whose prices are not in is no try"
+    run = {"judge": entered.params["judge"], "costs": entered.params["costs"]}
+    start(log, held, trial, example().hash, **run, actor=("host", "test"))
     fail(log, held, trial, FileFault.OVER_TIME, actor=("host", "test"))
     assert judged_before(log, held, example().hash)
 

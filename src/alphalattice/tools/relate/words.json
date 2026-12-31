@@ -105,6 +105,14 @@
       "en": "All of {title}'s days are a backtest, after costs of {bps} basis point a side; none was held for real."
     }
   },
+  "closed": {
+    "en": "Read to {day}, since the latest year stays closed until the strategy is put to work.",
+    "zh": "数据截至 {day}：最近一年的行情在策略投入使用前不公开。"
+  },
+  "todays_members": {
+    "en": "{title} was tested on today's companies in years before some of them joined its list, and those that left are missing, so its past looks better than it was.",
+    "zh": "{title}按当前成分股回测，计入了部分公司入选之前的年份，也缺少已退出的公司，因此历史表现偏高。"
+  },
   "lived": {
     "en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis points a side.",
     "zh": "{title}在 {day} 之前的数据来自回测；全部数据已扣单边 {bps} 个基点的成本。",

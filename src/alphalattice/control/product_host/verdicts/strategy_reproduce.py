@@ -13,6 +13,7 @@ from __future__ import annotations
 import shutil
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
@@ -52,6 +53,7 @@ from alphalattice.foundation.data_layer.history_file_results import (
 )
 from alphalattice.foundation.data_layer.history_file_tries import (
     ended,
+    entry_of,
     ledger,
 )
 from alphalattice.foundation.feature_engine.runtime.strategy_days import lived_days
@@ -150,17 +152,18 @@ class StrategyReproduceCommand(StrategyJudgeCommand):
         known = {"known_at": datetime.fromtimestamp(moment / 1e6, UTC).isoformat()}
         try:
             file = kept(resolve_confined(workspace, kind.checked), scorecard["file"], kind)
-            entered = ended(log, held, trial)
+            entered = entry_of(log, trial)
             again = judge.judge(
                 workspace,
                 catalog,
                 file,
                 entered,
+                partial(ended, log, held, trial),
                 folder,
                 now_us=moment,
                 lived=lived_days(history.read_forward_record()),
                 keep=strategy_documents.name_of,
-                **tables_of(workspace, file, entered.tables),
+                **tables_of(workspace, file, entered.params.get("tables", {})),
             )
         except DataError as error:
             shutil.rmtree(folder)

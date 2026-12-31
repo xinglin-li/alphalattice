@@ -66,6 +66,7 @@ from alphalattice.protocols.research_authoring.contracts import (
     ResolvedResearchAuthority,
     SealedResearchProgram,
 )
+from devtools.architecture.answer_continuations import saved_offer_line
 from tests._support.identity_fixtures import count_identity_hashes, fixture_digest
 from tests._support.surfaces_0210 import keep_risk_return, surface_history
 
@@ -903,7 +904,7 @@ def test_an_installed_book_names_the_admitted_risk_report_subject_before_the_act
                 assert "captured input" in refused["detail"]
                 assert refused["data"]["next_action"]
                 assert refused["next_requests"] == {"studies": {"operation": "EXPERIMENTS"}}
-                code, continued = cli("request", "--from", str(saved), "--action", "studies")
+                code, continued = cli(*saved_offer_line(saved, "studies"))
                 assert (code, continued["status"]) == (0, "AVAILABLE"), continued
                 assert len(registry.tasks()) == task_count
     finally:

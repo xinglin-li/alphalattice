@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import runpy
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
@@ -26,7 +27,7 @@ from urllib.parse import unquote
 ADDRESS = re.compile(r"[\w.+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(?![\w-])")
 NOBODYS = re.compile(r"(?:^|\.)(?:example\.com|invalid|test)$", re.I)
 """Domains no person has an address at."""
-MATCHER = "Bash|PowerShell|WebFetch|WebSearch|mcp__.*"
+MATCHER = "Bash|PowerShell|Write|Edit|NotebookEdit|WebFetch|WebSearch|mcp__.*"
 """Codex names its shell Bash here too, and both name a server's tool mcp__server__tool."""
 REFUSED = "address_fence.refused: this call holds an e-mail address; use a generic client name"
 BROKEN = "address_fence.unread, so this call was not let through"
@@ -125,9 +126,31 @@ def _denied(why: str) -> str:
     return json.dumps({"hookSpecificOutput": said | {"permissionDecisionReason": why}})
 
 
+def refusal(call: Mapping[str, Any]) -> str | None:
+    """Why this call may not be made, or None where it may."""
+    given, tool = call["tool_input"], call.get("tool_name") or "Bash"
+    writes = tool in {"Write", "Edit", "NotebookEdit"}
+    if not writes and holds(given):  # one that is only written down is told at the end
+        return REFUSED
+    if writes or (tool in {"Bash", "PowerShell"} and "command" in given):
+        given = {name: "\n".join(_texts(one)) for name, one in given.items()}
+        programs, place = _beside("process_fence"), _beside("place_fence")
+        if not writes and programs["ends_others"](tool, given["command"]):
+            return str(programs["REFUSED"])
+        folder = os.environ.get("CLAUDE_PROJECT_DIR") or call.get("cwd") or os.getcwd()
+        if place["leaves"](tool, given, folder):
+            return str(place["REFUSED"])
+    return None
+
+
+def _beside(name: str) -> dict[str, Any]:
+    """Another fence, by its path: started alone (`-I`), this file finds nothing of its package."""
+    return runpy.run_path(str(Path(__file__).with_name(f"{name}.py")))
+
+
 def main() -> int:
     try:
-        why = REFUSED if holds(json.load(sys.stdin.buffer)["tool_input"]) else None
+        why = refusal(json.load(sys.stdin.buffer))
     except (ValueError, KeyError, TypeError):
         why = BROKEN
     if why:

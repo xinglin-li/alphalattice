@@ -24,7 +24,7 @@ from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceRe
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.store import KNOWN, newest
-from alphalattice.foundation.market_data_ops.sources.manifest import MarketProfile
+from alphalattice.foundation.market_data_ops.sources.manifest import FUND, MarketProfile
 from alphalattice.kernel import storage
 from alphalattice.markets import market
 
@@ -41,6 +41,7 @@ from .world import (
 
 COMPANIES: Final = "companies"
 """The dataset its admissions are recorded as."""
+FUNDS: Final = (FUND, "US_MARKET_REFERENCE")
 LIST: Final = "index-list/"
 """What a list's universe is named after, before the list's own name: `index-list/SP500`."""
 _FILED: Final = (
@@ -416,6 +417,23 @@ def price_basis(database: Path, provider: str) -> str:
             code=BASIS_NOT_TOLD,
         )
     return basis
+
+
+def funds(listings: Collection[str]) -> frozenset[str]:
+    """Those of these names, by the workspace's own ids of the listings, that are funds: the one it
+    holds as its market, and each its source said is one when it was asked about."""
+    with world_reads.session() as cursor:
+        if cursor is None or not listings:
+            return frozenset()
+        (own,) = _columns(
+            cursor.sql(
+                "SELECT own FROM (SELECT unnest(?::VARCHAR[]) AS own, unnest(?::UUID[]) AS id) a"
+                f" JOIN {newest('listing')} h ON h.listing_id = a.id"
+                " WHERE NOT h.retracted AND h.universe_class IN (SELECT unnest(?::VARCHAR[]))",
+                params=[list(listings), list(map(world_listing, listings)), list(FUNDS)],
+            )
+        )
+    return frozenset(own)
 
 
 class Called(NamedTuple):

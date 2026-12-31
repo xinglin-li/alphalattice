@@ -51,6 +51,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.kernel.identity import blake3_filename
 from alphalattice.protocols.actor_execution.contracts import AgentExecutionBinding
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
+from devtools.architecture.answer_continuations import saved_request_line
 from tests._support.alternative_evidence_desk_fixtures import (
     review_on_the_store as review_on_the_store,
 )
@@ -3949,9 +3950,7 @@ def test_cli_wait_reads_a_real_alpha_task_whose_child_cannot_start(
                     str(root),
                     "--view",
                     "full",
-                    "request",
-                    "--file",
-                    str(request),
+                    *saved_request_line(request),
                     "--wait",
                     "--max-wait",
                     "30",
@@ -3972,10 +3971,7 @@ def test_cli_wait_reads_a_real_alpha_task_whose_child_cannot_start(
         assert shown["data"]["lifecycle"] == "RECOVERY_REQUIRED"
         assert shown["data"]["latest_failure_code"] == "task_control.child_start_failed"
         request.write_text(json.dumps(answer["next_requests"]["recovery"]), encoding="utf-8")
-        assert (
-            main(["--workspace", str(root), "--view", "full", "request", "--file", str(request)])
-            == 3
-        )
+        assert main(["--workspace", str(root), "--view", "full", *saved_request_line(request)]) == 3
         recovery = json.loads(capsys.readouterr().out)["data"]
         assert recovery["stop"]["code"] == "task_control.child_start_failed"
         assert "operating system" in recovery["stop"]["detail"]

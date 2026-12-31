@@ -219,7 +219,8 @@ def settled(name: str, given: Mapping[str, Any], roots: Collection[Path] = ()) -
     fields = {own_name(key, value): value for key, value in given.items()}
     if FILE_PATH in fields:  # a path that names no file here, which stays one
         return fields
-    needed = command_forms.required_of(name, own)
+    by_place = [key for key, one in own.items() if not one.option]
+    needed = command_forms.required_of(name, own) or by_place  # its one thing may be left out
     missing = [key for key in needed if key not in fields]
     unknown = [key for key in fields if key not in own and key not in RELAYED]
     if len(missing) == 1 and unknown:
@@ -240,7 +241,7 @@ def _means(name: str, said: str, value: Any, wanted: str, own: Mapping[str, Fiel
         return isinstance(value, Mapping)
     if isinstance(value, Mapping):
         return False
-    if own[wanted].option:
+    if own[wanted].option or wanted not in command_forms.required_of(name, own):
         return _words_of(said) <= _words_of(f"{wanted} {own[wanted].words}")
     noun = name.partition(" ")[0]
     beside = (fields_of(one) for one in names() if one.partition(" ")[0] == noun and one != name)

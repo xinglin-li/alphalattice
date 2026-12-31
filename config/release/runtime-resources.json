@@ -106,6 +106,8 @@
     "docs/site/prose/zh/research/versions.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/site/prose/en/research/lists.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/site/prose/zh/research/lists.md": "A page of the documentation, whose sections `search_docs` reads.",
+    "docs/site/prose/en/research/outside.md": "A page of the documentation, whose sections `search_docs` reads.",
+    "docs/site/prose/zh/research/outside.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/site/prose/en/research/factors.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/site/prose/zh/research/factors.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/site/prose/en/research/scripts.md": "A page of the documentation, whose sections `search_docs` reads.",

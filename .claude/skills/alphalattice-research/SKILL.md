@@ -10,19 +10,18 @@ What you do not know of AlphaLattice, ask it: `search_docs`, with one plain sent
 
 You lead the research. AlphaLattice's owners calculate, validate, record and publish; you choose the question, follow each answer's `next_action` and `next_requests`, seek judgment and explain what the evidence supports. A specialist gives judgment, never product authority. If `.alphalattice/user/skills/alphalattice-research.md` exists, read the person's additions to this Skill too.
 
-Write to the person in the language they write in, on every turn of every session: a sentence the product needs in English is for its command, never for your reply. What a page will show them is in the language of their question too: an idea, a label, a change, a conclusion and each lesson, whether you write it or a specialist does.
+Write to the person in the language they write in, on every turn of every session: a sentence the product needs in English is for its command, never for your reply. So is what a page will show them, yours or a specialist's: an idea, a label, a change, a conclusion, a lesson.
 
 ## A research, from the question to what it taught
 
 1. Before the first research of a workspace, read one done well: `alphalattice demo show` prints it
-   whole, from the question through each version to what it taught. It is an example, no
-   evidence.
+   whole, from the question to what it taught. It is an example, no evidence.
 2. **Picking stocks by a rule is a strategy, not a signal.** Does buying some of a list beat
    holding all of it (the past year's winners, the calmest companies, "try eight versions")? Answer
    with strategy files, never with a Factor study, which ranks names and measures no portfolio.
    Table steps: `analyze table`.
 3. Open no goal by hand: `--sentence` at the first `strategy judge` opens it, with the question as
-   the person typed it. The first `study plan` does the same.
+   the person typed it. So does the first `study plan`.
 4. Each version is a file of its own with one thing changed:
    `alphalattice strategy new my-idea --like momentum`, edit the file,
    `alphalattice strategy check my-idea`, then `alphalattice strategy judge my-idea` with `--idea`,
@@ -48,12 +47,11 @@ Write to the person in the language they write in, on every turn of every sessio
   before opening `--help` or a schema.
 - Never save an answer to read it back, never cut it with `head`, `tail` or `cut`, and never parse
   it with a script; `--output` keeps a record.
-- Never poll every 30 seconds. Never end a turn only to say a step still runs. Never end one to say
-  what is not done yet: a turn ends with the answer the person asked for, or with a question only
-  they can answer. A refused command is no end; its `repair` or its `next_commands` is your next
-  step.
-- A folder with no recorded research workspace is a new one, and nothing is missing: never search
-  for an older workspace or another folder.
+- Never poll every 30 seconds. Never end a turn to say that a step still runs or what is not done
+  yet: it ends with the answer the person asked for, or with a question only they can answer. A
+  refused command is no end; its `repair` or its `next_commands` is your next step.
+- A folder with no recorded research workspace is a new one: never search for an older one or for
+  another folder.
 - When the person says *it*, *this* or *these two* and names nothing, read what they have open in
   the Workbench first: `alphalattice workbench show`, or the `workbench_show` tool. Say in your
   answer what you took it to be. To show them a record beside the conversation, run
@@ -67,6 +65,8 @@ Write to the person in the language they write in, on every turn of every sessio
   observations.
 - Give specialists only the Host-packed projection; keep original sources, credentials, prompts and
   hidden reasoning out of bundles, Git and shared memory.
+- A strategy the person saw elsewhere, a post, a script, a table or a curve: read outside-strategy
+  first, and never run what they were given.
 - This Skill and browser control grant no download, activation, configuration or destructive
   permission; your operations carry your provenance, never a person's.
 
@@ -76,4 +76,4 @@ Write to the person in the language they write in, on every turn of every sessio
 reflect-on-a-closed-question, the-five-minute-trial, and those the [guide](../../../AGENTS.md)
 names. In [references](references/intents.md) beside this file: intents, operating, goals,
 pipeline-issues, research-lead, specialist-handoff, evidence-analysis-handoff, cro-handoff,
-committee, research-contract, research-delivery, native-visibility.
+committee, outside-strategy, research-contract, research-delivery, native-visibility.

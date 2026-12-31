@@ -5,7 +5,9 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from functools import lru_cache
+from itertools import count
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -16,13 +18,29 @@ from alphalattice.control.task_control.model_file import MODEL
 from alphalattice.control.task_control.strategy_file import STRATEGY
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.paths import resolve_confined
-from alphalattice.foundation.data_layer.history_file_research import ResearchTry, research
-from alphalattice.foundation.data_layer.history_file_tries import version_keys
+from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
+from alphalattice.foundation.data_layer.history_file_research import (
+    ResearchTry,
+    files_of,
+    research,
+)
+from alphalattice.foundation.data_layer.history_file_tries import (
+    ledger,
+    version_keys,
+    versions_shown,
+)
 from alphalattice.foundation.data_layer.history_runtime import opened_log
+from alphalattice.interface.local_application.cli_contract import entry, worded
 from alphalattice.interface.local_application.goals import SearchReading, planned_search
 from alphalattice.interface.local_application.message_catalog import catalog_words, filled
+from alphalattice.interface.local_application.request_offers import join, shell
 from alphalattice.interface.local_application.strategy_lines import change_said, titled
 from alphalattice.investment.portfolio_strategy_lab.reporting import strategy_scorecard
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_direction import (
+    TRIES,
+    nearest,
+)
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Word
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.publication.goals import GoalStore
@@ -90,6 +108,80 @@ def goal_search(store: GoalStore, goal: Goal) -> SearchReading | None:
     log, workspace = opened
     found = research(log, workspace, str(goal.goal_id), through_close=goal.completion is not None)
     return search_reading(log, store, goal, found.tries)
+
+
+def going_on(
+    workspace: Path, trial: str, read: Mapping[str, Any], goal: Goal | None, asked: dict[str, Any]
+) -> dict[str, Any]:
+    """What an answer about a judged strategy adds to what its open question asks (`asked`).
+
+    One that passed has the command that puts it in an account. One that did not has the question
+    whether to go on, with the command that copies it for one change, or, where only days can
+    tell, that puts it in an account, or, where nothing is worth a try, that ends the question; a
+    person who declared a search has answered that already, so none is asked. Once the tries are
+    spent, the nearest of them is named, to be watched in an account. A closed question adds
+    nothing.
+    """
+    if goal is None or not asked or "direction" not in read:
+        return asked
+    log, held = ledger()
+    if search := asked.get("search"):
+        limit, left = search["versions"], max(search["versions_left"], 0)
+    else:
+        limit, left = TRIES, max(TRIES - len(versions_shown(log, str(goal.goal_id))), 0)
+    end: dict[str, Any] = {"tries": limit, "left": left}
+    commands: dict[str, str] = {}
+    if read["word_today"] == Word.BETTER:
+        commands = _account(workspace, files_of(log, held, trial)[0])
+    elif left:
+        changes = read["direction"]["changes"]
+        worth = "go_on" if any(one["tries"] for one in changes) else changes[0]["change"]
+        asks = {"stop": "strategy_judge.leave_it", "go_on": "strategy_judge.go_on"}
+        if not search:
+            slots = {"left": left, "limit": limit}
+            end["ask"] = str(worded(asks.get(worth, "strategy_judge.watch_it"), slots=slots))
+        if worth != "stop":
+            begins = _copied if worth == "go_on" else _account
+            commands = begins(workspace, files_of(log, held, trial)[0])
+    elif best := nearest(research(log, held, str(goal.goal_id)).tries):
+        slots = {"lead": f"{best.lead:.1%}", "error": f"{best.error:.1%}", "best": best.one.label}
+        spent = str(worded("strategy_judge.tries_spent", slots=slots | {"limit": limit}))
+        end |= {"nearest": best.one.trial_id, "ask": spent}
+        commands = _account(workspace, best.one.file)
+    return asked | {"go_on": end, "next_commands": commands | asked["next_commands"]}
+
+
+def file_called(workspace: Path, file: str | None) -> str | None:
+    """What the workspace's file of these bytes is called; None once it was edited or removed. A
+    name that leads out of the workspace, or to nothing, is no file of it."""
+    try:
+        folder = resolve_confined(workspace, STRATEGY.folder)
+        names = sorted(one.stem for one in folder.iterdir() if one.suffix == ".py")
+    except (OSError, WorkspaceSecurityError):
+        return None
+    for name in names:
+        with suppress(OSError, WorkspaceSecurityError, StrategyRefused):
+            if verified_bytes(resolve_confined(workspace, STRATEGY.shown(name)))[1] == file:
+                return str(name)
+    return None
+
+
+def _copied(workspace: Path, file: str | None) -> dict[str, str]:
+    if (stem := file_called(workspace, file)) is None:
+        return {}
+    root = stem.rstrip("0123456789").removesuffix("-") or stem
+    names = (f"{root}-{number}" for number in count(2))
+    free = next(one for one in names if not (workspace / STRATEGY.shown(one)).exists())
+    return {"change": _command(workspace, "new", free, "--like", stem)}
+
+
+def _account(workspace: Path, file: str | None) -> dict[str, str]:
+    stem = file_called(workspace, file)
+    return {} if stem is None else {"account": _command(workspace, "deploy", stem)}
+
+
+def _command(workspace: Path, *words: str) -> str:
+    return str(join([*entry(workspace), STRATEGY.noun, *words], shell()))
 
 
 def version_names(

@@ -53,6 +53,7 @@ from alphalattice.foundation.data_layer.factor_view import Factors
 from alphalattice.foundation.data_layer.sql_read import symbols_named, words_named
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
+from alphalattice.foundation.feature_engine.runtime.strategy_days import workspace_manifest
 from alphalattice.foundation.feature_engine.storage.value_store import FeatureValueStore
 from alphalattice.foundation.market_data_ops.runtime.asked_names import (
     NO_PRICES,
@@ -74,6 +75,7 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     fetches_locally,
     market_provider,
 )
+from alphalattice.foundation.market_data_ops.storage import coverage, market_snapshots
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     market_store,
@@ -287,7 +289,7 @@ def _sent_for(
     here = _Asked(names, operations)
     taken = dict.fromkeys(one.symbol for one in here.found.values() if one.symbol)
     owed = [one for one in taken if one != INDEX] if reports else here.owed
-    if not owed or here.reads_only(caller):
+    if not owed or reads_only(caller):
         return {}
     if _companies_of(owed) > AT_MOST:
         return {"stopped": _TOO_MANY}
@@ -616,18 +618,6 @@ class _Asked:
             self._names = _called(self.workspace, self.registry)
         return self._names
 
-    def source(self) -> HistoricalHydrationProvider | None:
-        """The source of the lists' own prices, where it has a company's whole history."""
-        update = self.operations.data_update
-        source = read_market_profile(PROFILE).provider
-        found = market_provider(self.workspace, source, None if update is None else update.provider)
-        return found if isinstance(found, HistoricalHydrationProvider) else None
-
-    def reads_only(self, caller: OperationCaller) -> bool:
-        """Whether who asks may send for nothing: the service's own run, or a session that only
-        reads."""
-        return reads_only(caller)
-
     def access(self) -> NetworkAccess:
         """What decides now whether this question may use the network. It names its companies, so
         asking is the yes to them for this call alone (`NetworkAccess.for_a_question`); a script's
@@ -635,20 +625,101 @@ class _Asked:
         return _question_access(self.operations, by_a_script=self.by_a_script)
 
     def admitted(self, caller: OperationCaller) -> HistoricalHydrationProvider | str:
-        """The source that may be asked now, or why none may: the service's own run or a session
-        that only reads asks, the source has no such history, or the network is off for it. The
-        question's own yes is to a source that is shipped here and needs no key (`_PUBLIC`)."""
-        if self.reads_only(caller):
-            return READS_ONLY
-        if (source := self.source()) is None:
-            return "asked_names.source_lacks_history"
-        if fetches_locally(source):
-            return source
-        access = self.access()
-        asked = access.decided_by == "ASKED"
-        if not access.allowed or (asked and not isinstance(source, _PUBLIC)):
-            return NOT_ALLOWED
+        """The source that may be asked for this question now, or why none may."""
+        return _admitted(self.operations, caller, self.access)
+
+
+def _admitted(
+    operations: QuestionHost, caller: OperationCaller, access: Callable[[], NetworkAccess]
+) -> HistoricalHydrationProvider | str:
+    """The source of the lists' own prices that may be asked now, or why none may: the service's own
+    run or a session that only reads asks, the source has no company's whole history, or what
+    decides over the network (`access`) does not allow it. A question's own yes is to a source that
+    is shipped here and needs no key (`_PUBLIC`)."""
+    if reads_only(caller):
+        return READS_ONLY
+    workspace, update = operations.workspace_session.workspace, operations.data_update
+    named = read_market_profile(PROFILE).provider
+    source = market_provider(workspace, named, None if update is None else update.provider)
+    if not isinstance(source, HistoricalHydrationProvider):
+        return "asked_names.source_lacks_history"
+    if fetches_locally(source):
         return source
+    found = access()
+    if not found.allowed or (found.decided_by == "ASKED" and not isinstance(source, _PUBLIC)):
+        return NOT_ALLOWED
+    return source
+
+
+@market_snapshots.held_for_the_call()  # several reads of one store beside each other
+def bring_written(
+    names: Collection[str],
+    operations: QuestionHost,
+    caller: OperationCaller,
+    *,
+    through: date | None = None,
+) -> dict[str, object] | None:
+    """Bring the prices of the names a file wrote by hand that no list here has held, with whether
+    each is a fund or a company; up to the session `through` where the file goes to work. A file is
+    no question of the person's, so the workspace's own setting decides over the network.
+
+    Returns:
+        None once each stands here; else the refusal, which names those that do not.
+    """
+    workspace, now = operations.workspace_session.workspace, operations.goals.clock()
+    market = market_store(MarketDataRepository(workspace))
+    if market is None or not names:
+        return None
+    held = coverage.tickers(market, workspace_manifest(market))
+    apart = asked_names(workspace)
+    owed = [name.replace("-", ".") for name in names if name not in held]
+    kinds = apart.kinds(owed)
+    unsaid = [one for one in owed if kinds.get(one) is None]
+    until = {} if through is None else dict.fromkeys(owed, through)
+    late = [one for one in apart.owed(until) if one in kinds]
+    if not unsaid and not late:
+        return None
+    if len(unsaid) > AT_MOST:
+        return refused(_TOO_MANY)
+
+    def admitted() -> HistoricalHydrationProvider | str:
+        return _admitted(
+            operations, caller, lambda: network_access(workspace, now=operations.goals.clock())
+        )
+
+    source = admitted()
+    if isinstance(source, str):
+        return _refused_for([*unsaid, *late], source) | {"command": fetch_command([*unsaid, *late])}
+    settled = through or latest_settled_us_session(now)
+    brought: dict[str, AskedName] = {}
+    for symbols, whole in ((unsaid, True), (late, False)):
+        if symbols:
+            brought |= apart.fetch(
+                symbols,
+                source,
+                through=settled,
+                observed_at=now,
+                whole=whole,
+                permitted=lambda: not isinstance(admitted(), str),
+            )
+    lacks = [one for one, each in brought.items() if each.first is None or each.again]
+    if lacks:
+        each = brought[lacks[0]]
+        why = _late(each) if each.again else each.failure_code or NO_PRICES
+        code = why if each.cause is None else f"{why}:{each.cause}"
+    elif lacks := [one for one, kind in apart.kinds(unsaid).items() if kind is None]:
+        code = "asked_names.neither_fund_nor_company"
+    else:
+        return None
+    return _refused_for(lacks, code)
+
+
+def _refused_for(names: Collection[str], code: str) -> dict[str, object]:
+    """A refusal that says first which names it is for."""
+    return refused(code) | {
+        "failure_code": code.partition(":")[0],
+        "detail": f"{', '.join(names)}: {refusal_words(code)['detail']}",
+    }
 
 
 def _question_access(operations: QuestionHost, *, by_a_script: bool) -> NetworkAccess:
@@ -780,7 +851,7 @@ def fetch_prices(
     ]
     reports: Mapping[str, dict[str, object]] = {}
     agreed = files_permitted(here.workspace, here.now)
-    if here.reads_only(caller):
+    if reads_only(caller):
         if shares:  # their reports would be sent for, also where no price is owed
             stopped = READS_ONLY
             wanted = [*dict.fromkeys([*wanted, *(one.symbol for one in shares)])]
@@ -1172,6 +1243,13 @@ def _worded(code: str, check: str | None) -> dict[str, Any]:
     return refusal_words(code if check is None else f"{code}:{check}")
 
 
+def _late(one: AskedName) -> str:
+    """Why a source that may be asked again in a while brought nothing: that it was busy, unless a
+    reason of our own is known."""
+    code = one.failure_code or _SOURCE_BUSY
+    return code if code.startswith("asked_names.") else _SOURCE_BUSY
+
+
 def _held(one: AskedName, now: datetime) -> dict[str, object]:
     """What is held of a company in no list, and why the last ask of it brought nothing."""
     told: dict[str, object] = {}
@@ -1182,9 +1260,7 @@ def _held(one: AskedName, now: datetime) -> dict[str, object]:
         return told
     if one.again:
         told["ask_again_at"] = (now + _BUSY).isoformat(timespec="seconds")
-        own = one.failure_code.startswith("asked_names.")
-        code = one.failure_code if own else _SOURCE_BUSY
-        return told | {"cause": one.cause} | _why(code, one.cause)
+        return told | {"cause": one.cause} | _why(_late(one), one.cause)
     cause = {} if one.cause is None else {"cause": one.cause}
     return told | cause | _why(one.failure_code, one.cause)
 

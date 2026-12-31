@@ -553,6 +553,7 @@ requirements = {
                 "changed_from",
                 "strategy_change",
                 "strategy_considered",
+                "strategy_claim",
                 "tried_in_scripts",
                 "search_overrun_reason",
                 "person_sentence",

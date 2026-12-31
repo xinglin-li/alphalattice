@@ -28,6 +28,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
+from alphalattice.control.product_host.verdicts import index_days
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
     open_workspace_database,
@@ -524,7 +525,7 @@ def test_a_new_workspace_read_before_its_first_data_starts_again(
     restored.unlink()
     panel = PanelStateRepository(store.database, market_data=store)
     assert panel.feature_input_decisions() == ()
-    assert day_facts.index_listing(workspace) is None
+    assert index_days.index_listing(workspace) is None
     span = date(2026, 12, 1), date(2026, 12, 24)
     assert day_facts.listing_prices(workspace, ["one"], *span, asked_for=()) == {}
 

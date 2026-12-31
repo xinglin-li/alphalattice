@@ -311,6 +311,11 @@ group = "research"
 kind = "prose"
 
 [[pages]]
+path = "research/outside.md"
+group = "research"
+kind = "prose"
+
+[[pages]]
 path = "research/versions.md"
 group = "research"
 kind = "prose"

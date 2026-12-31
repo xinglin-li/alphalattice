@@ -15,6 +15,7 @@ from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
@@ -37,8 +38,11 @@ from alphalattice.foundation.data_layer.history_file_sets import read_set
 from alphalattice.foundation.data_layer.history_file_tries import counted, ledger
 from alphalattice.foundation.feature_engine.runtime import file_lists
 from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
+from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
+from alphalattice.investment.portfolio_strategy_lab.application.list_book import ListBookRefused
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_run import FileRun
+from alphalattice.kernel.clock import utc_now
 from tests._support.judged_strategies import (
     ENTRY,
     answered,
@@ -512,6 +516,11 @@ class TestOnOneHost:
 
         assert ended["lifecycle"] == "CANCELLED"
         assert states(ended["versions"]) == ["cut_short", "never_ran"]
+        cut, never = ended["versions"]["rows"]
+        assert (cut["files_counted"], cut["files_counted_first"]) == (before + 1, before + 2)
+        assert "files_counted" not in never
+        said = ended["versions"]["in_words"][-1]
+        assert str(before + 1) in said and str(before + 2) in said
         assert counted(ledger()[0]).files == before + 1
 
         monkeypatch.setattr(strategy_trial, "FileRun", partial(FileRun, child=Hurried))
@@ -520,7 +529,8 @@ class TestOnOneHost:
         assert again["set"] != sent["set"]
         assert states(found) == ["judged"] * 2
         assert [row["trial"] for row in found["rows"]] == [r["trial"] for r in at_work["rows"]]
-        assert [row["files_counted"] for row in found["rows"]] == [before + 2] * 2
+        bars = [row["files_counted"] for row in found["rows"]]
+        assert bars == [before + 1, before + 2], "each by its own start"
         (first,) = _json(live, "/api/workbench/record?id=" + sent["set"])["sets"]
         assert first == ended["versions"], "what came later is the later set's"
 
@@ -559,6 +569,34 @@ def test_a_set_goes_on_when_its_host_starts_again(
     first, second = (row["prices"]["content"] for row in found["rows"])
     assert first != second, "the first goes on at its first moment"
     assert found["notes"][-1].endswith(": kept-5.")
+
+
+@pytest.mark.usefixtures("judged_here")
+@pytest.mark.proves("product_host.a_stopped_set_goes_on_where_it_stood")
+def test_a_version_refused_before_it_began_reads_its_own_day_after_a_restart(
+    own: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It finds a price of its list missing. The Host ends, the price comes, and the same request
+    judges it, under the same try, on what stands then."""
+    workspace = own.session.workspace
+    few(own, "lacks")
+    with monkeypatch.context() as lacking:
+        lack = Mock(side_effect=ListBookRefused("AAA has no price"))
+        lacking.setattr(strategy_trial, "hold_the_list", lack)
+        sent = judge(own, "lacks", **ENTRY)
+        assert "strategy_judge.list_cannot_be_held" in (stopped(finished(own, sent)) or [])
+    own.stop()
+    repaired = world_reads.cutoff(utc_now())
+    later = data_update_session(workspace, own.workspace_manifest)
+    later.start()
+    try:
+        assert finished(later, judge(later, "lacks"))["scorecard"]["trial"] == sent["trial"]
+        result = file_result(ledger()[0], sent["trial"])
+        assert result is not None
+        judged = strategy_documents.read(workspace, result.scorecard)
+    finally:
+        later.stop()
+    assert judged["read_from"]["known_us"] >= repaired
 
 
 class Slowly(InThisProcess):

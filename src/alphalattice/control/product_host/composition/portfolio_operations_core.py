@@ -775,6 +775,7 @@ class _PortfolioOperationsCore:
                 )
                 if self.has_portfolio:
                     update.portfolio_obligations = self._portfolio_obligations
+                    update.names_apart = self._names_apart
                     update.cycle_owner = lambda cycle_id: self._decision_advancement()._cycle_owner(
                         cycle_id
                     )
@@ -963,6 +964,10 @@ class _PortfolioOperationsCore:
         updates = self.updates
         assert updates is not None
         return updates.valuation_obligations()
+
+    def _names_apart(self) -> tuple[str, ...]:
+        updates = self.updates
+        return () if updates is None else updates.names_apart()
 
     def _held_listings(self) -> frozenset[str]:
         """Every listing a book of this workspace holds or is about to enter."""

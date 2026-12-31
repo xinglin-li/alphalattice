@@ -105,6 +105,7 @@ from alphalattice.interface.local_application.goals import (
 from alphalattice.interface.local_application.operations import OPERATIONS
 from alphalattice.kernel.config import data_root
 from alphalattice.kernel.door.decisions import question_key
+from devtools.architecture.answer_continuations import saved_request_line
 from tests._support.earlier_opening import (
     EARLIER_NETWORK_ASK,
     EARLIER_READING,
@@ -890,7 +891,7 @@ def test_the_daily_yes_relayed_as_offered_outlives_the_first_use(
     if said == "yes":
         # A later collection within the answer's limits reads it as the workspace's standing
         # choice: nothing is asked, and its answer names the choice it read.
-        code, later = command("request", "--file", str(request))
+        code, later = command(*saved_request_line(request))
         assert code == 0 and "person_questions" not in later, later
         assert later["standing_choice"].startswith("The person's standing choice, given in first")
     from alphalattice.control.product_host.composition.roads import ROAD_STEP, RoadStepContext
@@ -1405,8 +1406,14 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
                             live.operations.roads.asks,
                         )
                 path = tmp_path / "named-relay.json"
-                path.write_text(json.dumps({**operation, "person_confirmation": confirmation}))
-                exit_code, result = _cli(live, "request", "--file", str(path), session=session)
+                relay_offer = {**operation, "person_confirmation": confirmation}
+                if case == "relay_wrong_code":
+                    path.write_text(json.dumps({"next_requests": {"relay": relay_offer}}))
+                    line = ["committee", "daily", "--from", str(path)]
+                else:
+                    path.write_text(json.dumps(relay_offer))
+                    line = saved_request_line(path)
+                exit_code, result = _cli(live, *line, session=session)
             else:
                 exit_code, result = relay(
                     "committee.daily", 1, words, goal=False, session=session, omit=named_daily[case]
@@ -1648,9 +1655,13 @@ def test_a_persons_yes_relayed_whole_completes_their_decision_once(
     assert [(r["words"], r["agent_session"]) for r in relayed] == [("Yes.", SESSION)] * 2
     yes = {key: relayed[0][key] for key in ("question", "words", "decision_hash")}
     path = tmp_path / "relayed.json"
-    request = {"operation": "NETWORK_ACCESS_SET", "network_enabled": False}
-    path.write_text(json.dumps({**request, "person_confirmation": yes}))
-    code, refused = _cli(live, "request", "--file", str(path))
+    offer = {
+        "operation": "NETWORK_ACCESS_SET",
+        "network_enabled": False,
+        "person_confirmation": yes,
+    }
+    path.write_text(json.dumps({"next_requests": {"relay": offer}}))
+    code, refused = _cli(live, "network", "set", "--from", str(path))
     assert code == 2 and _code(refused) == "person_confirmation.decision_mismatch", refused
 
 
@@ -1674,13 +1685,13 @@ def test_a_relayed_yes_is_held_once_and_only_from_an_agents_own_session(
     yes = {"question": "Open it?", "words": "Yes.", "decision_hash": decision_hash(request)}
     path = tmp_path / "relayed.json"
     path.write_text(json.dumps({**request, "person_confirmation": yes}))
-    code, alone = _cli(live, "request", "--file", str(path), session="")
+    code, alone = _cli(live, *saved_request_line(path), session="")
     assert code == 2 and _code(alone) == "person_confirmation.session_required", alone
     assert "has no agent session" in alone["detail"]
     with ThreadPoolExecutor(2) as pool:
-        codes = sorted(pool.map(lambda _: _cli(live, "request", "--file", str(path))[0], (1, 2)))
+        codes = sorted(pool.map(lambda _: _cli(live, *saved_request_line(path))[0], (1, 2)))
     assert codes in ([0, 2], [0, 0]) and recorded == [True]
-    code, again = _cli(live, "request", "--file", str(path))
+    code, again = _cli(live, *saved_request_line(path))
     assert (code, recorded) == (0, [True]), again
 
 
@@ -2893,7 +2904,7 @@ def test_a_first_use_decides_its_own_preparations_data_issue_and_its_preparation
     def send(document: dict[str, Any], session: str = SESSION) -> tuple[int, dict[str, Any]]:
         path = tmp_path / f"request-{len(list(tmp_path.glob('request-*')))}.json"
         path.write_text(json.dumps(document), encoding="utf-8")
-        return _cli(live, "request", "--file", str(path), session=session)
+        return _cli(live, *saved_request_line(path), session=session)
 
     with live:
         code, budget = send(

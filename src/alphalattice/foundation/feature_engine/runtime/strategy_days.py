@@ -30,7 +30,16 @@ from alphalattice.control.task_control.file_list import OWN_LIST, FileList
 from alphalattice.control.task_control.strategy_day import DayTable, FloatArray, measured_sectors
 from alphalattice.foundation.data_layer.list_updates import published_hours
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
-from alphalattice.foundation.feature_engine.runtime.file_lists import NamedList, members_of
+from alphalattice.foundation.feature_engine.runtime.file_lists import (
+    NamedList,
+    market_then,
+    members_of,
+)
+from alphalattice.foundation.feature_engine.runtime.own_prices import (
+    BEFORE,
+    OwnPrices,
+    without_builds,
+)
 from alphalattice.foundation.feature_engine.runtime.past_rows import (
     Builds,
     ReadAt,
@@ -50,6 +59,7 @@ from alphalattice.kernel.identity import identity_blake3, tagged_blake3
 from alphalattice.markets import Market
 
 if TYPE_CHECKING:
+    import pandas as pd
     from numpy.typing import NDArray
 
     from alphalattice.capabilities.quant.sector_history import SectorHistory
@@ -213,6 +223,7 @@ def _days_read(
     begins, _through = _held(market, manifest)
     feature = FeatureStateRepository(market.database, installed_catalog=catalog)
     known = _moments(market, days, now_us=now_us, lived=lived, of=venue)
+    known |= {day: (now_us, False) for day in known if on is not None and day in on.came_later}
     asked = groupby(days, key=lambda day: known[day][0])
     for batch in batched(((at, tuple(own)) for at, own in asked), world_reads.MOMENTS):
         runs, refused = _until_refused(
@@ -309,14 +320,19 @@ def _read(
     )
     made, refused = _until_refused(ready)
     asked = [(day, run) for run in made for day in run.run.days]
+    apart = without_builds(manifest, listings)
+    built = tuple(name for name in listings if name not in apart)
+    own = _own_values(market, manifest, feature, runs, apart) if apart else {}
     # Where no row is held a stretch works each listing out from its whole history, so one does.
     for stretch in _stretches(asked, _BATCH if held_rows else len(asked)):
         # Closed before a day is handed out: a writer waits for every reader, and whoever asked
         # for the days may be long over each.
         with market.database.read_transaction(bind_relations=False) as connection:
             values, unread = _factor_values(
-                feature, manifest, connection, stretch, listings, now_us, held=held_rows
+                feature, manifest, connection, stretch, built, now_us, held=held_rows
             )
+        if apart:
+            values = _beside(values, stretch, listings, built, own)
         for (day, run), factors in zip(stretch, values, strict=False):
             yield DayRead(day, run, factors, feature, listings, known[day][1])
         if unread is not None:
@@ -632,9 +648,11 @@ def named_list(
     now_us: int,
     lived: Mapping[date, int],
     across: bool = False,
+    standing: Collection[str] = (),
 ) -> NamedList:
     """The list a file names, on each of `sessions`, in order, as known at each one's moment, with
-    those moments (`NamedList.at`) for whoever reads more of its days.
+    those moments (`NamedList.at`) for whoever reads more of its days. `standing` are the listings
+    a book that runs on it is kept by.
 
     Raises:
         DataError: `strategy_judge.list_not_held`: the store holds no such index or industry.
@@ -648,7 +666,12 @@ def named_list(
         if venue is None
         else dict.fromkeys(sessions, tuple(item.listing_id for item in manifest.listings))
     )
-    found = members_of(of, own, at.known, market, manifest, partial(closed_sessions, of=venue))
+    closed = partial(closed_sessions, of=venue)
+    found = members_of(
+        of, own, at.known, market, manifest, closed, now_us=now_us, standing=standing
+    )
+    if found.came_later:
+        at = at._replace(known={**at.known, **dict.fromkeys(found.came_later, now_us)})
     return replace(found, across=across, at=at, venue=venue)
 
 
@@ -664,18 +687,24 @@ def factors_held(
 ) -> NDArray[np.bool_]:
     """On which of `sessions`, in order, each listing had `catalog`'s factors at the moment
     `strategy_days` reads the day at. Those moments are read where they are not given `at` once
-    for a list that holds the sessions."""
+    for a list that holds the sessions. A name whose factors are made from its own prices
+    (`without_builds`) has them on all: whoever asks knows the days it has a price on."""
     market = MarketDataRepository(workspace)
+    held: NDArray[np.bool_] = np.ones((len(listings), len(sessions)), dtype=np.bool_)
+    apart = without_builds(workspace_manifest(market), listings)
+    if not (built := [name for name in listings if name not in apart]):
+        return held
     parts = FeatureStateRepository(market.database, installed_catalog=catalog)
     at = at or read_at(workspace, sessions, now_us=now_us, lived=lived)
-    return rows_held(
+    held[[name not in apart for name in listings]] = rows_held(
         parts.values,
-        listings=listings,
+        listings=built,
         parts=tuple(parts._resolve_catalog_layer().part_hashes),
         known={day: at.known[day] for day in sessions},
         now_us=now_us,
         made=at.made,
     )
+    return held
 
 
 def industries(workspace: Path, session: date, *, known_us: int) -> dict[str, str | None]:
@@ -813,6 +842,56 @@ def shares_and_cash(
     return shares, cash
 
 
+def _own_values(
+    market: MarketDataRepository,
+    manifest: UniverseManifest,
+    feature: FeatureStateRepository,
+    runs: Sequence[_Run],
+    apart: frozenset[str],
+) -> dict[tuple[int, str], pd.DataFrame]:
+    """The factor values of the names no build makes them for (`without_builds`), by the moment
+    their days are known at and by listing: made from their own prices as known then."""
+    reference = MarketReference.spy(manifest).listing_id
+    found = {}
+    for run in runs:
+        if not (names := sorted(run.members.union & apart)):
+            continue
+        held = market_then(market.database, run.known_us).raw_market(
+            sorted({*names, reference}), first=run.days[0] - BEFORE, through=run.scheduled[-1]
+        )
+        prices = OwnPrices(
+            feature._resolve_installed_catalog(),
+            manifest.profile.daily_price_basis,
+            (held.bars[reference], held.actions[reference]),
+            partial(closed_sessions, known_us=run.known_us),
+        )
+        for name in names:
+            if held.bars[name].num_rows:
+                found[run.known_us, name] = prices.values(name, held.bars[name], held.actions[name])
+    return found
+
+
+def _beside(
+    values: FloatArray,
+    stretch: _Stretch,
+    listings: Sequence[str],
+    built: Sequence[str],
+    own: Mapping[tuple[int, str], pd.DataFrame],
+) -> FloatArray:
+    """The stretch's factor values of all its `listings`: those `built`, and beside them each
+    name's `own`."""
+    whole = np.full((len(values), len(listings), values.shape[2]), np.nan)
+    whole[:, np.searchsorted(listings, built)] = values
+    days = [day for day, _ in stretch[: len(values)]]
+    moments = np.array([run.run.known_us for _, run in stretch[: len(values)]])
+    for (known_us, name), made in own.items():
+        rows = np.flatnonzero(moments == known_us)
+        whole[rows, listings.index(name)] = made.reindex([days[row] for row in rows]).to_numpy(
+            dtype=float
+        )
+    return whole
+
+
 def _factor_values(
     feature: FeatureStateRepository,
     manifest: UniverseManifest,
@@ -829,6 +908,8 @@ def _factor_values(
     catalog = feature._resolve_installed_catalog()
     factor_ids = tuple(catalog.factor_ids)
     values = np.full((len(stretch), len(listings), len(factor_ids)), np.nan)
+    if not listings:
+        return values, None
     axis = np.asarray([day for day, _ in stretch], dtype="datetime64[D]")
     made = builds(
         feature.database.path,

@@ -29,6 +29,7 @@ The 8.3 points are about twice the margin of 4.2, which is the standard error. A
 | Better, or worse | The difference is larger than chance usually gives |
 | Not told apart | The difference may be chance. The answer estimates how many more years it would take to tell |
 | Too few sessions | The two share fewer than 504 trading days, about two years |
+| Cannot be told | The one ahead is a strategy tested on today's companies, so its past looks better than it was |
 
 The verdict uses every day the two share. If you name a starting day, the returns shown first count from there.
 
@@ -58,6 +59,7 @@ Name one share from each market, by its symbol. Hong Kong, Shanghai, Shenzhen, L
 
 - It does not say which will do better next.
 - Picking a stock because it has already risen tilts the comparison in its favor. Count from the day you chose it.
+- A strategy file is compared once it has been tested, over the days of its test. Beside the S&P 500 it gets both returns and no second verdict: [its own verdict](../guide/strategy-lead.md) stands. One tested on another country's exchange cannot be compared here.
 - Under 60 trading days in common, the two are not compared. Under 504, you see the returns and get no verdict.
 
 ## Ask next {#next}

@@ -519,6 +519,12 @@ def old_workspace(folder: Path) -> tuple[MarketDataRepository, str]:
             days = [NOW.date() - timedelta(days=one) for one in range(FACTOR_DAYS)]
             named = part.binding.catalog_hash
             keep_factor_rows(connection, part.factor_ids, named, hour, "listing-aapl", days)
+        # The oldest row of each part is over a raw input that no receipt names.
+        connection.execute(
+            "UPDATE feature_daily_current SET raw_input_hash = 'raw of none'"
+            " WHERE session_date = ?",
+            [NOW.date() - timedelta(days=FACTOR_DAYS - 1)],
+        )
         for listing, (state, why, at) in QUALITY.items():
             connection.execute(
                 "INSERT INTO data_quality VALUES (?, ?, ?, ?, ?)",

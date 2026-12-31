@@ -127,6 +127,24 @@ _YEAR_SPEC: Final = {
 _YEAR: Final = (
     "SELECT recorded_us FROM event WHERE type = ? AND subject_id = ? ORDER BY seq LIMIT 1"
 )
+_OPENINGS: Final = (
+    "SELECT o.subject_id, o.recorded_us, json_extract(o.attrs, '$.through') FROM event o"
+    " JOIN trial own ON own.trial_id = ? JOIN selection s ON s.selection_id = own.selection_id"
+    " WHERE o.type = ? AND o.subject_id <> own.trial_id AND o.workspace_id = s.workspace_id"
+    " ORDER BY o.seq"
+)
+_FAMILY: Final = (
+    "WITH RECURSIVE family(trial_id) AS (SELECT ?1"
+    " UNION SELECT json_extract(t.context, '$.parent') FROM family f"
+    " JOIN trial t ON t.trial_id = f.trial_id WHERE json_extract(t.context, '$.parent') IS NOT NULL"
+    " UNION SELECT t.trial_id FROM family f"
+    " JOIN trial t ON json_extract(t.context, '$.parent') = f.trial_id"
+    " UNION SELECT t.trial_id FROM family f JOIN trial o ON o.trial_id = f.trial_id"
+    " JOIN recipe same ON same.recipe_key = o.recipe_key"
+    " JOIN recipe r ON json_extract(r.params, '$.file') = json_extract(same.params, '$.file')"
+    " JOIN trial t ON t.recipe_key = r.recipe_key)"
+    " SELECT trial_id FROM family WHERE trial_id IN (SELECT value FROM json_each(?2))"
+)
 YEAR_SHOWN: Final = "strategy_file.year_shown"
 _SHOWN_TEXT: Final = "What the prices kept from a judged strategy file came to, once all were read."
 _SHOWN_SPEC: Final = _YEAR_SPEC | {"required": ["through", "list_revision", "document"]}
@@ -204,7 +222,7 @@ _WRITTEN: Final = (
 )
 _JUDGED: Final = (
     "SELECT t.trial_id, h.goal_id, e.recorded_us, a.content_digest,"
-    f" {BACKUP_FILE_COUNT.format(trial='t.trial_id')} FROM artifact a"
+    f" {BACKUP_FILE_COUNT.format(trial='t.trial_id', until='NULL')} FROM artifact a"
     " JOIN trial t ON t.trial_id = a.trial_id JOIN selection s ON s.selection_id = t.selection_id"
     " JOIN event e ON e.seq = t.ended_seq"
     " LEFT JOIN hypothesis h ON h.hypothesis_id = t.hypothesis_id"
@@ -492,6 +510,31 @@ def year_opened(log: HostLog, trial: str) -> date | None:
     if not found:
         return None
     return (_EPOCH + timedelta(microseconds=found[0][0])).date()
+
+
+class Seen(NamedTuple):
+    """A year kept shut that another version of the same strategy has already been shown."""
+
+    on: date
+    """The day it was opened to put that version to work."""
+    through: date
+    """The last session it was opened through: only the days after it are unseen."""
+
+
+def year_seen(log: HostLog, trial: str) -> Seen | None:
+    """When prices kept from a try were first shown to another of its family: the versions joined
+    by the try each names as the one it was changed from, and every try of the same files."""
+    openings = {
+        str(at): (us, through) for at, us, through in log.read(_OPENINGS, (trial, YEAR_OPENED))
+    }
+    if not openings:
+        return None
+    kin = {str(at) for (at,) in log.read(_FAMILY, (trial, json.dumps(list(openings))))}
+    for at, (us, through) in openings.items():
+        if at in kin:
+            opened = (_EPOCH + timedelta(microseconds=us)).date()
+            return Seen(opened, date.fromisoformat(through))
+    return None
 
 
 def record_year(

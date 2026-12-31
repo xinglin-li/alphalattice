@@ -1459,5 +1459,29 @@
   "url": "https://www.aqr.com/insights/research/working-paper/trading-costs-of-asset-pricing-anomalies",
   "read": "working paper on order size, price impact, implementation shortfall and break-even capacity",
   "on": "2026-12-26"
+ },
+ "henriksson81": {
+  "authors": [
+   "Henriksson",
+   "Merton"
+  ],
+  "year": 1981,
+  "title": "On Market Timing and Investment Performance. II. Statistical Procedures for Evaluating Forecasting Skills",
+  "journal": "The Journal of Business",
+  "doi": "10.1086/296144",
+  "read": "its record in the public register",
+  "on": "2026-12-28"
+ },
+ "pesaran92": {
+  "authors": [
+   "Pesaran",
+   "Timmermann"
+  ],
+  "year": 1992,
+  "title": "A Simple Nonparametric Test of Predictive Performance",
+  "journal": "Journal of Business & Economic Statistics",
+  "doi": "10.1080/07350015.1992.10509922",
+  "read": "its record in the public register",
+  "on": "2026-12-28"
  }
 }

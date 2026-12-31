@@ -45,6 +45,8 @@ from alphalattice.foundation.data_layer.project import LATER_TABLES
 from alphalattice.foundation.data_layer.root import SCHEMA_VERSION, UNMOVED, schema_text
 from alphalattice.foundation.data_layer.store import CHOICES
 from alphalattice.foundation.data_layer.upgrade import Family
+from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
+from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.storage.lake_values import BUILT
 from alphalattice.foundation.market_data_ops.storage import (
     listing_quality,
@@ -265,7 +267,7 @@ def cut_in_turn(
     assert listed(workspace_id) == TOLD and factor_days(workspace_id) == FACTOR_DAYS
     taken = "SELECT attrs -> 'factor-rows' ->> 'rows_without_receipt' FROM event"
     ((alone,),) = history.held().read(f"{taken} WHERE attrs ->> 'kind' = 'taken'", ())
-    assert alone == 0
+    assert alone == len(FeatureCatalogLayer.over(FeatureCatalog.load()).parts)
     given, new = later_tables()
     assert given == new and len(new) > len(LATER_TABLES)
     assert not (store.path.parent / store_move.FOLDER).exists()

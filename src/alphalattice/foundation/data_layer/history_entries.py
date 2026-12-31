@@ -146,26 +146,31 @@ _MEASURED: Final = (
 )
 """A try's own measure, by the name each kind of file has for it. A cross join reads in the order
 written, so a page reads its own tries and never every result of the metric. `came` is the try,
-and nothing where its result came after the set that asked it was ended."""
+and nothing where its result came after the set that asked it was ended. A bar is read as of
+`until`, where that set was ended or the goal closed, as the work's own page reads it."""
+_FROM_BACKUP: Final = BACKUP_FILE_COUNT.format(trial="t.trial_id", until="asked.until")
 _TRIED: Final = (
     "asked AS MATERIALIZED (SELECT h.goal_id AS subject_id, coalesce(own.trial_id,"
     " json_extract(e.attrs, '$.trial_id')) AS trial_id, h.stated_seq AS seq, 0 AS place,"
-    " coalesce(own.trial_id, json_extract(e.attrs, '$.trial_id')) AS came"
+    " coalesce(own.trial_id, json_extract(e.attrs, '$.trial_id')) AS came,"
+    " (SELECT g.closed_seq FROM goal g WHERE g.goal_id = h.goal_id) AS until"
     " FROM hypothesis h"
     " JOIN event e ON e.seq = h.stated_seq"
     " LEFT JOIN trial own ON own.hypothesis_id = h.hypothesis_id"
     " WHERE h.goal_id IN (SELECT subject_id FROM page WHERE source = 'goal')"
-    " UNION ALL SELECT subject_id, subject_id, opened_seq, 0, subject_id FROM page"
+    " UNION ALL SELECT subject_id, subject_id, opened_seq, 0, subject_id, NULL FROM page"
     " WHERE source = 'file'"
-    " UNION ALL SELECT n.set_id, n.trial_id, h.stated_seq, n.place, n.came FROM page p"
+    " UNION ALL SELECT n.set_id, n.trial_id, h.stated_seq, n.place, n.came, n.ended_seq"
+    " FROM page p"
     " JOIN named n ON n.set_id = p.subject_id JOIN trial t ON t.trial_id = n.trial_id"
     " JOIN hypothesis h ON h.hypothesis_id = t.hypothesis_id),"
     " tried AS MATERIALIZED (SELECT asked.subject_id, json_group_array(json_object("
     "'trial', t.trial_id, 'state', iif(asked.came IS NULL, 'cancelled', t.state),"
-    f" 'held_to', {HELD_TO}, 'label', json_extract(t.context, '$.label'),"
+    f" 'held_to', {HELD_TO.format(until='asked.until')},"
+    " 'label', json_extract(t.context, '$.label'),"
     " 'idea', iif(?8, (SELECT x.text FROM event_text x WHERE x.seq = asked.seq), NULL),"
     " 'asked_us', a.recorded_us,"
-    f" 'files_from_backup', {BACKUP_FILE_COUNT.format(trial='t.trial_id')},"
+    f" 'files_from_backup', {_FROM_BACKUP},"
     f" 'lead', {_MEASURED.format(names=(LEAD, RANKING))},"
     f" 'error', {_MEASURED.format(names=(LEAD_ERROR, RANKING_ERROR))},"
     f" 'sessions', {_MEASURED.format(names=(SESSIONS, RANKED_DAYS))},"

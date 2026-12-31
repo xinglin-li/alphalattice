@@ -403,7 +403,7 @@ def test_generated_interfaces_read_their_owners_and_refuse_an_edit(
         assert "- Required `<id>`." in cancel and "`--task`" not in cancel
         judge = entry("strategy judge")
         assert "- Required `<name>`." in judge
-        assert "without .py" in judge
+        assert all(part in judge for part in ("its name", "strategies/", "models/"))
         option_line = next(line for line in judge.splitlines() if line.startswith("- Optional "))
         assert all(flag not in option_line for flag in ("--idea", "--label", "--chance"))
         assert "Supply all three to enter a new judgement" in judge

@@ -22,6 +22,7 @@ import pytest
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint, stop_requested
 from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.control.product_host.composition import (
+    data_question,
     strategy_activation,
     strategy_activation_task,
     strategy_documents,
@@ -32,6 +33,7 @@ from alphalattice.control.product_host.composition.local_web_session import Loca
 from alphalattice.control.product_host.composition.research_history import ResearchHistory
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceDecisionUpdate,
+    ResearchWorkspaceTakeover,
     read_research_workspace_manifest,
     update_research_workspace_manifest,
 )
@@ -41,6 +43,9 @@ from alphalattice.control.product_host.composition.strategy_activation_task impo
 )
 from alphalattice.control.product_host.composition.strategy_file_daily import StrategyFileDays
 from alphalattice.control.product_host.composition.strategy_judge_task import StrategyJudgeCommand
+from alphalattice.control.product_host.research_authoring.feature_activations import (
+    workspace_feature_catalog,
+)
 from alphalattice.control.task_control import file_list
 from alphalattice.control.task_control.strategy_day import DayTable
 from alphalattice.control.task_control.strategy_file import read_strategy
@@ -48,8 +53,14 @@ from alphalattice.control.workspace_runtime.network_access import NETWORK_SWITCH
 from alphalattice.foundation.data_layer.history_file_results import year_shown
 from alphalattice.foundation.data_layer.history_file_tries import ledger
 from alphalattice.foundation.feature_engine.runtime import file_lists
-from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
-from alphalattice.foundation.market_data_ops.storage import world_reads
+from alphalattice.foundation.feature_engine.runtime.strategy_days import (
+    LIST,
+    sessions_held,
+    workspace_manifest,
+)
+from alphalattice.foundation.market_data_ops.storage import coverage, world_reads
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.listing_ids import ASKED
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     PortfolioDecisionCheckpoint,
@@ -68,7 +79,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting import (
 from alphalattice.kernel.clock import utc_now
 from tests._support.asked_persons import EARLIER_TERMS, Agent, click, starts
 from tests._support.identity_fixtures import fixture_digest
-from tests._support.judged_strategies import EQUAL, written
+from tests._support.judged_strategies import ENTRY, EQUAL, Fund, finished, judge, written
 from tests._support.judged_strategies import served as served
 from tests._support.started_files import (
     FRIDAY_EVENING,
@@ -304,8 +315,8 @@ class TestOnOneHost:
     def test_a_yes_refused_once_the_kept_prices_are_open_leaves_nothing_running(
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The question says the prices kept shut open once, and the next one says since when they
-        have been open."""
+        """The question says the prices kept shut open once, the next one says since when they
+        have been open, and one about a version changed from it that the year was looked at."""
         owner = live.operations.activations
         assert owner is not None
         card = judged(live, "refused", EQUAL)
@@ -322,6 +333,14 @@ class TestOnOneHost:
         assert owner.running() == () and owner.manifest().decision_updates == before
         again = asked(live, "strategies/refused.py")
         assert "have been open since" in again["words"] and "opens, once" not in again["words"]
+        written(live, "after-it", EQUAL, "after = 1\n")
+        changed = {"changed_from": "refused", "strategy_change": "nothing it holds"}
+        later = finished(live, judge(live, "after-it", **ENTRY, **changed))["scorecard"]
+        assert later["kept_shut"]["seen"] and "opened" not in later["kept_shut"]
+        seen = asked(live, "after-it")
+        assert "opens, once" in seen["words"] and "was already looked at" in seen["words"]
+        assert "这一年已经看过" in seen["words_zh"]
+        assert "already looked at" not in again["words"]
 
     def test_a_judged_file_goes_to_work_and_its_first_daily_follows_the_yes(
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
@@ -723,6 +742,51 @@ class TestOnOneHost:
         refused = deploy(live, "short")
         assert refused["failure_code"] == "strategy_deploy.list_falls_short", refused
         assert "4 names" in refused["detail"] and set(owner.running()) == {own, beside}
+        owner.deactivate()
+
+    @pytest.mark.usefixtures("quick")
+    def test_a_file_on_a_fund_of_no_list_goes_to_work_on_its_own_prices(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Its start reads the fund where its prices stand, by one id, which its book keeps when a
+        list takes the fund in later; and the day's update is told to bring them."""
+        folder, owner = live.session.workspace, live.operations.activations
+        assert owner is not None
+        fund = Fund(folder, "AAA")
+        monkeypatch.setattr(data_question, "market_provider", lambda *_: fund)
+        judged(live, "fund", EQUAL.replace("1 /", "0.2 /"), universe="names: BBB, QQQ")
+        file = strategy_file_start.named_file(live.operations, "fund")
+        assert file is not None
+        terms = strategy_file_start.file_opening(live.operations, file)
+        taken = ResearchWorkspaceTakeover(
+            replaced=(), closes_after=terms.closes_after, approved_at=utc_now()
+        )
+        start = (live.operations, file, lambda _: taken, terms.list_revision)
+        started = strategy_file_start.start_file(*start)
+        assert started["status"] == "ACTIVATED", started
+
+        updates = live.operations.updates
+        assert updates is not None
+        book = updates.running(started["strategy_package_id"])
+        [apart] = [one for one in book.ordered_listing_ids if one.startswith(ASKED)]
+        assert updates.names_apart() == ("QQQ",)
+        market = MarketDataRepository(folder)
+        listed = coverage.tickers(market, workspace_manifest(market))
+        assert {apart, listed["BBB"]} <= set(book.ordered_listing_ids)
+        monkeypatch.setattr(coverage, "tickers", lambda *_: listed | {"QQQ": "of a list by now"})
+        names = partial(coverage.by_ticker, ["QQQ"], market, workspace_manifest(market))
+        assert names(book.ordered_listing_ids) == {"QQQ": apart} != names()
+        ask = Mock()
+        monkeypatch.setattr(strategy_file_daily, "ask_for_day", ask)
+        day = Mock(through=sessions_held(folder)[1])
+        StrategyFileDays(folder, utc_now).ask(
+            *(book, Mock(pending=None), day),
+            known_us=world_reads.cutoff(utc_now()),
+            source="the day's",
+            factors=workspace_feature_catalog(folder).binding.catalog_hash,
+            last=None,
+        )
+        assert ask.call_args.args[1].table.names == ("BBB", "QQQ")
         owner.deactivate()
 
     @pytest.mark.usefixtures("quick")

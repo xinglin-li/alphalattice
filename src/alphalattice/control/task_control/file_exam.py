@@ -11,8 +11,9 @@ with its line, its day and what to change. The bytes that pass are kept under th
 those bytes ever run.
 
 The made-up days hold what a real one does and what trips a file: a hundred names that change
-from day to day, missing values, a name with no sector and one with a short history. Their
-numbers have the right signs and sizes, and no meaning.
+from day to day, missing values, a name with no sector and one with a short history. A file that
+wrote its list by hand may ask for a name of it, so its days hold those names, the same on each.
+The numbers have the right signs and sizes, and no meaning.
 """
 
 from __future__ import annotations
@@ -308,21 +309,25 @@ def sample_days(
     *,
     scores: Sequence[str] = (),
     tables: Mapping[str, Sequence[str]] = MappingProxyType({}),
+    written: Sequence[str] = (),
 ) -> list[DayTable]:
-    """`count` made-up days of a hundred names, the same on every machine, with a column for each
-    of `scores` and of each of the `tables`, where one name in ten has no row."""
+    """`count` made-up days of a hundred names, or of those `written` by hand, the same on every
+    machine, with a column for each of `scores` and of each of the `tables`, where one name in ten
+    has no row."""
     rng = np.random.default_rng(20260101)
-    pool = [f"NAME{number:03d}" for number in range(_NAMES + count // 3)]
+    size = len(written) or _NAMES
+    pool = list(written) or [f"NAME{number:03d}" for number in range(_NAMES + count // 3)]
     sectors = [("Energy", "Health", "Industrials", "Technology")[n % 4] for n in range(len(pool))]
     returns = rng.normal(0.0004, 0.015, size=(_RETURNS + count, len(pool)))
-    returns[:200, 5] = np.nan  # a young name
+    returns[:200, 5:6] = np.nan  # a young name
     sessions = _weekdays(date(2023, 1, 2), _RETURNS + count)
     days = []
     kept = np.random.default_rng(20260104)
     for number in range(count):
-        first = number // 3  # every third day a name leaves the list and another joins it
-        on = range(first, first + _NAMES)
-        values = np.column_stack([_values(rng, factor) for factor in factors])
+        # every third day a name leaves the list and another joins it
+        first = 0 if written else number // 3
+        on = range(first, first + size)
+        values = np.column_stack([_values(rng, factor, size) for factor in factors])
         values[rng.random(values.shape) < 0.02] = np.nan
         sector = [None if n == 9 else sectors[n] for n in on]
         until = number + _RETURNS
@@ -339,9 +344,9 @@ def sample_days(
                 factors=values,
                 ranks=sector_ranks(values, measured_sectors(sector)),
                 sessions=tuple(sessions[number:until]),
-                returns=returns[number:until, first : first + _NAMES],
+                returns=returns[number:until, first : first + size],
                 score_ids=tuple(scores),
-                scores=rng.normal(size=(_NAMES, len(scores))),
+                scores=rng.normal(size=(size, len(scores))),
                 tables=tuple(told),
             )
         )
@@ -384,12 +389,12 @@ def sample_past(learns: Learns, day: DayTable) -> PastDays:
     )
 
 
-def _values(rng: np.random.Generator, factor: str) -> FloatArray:
+def _values(rng: np.random.Generator, factor: str, size: int) -> FloatArray:
     low, high = next(
         ((low, high) for words, low, high in _BETWEEN if any(word in factor for word in words)),
         (-0.5, 0.5),
     )
-    return rng.uniform(low, high, size=_NAMES)
+    return rng.uniform(low, high, size=size)
 
 
 def _weekdays(day: date, count: int) -> list[date]:

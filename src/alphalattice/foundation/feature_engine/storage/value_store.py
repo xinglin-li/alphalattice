@@ -122,9 +122,9 @@ def receipts_of(
     """What the builds of the workspace in `database` begun by a moment read for these listings'
     sessions in a span, the newest build first (`lake_values.receipts`)."""
     database = world_reads.placed(database)
-    if earlier_inputs.holds(database, world_reads.frozen(database)):
-        told = earlier_inputs.receipts(database).select(list(columns))
-    else:
+    with earlier_inputs.opened(database, world_reads.frozen(database)) as own:
+        told = None if own is None else earlier_inputs.receipts(own[0]).select(list(columns))
+    if told is None:
         made = builds_of(database, within, by_us=by_us)
         with history.log_reader() as (root, read):
             told = lake_values.receipts(root, read, made, columns=columns)

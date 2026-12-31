@@ -31,6 +31,7 @@ from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
     AlternativeEvidenceDocumentTaskAdapter,
 )
 from alphalattice.interface.local_application.cli import main
+from devtools.architecture.answer_continuations import saved_offer_line
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.strategy_dates_support import date_host
 from tests.workspace_task_runner.task_control_support import lose_the_log_keeping_frozen_requests
@@ -162,9 +163,9 @@ def test_a_ledger_rebuilt_preparation_keeps_its_declaration_in_every_way_on(
             for index, arguments in enumerate(
                 (
                     ("strategy", "plan", "--from", str(saved)),
-                    ("request", "--from", str(saved), "--action", "replan"),
+                    tuple(saved_offer_line(saved, "replan")),
                     ("strategy", "plan", "--from", str(direct_saved)),
-                    ("request", "--from", str(direct_saved), "--action", "replan"),
+                    tuple(saved_offer_line(direct_saved, "replan")),
                 )
             ):
                 preview_saved = tmp_path / f"replan-{index}.json"
@@ -268,11 +269,7 @@ def test_an_evidence_task_without_its_book_selector_names_the_choice_before_repl
                         str(workspace),
                         "--view",
                         "full",
-                        "request",
-                        "--from",
-                        str(saved),
-                        "--action",
-                        "books",
+                        *saved_offer_line(saved, "books"),
                     ],
                     serve=lambda _: 99,
                 )

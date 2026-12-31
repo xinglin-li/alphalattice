@@ -20,12 +20,13 @@ def came_to(
     better: Sequence[Mapping[str, Any]],
     ends_at: str | None,
     ended: Mapping[str, int] | None,
+    sealed: Mapping[str, int] | None = None,
     *,
     one_list: bool = True,
 ) -> list[str]:
     """What a person asks first: how many passed and which of them stands first; then how far it
-    has come. Versions that do not all run on `one_list` are no one contest, so none stands
-    first."""
+    has come, or how it `ended` and how its own bar was `sealed` again. Versions that do not all run
+    on `one_list` are no one contest, so none stands first."""
     of = sum(one["state"] != "refused" for one in rows)
     said = []
     files = max((one["files_counted"] for one in came), default=0)
@@ -50,6 +51,8 @@ def came_to(
         said.append(_said(code, of=len(came), files=files))
     if ended is not None:
         said.append(_said("ended", **ended))
+        if sealed is not None:
+            said.append(_said("sealed_again", **sealed))
     elif len(came) < of:
         far = {"done": len(came), "of": of}
         when = None if ends_at is None else ends_at[:16].replace("T", " ")

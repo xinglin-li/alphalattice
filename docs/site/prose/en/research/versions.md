@@ -39,7 +39,7 @@ These are for the length of the example's test, 2,010 trading days or about eigh
 ## Run and stop {#run}
 
 - Testing goes on after you close your agent app. After the computer restarts, have your agent start AlphaLattice again, and testing resumes where it stopped.
-- You can end it at any time. Finished versions keep their results, and those that never began do not count as tests.
+- You can end it at any time. Finished versions keep their results. Those that never began do not count as tests, and the threshold is worked out again without them.
 - A version you tested before is not run again. The table shows the result it has.
 
 ## Limits {#limits}

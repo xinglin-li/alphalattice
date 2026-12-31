@@ -376,3 +376,13 @@ def test_only_a_new_file_or_list_adds_to_the_count(root, log):
     extra = _begun(log, changed)
     assert extra != same
     assert tries.counted(log).files == 5
+
+    assert tries.versions_shown(log, "g1") == {same}, "the second is running, and shows nothing"
+    again = _begun(log, replace(one, judge=2))  # the same version once more, by a later judge
+    tries.complete(log, "w1", again, actor=AGENT)
+    tries.fail(log, "w1", extra, FileFault.REFUSED_ANSWER, actor=AGENT)
+    tries.enter(log, "w1", replace(changed, file="blake3:refused"), actor=AGENT)  # never started
+    assert tries.versions_shown(log, "g1") == {same}, "and a later judge makes no other version"
+    assert tries.versions_shown(log, "g1", known_us=0) == frozenset()
+    assert all(tries.is_version_of(log, "g1", one) for one in (same, extra))
+    assert not tries.is_version_of(log, "another", same)

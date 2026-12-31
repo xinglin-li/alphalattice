@@ -1966,7 +1966,7 @@ def test_a_declared_reach_scopes_the_merge_and_fast_lanes(tmp_path, monkeypatch,
         assert {x for x in want | {"merge"} if included(closure, "large", x, rules, None)} == want
     from types import SimpleNamespace
 
-    from devtools.testing.collection import _size_included
+    from devtools.testing.collection import _named_structural_files, _size_included
 
     item = SimpleNamespace(nodeid=closure)
     permitted = {closure.split("::")[0]}
@@ -1974,6 +1974,26 @@ def test_a_declared_reach_scopes_the_merge_and_fast_lanes(tmp_path, monkeypatch,
         item, "medium", "merge", policy, floor_change, (), (), permitted, floor=True
     )
     assert not _size_included(item, "medium", "merge", policy, floor_change, (), (), permitted)
+
+    file = other.split("::")[0]
+    item = SimpleNamespace(nodeid=other)
+    invocation = SimpleNamespace(
+        args=[other, "tests/structural", "tests/unit/test_other.py"],
+        invocation_params=SimpleNamespace(dir=tmp_path),
+    )
+    named = _named_structural_files(invocation, tmp_path)
+    assert named == {file}
+    nightly = policy | {"mandatory": []}
+    assert _size_included(
+        item, "medium", "nightly", nightly, None, (), (), {file}, named_structural=named
+    )
+    assert not _size_included(item, "medium", "nightly", nightly, None, (), (), {file})
+    assert not _size_included(
+        item, "medium", "nightly", nightly, None, (), (other,), {file}, named_structural=named
+    )
+    assert not _size_included(
+        item, "medium", "merge", policy, floor_change, (), (), {file}, named_structural=named
+    )
     for damaged in ("", "M", "M\t", "R100\told\tnew", 'M\t"quoted"', "M\tbad\ufffd"):
         listing.write_text(damaged, encoding="utf-8")
         assert changed_paths(floor=True) is None

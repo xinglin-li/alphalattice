@@ -101,22 +101,29 @@ class EarlierRows:
             f" WHERE {self._of_parts}"
         ).to_arrow_table()
 
-    def kept(self) -> Iterator[tuple[str, int, pa.Table]]:
-        """Every row as it stands."""
-        return self._by_year("d.row_hash, d.cutoff_set_hash", "")
-
     def built(self) -> Iterator[tuple[str, int, pa.Table]]:
         """Every row with its digest and the hour of its build. The digest is the receipt it was
         worked out under: of those that wrote its day and read what the row names the newest, since
         a later build of the same day may have read the same. A row with no such receipt has the
         hour it was written, and its own hash, which names none."""
-        return self._by_year(
-            f"{_DIGEST} AS input_digest, d.row_hash, d.cutoff_set_hash,"
-            " epoch_us(coalesce(r.observed_at, d.updated_at)) AS began",
+        if ROWS not in self._tables:
+            return
+        factors = dict.fromkeys(name for names in self._parts.values() for name in names)
+        read = "".join(f', d."{name}"' for name in factors)
+        rows = self._store.sql(
+            "SELECT d.catalog_hash || ' ' || year(d.session_date) AS place, d.listing_id,"
+            f" d.session_date, {_DIGEST} AS input_digest, d.row_hash, d.cutoff_set_hash,"
+            f" epoch_us(coalesce(r.observed_at, d.updated_at)) AS began{read}"
+            f" FROM (FROM {ROWS} WHERE {self._of_parts}) d"
             f" LEFT JOIN feature_materialization_receipt r ON {_OWN} WHERE true"
             " QUALIFY row_number() OVER (PARTITION BY d.catalog_hash, d.listing_id, d.session_date"
-            " ORDER BY r.observed_at DESC NULLS LAST, r.receipt_hash) = 1",
+            " ORDER BY r.observed_at DESC NULLS LAST, r.receipt_hash) = 1 ORDER BY place"
         )
+        with rows.to_arrow_reader(READ_ROWS) as reader:
+            for place, found in in_runs(reader, "place"):
+                part, _, year = place.partition(" ")
+                others = factors.keys() - set(self._parts[part])
+                yield part, int(year), _named(found.drop_columns(["place", *others]))
 
     def asked(
         self, part: str, columns: Sequence[str], within: tuple[date, date], *, names: str
@@ -137,22 +144,6 @@ class EarlierRows:
             f" WHERE d.catalog_hash = '{part}'"
             f" AND d.session_date BETWEEN DATE '{first}' AND DATE '{last}'"
         )
-
-    def _by_year(self, told: str, chosen: str) -> Iterator[tuple[str, int, pa.Table]]:
-        if ROWS not in self._tables:
-            return
-        factors = dict.fromkeys(name for names in self._parts.values() for name in names)
-        read = "".join(f', d."{name}"' for name in factors)
-        rows = self._store.sql(
-            f"SELECT d.catalog_hash || ' ' || year(d.session_date) AS place, d.listing_id,"
-            f" d.session_date, {told}{read} FROM (FROM {ROWS} WHERE"
-            f" {self._of_parts}) d{chosen} ORDER BY place"
-        )
-        with rows.to_arrow_reader(READ_ROWS) as reader:
-            for place, found in in_runs(reader, "place"):
-                part, _, year = place.partition(" ")
-                others = factors.keys() - set(self._parts[part])
-                yield part, int(year), _named(found.drop_columns(["place", *others]))
 
 
 def _named(rows: pa.Table) -> pa.Table:

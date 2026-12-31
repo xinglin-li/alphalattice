@@ -32,6 +32,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
     PortfolioResearchSpec,
 )
 from alphalattice.kernel.identity import blake3_filename, file_stamp
+from devtools.architecture.answer_continuations import saved_offer_line
 from tests._support.goal_stores import goal_store
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.portfolio_book_fixtures import entry_book_without_paper
@@ -1847,11 +1848,7 @@ def test_a_cancelled_research_update_keeps_its_stop_and_offers_its_task_record(l
                 str(live.workspace),
                 "--view",
                 "full",
-                "request",
-                "--from",
-                str(saved),
-                "--action",
-                "task",
+                *saved_offer_line(saved, "task"),
             ],
             serve=lambda _: 99,
         )
@@ -2083,7 +2080,7 @@ def test_a_strategys_latest_work_is_read_by_its_package_and_never_anothers(
     assert crossed["failure_code"] == f"research_update.task_of_another_strategy:{beta}"
     saved = tmp_path / "refused.json"
     assert cli("research-update", "show", "--output", str(saved))[0] == 2
-    _code, followed = cli("request", "--from", str(saved), "--action", f"readback:{BETA}")
+    _code, followed = cli(*saved_offer_line(saved, f"readback:{BETA}"))
     assert followed["data"]["task_id"] == beta, followed
     monkeypatch.setattr(live.operations.automation, "installed", (ALPHA, BETA))
     monkeypatch.setattr(live.operations.activations, "state", lambda _package: {"status": "ACTIVE"})

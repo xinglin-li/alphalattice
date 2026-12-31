@@ -863,6 +863,8 @@ def _maintainer_entries_without_roots(root: Path) -> list[Path]:
             "architecture/registries.py",
             "architecture/where.py",
             "evaluation/address_fence.py",  # it reads one call from its input, and opens no file
+            "evaluation/place_fence.py",  # it asks only whether a path a call names stands there
+            "evaluation/process_fence.py",  # it reads words, and asks the system about a process ID
             "evaluation/real_use_report.py",  # the command reads only its named inputs
             "testing/telemetry.py",
         )

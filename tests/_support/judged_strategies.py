@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -24,7 +24,14 @@ from alphalattice.control.task_control.model_file import MODEL, read_model
 from alphalattice.control.task_control.strategy_file import STRATEGY, read_strategy
 from alphalattice.foundation.data_layer import history, scripts
 from alphalattice.foundation.data_layer.history_file_tries import ledger
-from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
+from alphalattice.foundation.feature_engine.runtime.strategy_days import (
+    LIST,
+    sessions_held,
+    workspace_manifest,
+)
+from alphalattice.foundation.market_data_ops.sources.contracts import ProviderAdjustedClosePoint
+from alphalattice.foundation.market_data_ops.sources.providers import HydrationEvidence
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import _manifest, admit_market_fixture
@@ -90,6 +97,43 @@ def written_model(
     checked.mkdir(parents=True, exist_ok=True)
     (checked.parent / f"{name}.py").write_bytes(source)
     keep(checked, read_model(source))
+
+
+class Fund:
+    """A source of one fund's prices, which are those a listed company has here."""
+
+    name, fetches_locally = "yfinance", True
+
+    def __init__(self, workspace: Path, company: str) -> None:
+        """Keep the company's rows as a source would give them."""
+        market = MarketDataRepository(workspace)
+        manifest, (begins, through) = workspace_manifest(market), sessions_held(workspace)
+        held = {one.symbol: one.listing_id for one in manifest.listings}[company]
+        found = market.raw_market([held], first=begins, through=through)
+        assert not found.actions[held]
+        self.rows, self.asked = found.bars[held].to_pylist(), list[tuple[str, date]]()
+
+    def fetch_hydration(
+        self, *, listing_id: str, provider_symbol: str, start: date, end: date
+    ) -> HydrationEvidence:
+        """The rows between two days, as those of an exchange-traded fund."""
+        self.asked.append((provider_symbol, end))
+        rows = [row for row in self.rows if start <= row["session_date"] <= end]
+        paid = {"split_ratio": 0.0, "cash_dividend": 0.0, "capital_gain": 0.0}
+        prices = ("open", "high", "low", "close", "volume")
+        return HydrationEvidence(
+            tuple(
+                {"session_date": row["session_date"].isoformat(), **paid}
+                | {name: row[name] for name in prices}
+                for row in rows
+            ),
+            (),
+            tuple(
+                ProviderAdjustedClosePoint(listing_id, self.name, row["session_date"], row["close"])
+                for row in rows
+            ),
+            instrument_type="ETF",
+        )
 
 
 def judge(live: LocalPortfolioWebSession, name: str, **entry: Any) -> dict[str, Any]:

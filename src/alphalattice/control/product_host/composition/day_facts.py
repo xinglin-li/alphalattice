@@ -5,12 +5,10 @@ a day has no positions."""
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Collection, Mapping, Sequence
-from contextlib import closing
-from datetime import UTC, date, datetime, time, timedelta
+from collections.abc import Collection, Mapping, Sequence
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from functools import partial
-from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
@@ -19,33 +17,30 @@ import numpy as np
 
 from alphalattice.capabilities.data import market_days
 from alphalattice.control.data_platform.readiness import daily_source_ready_at
-from alphalattice.control.product_host.composition.data_question import INDEX, asked_names
-from alphalattice.control.product_host.maintenance.data_update import PROFILE
+from alphalattice.control.product_host.composition.data_question import asked_names
+from alphalattice.control.product_host.verdicts.index_days import (
+    index_prices,
+    index_returns,
+    raw_prices,
+)
 from alphalattice.control.task_control.file_list import FileList, read_list
-from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.history_file_research import goals_of
 from alphalattice.foundation.data_layer.history_runtime import opened_log
-from alphalattice.foundation.feature_engine.producers.reference_data import SPY_REFERENCE_ID
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
-    closed_sessions,
     industries,
     lived_days,
     named_list,
     strategy_days,
 )
-from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.publication.projection import (
     ProjectedColumns,
-    project_research_columns,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
-    RawMarket,
     market_store,
 )
 from alphalattice.foundation.market_data_ops.storage.listing_markets import listing_market
-from alphalattice.foundation.market_data_ops.storage.world_companies import price_basis
 from alphalattice.foundation.market_data_ops.storage.world_reads import cutoff
 from alphalattice.interface.local_application.limit_words import entered_under
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
@@ -55,7 +50,6 @@ from alphalattice.investment.portfolio_strategy_lab.application.file_book import
     PortfolioFileCheckpoint,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.file_day import LIST_SHORT
-from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
 from alphalattice.markets import Market
 from alphalattice.protocols.plugin_contract.readers import (
@@ -78,7 +72,6 @@ if TYPE_CHECKING:
     )
 
 _DIGITS: Final = 6
-_SETTLES_WITHIN: Final = 10  # calendar days, as the sealed benchmark reads past its last formation
 _IN_TIME: Final[UpdateClaim] = "TIMELY_RESEARCH_NOT_TRADE_ADVICE"
 _WHOLE_SESSION: Final = timedelta(hours=6, minutes=30)
 """From a session's open to its close; an early close comes sooner."""
@@ -496,36 +489,6 @@ def _cost_of(economics: Any) -> str:
     return f"{Decimal(economics.cost_bps_per_side).normalize():f}"
 
 
-def replayed_days(
-    replayed: Sequence[Mapping[str, Any]], through: date | None
-) -> list[dict[str, Any]]:
-    """A book's replay as settled days are listed: each session's holding opens at the next one and
-    ends at the one after, by the exchange, so a price the index lacks never moves a holding.
-
-    Args:
-        replayed: The replay's rows in order: a session and its net return.
-        through: The last session a holding may have ended on; None where no price is held.
-    """
-    if not replayed or through is None:
-        return []
-    ended = datetime.combine(through + timedelta(days=1), time(), UTC)
-    sessions = closed_sessions(
-        date.fromisoformat(replayed[0]["session"]), through, known_us=cutoff(ended)
-    )
-    known = [day.isoformat() for day in sessions]
-    following = dict(zip(known, pairwise(known[1:]), strict=False))
-    return [
-        {
-            "formation_session": row["session"],
-            "entry_session": following[row["session"]][0],
-            "holding_end_session": following[row["session"]][1],
-            "net_simple_return": row["net_simple_return"],
-        }
-        for row in replayed
-        if row["session"] in following
-    ]
-
-
 def told_industries(
     workspace: Path, readback: Mapping[str, Any], formed: str
 ) -> dict[str, str | None]:
@@ -575,87 +538,6 @@ def _book_of(
     return operations.application.pipeline.find_for_task(UUID(task))
 
 
-def prepared_index(workspace: Path) -> tuple[MarketDataRepository, str] | None:
-    """The lists' prices and the index fund's listing in them; None before a list's preparation
-    has brought it."""
-    if (market := market_store(MarketDataRepository(workspace))) is None:
-        return None
-    reference = FeatureStateRepository(workspace, market_data=market).market_reference(
-        SPY_REFERENCE_ID
-    )
-    return None if reference is None else (market, str(reference["listing_id"]))
-
-
-def _index(workspace: Path) -> tuple[MarketDataRepository, str] | None:
-    """The prices and the index fund's listing in them: the lists', and before any was prepared
-    those that were asked for; None in a workspace without it."""
-    if (found := prepared_index(workspace)) is not None:
-        return found
-    asked = asked_names(workspace)
-    fund, apart = asked.listing_id(INDEX), asked.store()
-    return None if apart is None or not apart.raw_bar_sessions(fund) else (apart, fund)
-
-
-def index_listing(workspace: Path) -> str | None:
-    """The index fund's listing in the workspace's prices; None in a workspace without it."""
-    index = _index(workspace)
-    return None if index is None else index[1]
-
-
-def index_sessions(workspace: Path) -> tuple[date, ...]:
-    """The sessions the index fund holds a price for; none in a workspace without it."""
-    index = _index(workspace)
-    return () if index is None else index[0].raw_bar_sessions(index[1])
-
-
-def last_priced(workspace: Path) -> date | None:
-    """The last session a price is held of: the index fund's, or the lists' where it has none."""
-    if sessions := index_sessions(workspace):
-        return max(sessions)
-    if (market := market_store(MarketDataRepository(workspace))) is None:
-        return None
-    listed = market.source_admission_manifest(market_profile_id=PROFILE)
-    ids = () if listed is None else tuple(one.listing_id for one in listed.listings)
-    return max((last for _, last in market.listing_raw_ranges(ids).values()), default=None)
-
-
-def _prices(
-    market: MarketDataRepository, listings: Sequence[str], first: date, through: date
-) -> dict[str, ProjectedColumns]:
-    """Each listing's prices over the span as research reads them; none for one without bars, or
-    in a workspace whose market profile is not there."""
-    return project_held_prices(
-        market, lambda: market.raw_market(listings, first=first, through=through)
-    )
-
-
-def project_held_prices(
-    market: MarketDataRepository, read: Callable[[], RawMarket]
-) -> dict[str, ProjectedColumns]:
-    """Project the requested window from listing bars already held or read on demand."""
-    with closing(open_workspace_database(market.path, read_only=True)) as store:
-        profile = storage.first(
-            store.execute(
-                "SELECT provider FROM market_profile"
-                " WHERE market_profile_id = 'us-current-index-research'"
-            )
-        )
-    if profile is None:
-        return {}
-    basis = price_basis(market.path, str(profile[0]))
-    held, found = read(), {}
-    for listing, bars in held.bars.items():
-        if not bars.num_rows:
-            continue
-        dates = bars.column("session_date")
-        begins, ends = dates[0].as_py(), dates[-1].as_py()
-        actions = [one for one in held.actions[listing] if begins <= one.effective_date <= ends]
-        prices = project_research_columns(bars, actions, daily_price_basis=basis)
-        assert prices is not None  # it has bars
-        found[listing] = prices
-    return found
-
-
 def worth_at_opens(prices: ProjectedColumns) -> np.ndarray:
     """What a dollar put in at the first open came to by each open, its dividends put back in."""
     opens = prices.open_split_adjusted
@@ -675,13 +557,13 @@ def price_history(
     Raises:
         NotHeld: The workspace holds no price of the index.
     """
-    index = _index(operations.workspace_session.workspace)
+    index = index_prices(operations.workspace_session.workspace)
     if index is None:
         raise NotHeld("book_risk.index_prices_not_held")
     market, fund = index
     names = tuple(dict.fromkeys((*listings, fund)))
     ranges = market.listing_raw_ranges(names, through=through)
-    found = _prices(market, tuple(ranges), date.min, through)
+    found = raw_prices(market, tuple(ranges), date.min, through)
     if fund not in found:
         raise NotHeld("book_risk.index_prices_not_held")
     sessions = found[fund].sessions
@@ -761,8 +643,8 @@ def listing_prices(
     *,
     asked_for: Collection[str],
 ) -> dict[str, ProjectedColumns]:
-    """Each listing's prices over the span, as `_prices` reads them; none for one the workspace has
-    never held. They are the lists'. Of a company that a question itself names and no list has a
+    """Each listing's prices over the span, as `raw_prices` reads them; none for one the workspace
+    has never held. They are the lists'. Of a company that a question itself names and no list has a
     price of, or too few (`asked_for`), the prices that were fetched for it are read where they
     reach further forward, or as far and further back. A listing's days are all of one store,
     since each store has its own adjustments. Any other reader names none, so what somebody asked
@@ -779,40 +661,11 @@ def listing_prices(
             or last > held[one][1]
             or (last == held[one][1] and began < held[one][0])
         ]
-        found = _prices(apart, asked, first, through) if asked else {}
+        found = raw_prices(apart, asked, first, through) if asked else {}
     own = [one for one in held if one not in found]
     if market is not None and own:
-        found |= _prices(market, own, first, through)
+        found |= raw_prices(market, own, first, through)
     return found
-
-
-def index_returns(workspace: Path, days: Sequence[Mapping[str, Any]]) -> dict[str, float]:
-    """The index's return over each day given, by its formation session, in one read.
-
-    The index is the fund SPY with its dividends, from the workspace's own prices, read here and
-    never stored: the sealed benchmark's figures (`build_portfolio_benchmark_surface`) without the
-    lineage a sealed input names, so nothing else is loaded and nothing is hashed. A day whose
-    sessions the index does not hold is not named.
-    """
-    index = _index(workspace) if days else None
-    if index is None:
-        return {}
-    market, listing = index
-    formed = [date.fromisoformat(day["formation_session"]) for day in days]
-    through = max(formed) + timedelta(days=_SETTLES_WITHIN)
-    prices = _prices(market, (listing,), min(formed), through).get(listing)
-    if prices is None:
-        return {}
-    opens, dividends = prices.open_split_adjusted.tolist(), prices.dividends.tolist()
-    sessions = [str(day) for day in prices.sessions]
-    ended = {
-        one: (opens[at + 2] + dividends[at + 2]) / opens[at + 1] - 1.0
-        for at, one in enumerate(zip(sessions, sessions[1:], sessions[2:], strict=False))
-    }
-    asked = {
-        (day["formation_session"], day["entry_session"], day["holding_end_session"]) for day in days
-    }
-    return {one[0]: ended[one] for one in sorted(asked & ended.keys())}
 
 
 def result_beside_index(

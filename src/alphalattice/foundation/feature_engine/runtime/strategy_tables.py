@@ -355,8 +355,10 @@ def _turns(borne: Mapping[str, Sequence[tuple[date, date]]]) -> list[tuple[date,
 
 
 def spelled(symbol: str) -> str:
-    """A symbol as every source's spelling of it reads."""
-    return symbol.strip().upper().replace("-", ".")
+    """A symbol as every source's spelling of it reads: a share class after a dot, and a Hong Kong
+    code in its four digits."""
+    code, dot, exchange = symbol.strip().upper().replace("-", ".").partition(".")
+    return f"{int(code):04d}.HK" if exchange == "HK" and code.isdecimal() else code + dot + exchange
 
 
 __all__ = [

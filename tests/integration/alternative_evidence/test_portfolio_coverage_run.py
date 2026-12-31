@@ -64,6 +64,7 @@ from alphalattice.oversight.chief_risk_officer.decision.book_evidence import Boo
 from alphalattice.oversight.chief_risk_officer.decision.portfolio_review import (
     PortfolioReviewDossier,
 )
+from devtools.architecture.answer_continuations import saved_request_line
 from tests.alternative_evidence_desk.planted_corpus import _NOW, PLANTED_CLAIMS
 from tests.alternative_evidence_desk.portfolio_coverage_support import (
     COVERAGE_BOOK_SIZE,
@@ -241,9 +242,7 @@ def test_the_cro_cli_bundle_names_every_unreviewed_holding(
                     str(workspace),
                     "--view",
                     "full",
-                    "request",
-                    "--file",
-                    str(request_file),
+                    *saved_request_line(request_file),
                 ],
                 serve=lambda _arguments: 99,
             )

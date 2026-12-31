@@ -142,19 +142,19 @@ alphalattice --workspace "<dir>" strategy days --first-day 2024-01-02 --last-day
 
 ### Judge it on another list
 
-The `universe` line can name a list taken from your workspace's own. Nothing is fetched or prepared for it. A line has one form, in the store's own spelling:
+The `universe` line can name a list taken from your workspace's own. Nothing is fetched or prepared for it, but the prices of a name written by hand that no list holds, which are asked for once when the file is judged. A line has one form, in the store's own spelling:
 
 | Line | The list |
 |---|---|
 | `"index: SP500"` | The members of an index on each day, as your store knew them. The large list holds `SP500`, `NASDAQ100` and `DJIA`. |
 | `"industry: Technology"` | The companies of one industry, as known on each day. |
-| `names:` | The companies you write, the same on every day: 30 to 400 of them. |
+| `"names: SPY"` | The names you write, the same on every day: up to 400. A strategy needs one or more, such as SPY alone or two funds it chooses between. A model needs 30 or more, since it is judged by how it ranks them. |
 | `"largest: 200"` | On each day, the 200 companies most money was traded in over the 21 sessions before it. |
 
 - **The lead is over the same names.** The file is set beside holding that list in equal shares.
 - **Names chosen today flatter the past.** So do today's industries, and they flatter the file and its list alike. The scorecard says so before any number.
 - **An index is known from a day on.** Your store learns an index's members when it first reads its list. For the days before, those first members stand in, so companies that had left by then are missing. The scorecard says this before any number, with on how many days they stand in and from which day the members are known. A company that index list names and your store has no prices of is counted as missing from the day of that list on.
-- **A list has 30 names or more on every day.** If over a tenth of its names' days have no price or no factor here, nothing is entered, and the answer names those companies. Companies missing below that are named on the scorecard.
+- **A list made by a rule has 30 names or more on every day,** and so has one a model ranks. A list you write for a strategy needs one name a day. With few names the error beside its lead is wide. If over a tenth of its names' days have no price or no factor here, nothing is entered, and the answer names those companies. Companies missing below that are named on the scorecard.
 - **`day.ranks` follows the list.** With 100 names or more a name is ranked inside its industry, as on your workspace's own list. With fewer, or in a single industry, it is ranked across the whole list. The scorecard says which. A list of 100 names or more is refused where no company's industry is known on one of its days, and the answer names the first such day.
 - **Factors stay as they were prepared.** Each installed factor is made from a company's own prices, some beside SPY, so it is the same on every list. A factor you add that compares companies compares those of your workspace's own list.
 - **Each list is another try.** The line is part of the file, so the same rule on three lists counts as three files, and each raises the bar.
@@ -225,6 +225,7 @@ The scorecard opens with one word for the difference between the two, after cost
 - **Better needs the members of each day.** The large list is today's S&P 500, Nasdaq-100 and Dow, read back over the past. It holds companies in years before they joined it, often the years whose rise brought them in, and those that left are missing. A file that finds such companies leads by far and has found nothing. The Nasdaq-100's members are known for each day, so there a file can be called better, unless it learns: the sectors of the earlier days are not known.- **A file made of earlier ones is no new find.** Joining the best of the files you tried gives a file that leads by the luck they were picked for, and counting files does not show it. So each file's daily lead is also set against those of the files judged before it on the same list. `before_it` on the scorecard is what is left: the file's own lead a year, with its error, and it has to pass the same bar. What can tell of such a file is the last year, which opens when you put it to work, and the days after.
 - **Every file you try raises the bar.** Among a hundred ideas a few look good by luck alone. The bar aims at calling any of them better by luck five times in a hundred. The scorecard shows how many files this computer has tried and the word the file had when it was judged.
 - **A run needs three years of prices in your workspace:** one to show the file on its first day, one to judge it on, and the last, which stays shut. A word needs two years judged, so four years of prices; with less, the scorecard says the span is too short to tell.
+- **The market beside it.** `sp500` is what an S&P 500 fund (SPY), dividends included, came to over the same days: its yearly return, its swings and its deepest fall. The lead stays the one over the file's own list. Days the fund has no price for are left out and counted, and the strategy and its list are then given over the days that are left. `alphalattice analyze compare` shows `SPY` and `strategy:<name>` side by side with no word on which is better: a judged file has one verdict, over its own list. A file judged on another exchange has that market's own fund beside it instead.
 - **What costs would leave of it.** `at_costs` is the lead had each trade cost twice and three times what the scorecard charged: 10 and 15 basis points a side at the default of 5, each with its error. It changes no word. A scorecard that kept no trading figures does not have it, and neither has a span too short to tell.
 - **The days nobody could have fitted it to.** `since_written` counts the sessions since the day these exact bytes were first entered to be judged. What a file's own date says is not read, since a copy can carry any. Once the file is judged on 504 of them, about two years, it gives the lead over those days with its error, for the whole of them and never a yearly one. An edit makes another file, so its count starts again. The last year stays shut, so judge the file again as the years pass.
 - **The words assume an edge that holds over the whole span.** One that comes and goes for months is called better by luck more often than the bar aims for.
@@ -237,6 +238,37 @@ The scorecard opens with one word for the difference between the two, after cost
 
 A scorecard describes the past on one list. It is no promise, and nothing stops you from running a file whatever its word.
 
+### Test a strategy seen elsewhere
+
+`strategy check` with nothing named says what each kind of strategy needs. Given the full path of a file, it says which kind that is, and prints the commands that go on from there:
+
+```powershell
+alphalattice --workspace "<dir>" strategy check "/path/to/weights.csv"
+```
+
+| Kind | How it is tested |
+|---|---|
+| Words | Written as a file of your own, with what had to be assumed |
+| Code of any framework | Read as text and written over as a file of your own. It is never run |
+| Positions by day | Laid out by `analyze table` with the step `positions`, then `strategy new seen --from-table Seen --weight weight` |
+| A curve alone | Set beside SPY or another fund by `analyze table` with the step `curve`. It gets no verdict |
+
+Give `strategy judge` what its publisher said as `--claim "@claim.json"`: the `source`, the day it was `public`, the `yearly` return as a share, its `costs` in basis points a side, the `first` and `last` day of the figure and how many versions were `tried`. Leave out what is not known.
+
+- **The verdict comes first and is the same as for any file.** It counts as one try.
+- **Then the same positions are priced again as the publisher priced them,** one difference at a time: the days, the costs, the close in place of the next open, and today's list where the file was judged on a dated one. It is worked out once and changes no verdict. A figure over days that were not all judged here is told over the days both have, with the others named and no part of the gap laid to them. Where a holding has no close that can be read, the step to the close is left out with how many there were.
+- **How many versions its publisher may have tried,** for the lead still to pass, is said too. A count that they give raises the bar of this file alone.
+- **A curve is held to the same bar.** The answer says how many tries its lead would bear and what a curve does not show: its list, its costs, its fills and what was known when.
+- **A file that sells short or borrows is refused by that name.** Test the long half in a file of its own.
+
+### What comes after a verdict
+
+Every judged file that does not pass ends with how far it is from passing, the one or two causes that weigh most with their points a year, and the changes that answer them.
+
+- **Each change is one more try.** Your agent asks you before the next and copies the file for one change. A question has twelve tries unless you gave another number.
+- **Where no change could close the gap, the answer says so.** That is a file that would trail its list even with its costs and its idle money won back. The answer says how far behind it would still be and asks whether to leave it.
+- **Once the tries are spent, the nearest version is named.** Your agent asks whether to watch it in an account, with no real money.
+
 ### Judge several versions at once
 
 Does the idea hold with 10 names as with 40, weekly as monthly? Name every version before the first one runs, up to thirty, and one table answers.
@@ -246,12 +278,13 @@ alphalattice --workspace "<dir>" strategy judge my-idea --vary HOLD=10,20,40 --v
 ```
 
 `--vary` takes a line at the top of the file and the values to try in it. Each combination is written as a file of its own in `strategies/`, which you can read, edit and judge like any other. Versions you wrote by hand are named together: `strategy judge calm calmer calmest`.
+
 - **The table** has a row for each version, in the order you named them: what it varies, its lead a year with the error, its deepest fall, what trading cost and how much stayed in cash. A sentence above it says how many passed. Ask for it at any time, from any coding app; until the last one has ended it says how far it is and when it should end.
 - **The bar counts them all from the first run.** Eight versions raise it by eight, for every one of them, whichever ran first. So trying many values costs what it should, and none of them is picked afterwards.
 - **It runs with your coding app closed,** one version after another. If the computer stops, it goes on inside the version it had reached.
 - **A version you judged before** is not run again: its row shows the scorecard it has, with the bar it was held to then.
 - **A version its check refuses** stands in the table with the reason. It saw no price, so it raises no bar. One that stops on a later day ends alone, and the next goes on.
-- **You can end it early.** Those that ran keep their results and their bar; those that never began count for nothing in what you judge later. Ask for the same versions again and it goes on with the rest.
+- **You can end it early.** Those that ran keep their results; those that never began leave their bar and every later count. Ask for the same versions again and it goes on with the rest.
 - **Each version runs on the list its own file names,** and is measured against that list. `--vary "universe=index: SP500,industry: Technology"` tries one rule on several lists. The table then has a column for the list and names no leader, since leads over different lists are not one contest. A list whose prices are not here is that version's own refusal; the others go on. Names written by hand go in a file of their own.
 - **A research that said how many versions it will try holds a set to it.** A set that would pass the number is refused whole, with how many are left; leave some out, or say why with `--search-overrun-reason`.
 - **The same versions are one set,** in whatever order you name them. One more version makes another set.
@@ -271,7 +304,7 @@ alphalattice --workspace "<dir>" strategy deploy my-idea
 - **The old strategy comes back the same way,** by `strategy deploy` with its name.
 - **It may run beside what runs now.** Answer the question with "beside it", or `--beside` when an agent relays your yes. Each strategy then keeps its own book and record under the workspace's owner limits, and each starts from cash on paper.
 - **It runs on the list it was judged on.** Each day's list is read as the judge read it, and is compared with holding that list in equal shares. The question says how many companies the list has today and how many of them have prices here; the others stay out of the book. A list that changes needs no new verdict.
-- **On a day the list falls short, the book stays as it was.** This happens when it has fewer than 30 names, or when more than a tenth of them have no price or no factor. The day says so and names them. Nothing is filled in from another list.
+- **On a day the list falls short, the book stays as it was.** This happens when a list made by a rule has fewer than 30 names, or when more than a tenth of its names have no price or no factor. The day says so and names them. Nothing is filled in from another list.
 - **Its risk is measured on your workspace's own list,** and the page says that too.
 - **A file needs prices up to the last session.** If they end earlier, the answer says so and names the data update.
 

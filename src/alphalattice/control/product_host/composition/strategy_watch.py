@@ -22,13 +22,9 @@ import numpy as np
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition import strategy_documents
-from alphalattice.control.product_host.composition.day_facts import (
-    book_cost,
-    held_list_returns,
-    index_returns,
-    replayed_days,
-)
+from alphalattice.control.product_host.composition.day_facts import book_cost, held_list_returns
 from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.product_host.verdicts.index_days import index_returns, replayed_days
 from alphalattice.control.task_control.file_list import read_list
 from alphalattice.foundation.data_layer.history_file_results import file_result
 from alphalattice.foundation.data_layer.history_file_tries import ledger

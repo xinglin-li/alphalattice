@@ -5847,6 +5847,7 @@
             "search_overrun_reason",
             "strategy_chance",
             "strategy_change",
+            "strategy_claim",
             "strategy_considered",
             "strategy_file",
             "strategy_idea",

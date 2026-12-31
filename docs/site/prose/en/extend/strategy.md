@@ -31,6 +31,7 @@ On each day a strategy sees that day's factors, the sectors, past returns and wh
 | A strategy of your own | Copy "Calm names" and change only the number of stocks. |
 | One that learns from the past | Write a strategy that learns again each quarter. |
 | A score you have worked out | Make a strategy of the score in that table. |
+| Positions you have for each day | Make a strategy of the positions in this file. |
 
 ## What comes next {#next}
 

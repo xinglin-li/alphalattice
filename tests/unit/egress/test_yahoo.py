@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from time import monotonic
 from types import SimpleNamespace
 
@@ -16,6 +17,7 @@ from alphalattice.kernel.egress import (
     HttpSource,
     Pace,
     sends_ending_by,
+    yahoo,
     yahoo_session,
 )
 
@@ -86,13 +88,125 @@ def test_a_redirect_and_a_turn_take_what_is_left_of_the_time() -> None:
     transport, began = httpx.MockTransport(answer), monotonic()
     with (
         HttpEgress(policy, transport=transport, pace=Pace()) as client,
-        sends_ending_by(began + 0.3),
+        sends_ending_by(monotonic() + 0.3),
         pytest.raises(EgressTimeout),
     ):
         client.get("https://a.example.org/")
     assert monotonic() - began < 30.0
     (first,) = bounds
     assert first["connect"] == 0.1 and 0.0 < first["read"] <= 0.3
+
+
+@pytest.mark.proves("egress.every_send_of_a_question_ends_by_one_moment")
+@pytest.mark.parametrize("left", [30.0, -1.0], ids=["its-turn-comes-later", "none-is-left"])
+def test_a_request_that_never_leaves_takes_no_turn(
+    monkeypatch: pytest.MonkeyPatch, left: float
+) -> None:
+    """It is told of at once, and the next asker of its host waits from the last that was sent."""
+    now, waited, gate = [0.0], [], Pace(lambda: now[0])
+    host = "query1.finance.yahoo.com"
+    monkeypatch.setattr(yahoo, "PACE", gate)
+    monkeypatch.setattr(yahoo, "pause", waited.append)
+    policy = HttpSource("slow", frozenset({host}), 1.0, 1.0, per_second=0.01)
+    transport = httpx.MockTransport(lambda _: httpx.Response(200))
+    market = _session("https://www.yahoo.com/")
+    with HttpEgress(policy, transport=transport, pace=gate, sleep=waited.append) as slow:
+        slow.get(CHART)
+        now[0] = 0.0 if left > 0.0 else 200.0
+        with sends_ending_by(monotonic() + left):
+            for ask in (slow.get, lambda url: market.request("GET", url)):
+                with pytest.raises(EgressTimeout):
+                    ask(CHART)
+        assert (waited, market.sent) == ([], [])
+        now[0] = 100.0
+        slow.get(CHART)
+    assert waited == []
+
+
+@pytest.mark.proves("egress.every_send_of_a_question_ends_by_one_moment")
+def test_a_yes_that_is_read_past_the_moment_takes_no_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its owner's yes takes the rest of the time to read, so the request does not leave and the
+    next one waits for none."""
+    now, waited, left = [0.0], [], []
+
+    def slowly() -> bool:
+        now[0] += 10.0
+        return True
+
+    monkeypatch.setattr(
+        "alphalattice.kernel.egress.http.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+    policy = HttpSource("one", frozenset({"a.example.org"}), 1.0, 1.0, per_second=0.01)
+    transport = httpx.MockTransport(lambda _: httpx.Response(200))
+    gate = Pace(lambda: now[0])
+    with HttpEgress(
+        policy, transport=transport, admitted=slowly, pace=gate, sleep=waited.append
+    ) as client:
+        with sends_ending_by(5.0, partial(left.append, 1)), pytest.raises(EgressTimeout):
+            client.get("https://a.example.org/")
+        assert left == []
+        with sends_ending_by(50.0, partial(left.append, 2)):
+            client.get("https://a.example.org/")
+    assert (waited, left) == ([], [2])
+
+
+class _Line:
+    """A host's connection that gives its reply in drops, each soon and all of them never."""
+
+    def __init__(self, whole: bytes) -> None:
+        self.now, self.whole, self.bounds = 0.0, whole, []
+
+    def monotonic(self) -> float:
+        """The clock, which each wait for a drop moves."""
+        return self.now
+
+    def get_extra_info(self, _: str) -> None:
+        return None
+
+    def start_tls(self, **_: object) -> _Line:
+        return self
+
+    def write(self, _: bytes, timeout: float) -> None:
+        return None
+
+    def read(self, _: int, timeout: float) -> bytes:
+        """What is whole of the reply at first, then a drop of what follows it."""
+        self.bounds.append(timeout)
+        self.now += 4.0
+        came, self.whole = self.whole, b""
+        return came or (b"x" if self.now < 400.0 else b"")
+
+    def close(self) -> None:
+        return None
+
+
+@pytest.mark.proves("egress.every_send_of_a_question_ends_by_one_moment")
+@pytest.mark.parametrize(
+    "whole",
+    [
+        pytest.param(b"HTTP/1.1 200 OK\r\nA: ", id="headers"),
+        pytest.param(b"HTTP/1.1 200 OK\r\nContent-Length: 9000\r\n\r\n", id="body"),
+        pytest.param(
+            b"HTTP/1.1 302 Found\r\nLocation: /end\r\nContent-Length: 9000\r\n\r\n",
+            id="redirect",
+        ),
+    ],
+)
+def test_a_request_that_is_out_ends_at_its_moment(
+    monkeypatch: pytest.MonkeyPatch, whole: bytes
+) -> None:
+    """Each wait for a part of the reply takes what is left, and once none is left none begins."""
+    line = _Line(whole)
+    monkeypatch.setattr("httpcore.SyncBackend.connect_tcp", lambda *_, **__: line)
+    monkeypatch.setattr("alphalattice.kernel.egress.http.time", line)
+    policy = HttpSource("one", frozenset({"a.example.org"}), 9.0, 9.0)
+    with (
+        HttpEgress(policy, pace=Pace(line.monotonic)) as client,
+        sends_ending_by(10.0),
+        pytest.raises(EgressTimeout),
+    ):
+        client.get("https://a.example.org/")
+    assert line.bounds == [9.0, 6.0, 2.0]
 
 
 @pytest.mark.proves("egress.every_send_of_a_question_ends_by_one_moment")

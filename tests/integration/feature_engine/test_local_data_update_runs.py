@@ -898,20 +898,19 @@ def test_raw_move_review_reopens_and_resumes_the_same_data_task(qualified, tmp_p
             WorkspaceDataIssueApplication,
         )
         from alphalattice.interface.local_application.cli import main as client_main
+        from alphalattice.interface.local_application.request_offers import offered_requests
+        from devtools.architecture.answer_continuations import request_line
 
         exported = tmp_path / "data-issues.json"
         exported.write_text(json.dumps(body), encoding="utf-8")
+        selected = offered_requests(json.loads(exported.read_text("utf-8")))[key]
         preview = tmp_path / "preview.json"
         assert (
             client_main(
                 [
                     "--workspace",
                     str(workspace),
-                    "request",
-                    "--from",
-                    str(exported),
-                    "--action",
-                    key,
+                    *request_line(selected, tmp_path / "preview-request.json"),
                     "--output",
                     str(preview),
                 ],

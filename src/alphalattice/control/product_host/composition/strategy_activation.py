@@ -197,6 +197,8 @@ class Opening:
     """What the list a file names comes to now; None where it is the workspace's own."""
     opened: date | None = None
     """The day an earlier yes opened the prices a file was not judged on."""
+    seen: date | None = None
+    """The last session of them another version of the file was shown; None where none was."""
     year: tuple[date, date] | None = None
     """The prices a file's judgement was kept from and its start opens: the session they come
     after, and the last of them."""

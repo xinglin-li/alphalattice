@@ -347,6 +347,9 @@ def test_a_call_with_one_meaning_is_read_by_it_and_one_with_two_is_not() -> None
     question put where SQL goes and a file only the caller can read are not."""
     read = tool_lines.settled
     assert read("data fetch", {"symbols": "SPY,QQQ"}) == {"companies": ["SPY", "QQQ"]}
+    # what may be left out is known by its own words, never by another command's name for its own
+    assert read("strategy check", {"strategy_file": "calm.py"}) == {"plugin_name": "calm.py"}
+    assert read("goal take", {"goal_id": "one"}) == {"goal_id": "one"}
     assert (
         read("strategy judge", {"strategy_file": "strategies/calm.py"})["strategy_file"]
         == "strategies/calm.py"

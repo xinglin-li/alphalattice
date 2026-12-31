@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from alphalattice.control.task_control.file_list import OWN_LIST, FileList, Form, read_list
+from alphalattice.control.task_control.model_file import read_model
 from alphalattice.control.task_control.strategy_file import read_strategy
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 
@@ -14,10 +15,10 @@ THIRTY = [f"A{chr(65 + at % 26)}{chr(65 + at // 26)}" for at in range(30)]
 HONG_KONG = [f"{number:04d}.HK" for number in range(1, 31)]
 
 
-def of(line: str) -> str:
-    """What a strategy's file that writes `line` says its list is."""
+def of(line: str, holds: str = "{}") -> str:
+    """What a strategy's file that writes `line` and answers with `holds` says its list is."""
     top = f"name = 'one'\nuniverse = {line!r}\nparts = 1\nlargest_name = 0.2\n\n"
-    source = f"{top}def positions(day):\n    return {{}}\n"
+    source = f"{top}def positions(day):\n    return {holds}\n"
     named: str = read_strategy(source.encode()).universe
     return named
 
@@ -71,7 +72,6 @@ def test_the_workspaces_own_list_is_no_form() -> None:
         pytest.param("industry: Energy, Utilities", "one industry", id="two-industries"),
         pytest.param("largest: many", "a whole number", id="no-number"),
         pytest.param("largest: 29", "30 at least", id="too-few-largest"),
-        pytest.param("names: AAPL, MSFT", "names 2: a list has 30", id="too-few-names"),
         pytest.param("names: " + ", ".join([*THIRTY, "A$"]), "'A$', which is no", id="no-ticker"),
         pytest.param("names: " + " ".join(f"A{n}" for n in range(401)), "400 at most", id="many"),
     ],
@@ -82,3 +82,19 @@ def test_any_other_line_is_refused_with_what_to_write(line: str, said: str) -> N
         of(line)
 
     assert said in str(refused.value)
+
+
+@pytest.mark.proves("task_control.a_file_names_its_list_in_one_form")
+@pytest.mark.parametrize(
+    "asks",
+    ["day.ranks['vol_63'].idxmax()", "day.factors['vol_63'].nlargest(1)", "{'SPY': 1.0}"],
+)
+def test_a_strategys_list_by_hand_may_name_one_fund_and_a_models_may_not(asks: str) -> None:
+    """However a strategy chooses it is judged by what it earns, and a model by how it ranks."""
+    assert of("names: spy", asks) == "names: SPY"
+    assert of("names: spy, tlt", asks) == "names: SPY, TLT"
+
+    top = "name = 'm'\nuniverse = 'names: SPY, TLT'\nahead = 5\n"
+    model = f"{top}\n\ndef scores(day):\n    return {{}}\n"
+    with pytest.raises(StrategyRefused, match="names 2: a list has 30"):
+        read_model(model.encode())

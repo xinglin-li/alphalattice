@@ -38,6 +38,7 @@ from alphalattice.foundation.data_layer import history_file_sets as sets
 from alphalattice.foundation.data_layer import history_file_tries as tries
 from alphalattice.foundation.data_layer import log as host_log
 from alphalattice.foundation.data_layer.goal_record import Entry, GoalRecord, session_key
+from alphalattice.foundation.data_layer.history_file_research import research
 from alphalattice.foundation.data_layer.history_file_results import file_result, record_result
 from alphalattice.foundation.data_layer.log import HostLog, read_committed_log, uuid7, verify_whole
 from alphalattice.foundation.data_layer.reading import condition_events
@@ -170,9 +171,11 @@ def test_a_log_with_tries_of_its_own_gives_the_names_its_own_ids(tmp_path: Path,
     assert recipes[0] == recipes[1] != json.loads(was["attrs"])["recipe_key"]
 
 
-def test_a_set_brought_back_keeps_the_bar_it_was_given(tmp_path: Path) -> None:
+@pytest.mark.parametrize("ended", [None, "before", "after"], ids=str)
+def test_a_set_brought_back_keeps_the_bar_it_was_given(tmp_path: Path, ended: str | None) -> None:
     """Its table and its result are read by the whole set there as here, whatever the other log
-    has tried, and the version that runs after it was brought back is held to the same."""
+    has tried, and the version that runs after it was brought back is held to the same. Ended with
+    one that never began, before it was carried or after, its bar counts that one no more."""
     old, new, set_id = tmp_path / "old" / "data", tmp_path / "new" / "data", uuid7()
     old.parent.mkdir()
     named = [replace(ENTRY, file=f"blake3:{name}", label=name) for name in ("ten", "twenty")]
@@ -192,6 +195,9 @@ def test_a_set_brought_back_keeps_the_bar_it_was_given(tmp_path: Path) -> None:
         asked = {"goal": None, "label": "how many", "idea": "Fewer lead.", "chance": 0.3}
         sets.enter_set(log, "w1", set_id, versions, **asked, valid_to="2025-12-19", actor=AGENT)
         first = run(log, 0)
+        ((moment,),) = log.read("SELECT max(recorded_us) FROM event")
+        if ended == "before":
+            sets.end_set(log, "w1", set_id, actor=AGENT)
         log.flush()
         found = carried_record.read(old, "w1")
     assert found is not None
@@ -202,6 +208,15 @@ def test_a_set_brought_back_keeps_the_bar_it_was_given(tmp_path: Path) -> None:
 
     with host(new) as log:
         carried_record.admit(folder)
+        if ended is not None:
+            sets.end_set(log, "w1", set_id, actor=AGENT)
+            came = file_result(log, first)
+            (stood, _) = sets.ran(log, sets.sets_of(log, "w1", None))[set_id].values()
+            assert came is not None and (came.files_then, came.files_from_backup) == (2, 2)
+            assert (stood.files_then, stood.files_now, stood.files_first) == (2, 2, 3)
+            then = research(log, "w1", None, known_us=moment).tries
+            assert [one.files_then for one in then if one.trial_id == first] == [3]
+            return
         second, one = run(log, 1), sets.read_set(log, "w1", set_id)
         results = [file_result(log, trial) for trial in (first, second)]
         assert one is not None

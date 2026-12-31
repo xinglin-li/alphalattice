@@ -11,6 +11,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import history_file_tries
 from alphalattice.foundation.data_layer.history_file_tries import (
     BriefAnswer,
+    Claim,
     Considered,
     Entered,
     FileFault,
@@ -55,6 +56,7 @@ IDEA = Considered("Hold ten names.", "The list has too few.")
             {"window": {**ENTRY.window, "universe": None}}, "window", id="a-window-with-no-list"
         ),
         pytest.param({"change": "c" * 151}, "change", id="a-change-too-long"),
+        pytest.param({"claim": Claim("s" * 201)}, "claim", id="a-source-too-long"),
         pytest.param({"considered": (IDEA,) * 6}, "considered", id="a-sixth-idea-not-run"),
         pytest.param(
             {"considered": (IDEA._replace(why=" "),)}, "considered", id="an-idea-with-no-reason"
@@ -95,6 +97,27 @@ def test_the_longest_entry_fits_the_log_and_a_longer_one_is_refused(said, fits):
     with pytest.raises(DataError, match=r"^answers: ") as refused:
         require_room(longest)
     assert refused.value.failure.code == "data_layer.file_entry_invalid"
+
+
+@pytest.mark.proves("data_layer.a_file_entry_out_of_form_is_refused")
+@pytest.mark.parametrize(
+    ("answers", "fits"),
+    [
+        pytest.param(1, True, id="beside-one-answer"),
+        pytest.param(3, False, id="beside-three-of-the-longest"),
+    ],
+)
+def test_what_a_publisher_said_has_room_beside_the_rest_or_is_refused_by_name(answers, fits):
+    """A source written in full, in Chinese, is kept; where the rest leaves no room for it, it is
+    the claim that is named."""
+    claim = Claim("源" * 200, "2026-06-02", 0.21, 2.5, "2019-01-02", "2025-05-30", 1_000_000)
+    given = (ANSWER._replace(why=chr(0x20000) * 120),) * answers
+    entry = replace(ENTRY, claim=claim, parent=ANSWER.trial, answers=given)
+    if fits:
+        require_room(entry)
+        return
+    with pytest.raises(DataError, match=r"^claim: with the label and the answers"):
+        require_room(entry)
 
 
 @pytest.mark.proves("data_layer.a_file_entry_out_of_form_is_refused")
@@ -249,6 +272,20 @@ def test_a_fault_of_ours_never_fails_a_try(ours):
     """Only what a file did can end its try as failed, so nothing else has a way to say so."""
     with pytest.raises(ValueError, match=f"'{ours}' is not a valid FileFault"):
         FileFault(ours)
+
+
+@pytest.mark.proves("data_layer.a_research_is_no_part_of_an_entry")
+def test_what_a_publisher_said_stands_beside_the_entry() -> None:
+    """Only what was said is kept, and the file is the same try whatever was said of it."""
+    parts = {"selection_id": "s", "recipe_key": "r", "hypothesis_id": "h"}
+    claim = Claim("a post", public="2026-06-02", yearly=0.21)
+
+    said = registration(replace(ENTRY, claim=claim), renews=None, **parts)
+
+    plain = registration(ENTRY, renews=None, **parts)
+    kept = said["context"].pop("claim")
+    assert kept == {"source": "a post", "public": "2026-06-02", "yearly": 0.21}
+    assert said == plain and Claim(**kept) == claim
 
 
 @pytest.mark.proves("data_layer.a_research_is_no_part_of_an_entry")

@@ -255,9 +255,9 @@ def test_files_nobody_asked_for_are_named_by_the_idea_they_share(
                 FileCame("b", "passed", 0.04, 0.01, 0.03),
                 FileCame("c", "none", None, None, None),
             ],
-            "1 of 3 versions passed; best, b: 4.0 points a year ahead, needed 3.0.",
+            "1 of 2 versions passed; best, b: 4.0 points a year ahead, needed 3.0.",
         ),
-        ([FileCame("a", "none", None, None, None)] * 2, "0 of 2 versions passed."),
+        ([FileCame("a", "none", None, None, None)] * 2, None),
         (
             [
                 FileCame("ridge", "failed", 0.0312, 0.02, 0.0507, ranks=True),

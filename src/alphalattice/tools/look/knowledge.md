@@ -28,7 +28,7 @@ The volatility is the spread of daily returns over the last 252 sessions, as a y
 
 `mean_of_worst_months` is the mean of the worst twentieth of its whole months, so it says what a bad month has cost, where `worst_month` says what the worst one did.
 
-A Sector is a dollar put in equal parts in its companies at the start of each span and left. A strategy's days are after its costs, and the answer says what they are: `strategy:<name>` reads its newest backtest, `book` the one at work, and the two may have been run at different costs.
+A Sector is a dollar put in equal parts in its companies at the start of each span and left. A strategy's days are after its costs, and the answer says what they are: `strategy:<name>` reads its newest backtest, or the days a file in `strategies/` was judged on, `book` the one at work, and the two may have been run at different costs.
 
 ## When it deceives
 

@@ -15,7 +15,9 @@ import numpy as np
 
 from alphalattice.foundation.feature_engine.producers.factors.formula_language import signatures
 from alphalattice.kernel.clock import utc_now
+from alphalattice.markets import market as market_of
 from alphalattice.protocols.plugin_contract.readers import (
+    Course,
     FactorDay,
     ModelOrigin,
     NotHeld,
@@ -27,10 +29,12 @@ from alphalattice.protocols.plugin_contract.readers import (
 )
 from alphalattice.protocols.plugin_contract.tool import CheckState, Say
 
-from . import blocks, check, model_dates
+from . import blocks, check, curve, model_dates, positions
 from .frame import BY_A_FILE, DAY, NAME, OF_A_FILE, Shape, Table, table
 
 TAKES: Final[Mapping[str, tuple[str, ...]]] = {
+    "positions": ("of",),
+    "curve": ("of", "beside"),
     "transform": ("known", "made_by", "join", "new", "left", "groups", "after", "less"),
     "describe": ("columns", "expected", "outcome"),
     "check": ("columns", "expected"),
@@ -69,6 +73,11 @@ _OFTEN: Final = {
     "neutralize": "sector_demean",
 }
 """The language's word for one written from another's habit."""
+_FIRST: Final[Mapping[str, Callable[..., dict[str, TableColumn]]]] = {
+    "positions": positions.on_sessions,
+    "curve": curve.on_sessions,
+}
+"""The blocks a file handed over is read by before any table leaves out its days of no session."""
 _DECEIVES: Final = ("shares_today", "industry_today", BY_A_FILE, OF_A_FILE)
 
 
@@ -84,6 +93,7 @@ class _Host:
     share_coverage: bool
     say: Say
     session_after: Callable[[date, int], date]
+    courses: Callable[..., tuple[Course, ...]]
     looks: int | None = None
     last_sort: blocks.Sorted | None = None
     last_sort_model: ModelOrigin | None = None
@@ -132,6 +142,7 @@ def answer(
     save_as: str | None = None,
     keep_always: bool = False,
     table_cases: Callable[..., Sequence[TableDataCase]] | None = None,
+    courses: Callable[..., tuple[Course, ...]] | None = None,
 ) -> dict[str, object]:
     """What each step says, and the table they leave.
 
@@ -143,6 +154,7 @@ def answer(
         table_look: Counts one look at returns ahead, and says how many there are.
         table_factors: The Host's reader of where each name stood on each factor.
         table_cases: The Host's read of open cases and dated exclusions in a table's scope.
+        courses: The Host's reader of what a dollar in a fund or a share came to.
         keep_table: Keeps a table's rows under a name.
         say: The answer's warning and check words in the request language.
         session_after: Dates the next review using the exchange's sessions.
@@ -164,6 +176,7 @@ def answer(
         check.Question(table_bars, cases, say),
         say=say,
         session_after=session_after,
+        courses=courses or _no_course,
         share_coverage=any(step.get("do") == "check" for step in steps),
     )
     begun = table_rows(rows_from)
@@ -171,7 +184,7 @@ def answer(
     if check_only and begun.columns is None:
         raise NotHeld("table.check_needs_rows", asked=rows_from)
     host.prices_through = begun.through
-    found, remade = _whole(host, begun)
+    found, remade = _whole(host, begun, steps)
     again = None
     if remade:
         again = keep_table(
@@ -188,11 +201,11 @@ def answer(
         except NotHeld as error:
             error.said |= {"step": at}
             raise
-        found = made.found
-        if made.say is None and made.prepare is None:
+        if made.found is not found or (made.say is None and made.prepare is None):
             done.append(made.step)
-        else:
+        if made.say is not None or made.prepare is not None:
             says.append((at, made))
+        found = made.found
     host.inspection.read_prices()
     answers = []
     for at, made in says:
@@ -256,8 +269,16 @@ def answer(
     return told
 
 
-def _whole(host: _Host, begun: TableRows) -> tuple[Table, bool]:
-    """The table, and whether its rows were gone and are made again by its own steps."""
+def _no_course(*_asked: Any, **_how: Any) -> tuple[Course, ...]:
+    raise NotHeld("analysis.prices_not_held")  # a table made again by its steps has no curve
+
+
+def _whole(
+    host: _Host, begun: TableRows, steps: Sequence[Mapping[str, Any]] = ()
+) -> tuple[Table, bool]:
+    """The table the first of the `steps` begins on, and whether its rows were gone and are made
+    again by its own. Where that step reads what somebody handed over, a day without a session has
+    its place first, since any other table leaves it out."""
     if begun.columns is not None:
         host.market_advanced |= begun.market_advanced
         source_seq = begun.market_from_seq
@@ -265,9 +286,12 @@ def _whole(host: _Host, begun: TableRows) -> tuple[Table, bool]:
             host.market_from_seq is None or source_seq < host.market_from_seq
         ):
             host.market_from_seq = source_seq
-        return table(begun.columns, begun.sessions), False
+        columns = begun.columns
+        if steps and (first := _FIRST.get(str(steps[0].get("do")))) is not None:
+            columns = first(columns, begun.sessions)
+        return table(columns, begun.sessions), False
     first = host.rows(str(begun.steps["from"]), exact=begun.steps.get("exact", False))
-    found, _ = _whole(host, first)
+    found, _ = _whole(host, first, begun.steps["do"])
     for step in begun.steps["do"]:
         found = _done(host, found, step).found
     return found, True
@@ -287,6 +311,15 @@ def _checked(step: Mapping[str, Any]) -> Mapping[str, Any]:
 def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
     if step["do"] == "transform":
         return _transformed(host, found, step)
+    if step["do"] == "positions":
+        if shut := found.dropped.get("not_a_session"):
+            raise NotHeld("table.positions_first", rows=shut)
+        laid, told = positions.laid_out(found, _asked(step, "of"))
+        return _Done(laid, step, lambda: told)
+    if step["do"] == "curve":
+        index = str(step.get("beside") or market_of(None).reference).upper()
+        told = curve.beside(found, _asked(step, "of"), index, host.courses, host.say)
+        return _Done(found, step, lambda: told)
     if step["do"] == "describe":
         if "expected" in step:
             return _coverage(host, found, step)

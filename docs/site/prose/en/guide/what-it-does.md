@@ -37,6 +37,7 @@ Each workspace belongs to one person on one computer. There is no shared account
 | --- | --- | --- |
 | [Signals](../research/signal.md){#research-table} | What follows an event | 0.3.2 |
 | [Strategies](../research/strategy.md){#research-strategy} | Backtests of [versions](../research/versions.md) on [any list](../research/lists.md) | 0.3.0 |
+| [Strategies you found](../research/outside.md){#research-outside} | Tests a post, a script, a table of positions or a curve | 0.3.4 |
 | [Factors](../research/factors.md){#research-factors} | Measures that predict returns | 0.1.0 |
 | [Scripts](../research/scripts.md){#research-script} | Python for the rest | 0.3.2 |
 

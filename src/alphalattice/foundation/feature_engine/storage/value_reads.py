@@ -18,14 +18,13 @@ from typing import Any, Final
 
 import pyarrow as pa
 
-from alphalattice.control.workspace_runtime.database import table_columns
 from alphalattice.foundation.data_layer import inputs
 from alphalattice.foundation.data_layer.factor_view import Part
 from alphalattice.foundation.data_layer.history_runtime import catalog_session, log_reader
 from alphalattice.foundation.data_layer.store import CHOICES, feature_table
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.storage import earlier_inputs, lake_values
-from alphalattice.foundation.feature_engine.storage.earlier_rows import ROWS, EarlierRows
+from alphalattice.foundation.feature_engine.storage.earlier_rows import EarlierRows
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.world import world_listing
 from alphalattice.kernel import storage
@@ -223,13 +222,12 @@ class InputRows(ValueRows):
     """One look at the rows a research input an earlier release froze keeps in its own file
     (`earlier_inputs`), by the questions a workspace's are asked."""
 
-    def __init__(self, store: Any, layer: FeatureCatalogLayer) -> None:
-        """Take a connection to the input's file inside a transaction, and the installed
-        catalog's layer: a part whose factors the file has no column of has no row in it."""
+    def __init__(self, store: Any, there: frozenset[str], layer: FeatureCatalogLayer) -> None:
+        """Take a connection to the input's file inside a transaction, the columns its rows have,
+        and the installed catalog's layer: a part whose factors are not all there has no row."""
         self.cursor, self._layer = store, layer
         parts = {one.binding.catalog_hash: tuple(one.factor_ids) for one in layer.parts}
         self._rows = EarlierRows(store, parts)
-        there = {name for name, _ in table_columns(store, ROWS)}
         self._made = frozenset(feature_table(one) for one in parts if there.issuperset(parts[one]))
 
     def _part(self, part: str, columns: Sequence[str], within: tuple[date, date]) -> str:
@@ -256,10 +254,10 @@ def reading(
     keeps no catalog, no build of any workspace wrote one, or the log does not know the
     workspace."""
     database = world_reads.placed(database)
-    if earlier_inputs.holds(database, world_reads.frozen(database)):
-        with earlier_inputs.opened(database) as store:
-            yield InputRows(store, layer)
-        return
+    with earlier_inputs.opened(database, world_reads.frozen(database)) as own:
+        if own is not None:
+            yield InputRows(*own, layer)
+            return
     workspace = world_reads.workspace(database)
     with log_reader() as (root, read), catalog_session() as cursor:
         if (

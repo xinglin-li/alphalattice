@@ -213,18 +213,79 @@
   },
   "model_author_not_declared": {
     "en": "For some imported columns, nobody declared whether a language model produced the values.",
-    "zh": "\u90e8\u5206\u5bfc\u5165\u5217\u672a\u58f0\u660e\u5176\u6570\u503c\u662f\u5426\u7531\u8bed\u8a00\u6a21\u578b\u751f\u6210\u3002"
+    "zh": "部分导入列未声明其数值是否由语言模型生成。"
   },
   "model_through_knowledge": {
     "en": "The model may have read about these dates. Treat these results as descriptive.",
-    "zh": "\u6a21\u578b\u53ef\u80fd\u5df2\u7ecf\u8bfb\u5230\u8fc7\u8fd9\u4e9b\u65e5\u671f\u7684\u4fe1\u606f\uff0c\u8fd9\u90e8\u5206\u7ed3\u679c\u53ea\u4f5c\u63cf\u8ff0\uff0c\u4e0d\u4f5c\u7ed3\u8bba\u3002"
+    "zh": "模型可能已经读到过这些日期的信息，这部分结果只作描述，不作结论。"
   },
   "model_after_knowledge": {
     "en": "The evaluation uses sessions after the declared knowledge date.",
-    "zh": "\u8bc4\u4f30\u53ea\u4f7f\u7528\u6240\u7533\u62a5\u7684\u77e5\u8bc6\u622a\u6b62\u65e5\u4e4b\u540e\u7684\u4ea4\u6613\u65e5\u3002"
+    "zh": "评估只使用所申报的知识截止日之后的交易日。"
   },
   "model_after_knowledge_short": {
     "en": "The sample after the cutoff is too short for a verdict. The number of additional usable sessions needed is {missing}. The earliest date their outcomes could be available is {retry_on}.",
-    "zh": "\u77e5\u8bc6\u622a\u6b62\u540e\u7684\u6837\u672c\u5c1a\u4e0d\u8db3\u4ee5\u4e0b\u7ed3\u8bba\u3002\u4ecd\u7f3a {missing} \u4e2a\u53ef\u7528\u4ea4\u6613\u65e5\uff0c\u6700\u65e9\u53ef\u5728 {retry_on} \u53d6\u5f97\u5bf9\u5e94\u7ed3\u679c\u3002"
+    "zh": "知识截止后的样本尚不足以下结论。仍缺 {missing} 个可用交易日，最早可在 {retry_on} 取得对应结果。"
+  },
+  "curve_made_a_year": {
+    "en": "From {first} to {last} the curve made {curve} a year and {name} {beside}, its dividends put back in.",
+    "zh": "自 {first} 至 {last}，该曲线年化收益为 {curve}，{name} 为 {beside}（含分红再投资）。"
+  },
+  "curve_made_over_the_days": {
+    "en": "From {first} to {last} the curve made {curve} and {name} {beside}, its dividends put back in.",
+    "zh": "自 {first} 至 {last}，该曲线收益为 {curve}，{name} 为 {beside}（含分红再投资）。"
+  },
+  "curve_led_a_year": {
+    "en": "Its lead is {lead}% a year on the average day, give or take {error}%.",
+    "zh": "按日均计算，年化超额收益为 {lead}%，误差为 {error}%。"
+  },
+  "curve_led_over_the_days": {
+    "en": "Its lead is {lead}% over these days, give or take {error}%.",
+    "zh": "区间内超额收益为 {lead}%，误差为 {error}%。"
+  },
+  "curve_borne": {
+    "en": "As the best of {borne} tries at the most it would still pass the mark for a lead above luck; only leading counts here, not trailing.",
+    "zh": "该超额收益最多在尝试 {borne} 个版本时仍能通过检验。此处只检验是否跑赢，不检验是否跑输。",
+    "one": {
+      "by": "borne",
+      "en": "It would pass the mark for a lead above luck only if no other was tried; only leading counts here, not trailing."
+    }
+  },
+  "curve_borne_none": {
+    "en": "It does not pass the mark for a lead above luck, even as the only one tried; only leading counts here, not trailing.",
+    "zh": "即使只尝试过这一个版本，该超额收益也未通过检验。此处只检验是否跑赢，不检验是否跑输。"
+  },
+  "curve_borne_many": {
+    "en": "It would pass the mark for a lead above luck even as the best of a hundred tries; only leading counts here, not trailing.",
+    "zh": "即使尝试过一百个以上的版本，该超额收益仍能通过检验。此处只检验是否跑赢，不检验是否跑输。"
+  },
+  "curve_too_short": {
+    "en": "These days are too few to tell a lead from luck: that takes {needed} sessions.",
+    "zh": "交易日过少，无法区分超额收益与随机波动，至少需要 {needed} 个交易日。",
+    "never_one": "The sessions a word takes are a fixed number, two years of them."
+  },
+  "curve_closed": {
+    "en": "The comparison is read to {day}, since the latest year stays closed until the strategy is put to work.",
+    "zh": "比较截至 {day}：最近一年的行情在策略投入使用前不公开。"
+  },
+  "curve_hides_its_list": {
+    "en": "A curve does not show which names it chose from: picking from today's members lifts every year before today.",
+    "zh": "曲线不显示选股范围：若从当前成分股中挑选，以往各年的收益都会偏高。"
+  },
+  "curve_hides_its_costs": {
+    "en": "It does not show whether trading was charged, nor at what price it was filled.",
+    "zh": "曲线不显示是否计入交易成本，也不显示成交价格。"
+  },
+  "curve_hides_known_when": {
+    "en": "It does not show whether each day was decided on what was known by then.",
+    "zh": "曲线不显示每日决策是否只用到当时已知的信息。"
+  },
+  "curve_hides_its_tries": {
+    "en": "It does not show how many others were tried before this one was shown.",
+    "zh": "曲线不显示在展示之前尝试过多少个版本。"
+  },
+  "curve_asks": {
+    "en": "So this is no verdict. With its rules, or its positions by day, it can be tested here from start to end.",
+    "zh": "因此以上不是结论。如能提供其规则或每日持仓，即可在此完整检验。"
   }
 }

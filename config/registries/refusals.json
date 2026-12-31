@@ -7,6 +7,7 @@
 "asked_names.list_lacks": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "A list has taken the company in and has no price of its own yet; its daily update brings one, and what was fetched for the company is read until then."},
 "asked_names.lookup_busy": {"owner": "alphalattice.control.product_host.composition", "category": "UNAVAILABLE", "classification_note": "The look for a company that had the symbol before did not end, so the source was not asked; ask again in a minute."},
 "asked_names.network_not_allowed": {"owner": "alphalattice.control.product_host.composition", "category": "PERMISSION_DENIED", "classification_note": "A person allows the workspace's network; nothing was sent for."},
+"asked_names.neither_fund_nor_company": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The name is of another kind than a file may list by hand; name an exchange-traded fund."},
 "asked_names.no_prices": {"owner": "alphalattice.control.product_host.composition", "category": "NOT_FOUND", "classification_note": "The source has no such symbol; check it."},
 "asked_names.not_a_company": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "The word is ours for a strategy, its book or an industry; name a company or a fund."},
 "asked_names.no_such_company": {"owner": "alphalattice.control.product_host.composition", "category": "NOT_FOUND", "classification_note": "No company goes by this name; give its symbol."},
@@ -227,6 +228,8 @@
 "past_days.tuning_invalid": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "The fit did not give valid settings and validation scores; correct the record passed to report_tuning."},
 "past_days.tuning_too_large": {"owner": "alphalattice.control.task_control", "category": "RESOURCE_EXHAUSTED", "classification_note": "The fit's tuning report exceeds 4 KB; retain fewer nearby settings in the report."},
 "task_control.strategy_answer_invalid": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "A strategy answered something other than a share for each name on the list that day, none below zero and at most 1 together; no share of that day counts."},
+"task_control.strategy_sells_short": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "A strategy answered a share below zero, a short sale, which no account here can hold; the long half can be tested alone."},
+"task_control.strategy_borrows": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "A strategy's shares of a day came to more than all the money, which no account here can hold; the same shares divided by their sum can be tested."},
 "task_control.strategy_memory": {"owner": "alphalattice.control.task_control", "category": "RESOURCE_EXHAUSTED", "classification_note": "A strategy's process needed more than its 2 GB and was ended; the refusal names what it held."},
 "task_control.strategy_too_slow": {"owner": "alphalattice.control.task_control", "category": "DEADLINE_EXCEEDED", "classification_note": "A strategy's process passed the limit of its start, of one day or of its whole run, and was ended before its place was given back."},
 "task_control.strategy_unanswered": {"owner": "alphalattice.control.task_control", "category": "UNAVAILABLE", "classification_note": "A strategy's process ended without its one answer, or wrote something that is not one answer to the day asked; nothing of it counts."},
@@ -248,6 +251,9 @@
 "strategy_judge.search_overrun_reason_required": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A new strategy version exceeds its goal's declared search limit and the request gives no reason to continue."},
 "strategy_judge.changed_from_unknown": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "Use the earlier try ID, or a strategy file name for the bytes it holds now."},
 "strategy_judge.changed_from_self": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "A strategy file cannot name itself as the source of its change."},
+"strategy_judge.claim_of_one_file": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "A publisher's claim is of one strategy file."},
+"strategy_judge.claim_public_late": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "The day a claim names is after the file's own first try here, or still to come."},
+"strategy_judge.claim_days_turned": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "The claimed span ends before it begins."},
 "strategy_judge.entry_needed": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "A file is judged only once its idea, its label and the chance its writer gives it are written down; the request left one out and no try of these bytes stands."},
 "strategy_judge.file_ambiguous": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "The bare name matches files in both workspace folders. Give the path of one file before starting a try."},
 "strategy_watch.not_at_work": {"owner": "alphalattice.control.product_host.composition", "category": "NOT_FOUND", "classification_note": "A person or an agent named a strategy that does not run forward."},
@@ -352,6 +358,11 @@
 "strategy.table_column_unknown": {"owner": "alphalattice.control.task_control", "category": "NOT_FOUND", "classification_note": "A strategy's file or a rule names a column its table does not have, or one that holds no numbers."},
 "strategy.table_too_large": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "A strategy's file reads more of kept tables than a day hands over: five tables, twenty columns together, 1 MB."},
 "strategy.table_looks_ahead": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "A column a strategy would rank by runs over sessions after its row, so no day may know it."},
+"strategy.table_too_many_names": {
+"owner": "alphalattice.control.task_control",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The positions handed over hold more names than a file's list takes."
+},
 "strategy.table_known_unsaid": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "Nothing says when a column a strategy reads was known, so no day may use a row of it."},
 "strategy.table_rows_twice": {"owner": "alphalattice.foundation.feature_engine", "category": "FAILED_PRECONDITION", "classification_note": "A kept table has two rows of one company on one session, so a day cannot say which counts."},
 "strategy.table_moved": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The rows under a table's name are others than the strategy's check bound; the judge takes none it did not see."},
@@ -1291,6 +1302,46 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "Two shares move alike or one never moves, so none of them can be said to move first."
 },
+"table.positions_first": {
+"owner": "tools.table",
+"category": "INVALID_ARGUMENT",
+"classification_note": "Some rows stand on days without a session, and a step before positions left them out."
+},
+"table.positions_not_numbers": {
+"owner": "tools.table",
+"category": "INVALID_ARGUMENT",
+"classification_note": "The column of shares holds words or an infinite number."
+},
+"table.positions_short": {
+"owner": "tools.table",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A share below zero is a short sale, which no account here can hold."
+},
+"table.curve_not_one": {
+"owner": "tools.table",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A curve is of one account, and the rows are of several names."
+},
+"table.curve_not_worth": {
+"owner": "tools.table",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A point of the curve is no worth above zero."
+},
+"table.curve_closed": {
+"owner": "tools.table",
+"category": "FAILED_PRECONDITION",
+"classification_note": "Every point of the curve is of the latest year of prices, which stays closed until a strategy is put to work; nothing was compared."
+},
+"table.curve_unpriced": {
+"owner": "tools.table",
+"category": "FAILED_PRECONDITION",
+"classification_note": "What a curve is set beside has no price here over its days."
+},
+"table.positions_empty": {
+"owner": "tools.table",
+"category": "FAILED_PRECONDITION",
+"classification_note": "No row of the column is a share above zero."
+},
 "table.rows_twice": {
 "owner": "tools.table",
 "category": "INVALID_ARGUMENT",
@@ -1383,6 +1434,16 @@
 "owner": "analysis",
 "category": "NOT_FOUND",
 "classification_note": "A listed company the workspace holds no price of."
+},
+"analysis.strategy_not_judged": {
+"owner": "analysis",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The strategy file has no verdict as it stands."
+},
+"analysis.strategy_on_another_exchange": {
+"owner": "analysis",
+"category": "FAILED_PRECONDITION",
+"classification_note": "The strategy file was judged on the days of another exchange."
 },
 "analysis.strategy_without_a_day": {
 "owner": "analysis",

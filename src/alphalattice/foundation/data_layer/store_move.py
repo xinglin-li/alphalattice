@@ -13,11 +13,11 @@ takes them again, and what is there already is known by its keys. A stop goes on
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import pyarrow as pa
 from pyarrow import parquet
@@ -75,15 +75,13 @@ class MovedFamily(NamedTuple):
     carry: Callable[[Moving], None]
     """Write their rows into the folder. Made again from the start after a stop."""
     proof: Callable[[Moving], Iterable[tuple[Digest, Digest]]]
-    """What each table's rows come to in the store, and in the folder."""
+    """What each table's rows come to in the store, and in the folder. A generator may return what
+    the run's record says of them under the family's name, counted of the rows it proves."""
     take: Callable[[Moving], None]
     """Admit the folder's rows to the lake, or tell the log of them; those it holds already add
     nothing. A ValueError says which it does not take."""
     on_log: bool = False
     """Whether they become events of the log, which are told once the lake has committed."""
-    told: Callable[[Moving], Mapping[str, object]] | None = None
-    """What the run's record says of them under the family's name, read from the folder: a start
-    after a stop takes nothing again, and says it still."""
 
 
 def documents(home: Path, folder: str) -> Iterator[tuple[Path, bytes]]:
@@ -142,12 +140,21 @@ def families(moved: Iterable[MovedFamily], moving: Moving) -> tuple[Family, ...]
     return tuple(map(made, moved))
 
 
-def _proved(family: MovedFamily, moving: Moving) -> bool:
-    """Whether the rows laid down read, and are the store's."""
+def proved(family: MovedFamily, moving: Moving) -> Mapping[str, object] | None:
+    """What the proof says of the rows laid down; None where they do not read, or are not the
+    store's."""
+    said: list[Mapping[str, object] | None] = []
+
+    def pairs() -> Iterator[tuple[Digest, Digest]]:
+        told = cast("Generator[tuple[Digest, Digest], None, Any]", family.proof(moving))
+        said.append((yield from told))  # one that is no generator says nothing
+
     try:
-        return all(old == new for old, new in family.proof(moving))
+        if any(old != new for old, new in pairs()):
+            return None
     except (OSError, ValueError):  # a file cut short, or gone
-        return False
+        return None
+    return said[0] or {}
 
 
 def switch(
@@ -157,18 +164,23 @@ def switch(
     at all; then have `settle` drop the tables they came from."""
     kept = sorted(moved, key=lambda one: one.on_log)
 
-    def lie_whole() -> None:
-        """Prove every family's rows before the first is taken. What a stop left torn is laid down
-        again, from the store, which stands until all are taken."""
+    def lie_whole() -> dict[str, object]:
+        """Prove every family's rows before the first is taken, and give what the proofs say of
+        them. What a stop left torn is laid down again, from the store, which stands until all are
+        taken."""
+        told: dict[str, object] = {}
         for family in kept:
-            if not _proved(family, moving):
+            if (said := proved(family, moving)) is None:
                 family.carry(moving)
-                if not _proved(family, moving):
+                if (said := proved(family, moving)) is None:
                     raise DataError(
                         f"The rows of {family.name} differ from the workspace's store, which stands"
                         " as it was.",
                         code="upgrade.refused",
                     )
+            if said:
+                told[family.name] = said
+        return told
 
     def ready(_runner: UpgradeRunner) -> None:
         lie_whole()
@@ -186,7 +198,7 @@ def switch(
 
     def take(runner: UpgradeRunner) -> Mapping[str, object]:
         """Take them in a commit that names this run: a later start knows it by that."""
-        lie_whole()  # before the lake's writer is held, since a family may write bodies here
+        told = lie_whole()  # before the lake's writer is held: a family may write bodies here
         port = moving.port()
         with port.committing_for(runner.subject), port.admitting(whole=True):
             for family in kept:
@@ -196,7 +208,6 @@ def switch(
             for family in kept:
                 if family.on_log:
                     family.take(moving)
-        told = {one.name: one.told(moving) for one in kept if one.told is not None}
         return {"snapshot": port.newest_snapshot()} | told
 
     return Switch(
@@ -214,5 +225,6 @@ __all__ = [
     "digest",
     "documents",
     "families",
+    "proved",
     "switch",
 ]

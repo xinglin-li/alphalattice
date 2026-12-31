@@ -24,10 +24,10 @@ from numpy.typing import NDArray
 from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition import strategy_documents
-from alphalattice.control.task_control import strategy_rule
+from alphalattice.control.task_control import handed_positions, strategy_rule
 from alphalattice.control.task_control.authored_file import kept_beside, refusal_words
 from alphalattice.control.task_control.file_exam import write_new
-from alphalattice.control.task_control.file_list import OWN_LIST
+from alphalattice.control.task_control.file_list import MOST_NAMES, OWN_LIST, ticker
 from alphalattice.control.task_control.strategy_file import (
     MOST_READ,
     STRATEGY,
@@ -100,8 +100,8 @@ def bound_now(root: Path, workspace: str, file: StrategyFile) -> dict[str, str]:
 def new_by_rule(
     workspace: Path, name: str, factors: Mapping[str, str], rule: Rule, *, root: Path, ident: str
 ) -> dict[str, Any]:
-    """`strategy new --from-table`: write the file a rule over a kept table's column is. A row may
-    be as old as the longest the table once went without one, and no older.
+    """`strategy new --from-table --score`: write the file a rule over a kept table's column is. A
+    row may be as old as the longest the table once went without one, and no older.
 
     Returns:
         As `write_new`; or `FAILED`, with why the rule cannot read the column and what to change.
@@ -109,23 +109,72 @@ def new_by_rule(
     Raises:
         ValueError: As `write_new`.
     """
+
+    def text(rows: KeptRows) -> str:
+        within = min(rows.known + _longest_gap(rows, ident) - 1, MOST_READ)
+        return strategy_rule.text(replace(rule, table=rows.name), file=name, within=within)
+
+    return _new_over(workspace, name, factors, rule.table, (rule.score,), text, (root, ident))
+
+
+def new_by_positions(
+    workspace: Path,
+    name: str,
+    factors: Mapping[str, str],
+    table: str,
+    weight: str,
+    *,
+    root: Path,
+    ident: str,
+) -> dict[str, Any]:
+    """`strategy new --from-table --weight`: write the file that holds the shares a kept table
+    gives for each day (`handed_positions`). Its list is every name the table holds.
+
+    Returns:
+        As `new_by_rule`.
+
+    Raises:
+        ValueError: As `write_new`.
+    """
+
+    def text(rows: KeptRows) -> str:
+        held = map(spelled, np.unique(rows.symbols.astype(str)))
+        names = sorted(set(map(ticker, held)))
+        if len(names) > MOST_NAMES:
+            why = f"it holds {len(names)} names, and a file's list has {MOST_NAMES} at most"
+            raise _refused("table_too_many_names", rows.name, why)
+        return handed_positions.text(names, file=name, table=rows.name, weight=weight)
+
+    columns = (weight, handed_positions.GIVEN)
+    return _new_over(workspace, name, factors, table, columns, text, (root, ident))
+
+
+def _new_over(
+    workspace: Path,
+    name: str,
+    factors: Mapping[str, str],
+    table: str,
+    columns: Sequence[str],
+    text: Callable[[KeptRows], str],
+    whose: tuple[Path, str],
+) -> dict[str, Any]:
+    """Write a file over the newest rows of the kept table `whose` workspace has by that name."""
+    root, ident = whose
     try:
         with read_committed_log(root) as con:
-            made = tables.found(con.execute, root, ident, rule.table)
+            made = tables.found(con.execute, root, ident, table)
         if made is None:
-            raise _refused("table_unknown", rule.table, "no table is kept under this name")
-        rows = _rows(made, made.name, (rule.score,))
+            raise _refused("table_unknown", table, "no table is kept under this name")
+        written = text(_rows(made, made.name, columns))
     except StrategyRefused as error:
-        failed = refusal_words(error, "The rule", STRATEGY)
+        failed = refusal_words(error, "The file", STRATEGY)
         return {
             "status": "FAILED",
             "strategy": name,
             "failed": failed,
             "next_action": "CHANGE_THE_RULE",
         }
-    within = min(rows.known + _longest_gap(rows, ident) - 1, MOST_READ)
-    text = strategy_rule.text(replace(rule, table=made.name), file=name, within=within)
-    return write_new(workspace, STRATEGY, name, text, factors)
+    return write_new(workspace, STRATEGY, name, written, factors)
 
 
 def _longest_gap(rows: KeptRows, workspace: str) -> int:
@@ -436,6 +485,7 @@ __all__ = [
     "bound_now",
     "entered",
     "keep_for_good",
+    "new_by_positions",
     "new_by_rule",
     "of_a_try",
     "of_the_day",

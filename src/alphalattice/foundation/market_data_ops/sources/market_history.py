@@ -17,7 +17,6 @@ from alphalattice.kernel.egress import (
     EgressTransportError,
     HttpEgress,
     HttpSource,
-    seconds_left,
 )
 
 _URL: Final = "https://getmarkethistory.com/api/v1/bars/stocks/us/{symbol}/1d"
@@ -63,7 +62,6 @@ def recent_closes(
                         continue
                     body = bytearray()
                     for chunk in response.iter_bytes():
-                        seconds_left(0.0)  # an answer may come in drops
                         if len(body) + len(chunk) > _MAX_BYTES:
                             break
                         body.extend(chunk)

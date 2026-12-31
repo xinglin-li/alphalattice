@@ -58,7 +58,7 @@ from alphalattice.kernel.identity import blake3_from_filename
 from alphalattice.markets import Market
 
 from . import corrections, market_snapshots, world
-from .listing_ids import world_listing
+from .listing_ids import ASKED, world_listing
 from .world import ASKED_ALIAS, DATASET, DISPLAY_ALIAS, LATEST, LISTING_ALIAS, _log_rows
 
 if TYPE_CHECKING:
@@ -68,6 +68,10 @@ WORLD_CATALOG: Final = WorldCatalog()
 MOMENTS: Final = 32
 """The most moments one read sees at once (`at_moments`), each a bit of a row's mark."""
 
+_SHOWN: Final = (
+    f"(SELECT definition_id FROM market_aliases WHERE name IN ('{DISPLAY_ALIAS}', '{ASKED_ALIAS}'))"
+)
+"""The aliases that hold the symbol a listing is shown under: a list's, or an asked name's."""
 WORKSPACE: Final = {
     "bars": "raw_daily_bar_current",
     "adjusted": "provider_adjusted_close_current",
@@ -579,8 +583,16 @@ def relations(
     time is derived from its valid date, so a row admitted later can be known earlier. Of
     `listings` only when the read names them (`scope`), else of every listing world holds.
     Revision observations and payload references belong to `workspace_id`; no identity gives
-    no journal observations."""
+    no journal observations. A name that was asked about (`listing_ids.ASKED`) has no mapping of
+    its own in world: its provider is the one of its prices."""
     named = scope(listings)
+    mapped = mappings(cutoff_us, held_us, named, catalog=catalog)
+    if apart := [one for one in listings or () if one.startswith(ASKED)]:
+        own = bars(cutoff_us, held_us, scope(apart), catalog=catalog)
+        mapped = (
+            f"(SELECT * FROM {mapped} UNION ALL SELECT listing_id, provider, NULL,"
+            f" min(session_date), NULL, 'ACTIVE' FROM {own} GROUP BY listing_id, provider)"
+        )
     return {
         "bars": bars(cutoff_us, held_us, named, workspace_id=workspace_id, catalog=catalog),
         "adjusted": adjusted(cutoff_us, held_us, named, workspace_id=workspace_id, catalog=catalog),
@@ -588,7 +600,7 @@ def relations(
         "action_evidence": actions(
             cutoff_us, held_us, named, evidence=True, workspace_id=workspace_id, catalog=catalog
         ),
-        "mappings": mappings(cutoff_us, held_us, named, catalog=catalog),
+        "mappings": mapped,
         "bar_revisions": revisions("bar_revision", cutoff_us, held_us, workspace_id=workspace_id),
         "action_revisions": revisions(
             "corporate_action_revision", cutoff_us, held_us, workspace_id=workspace_id
@@ -678,17 +690,29 @@ def _seen(table: str, moments: Sequence[int], catalog: WorldCatalog = WORLD_CATA
 def at_moments(moments: Sequence[int], listings: Sequence[str]) -> dict[str, str]:
     """`listings`' bars, actions, mappings and symbols as world held them at any of `moments`, by
     the names of `relations`, each row with the moments that saw it (`_seen`): one read where a
-    read a moment would take as many."""
+    read a moment would take as many. A name that was asked about has the provider of its prices
+    and the symbol it was asked by."""
     if not 0 < len(moments) <= MOMENTS:
         raise ValueError(f"a read sees 1 to {MOMENTS} moments, not {len(moments)}")
     named = scope(listings)
 
-    def rows(columns: str, table: str, also: str = "") -> str:
+    def rows(columns: str, table: str, also: str = "", of: tuple[str, str] | None = named) -> str:
         return (
             f"(SELECT alias.listing_id, {columns}, r.seen FROM {_seen(table, moments)} r"
-            f"{_named('r', None, named, WORLD_CATALOG)} AND r.seen <> 0{also})"
+            f"{_named('r', None, of, WORLD_CATALOG)} AND r.seen <> 0{also})"
         )
 
+    mapped = rows(
+        "named.name AS provider, r.valid_from AS effective_from",
+        "provider_symbol",
+        " AND r.provider_id NOT IN (SELECT definition_id FROM market_aliases)",
+    )
+    if apart := [one for one in listings if one.startswith(ASKED)]:
+        own = rows("named.name AS provider, r.session_date", "raw_bar", of=scope(apart))
+        mapped = (
+            f"(SELECT * FROM {mapped} UNION ALL SELECT listing_id, provider, min(session_date),"
+            f" seen FROM {own} GROUP BY listing_id, provider, seen)"
+        )
     return {
         "bars": rows("r.session_date, r.open, r.close", "raw_bar"),
         "actions": rows(
@@ -697,17 +721,8 @@ def at_moments(moments: Sequence[int], listings: Sequence[str]) -> dict[str, str
             " r.provenance",
             "corporate_action",
         ),
-        "mappings": rows(
-            "named.name AS provider, r.valid_from AS effective_from",
-            "provider_symbol",
-            " AND r.provider_id NOT IN (SELECT definition_id FROM market_aliases)",
-        ),
-        "symbols": rows(
-            "r.symbol",
-            "provider_symbol",
-            " AND r.provider_id = (SELECT definition_id FROM market_aliases"
-            f" WHERE name = '{DISPLAY_ALIAS}')",
-        ),
+        "mappings": mapped,
+        "symbols": rows("r.symbol", "provider_symbol", f" AND r.provider_id IN {_SHOWN}"),
     }
 
 
@@ -877,6 +892,5 @@ def symbols(cutoff_us: int, held_us: int, listings: Sequence[str]) -> str:
     return (
         "(SELECT alias.listing_id, m.symbol"
         f" FROM {_asof('provider_symbol', cutoff_us, held_us)} m"
-        f"{_named('m', held_us, named, WORLD_CATALOG)} AND m.provider_id ="
-        f" (SELECT definition_id FROM market_aliases WHERE name = '{DISPLAY_ALIAS}'))"
+        f"{_named('m', held_us, named, WORLD_CATALOG)} AND m.provider_id IN {_SHOWN})"
     )

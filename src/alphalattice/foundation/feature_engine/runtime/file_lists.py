@@ -5,13 +5,14 @@ price and no factor here, so it is told apart and counted (`absent`) and never a
 is the store's dated members, and an industry the names of that industry as known on the day;
 before the first day the store knows either for, the first it knows stands in, as it does for the
 workspace's own list, and an index says from which day on it was known (`known_from`). Names
-written by hand are the same on every day.
+written by hand are the same on every day, and may be of no list here: the fund the workspace
+holds as its market, or a name whose prices were fetched because a question or a file named it.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from functools import partial
 from itertools import batched, groupby
@@ -80,7 +81,7 @@ class NamedList:
     stood_in: int = 0
     """On how many of the days the first known stand in."""
     called: Mapping[str, str] = field(default_factory=dict)
-    """What an absent listing is called."""
+    """What an absent listing is called, or one a hand wrote."""
     roster_held: bool = True
     """Whether the workspace holds a list of the index: without one, a company the store has no
     listing of is not known to be missing."""
@@ -91,6 +92,15 @@ class NamedList:
     unpriced: Lacks | None = None
     """Which of its names have no price on some of their days, where they were priced as they were
     read."""
+    companies: tuple[str, ...] = ()
+    """Which of the names a hand wrote are companies and no funds: whoever wrote them knew that
+    they are still here."""
+    came_later: frozenset[date] = frozenset()
+    """The days before the store first knew a name of it that a hand wrote. They were never this
+    workspace's own view of that list, so they are read as known now."""
+    ranked: bool = True
+    """Whether each day of it needs `LEAST_NAMES`: a list made by rule does, and one by hand that a
+    model ranks. A strategy's by hand needs one name a day."""
 
     @property
     def not_held(self) -> Lacks:
@@ -114,6 +124,9 @@ def members_of(
     market: MarketDataRepository,
     manifest: UniverseManifest,
     closed: Callable[..., tuple[date, ...]],
+    *,
+    now_us: int,
+    standing: Collection[str] = (),
 ) -> NamedList:
     """The days of the list `of` names.
 
@@ -124,15 +137,21 @@ def members_of(
         market: The workspace's market.
         manifest: Its list now.
         closed: The sessions closed by a moment (`strategy_days.closed_sessions`).
+        now_us: The request's own moment, in microseconds.
+        standing: The listings a book that runs on it is kept by (`coverage.by_ticker`).
 
     Raises:
         DataError: `strategy_judge.list_not_held`: the store holds no index or industry of the
             name, with those it holds.
     """
     if of.form is Form.NAMES:
-        held = coverage.tickers(market, manifest)
-        listings = sorted({held[name] for name in of.names if name in held})
-        return by_names(own, held, of.names, _there(own, known, market, listings))
+        held = coverage.by_ticker(of.names, market, manifest, standing)
+        listings = sorted({*held.values()})
+        stood = _there({*known.values(), now_us}, market, listings, max(known))
+        later = frozenset(day for day in own if not stood[now_us] <= stood[known[day]])
+        there = {day: stood[now_us if day in later else known[day]] for day in own}
+        named = by_names(own, held, of.names, there)
+        return replace(named, came_later=later, companies=companies_of(named))
     if of.form is Form.INDEX:
         return _index(own, known, of.value, market)
     if of.form is Form.INDUSTRY:
@@ -158,7 +177,7 @@ def market_then(workspace: Any, known_us: int) -> MarketDataRepository:
 
 
 def require_enough(named: NamedList) -> None:
-    """Refuse a list too short to rank on one of its days.
+    """Refuse a list with too few names on one of its days.
 
     Raises:
         DataError: `strategy_judge.list_too_short`, with the day.
@@ -166,11 +185,11 @@ def require_enough(named: NamedList) -> None:
     day, fewest = min(
         ((day, len(names)) for day, names in named.members.items()), key=lambda one: one[1]
     )
-    if fewest < LEAST_NAMES:
+    if fewest < (least := LEAST_NAMES if named.ranked else 1):
         message = message_entries()["strategy_judge.list_too_short.detail"]
         form = "one" if fewest == 1 else "words"
         raise DataError(
-            message[form]["en"].format(fewest=fewest, day=day.isoformat(), minimum=LEAST_NAMES),
+            message[form]["en"].format(fewest=fewest, day=day.isoformat(), minimum=least),
             code="strategy_judge.list_too_short",
         )
 
@@ -187,14 +206,21 @@ def by_names(
     there: Mapping[date, Collection[str]],
 ) -> NamedList:
     """The names written by hand, by the listing each is `held` under: the same on every day, but
-    for one the store did not know yet by the day's own moment (`there`)."""
+    for one the store did not know (`there`)."""
     members, absent = {}, dict[str, int]()
     for day in own:
         on = [name for name in names if held.get(name) in there[day]]
         members[day] = tuple(sorted(held[name] for name in on))
         for name in set(names).difference(on):
             absent[name] = absent.get(name, 0) + 1
-    return NamedList(members, absent)
+    called = {held[name]: name for name in names if name in held}
+    return NamedList(members, absent, called=called, ranked=False)
+
+
+def companies_of(named: NamedList) -> tuple[str, ...]:
+    """Which names of a list by hand are companies, and no funds."""
+    funds = world_companies.funds(named.called)
+    return tuple(name for listing, name in named.called.items() if listing not in funds)
 
 
 def by_industry(own: Members, sectors: Mapping[date, Mapping[str, str]], value: str) -> NamedList:
@@ -236,15 +262,21 @@ def by_largest(
     return members
 
 
+def known_listings(
+    market: MarketDataRepository, listings: Sequence[str], known_us: int
+) -> frozenset[str]:
+    """Which of `listings` the store knew by a moment, with a provider of its prices."""
+    return _there({known_us}, market, listings, date.min)[known_us]
+
+
 def _there(
-    own: Members, known: Mapping[date, int], market: MarketDataRepository, listings: Sequence[str]
-) -> dict[date, Collection[str]]:
-    """Which of `listings` the store knew by each day's moment, with a provider of its prices."""
+    asked: Collection[int], market: MarketDataRepository, listings: Sequence[str], last: date
+) -> dict[int, frozenset[str]]:
+    """Which of `listings` the store knew by each of the moments, with a provider of its prices."""
+    at = dict.fromkeys(asked, frozenset[str]())
     if not listings:
-        return dict.fromkeys(own, ())
-    at: dict[int, Collection[str]] = {}
-    last = max(own)
-    for moments in batched(sorted({known[day] for day in own}), world_reads.MOMENTS):
+        return at
+    for moments in batched(sorted(at), world_reads.MOMENTS):
         held = markets_at(market.path, moments, listings, last, last)
         if held is None:
             raise DataError(
@@ -253,8 +285,8 @@ def _there(
                 code="strategy_days.history_not_open",
             )
         for moment, seen in zip(moments, held, strict=True):
-            at[moment] = seen.symbols.keys() & seen.actions.keys()
-    return {day: at[known[day]] for day in own}
+            at[moment] = frozenset(seen.symbols.keys() & seen.actions.keys())
+    return at
 
 
 def _index(
@@ -330,7 +362,9 @@ __all__ = [
     "by_industry",
     "by_largest",
     "by_names",
+    "companies_of",
     "industries_on",
+    "known_listings",
     "market_then",
     "members_of",
     "require_enough",

@@ -142,9 +142,10 @@ class FileCame(NamedTuple):
 
 
 def files_said(files: Sequence[FileCame], language: Language) -> str | None:
-    """What files came to in one sentence: how many of them passed, how many led and
-    cannot be told, and of the one that led most for its error how far, and how far it had to; None
-    for one that did not run."""
+    """What files came to in one sentence: how many passed of those that showed a result, how many
+    led and cannot be told, and of the one that led most for its error how far, and how far it had
+    to; None where none did."""
+    files = [one for one in files if one.state != "none"]
     ran = [one for one in files if one.lead is not None and one.error]
     best = max(ran, key=lambda one: (one.lead or 0.0) / (one.error or 1.0), default=None)
     passed = sum(one.state == "passed" for one in files)

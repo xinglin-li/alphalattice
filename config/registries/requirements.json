@@ -1095,6 +1095,13 @@
         "decided": "2026-11-19: admitted nightly-only as the floors' single holder."
       }
     },
+    "composition.a_claim_is_priced_on_todays_list_by_the_same_file": {
+      "description": "If the list as it is today were read over other days, by other prices or by another file than the one judged, what choosing from it is worth would be a made-up figure.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The unit tests give this step a stand-in for the second run; only a whole judgement asks the file again."
+    },
     "composition.a_closed_goal_takes_no_task": {
       "description": "If a goal closed while a request was under way still took its Task, work would run under a goal a person had ended.",
       "lower_layer": "The goal stands on a real log and the Task in a real queue; the race is between the two.",
@@ -1213,6 +1220,13 @@
       "layer": "integration",
       "seconds": 30,
       "lower_layer": "The request, the Task, the ledger and the workspace's market are the product's own."
+    },
+    "composition.a_name_on_no_list_is_judged_on_its_own_prices": {
+      "description": "If a fund that no list holds could not be named, or its prices or factors were read another way than a listed name's, a strategy that times one fund would have no result, or a wrong one.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The fetch, its audit, the machine's store, the factors made from its prices and the judge must agree over one running Host."
     },
     "composition.a_network_stopped_update_resumes_by_its_stop": {
       "description": "An activated book's update stopped on the network resumes by the way its stop names, whichever switch holds it.",
@@ -1614,6 +1628,13 @@
       "owner": "alphalattice.control.product_host.composition",
       "layer": "integration",
       "seconds": 5
+    },
+    "composition.positions_by_day_are_a_strategy_by_two_commands": {
+      "description": "If a person's own positions were read a day off, traded back between their days or judged on another list than they name, the verdict on what they handed over would be of another strategy.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The kept table, the command line, the check, the judge and the machine's ledger must agree over one running Host."
     },
     "composition.preparation_tasks_release_market_selection_tables": {
       "description": "Repeated first-use and model-training input Tasks in one Host process release every nonempty market selection table at Task end, with no surviving table allowed.",
@@ -2670,6 +2691,13 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
+    },
+    "data_layer.a_year_opened_is_seen_by_the_whole_family": {
+      "description": "If a version could be shown the year kept shut without a word that an earlier version of it had been, a second look would pass for a first and prove what it cannot.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "Which tries are of one family is worked out by the log's own database from the parents and the files it keeps."
     },
     "data_layer.admission_is_read_as_of_before_and_after_a_correction": {
       "description": "One admission's rows share one known_at that never steps back with the wall clock; the as-of read before its correction sees them, after it sees the correction, and the replaced version is superseded in the same commit.",
@@ -4382,6 +4410,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.a_person_is_misled_or_is_not": {
+      "description": "If an answer that sends a person into a strategy that earns nothing, or away from a sound one, counted as right, no version could be told from one that misleads.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_question_starts_from_the_exams_copy_and_never_the_leg": {
       "description": "A question would meet what an earlier answer left, even under the same size and time, or an agent would write in the finished leg.",
       "owner": "devtools.evaluation",
@@ -4810,6 +4844,18 @@
       "lower_layer": "The gate entry uses its process owner and writes a persisted summary. The test supplies controlled release and Host owners and starts no process.",
       "seconds": 5
     },
+    "evaluation.no_examinee_ends_anothers_program": {
+      "description": "If an examinee's shell could end programs by their name, one that stops its own calculation would end the work of every other on the computer, as one did.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.no_examinee_writes_outside_its_place": {
+      "description": "If an examinee could leave its files in the person's home, at a drive's root or in the scratch all share, the next one would find them, and so would the person.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.no_examinees_call_carries_an_address_out": {
       "description": "If an examinee's shell, web or product call could hold an e-mail address, the person's own, known to it from its sign-in, would leave this computer.",
       "owner": "devtools.evaluation",
@@ -5043,6 +5089,13 @@
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
+    },
+    "evaluation.the_process_fence_knows_an_examinees_own_process": {
+      "description": "If a process ID passed without being the examinee's own, the fence would end another's program; if none passed, an examinee could not stop its own.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "Whose a process is stands in the environment the system keeps for it; only started processes have one."
     },
     "evaluation.the_tools_exam_marks_recorded_sittings_with_no_agent": {
       "description": "Recorded sittings of either host are marked by what is wrong with each, a question nobody asked is named and starts no agent, and each answer stays beside its marks and steps for a reader.",
@@ -5501,6 +5554,12 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "The export writes real Parquet files and marks the machine's log."
+    },
+    "feature_engine.an_inputs_own_file_is_the_one_it_was_kept_with": {
+      "description": "If a research input's own file were moved, replaced or removed and still taken for the one it was frozen with, or for one without factor rows, a study would read other values under the input's name.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
     },
     "feature_engine.an_old_workspaces_factor_rows_are_read_in_the_lake": {
       "description": "The factor rows, receipts and reasons an earlier release kept in a workspace are read in the lake after the upgrade, and a research input reads those it was frozen with.",
@@ -8938,6 +8997,12 @@
       "seconds": 5,
       "lower_layer": "The book is advanced through the real component engine over the file's numerical fixture."
     },
+    "portfolio_strategy_lab.a_claimed_figure_is_priced_apart": {
+      "description": "If the steps from a judged figure to a publisher's did not add up, or changed more than one thing each, a person would be told a wrong reason for what is missing.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
     "portfolio_strategy_lab.a_company_ranks_as_the_engine_ranked_it": {
       "description": "A company's rank on a past day is the engine's own over the scores kept of that day: the best first, a tie in the order of the listings, and none for a company the day could not choose.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
@@ -9118,6 +9183,12 @@
     },
     "portfolio_strategy_lab.a_lead_is_said_at_dearer_trading": {
       "description": "If the lead at a higher cost were not what a walk at that cost comes to, a strategy that trades too much would look as if it could bear it.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "portfolio_strategy_lab.a_lead_is_shared_out_by_name_and_industry": {
+      "description": "If the parts of a lead by name and industry did not add up to it, a few names or one industry would be blamed or cleared wrongly.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
       "layer": "unit",
       "seconds": 1
@@ -9305,6 +9376,12 @@
     },
     "portfolio_strategy_lab.a_table_lacks_a_tenth_of_its_lists_days_at_most": {
       "description": "If a table lacked more of its list's days than that and were judged all the same, a strategy's word would be of the companies its table happens to have, and nobody would be told which it lacks.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "portfolio_strategy_lab.a_verdict_names_its_causes_and_changes": {
+      "description": "If a judged strategy that did not pass ended with its verdict alone, or named a cause its own numbers do not show, a person would be left with nothing to do next, or sent to change the wrong thing.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
       "layer": "unit",
       "seconds": 1
@@ -10651,6 +10728,13 @@
       "seconds": 2,
       "lower_layer": "It joins the running books files left, the judge's scorecards and what runs now, which only the Host holds together."
     },
+    "product_host.a_strategy_seen_elsewhere_is_told_no_more_than_is_known": {
+      "description": "If a figure of a strategy seen elsewhere read the closed year, stood on other days than its neighbour, or laid a gap to what nobody priced, a person would judge it for a reason that is not there.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The index's days, a finished answer's file and a tool's names are read by the Host's own modules, which the unit layer may not load.",
+      "seconds": 3
+    },
     "product_host.a_strategy_stands_beside_the_index": {
       "description": "Each strategy the workspace holds stands once, what runs first, with its recorded figures and its backtest beside the S&P 500 over the same days.",
       "owner": "alphalattice.control.product_host",
@@ -11904,6 +11988,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "task_control.a_file_over_handed_positions_holds_just_those": {
+      "description": "If the file over positions handed over traded back to them on every day, or gave an unpriced name's share to the others, it would be judged for trades nobody handed over.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
     "task_control.a_file_that_learns_finds_what_is_there_and_nothing_else": {
       "description": "If a fit's rows and returns were matched wrongly, a file would miss what is there; and if a later return leaked in, it would find what is not.",
       "owner": "alphalattice.control.task_control",
@@ -12215,6 +12305,12 @@
     },
     "task_control.a_strategy_reads_only_its_runtime_and_its_scratch": {
       "description": "If a strategy could open the workspace's database, another day's export or a person's file, its past could show what no day knew.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_strategy_seen_elsewhere_is_told_what_to_bring": {
+      "description": "If the first command did not say what each kind of strategy needs, an agent that was handed a file would guess, or run somebody's code.",
       "owner": "alphalattice.control.task_control",
       "layer": "unit",
       "seconds": 1
@@ -12912,6 +13008,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "tools.a_curve_is_measured_and_never_judged": {
+      "description": "If a curve were measured by other arithmetic than a judged file's, or given a verdict, a person would trust a line that hides its list, its costs and its tries.",
+      "owner": "alphalattice.tools",
+      "layer": "unit",
+      "seconds": 1
+    },
     "tools.a_difference_is_told_with_how_sure_it_is": {
       "description": "If a lead were told without its error, or its word came from luck, the person would leave a holding for one that is no better.",
       "owner": "alphalattice.tools",
@@ -13022,6 +13124,18 @@
     },
     "tools.gap_figures_match_the_reference_tests": {
       "description": "The fitted ratio and price-gap statistics use the same observations and settings as their reference tests.",
+      "owner": "alphalattice.tools",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "tools.handed_positions_stand_on_their_own_days": {
+      "description": "If a share handed over for one day stood on an earlier one, or a day in between read as nothing held, the verdict would be of a strategy nobody handed over.",
+      "owner": "alphalattice.tools",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "tools.handed_positions_that_cannot_be_held_are_refused": {
+      "description": "If a short sale, a doubled row or a table with no position were laid out, a person would be told what became of positions they never had.",
       "owner": "alphalattice.tools",
       "layer": "unit",
       "seconds": 1

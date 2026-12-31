@@ -38,16 +38,17 @@ DECLARATION_OPERATIONS = frozenset(
 
 def test_every_save_declaration_command_belongs_to_the_declared_answer_set(tmp_path, capsys):
     """contract (TE12): registry-generated declaration operations and actual CLI help
-    hold the same set, with the two client writers named explicitly, never a count pin."""
+    hold the same set, with the client writer and offline schema reader named explicitly."""
     assert declaration_operations() == DECLARATION_OPERATIONS
-    commands = command_table()["commands"]
+    registry = command_table()
+    commands = registry["commands"]
     expected = {
         name for name, operations in commands.items() if set(operations) & DECLARATION_OPERATIONS
     }
     exceptions = cli.DECLARATION_CLIENT_COMMANDS
-    assert set(exceptions) == {"request", "model scaffold"}
+    assert set(exceptions) == {"model scaffold"}
     assert all(exceptions.values())
-    names = {*commands, *(" ".join(command) for command in cli.CLIENT_COMMANDS), "request"}
+    names = {*commands, *(" ".join(command) for command in cli.CLIENT_COMMANDS)}
     accepts = set()
     for name in sorted(names):
         try:
@@ -57,7 +58,7 @@ def test_every_save_declaration_command_belongs_to_the_declared_answer_set(tmp_p
         help = capsys.readouterr().out
         if re.search(r"^\s+--save-declaration(?:\s|$)", help, re.MULTILINE):
             accepts.add(name)
-    assert accepts == expected | set(exceptions)
+    assert accepts == expected | set(exceptions) | {"schema show"}
     selected_operations = {
         operation for name in accepts if name in commands for operation in commands[name]
     }
@@ -66,7 +67,10 @@ def test_every_save_declaration_command_belongs_to_the_declared_answer_set(tmp_p
         "FEATURE_CATALOG_BUILD_READBACK",
     }
     assert all(DECLARATION_OPERATION_EXCEPTIONS.values())
-    assert selected_operations == DECLARATION_OPERATIONS | set(DECLARATION_OPERATION_EXCEPTIONS)
+    assert "GOAL_SCHEMA" in registry["internal"]
+    assert selected_operations == (
+        DECLARATION_OPERATIONS - {"GOAL_SCHEMA"} | set(DECLARATION_OPERATION_EXCEPTIONS)
+    )
     for operation, reason in DECLARATION_OPERATION_EXCEPTIONS.items():
         assert "--plan" in reason, operation
 

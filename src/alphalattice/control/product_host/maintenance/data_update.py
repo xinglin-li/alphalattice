@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, MutableMapping
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    MutableMapping,
+    Sequence,
+)
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime
@@ -131,6 +139,7 @@ from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
 )
+from alphalattice.foundation.market_data_ops.runtime.asked_names import AskedNames
 from alphalattice.foundation.market_data_ops.runtime.universe_maintenance import (
     CurrentUniverseMaintenance,
     current_universe_maintenance_id,
@@ -148,6 +157,7 @@ from alphalattice.foundation.market_data_ops.sources.membership import (
     standing_events,
 )
 from alphalattice.foundation.market_data_ops.sources.providers import (
+    HistoricalHydrationProvider,
     MarketDataProvider,
     fetches_locally,
     market_provider,
@@ -1043,6 +1053,8 @@ class WorkspaceDataUpdateApplication:
     )
     """The re-plan of the Task kind this owner admits, which the recovery view offers."""
     portfolio_obligations: Callable[[], BookObligations] | None = None
+    names_apart: Callable[[], Sequence[str]] | None = None
+    """The names on no list here that files at work wrote by hand."""
     recorded_data_confirmation: Callable[[DataRemediationExecutionReceipt], bool] | None = None
     data_rule: Callable[[UUID], Any] | None = None
     cycle_owner: Callable[[str], str | None] | None = None
@@ -1225,6 +1237,24 @@ class WorkspaceDataUpdateApplication:
         self.telemetry = TaskTelemetry(
             session.workspace, root="runtime/data-update", stages=_STAGES, clock=clock
         )
+
+    def _bring_names_apart(self, through: date, provider: MarketDataProvider) -> None:
+        """Bring the prices of `names_apart` up to the update's session. One its source has no
+        price of since is left to its file's own day, which says what its list lacks.
+
+        Raises:
+            ValueError: `workspace_data_update.held_valuation_unavailable`, where the source was
+                busy or has no company's own history.
+        """
+        if not (names := () if self.names_apart is None else self.names_apart()):
+            return
+        unavailable = ValueError("workspace_data_update.held_valuation_unavailable")
+        if not isinstance(provider, HistoricalHydrationProvider):
+            raise unavailable
+        asked = AskedNames(self.session.workspace, PROFILE)
+        brought = asked.fetch(names, provider, through=through, observed_at=self.clock())
+        if any(one.again for one in brought.values()):
+            raise unavailable
 
     def _obligations(self) -> BookObligations:
         return {} if self.portfolio_obligations is None else self.portfolio_obligations()
@@ -3090,6 +3120,7 @@ class WorkspaceDataUpdateApplication:
                     self.changes.maintain_valuation(
                         plan=plan, provider=provider, observed_at=self.clock(), cancelled=cancelled
                     )
+                    self._bring_names_apart(plan.request.target_market_session, provider)
                 except ValueError as error:
                     if str(error) == "workspace_data_update.valuation_cancelled":
                         return self._cancelled(plan)

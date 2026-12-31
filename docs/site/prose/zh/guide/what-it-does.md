@@ -37,6 +37,7 @@ description: AlphaLattice 能做什么，做到什么程度。
 | --- | --- | --- |
 | [信号](../research/signal.md){#research-table} | 某种信号之后，收益是否不同 | 0.3.2 |
 | [策略](../research/strategy.md){#research-strategy} | [多个版本](../research/versions.md)和[股票池](../research/lists.md)的回测 | 0.3.0 |
+| [看到的策略](../research/outside.md){#research-outside} | 检验文章、代码、持仓表或收益曲线 | 0.3.4 |
 | [因子模型](../research/factors.md){#research-factors} | 哪些指标能预测收益 | 0.1.0 |
 | [脚本](../research/scripts.md){#research-script} | 用 Python 处理其他问题 | 0.3.2 |
 

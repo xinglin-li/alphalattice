@@ -16,10 +16,10 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition import (
-    day_facts,
     strategy_documents,
     strategy_watch,
 )
+from alphalattice.control.product_host.verdicts import index_days
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     PortfolioDecisionCheckpoint,
 )
@@ -74,7 +74,7 @@ class Desk:
         )
         monkeypatch.setattr(PortfolioLedgerStore, "load_running_book", lambda *_: self.book)
         monkeypatch.setattr(strategy_watch, "book_cost", lambda *_: "5")
-        monkeypatch.setattr(day_facts, "closed_sessions", every_day)
+        monkeypatch.setattr(index_days, "closed_sessions", every_day)
         monkeypatch.setattr(strategy_watch, "index_returns", self._index)
 
     def _index(self, _: Path, days: Sequence[dict[str, Any]]) -> dict[str, float]:

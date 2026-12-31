@@ -70,9 +70,18 @@ def answer(
     index = _index(found)
     first, others = _titled(subjects[0], index, say), subjects[1:]
     came = [_came(_titled(one, index, say), say) for one in subjects]
-    leads, against = [], len(others)
+    apart = [_judged_beside_the_index(found[0], one) for one in found]
+    leads, against = [], len(others) - sum(apart[1:])
     for at, one in enumerate(others, start=1):
+        if apart[at]:  # its own judge gave its one verdict, over its list: the market's figures
+            subjects[at] = Subject(one.name, one.title, one.figures, {"beside": first.name})
+            judged = next(each.title for each in (one, subjects[0]) if each.name != index)
+            leads.append(say("judged_apart", title=judged))
+            continue
         figures, verdict = _beside(one.name, days, at, against, lacks)
+        ahead = {"better": found[at], "worse": found[0]}.get(verdict)
+        if ahead is not None and ahead.todays_members:  # as its own scorecard says of a lead
+            verdict = "cannot be told"
         subjects[at] = Subject(
             one.name,
             one.title,
@@ -170,6 +179,12 @@ def _beside(
     return figures, "not told apart"
 
 
+def _judged_beside_the_index(first: Course, one: Course) -> bool:
+    """Whether of two things one is a file that was judged and the other the market's fund."""
+    kinds = {each.kind for each in (first, one)}
+    return "INDEX" in kinds and any(each.judged for each in (first, one))
+
+
 def _index(found: Sequence[Course]) -> str | None:
     """The name the market's fund goes by among the things compared."""
     return next((one.name for one in found if one.kind == "INDEX"), None)
@@ -230,7 +245,8 @@ def _deceives(
         grown = [float(np.prod(_moves(one, days))) - 1.0 for one in found]
     for one, own in zip((_titled(one, index, say) for one in told[1:]), grown[1:], strict=True):
         led = one.figures.get("lead_a_year", one.figures.get("lead_over_the_days"))
-        assert led is not None
+        if led is None:  # a judged file beside the index, which no lead is told of
+            continue
         if (own - grown[0]) * led.value < 0:
             warned.append(say("compounded", title=one.title, beside=first.title))
     return warned + [say(key, **filled) for key, filled in days.hides(found, since)]
@@ -246,7 +262,7 @@ def _following(found: Sequence[Course], told: Sequence[Subject]) -> Mapping[str,
             "pair": [one.name for one in found],
         }
     for one in told[1:]:
-        if one.facts["verdict"] in {"better", "worse"}:
+        if one.facts.get("verdict") in {"better", "worse"}:
             pair = [name for name in (one.name, found[0].name) if name != _index(found)]
             return {"what_it_moves_with": {"operation": "ANALYZE_RELATE", "names": pair}, **gap}
     return gap

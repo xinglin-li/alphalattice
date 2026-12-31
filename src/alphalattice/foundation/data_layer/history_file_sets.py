@@ -8,13 +8,14 @@ and has no try, since it saw no price. The set is known by its goal and its vers
 
 The bar its versions are held to counts the whole of it, and is `history_file_tries`' own
 (`HELD_TO`). A set ended before all of it ran (`end_set`) is read as it stood then: what comes to
-one of its versions later belongs to the set that ran it."""
+one of its versions later belongs to the set that ran it. Its bar is sealed again there, without
+the versions that never began."""
 
 from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final, NamedTuple
 
@@ -25,11 +26,13 @@ from alphalattice.foundation.data_layer.history_file_research import BEGUN, begu
 from alphalattice.foundation.data_layer.history_file_results import TryResult, try_result
 from alphalattice.foundation.data_layer.history_file_tries import (
     BACKUP_FILE_COUNT,
+    HELD_FIRST,
     HELD_TO,
     METHOD,
     SET_ENDED,
     SET_ENTERED,
     FileEntry,
+    bar_of_ended,
     compared_in,
     enter_in,
     require_goal,
@@ -61,19 +64,21 @@ _SETS: Final = (
     " FROM event s JOIN event_text x ON x.seq = s.seq"
     " WHERE s.type = '" + SET_ENTERED + "' AND s.workspace_id = ? AND "
 )
+_UNTIL: Final = "json_extract(n.value, '$[1]')"
 _RAN: Final = (
     "SELECT json_group_array(json_object('trial', t.trial_id, 'state', t.state,"
     " 'label', json_extract(t.context, '$.label'),"
     " 'began_seq', b.seq, 'began_us', b.recorded_us,"
     " 'ended_seq', e.seq, 'ended_us', e.recorded_us,"
     " 'of_set', json_extract(b.attrs, '$.set'),"
-    f" 'held_to', {HELD_TO},"
-    f" 'files_from_backup', {BACKUP_FILE_COUNT.format(trial='t.trial_id')}))"
-    " FROM trial t LEFT JOIN event b ON b.type = 'trial'"
+    f" 'until', {_UNTIL}, 'held_to', {HELD_TO.format(until=_UNTIL)}, 'held_first', {HELD_FIRST},"
+    f" 'files_from_backup', {BACKUP_FILE_COUNT.format(trial='t.trial_id', until=_UNTIL)}))"
+    " FROM json_each(?) n JOIN trial t ON t.trial_id = json_extract(n.value, '$[0]')"
+    " LEFT JOIN event b ON b.type = 'trial'"
     " AND b.subject_id = t.trial_id AND b.phase = 'started'"
     " LEFT JOIN event e ON e.seq = t.ended_seq"
-    " WHERE t.trial_id IN (SELECT value FROM json_each(?))"
 )
+"""Each try asked for with the event it is read as of, where its set was ended."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +123,9 @@ class StandingSet(NamedTuple):
     ended: Mapping[str, int] | None = None
     """How many `ran` `of` how many by the time it was ended; None where it was not."""
     ended_seq: int | None = None
+    sealed: Mapping[str, int] | None = None
+    """How many files its own bar counted `first` and how many `files` it has counted since it was
+    ended with versions that never began; None where its bar stayed."""
 
     @property
     def tries(self) -> tuple[str, ...]:
@@ -140,6 +148,9 @@ class VersionRan(NamedTuple):
     result: TryResult | None
     label: str | None = None
     """What its author called it."""
+    files_first: int | None = None
+    """How many its bar counted until the set was ended with versions that never began; None where
+    that changed nothing."""
 
 
 def key_of(goal: str | None, files: Collection[str]) -> str:
@@ -209,13 +220,15 @@ def enter_set(
 
 def end_set(log: HostLog, workspace: str, set_id: str, *, actor: tuple[str, str]) -> None:
     """End a set before all of it ran: the versions that never began count for nothing from here
-    on, and those that began keep their bar. One that has ended, whole or not, and one never
-    entered, is left as it is."""
+    on, neither among the files tried nor in the bar of those that began, which is sealed once
+    more without them. One that has ended, whole or not, and one never entered, is left as it is."""
     with log.unit(durable=True) as con:
         one = next(iter(_found(con, workspace, "s.subject_id = ?", set_id)), None)
-        rows = [] if one is None else _stand(con, one.tries)
+        rows = [] if one is None else _stand(con, ((trial, None) for trial in one.tries))
         if one is not None and one.ended is None and not all(row["ended_seq"] for row in rows):
             came = {"ran": sum(row["began_seq"] is not None for row in rows), "of": len(rows)}
+            if (bar := bar_of_ended(con, set_id)) is not None:
+                came["files_first"], came["files"] = bar
             _record(log, con, SET_ENDED, workspace, set_id, came, actor=actor)
 
 
@@ -245,11 +258,12 @@ def ran(log: HostLog, sets: Sequence[StandingSet]) -> dict[str, dict[str, Versio
         method = project.lineage(con, "method", METHOD)
         begun = begun_by(json.loads(con.execute(BEGUN, (method,)).fetchone()[0]))
         now = begun(con.execute("SELECT ifnull(max(seq), 0) FROM event").fetchone()[0])
-        rows = {row["trial"]: row for row in _stand(con, {t for one in sets for t in one.tries})}
+        asked = {(trial, one.ended_seq) for one in sets for trial in one.tries}
+        rows = {(row["trial"], row["until"]): row for row in _stand(con, asked)}
 
-        def stood(row: Mapping[str, Any], until: int | None) -> VersionRan:
+        def stood(row: Mapping[str, Any]) -> VersionRan:
             def by_then(seq: int | None) -> bool:
-                return seq is not None and (until is None or seq < until)
+                return seq is not None and (row["until"] is None or seq < row["until"])
 
             began, ended = by_then(row["began_seq"]), by_then(row["ended_seq"])
             origin = row["files_from_backup"] if began else None
@@ -263,10 +277,11 @@ def ran(log: HostLog, sets: Sequence[StandingSet]) -> dict[str, dict[str, Versio
                 files_now=origin or max(now, files or 0),
                 result=try_result(con, row["trial"]) if ended else None,
                 label=row["label"],
+                files_first=row["held_first"] if began and row["held_first"] != files else None,
             )
 
         return {
-            one.set_id: {trial: stood(rows[trial], one.ended_seq) for trial in one.tries}
+            one.set_id: {trial: stood(rows[trial, one.ended_seq]) for trial in one.tries}
             for one in sets
         }
 
@@ -284,8 +299,11 @@ def ends_by(set_id: str, tries: Mapping[str, VersionRan], now_us: float) -> floa
     return now_us + waits * pace + sum(max(0.0, pace - spent) for spent in begun)
 
 
-def _stand(con: sqlite3.Connection, tries: Collection[str]) -> list[dict[str, Any]]:
-    """Where each of these tries stands and what it is counted as of, as one document."""
+def _stand(
+    con: sqlite3.Connection, tries: Iterable[tuple[str, int | None]]
+) -> list[dict[str, Any]]:
+    """Where each of these tries stands and what it is counted as of, as one document; its bar as
+    of the event named with it, or as it stands."""
     held: list[dict[str, Any]] = json.loads(
         con.execute(_RAN, (json.dumps(list(tries)),)).fetchone()[0]
     )
@@ -300,7 +318,7 @@ def _found(
 
 
 def _read(row: Mapping[str, Any]) -> StandingSet:
-    entered, said = row["attrs"], row["text"]
+    entered, said, came = row["attrs"], row["text"], row["ended"]
     return StandingSet(
         set_id=row["set_id"],
         entered_us=row["entered_us"],
@@ -313,7 +331,10 @@ def _read(row: Mapping[str, Any]) -> StandingSet:
             )
             for at, one in enumerate(said["versions"])
         ),
-        ended=row["ended"],
+        ended=came and {name: came[name] for name in ("ran", "of")},
+        sealed={"first": came["files_first"], "files": came["files"]}
+        if came and "files" in came
+        else None,
     )
 
 

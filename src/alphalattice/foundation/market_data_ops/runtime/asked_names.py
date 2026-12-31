@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from threading import Lock
 from time import monotonic, perf_counter
@@ -27,6 +28,9 @@ from alphalattice.control.workspace_runtime.database import (
 )
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.market_data_ops.sources.manifest import (
+    ASKED_FOR,
+    COMPANY,
+    FUND,
     MarketProfile,
     UniverseManifest,
     asked_name_manifest,
@@ -51,8 +55,9 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     market_store,
 )
+from alphalattice.foundation.market_data_ops.storage.listing_ids import ASKED
 from alphalattice.foundation.market_data_ops.storage.listing_markets import quote_currencies
-from alphalattice.foundation.market_data_ops.storage.world_companies import name_asked
+from alphalattice.foundation.market_data_ops.storage.world_companies import FUNDS, name_asked
 from alphalattice.kernel.egress import sends_ending_by
 from alphalattice.kernel.execution import execution_port
 from alphalattice.markets import Market, asked_market
@@ -121,6 +126,10 @@ class _Refusal(NamedTuple):
     again: bool = False
     cause: str | None = None
 
+
+_HELD_AS: Final = {"ETF": FUND, "EQUITY": COMPANY, None: COMPANY}
+"""What a name of the lists' own market is held as, by what its source says it is; one it says
+nothing of is taken for a company."""
 
 _turns: dict[Path, Lock] = {}
 """One fetch at a time in a workspace: another ask waits, then finds what the first brought."""
@@ -225,6 +234,24 @@ class AskedNames:
             for of in (chosen[symbol],)
         }
 
+    def kinds(self, symbols: Iterable[str]) -> dict[str, str | None]:
+        """Whether each of these names is a `FUND` or a `COMPANY`, by symbol; None for one that is
+        neither, or was fetched before its source was asked which. One not held is left out."""
+        held = self.held(symbols)
+        if not held or (store := self.store()) is None:
+            return {}
+        market = self._manifest(next(iter(held)))
+        asked = [ASKED + one.listing_id for one in held.values()]
+        listed = store.listing_scope(market, listing_ids=asked)
+        said = {
+            one.listing_id.removeprefix(ASKED): FUND if one.mic in FUNDS else one.mic
+            for one in listed
+        }
+        return {
+            symbol: kind if (kind := said.get(one.listing_id)) in _HELD_AS.values() else None
+            for symbol, one in held.items()
+        }
+
     def store(self) -> MarketDataRepository | None:
         """The store of their prices; None before the first."""
         return market_store(self._store)
@@ -250,27 +277,31 @@ class AskedNames:
         through: date | Mapping[str, date],
         observed_at: datetime,
         names: Mapping[str, str] = MappingProxyType({}),
+        whole: bool = False,
         permitted: Callable[[], bool] = lambda: True,
     ) -> dict[str, AskedName]:
         """Bring each company's prices up to `through`, the one day of all or, where their markets
-        close apart, each one's own, asking the source for what is missing in the asked order.
+        close apart, each one's own, asking the source for what is missing in the asked order, or
+        for the `whole` of each again.
 
         Each is written with its audit in one transaction, so a fetch that stops keeps those it
         finished and nothing of another; what was written is published once, at the end. `names`
         are the companies' own, by symbol, for those that are known. Whether the source may be
         asked (`permitted`) is read before each request: once it may not, none starts. It all ends
         with the question's time (`one_question`): what has come by then is written, and the
-        others are told of as not answered in time.
+        others are told of as not answered in time, to an ask that waited too for those the source
+        was asked for.
         """
         came, turn = perf_counter(), _turns.setdefault(self.path, Lock())
         last = {one: through if isinstance(through, date) else through[one] for one in symbols}
         with one_question() as ends:
             if not turn.acquire(timeout=max(0.0, ends - monotonic())):
-                late = dict.fromkeys(self.owed(last), _Refusal(NOT_IN_TIME, True))
+                owed = last if whole else self.owed(last)
+                late = dict.fromkeys(owed, _Refusal(NOT_IN_TIME, True))
                 held = self.held(symbols)
                 return self._answered(symbols, held, held, late)
             try:
-                return self._fetch(last, provider, observed_at, names, permitted, came, ends)
+                return self._fetch(last, provider, observed_at, names, whole, permitted, came, ends)
             finally:
                 turn.release()
 
@@ -280,6 +311,7 @@ class AskedNames:
         provider: HistoricalHydrationProvider,
         observed_at: datetime,
         names: Mapping[str, str],
+        whole: bool,
         permitted: Callable[[], bool],
         came: float,
         ends: float,
@@ -292,10 +324,12 @@ class AskedNames:
             for one in symbols
             if (late := _late.get((self._place, one))) is not None and late[0] > came
         }
-        owed = [one for one in self._owed(through, held) if one not in refused]
+        lacks = symbols if whole else self._owed(through, held)
+        owed = [one for one in lacks if one not in refused]
         if owed:
             self._tell_names(owed, {})  # the share prices' existing provider basis
-            refused |= self._bring(owed, held, provider, through, observed_at, permitted, ends)
+            known = {} if whole else held
+            refused |= self._bring(owed, known, provider, through, observed_at, permitted, ends)
             held = self.held(symbols)
             markets = {self._manifest(one).profile.market_profile_id for one in owed}
             self._tell_names(
@@ -396,6 +430,10 @@ class AskedNames:
         """What was wrong with a company's first answer."""
         stopped: list[ProviderFetchError] = []
         """Why the source is asked for no other company."""
+        sent: set[str] = set()
+        """Those a request for which has left since they were last asked for."""
+        ended: dict[str, float] = {}
+        """When each company's last ask ended, as its own thread read it."""
 
         def allowed() -> None:
             if not permitted():
@@ -403,6 +441,14 @@ class AskedNames:
 
         def time_for_more() -> bool:
             return ends - monotonic() > ASK_AGAIN_AFTER
+
+        def timed(
+            ask: Callable[[str], tuple[HydrationEvidence, date]], symbol: str
+        ) -> tuple[HydrationEvidence, date]:
+            try:
+                return ask(symbol)
+            finally:
+                ended[symbol] = monotonic()
 
         def once_more(symbol: str) -> tuple[HydrationEvidence, date]:
             if time_for_more():
@@ -422,8 +468,9 @@ class AskedNames:
                     )
                 if monotonic() >= ends:
                     raise ProviderFetchError(_TIMED_OUT, "not in time", retryable=True)
+                sent.discard(symbol)
                 try:
-                    with sends_ending_by(ends):
+                    with sends_ending_by(ends, partial(sent.add, symbol)):
                         return acquire_hydration(
                             provider,
                             listing_id=listing.listing_id,
@@ -459,13 +506,15 @@ class AskedNames:
 
         threads = execution_port().held_threads("asked-names", workers=AT_ONCE)
         with self._store.database.retain(read_only=False), self._store.writing():
-            waiting = {threads.submit(read, symbol): symbol for symbol in symbols}
+            waiting = {threads.submit(timed, read, symbol): symbol for symbol in symbols}
             try:
                 while waiting:
                     came = threads.wait_next(waiting, timeout=max(0.0, ends - monotonic()))
-                    if not came:
+                    # A write may outlast the question, and what ended meanwhile came too late.
+                    in_time = [done for done in came if ended[waiting[done]] < ends]
+                    if not in_time:
                         break
-                    for done in came:
+                    for done in in_time:
                         symbol = waiting.pop(done)
                         try:
                             evidence, start = done.result(timeout=0)
@@ -489,7 +538,8 @@ class AskedNames:
                         except (ProviderFetchError, ValueError) as error:
                             if symbol not in first and _may_differ(error) and time_for_more():
                                 first[symbol] = _cause(error)
-                                waiting[threads.submit(once_more, symbol)] = symbol
+                                sent.discard(symbol)
+                                waiting[threads.submit(timed, once_more, symbol)] = symbol
                                 continue
                             same = first.get(symbol) == _cause(error)
                             why = _refusal(error, symbol in held, same)
@@ -498,14 +548,16 @@ class AskedNames:
                         if why is not None:
                             refused[symbol] = why
                         if why is not None and why.again:
-                            _late[self._place, symbol] = perf_counter(), why
+                            if symbol in sent:  # else the next ask has its own time to ask for it
+                                _late[self._place, symbol] = perf_counter(), why
                         elif why is None or why.code != NOT_ALLOWED:  # else it was not asked
                             _asked[self._place, symbol] = through[symbol], why
                 for done, symbol in waiting.items():
                     # Its thread is let go: what it still sends ends now, and nothing of it is read.
                     done.cancel()
                     why = refused[symbol] = _Refusal(NOT_IN_TIME, True)
-                    _late[self._place, symbol] = perf_counter(), why
+                    if symbol in sent:
+                        _late[self._place, symbol] = perf_counter(), why
                 waiting.clear()
             finally:
                 threads.cancel_batch(waiting)
@@ -530,6 +582,10 @@ class AskedNames:
                 manifest = asked_name_manifest(
                     self._profile, symbol, quote_currency=evidence.quote_unit
                 )
+        elif manifest.universe_membership_basis == ASKED_FOR:
+            manifest = asked_name_manifest(
+                self._profile, symbol, held_as=_HELD_AS.get(evidence.instrument_type)
+            )
         batch = sanitize_payload(manifest, provider, {symbol: evidence.daily_rows}, (symbol,))
         days = [bar.session_date for bar in batch.bars]
         first, last = min(days), max(days)

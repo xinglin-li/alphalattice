@@ -64,10 +64,10 @@ _CORE: Final = (*_SHORT, "why", "assumes", "fails", "needs")
 _BESIDE: Final = ("library", "checked")
 _WHOLE: Final = (*_CORE, "formulas", *_BESIDE)
 """What of a method's record is told where the whole has no room."""
-LEADS: Final = 0.55
+LEADS: Final = 0.6
 """How near a page's section is to lead an answer (`Passages.nearest`, `passages.alone`), with the
-encoder or by words alone. Of the 443 sentences that a command or an entry of knowledge answers, the
-nearest reads 0.53."""
+encoder or by words alone. Of the sentences that a command or an entry of knowledge answers and that
+do not name it, the nearest reads 0.57 by words alone."""
 OF_US: Final = 0.4
 """How much nearer a page is to a sentence that speaks of the product itself: a wish of research
 speaks of its subject."""
@@ -360,6 +360,9 @@ def _paged(store: Path, installed: bool, needs: Needs, language: Language) -> Pa
         (one := pages.section_at(place, language)): (f"{sections[one].page}.", *words)
         for place, words in requests()["pages"][language].items()
     }
+    for one, section in sections.items():  # a heading that is a question is what is asked of it
+        if (heading := next(iter(section.headings[-1:]), "")).endswith(("?", "\uff1f")):
+            said[one] = (*said.get(one, (f"{section.page}.",)), heading)
     own = {
         name: " ".join(
             [
@@ -570,8 +573,9 @@ def ranked(sentence: str, held: Search) -> list[Target]:
     of a factor it covers, and a method when it holds its record's name or that of a field of an
     answer the method gives, or is what the record is asked for, word for word, or asks what a word
     of the glossary means that the method works out. A page's section stands alone when the sentence
-    holds its address, comes first when it is nearer than `LEADS` and nothing is named, and last
-    when it is within `REACH`. A command named within the sentence comes next. A step the sentence
+    holds its address, comes first when it is nearer than `LEADS` and nothing is named, or where a
+    sentence about the product only holds an entry's name in passing, and last when it is within
+    `REACH`. A command named within the sentence comes next. A step the sentence
     names leads to its whole (`whole_of`). Where nothing is named and the sentence says what is to
     be done, the command nearest to it comes before what is known of it (`BESIDE`)."""
     if (opened := pages.named(sentence)) is not None:
@@ -602,8 +606,9 @@ def ranked(sentence: str, held: Search) -> list[Target]:
         ("method", name): None for name in (*typed, *asked_for, *by_library) if name in methods()
     }
     page, how = _near_pages(sentence, held)
-    if page is not None and page[1] > LEADS and not order:
-        order[page[0]] = None
+    of_us = bool(_US.search(sentence)) and all(kind == "knowledge" for kind, _ in order)
+    if page is not None and page[1] > LEADS and (not order or of_us):
+        order = {page[0]: None} | order
     order |= {("command", whole_of(name)): None for name in within}
     settled = bool(order)
     refusals = [of[0] for of in found if of[0][0] == "refusal"]
@@ -843,6 +848,43 @@ def _whole_methods(
             else:
                 entries[at] = entry
             break
+
+
+def _ready(
+    entries: list[dict[str, Any]],
+    nearest: str,
+    language: Language,
+    fits: Callable[[], bool],
+    sentence: str,
+) -> None:
+    """Give the method that leads an answer a call of the command `nearest` to the sentence, which
+    bans none (`ranked`), where that command works the method out and the answer shows none that
+    does. The library's own words give way to it first, then the formulas. That another command
+    gives the method is no reason: it may not answer this sentence. Not where the sentence asks for
+    the record itself or for a library."""
+    lead = entries[0] if entries else {}
+    uses, method = lead.get("given_by", ()), lead.get("method", "")
+    shown = {row["command"] for one in entries for row in one.get("commands", ())}
+    if (
+        f"alphalattice {nearest}" not in {use["command"] for use in uses}
+        or any(use["command"] in shown for use in uses)
+        or method in _METHOD.findall(sentence)
+        or library_guides.named_library(method, sentence) is not None
+    ):
+        return
+    if (call := _callable(_carded(nearest, language)).get("example")) is None:
+        return
+    given_by = [
+        {**use, "example": call} if use["command"] == f"alphalattice {nearest}" else use
+        for use in uses
+    ]
+    ready = {**lead, "given_by": given_by}
+    for gives_way in ((), ("library_reference",), ("formulas", *_BESIDE)):
+        ready = {part: told for part, told in ready.items() if part not in gives_way}
+        entries[0] = ready
+        if fits():
+            return
+    entries[0] = lead
 
 
 def _longer_page(
@@ -1157,6 +1199,8 @@ def told(
         else:
             found[0] = first
     _whole_methods(found, language, fits, sentence)
+    command = next((name for kind, name in order if kind == "command"), "")
+    _ready(found, command, language, fits, sentence)
     return whole({}, more)
 
 

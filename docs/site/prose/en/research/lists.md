@@ -15,14 +15,14 @@ Try the same rule on technology companies only.
 | --- | --- | --- |
 | An index | Use the S&P 500 only | The S&P 500, the Nasdaq-100 or the Dow |
 | An industry | Technology companies only | The companies of that industry |
-| Your own | Only the 50 companies I name | 30 to 400 companies |
+| Your own | Only the 50 companies I name | Up to 400 companies, or one fund such as SPY |
 | The most traded | The 200 with the most money traded | Chosen each day by the 21 trading days before |
 
 If you name none, the strategy uses the workspace's own list. A first use starts on the Nasdaq-100.
 
 ## At least 30 companies {#least}
 
-Ranking a handful of companies says little, so a list needs at least 30 on every day. In the example workspace, six industries have that many today:
+Ranking a handful of companies says little, so an industry, an index or the largest companies need at least 30 on every day. A list you write yourself may name a single fund, such as SPY held above its average, or two funds the strategy chooses between; the fewer the names, the wider the error of its lead. In the example workspace, six industries have that many today:
 
 | Industry | Companies |
 | --- | ---: |

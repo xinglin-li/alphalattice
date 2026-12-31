@@ -24,7 +24,7 @@ This rule beat the benchmark in seven years of eight and led by 15.7 points a ye
 | When to sell | Once a stock drops out of the first 40 |
 | Largest share | No stock above 5% |
 | Cash | Keep half in cash while the market is rough |
-| The list | [An index, an industry or companies you name](lists.md) |
+| The list | [An index, an industry, one fund or companies you name](lists.md) |
 
 Your agent fills in whatever you leave out. Open the file to see it, or ask your agent to explain it line by line.
 
@@ -44,6 +44,7 @@ Your agent fills in whatever you leave out. Open the file to see it, or ask your
 | What higher costs would do | Does it still lead if trading costs three times as much? |
 | Whether the verdict can be repeated | Work this verdict out again and tell me whether it is the same. |
 | Whether the rule can learn | Let the strategy retrain every quarter on what was known then. |
+| What is left of a rule somebody else published | [Hand it over with the return it claims](outside.md) |
 
 ## Limits {#limits}
 

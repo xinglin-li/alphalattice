@@ -1075,11 +1075,10 @@ def test_cli_document_reader_keeps_utf8_and_byte_limits_for_files_and_stdin(
                 [
                     "--workspace",
                     str(tmp_path),
-                    "request",
+                    "study",
+                    "plan",
                     "--from",
                     str(response),
-                    "--action",
-                    "preview",
                     "--file",
                     str(path),
                 ],
@@ -1144,10 +1143,9 @@ def test_cli_attaches_to_the_existing_host_and_reopens_exact_results(
     assert "research_context" not in view
     from alphalattice.interface.local_application.cli import main
 
-    monkeypatch.setattr(sys, "stdin", TextIOWrapper(BytesIO(b"operation: TASKS"), encoding="utf-8"))
     assert (
         main(
-            ["--workspace", str(live.workspace), "--view", "full", "request", "--file", "-"],
+            ["--workspace", str(live.workspace), "--view", "full", "task", "list"],
             serve=lambda _: 99,
         )
         == 0
@@ -1158,7 +1156,7 @@ def test_cli_attaches_to_the_existing_host_and_reopens_exact_results(
     assert tasks == client.request({"operation": "TASKS"})
     monkeypatch.setattr(sys, "stdin", TextIOWrapper(BytesIO(b"{}"), encoding="utf-8"))
     code = main(
-        ["--workspace", str(live.workspace), "request", "--choices", "-", "--from", "-"],
+        ["--workspace", str(live.workspace), "study", "plan", "--choices", "-", "--from", "-"],
         serve=lambda _: 99,
     )
     conflict_output = capsys.readouterr().out
@@ -1237,14 +1235,10 @@ def test_cli_attaches_to_the_existing_host_and_reopens_exact_results(
 
 def test_cli_saves_owner_refusals_and_rejects_removed_submit_commands(live, tmp_path):
     "Owner refusals are saved and a removed submit command admits no Task."
-    refusal = tmp_path / "review.yaml"
-    refusal.write_text("operation: CRO_REVIEW", encoding="utf-8")
-    refusal_output = tmp_path / "refused-review.json"
-    _reply1 = _cli(
-        live.workspace, "request", "--file", str(refusal), "--output", str(refusal_output)
-    )
+    refusal_output = tmp_path / "refused-task.json"
+    _reply1 = _cli(live.workspace, "task", "show", str(uuid4()), "--output", str(refusal_output))
     code, refused, _ = _reply1
-    assert code == 2 and refused["data"]["disposition"].startswith("REFUSED")
+    assert (code, refused["failure_code"]) == (2, "task_control.task_not_found")
     assert json.loads(refusal_output.read_text(encoding="utf-8")) == refused["data"]
     empty_assessment = tmp_path / "assessment.json"
     empty_assessment.write_text("{}", encoding="utf-8")

@@ -34,6 +34,7 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from enum import StrEnum
+from functools import partial
 from typing import Final, NamedTuple
 
 import numpy as np
@@ -106,14 +107,16 @@ def lead(
     )
 
 
-def tries_borne(found: Lead, sessions: int) -> int:
+def tries_borne(found: Lead, sessions: int, *, together: int = TOGETHER) -> int:
     """How many files could have been tried, at the most, for a lead over `sessions` still to pass
     its bar: none where it does not pass as the only one, and `MANY` where it passes as one of
-    that many or more. It is what can be said of a lead whose maker tried nobody knows how many."""
+    that many or more. It is what can be said of a lead whose maker tried nobody knows how many. A
+    lead over longer stretches than a session has as many of them, and keeps `together` so many."""
     if not found.error:
         return 0
     errors = found.yearly / found.error
-    return bisect_left(range(1, MANY + 1), errors, key=lambda files: bar(files, sessions))
+    needs = partial(bar, sessions=sessions, together=together)
+    return bisect_left(range(1, MANY + 1), errors, key=needs)
 
 
 def added_needs(found: Lead, adds: Lead, files: int, sessions: int) -> float:

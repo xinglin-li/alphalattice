@@ -21,7 +21,7 @@
           "type": "object"
         },
         "maxItems": 20,
-        "description": "Steps in order: transform adds columns or declares a model with made_by, describe reads columns and optional expected keys, check reads data coverage and limitations without counting a look, sort groups by a signal, regress tests a numeric signal (on) against a forward return (outcome) with one to six controls (beside), and test compares outcomes or a sort spread by regime."
+        "description": "Steps in order: transform adds columns or declares a model (made_by), describe reads columns, check reads coverage and counts no look, sort groups by a signal, regress tests a signal (on) against a forward return (outcome) with controls (beside), and test compares outcomes or a sort by regime. Asked first, positions lays out shares held by day (of), and curve sets an account's worth (of) beside a fund."
       },
       "save_as": {
         "type": "string",
@@ -96,6 +96,7 @@
     }
   },
   "readers": [
+    "courses",
     "keep_table",
     "table_bars",
     "table_cases",

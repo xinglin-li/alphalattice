@@ -653,6 +653,7 @@ MEANWHILE: dict[str, tuple[Callable[[Path], object], bool]] = {
         lambda path: (os.link(path, path.with_suffix(".link")), _written(path, "X = 2\n")),
         False,
     ),
+    "written": (lambda path: _written(path, "X = 2\n"), False),
     "written back to the same bytes": (lambda path: path.write_bytes(path.read_bytes()), False),
     "replaced by a file of the same bytes": (_replaced_whole, False),
 }
@@ -743,7 +744,13 @@ def test_a_file_written_after_one_role_looked_at_it_is_refused_to_the_next(
 @pytest.mark.proves("domain_contracts.a_link_made_elsewhere_is_no_write")
 @pytest.mark.parametrize("moment", ["before its checksum", "after its checksum"])
 @pytest.mark.parametrize(
-    "meanwhile", ["linked", "linked and written", "replaced by a file of the same bytes"]
+    "meanwhile",
+    [
+        "linked",
+        "linked and written",
+        "linked, then written",  # the first while it is read, the other while it is read again
+        "replaced by a file of the same bytes",
+    ],
 )
 def test_an_installed_file_linked_while_it_is_checked_is_still_the_one_installed(
     tmp_path: Path, meanwhile: str, moment: str, monkeypatch: pytest.MonkeyPatch
@@ -756,17 +763,15 @@ def test_an_installed_file_linked_while_it_is_checked_is_still_the_one_installed
     checksum = file_facts.integrity_sha256_install_record
     with launcher.open("rb") as body:
         recorded = checksum(body)
-    change, stands = MEANWHILE[meanwhile]
-    changes, moved = [change], []
+    told = [MEANWHILE[one] for one in meanwhile.split(", then ")]
+    changes, stands, moved = [one for one, _ in told], told[-1][1], []
 
     def checked(stream):
         found = checksum(stream) if moment == "after its checksum" else None
-        for one in changes:
-            changes.remove(one)
-            try:
-                moved.append(one(launcher))
-            except PermissionError:  # Windows lets no one replace a file that is open
-                assert os.name == "nt" and one is _replaced_whole
+        try:
+            moved.extend([changes.pop(0)(launcher)] if changes else [])
+        except PermissionError:  # Windows lets no one replace a file that is open
+            assert os.name == "nt" and meanwhile.startswith("replaced")
         return found or checksum(stream)
 
     monkeypatch.setattr(file_facts, "integrity_sha256_install_record", checked)

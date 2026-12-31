@@ -78,7 +78,7 @@ if TYPE_CHECKING:
     )
 
     from .portfolio_request_fields.goals import CommitteeMessage as CommitteeMessage
-    from .portfolio_request_fields.portfolio import ConsideredIdea
+    from .portfolio_request_fields.portfolio import ConsideredIdea, StrategyClaim
     from .portfolio_request_fields.research import (
         FactorCurationChoice as FactorCurationChoice,
     )
@@ -486,6 +486,7 @@ class PortfolioResearchOperationRequest(ToolInputs):
     strategy_trial: str | None = None
     strategy_change: str | None = None
     strategy_considered: tuple[ConsideredIdea, ...] | None = None
+    strategy_claim: StrategyClaim | None = None
     tried_in_scripts: int | None = None
     search_overrun_reason: str | None = None
     automation_enabled: bool | None = None
@@ -606,6 +607,11 @@ class PortfolioResearchOperationRequest(ToolInputs):
                     portfolio.ConsideredIdea.model_validate(one) for one in self.strategy_considered
                 ),
             )
+        if self.strategy_claim is not None:
+            from .portfolio_request_fields import portfolio  # lazy: a judged file's entry
+
+            claim = portfolio.StrategyClaim.model_validate(self.strategy_claim)
+            object.__setattr__(self, "strategy_claim", claim)
         if self.person_confirmation is not None and not isinstance(
             self.person_confirmation, PersonConfirmation
         ):

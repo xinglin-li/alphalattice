@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -27,7 +27,14 @@ from alphalattice.control.task_control.strategy_day import DayTable
 from alphalattice.control.task_control.strategy_file import StrategyFile, read_strategy
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.foundation.data_layer import create_data_root
-from alphalattice.foundation.data_layer.history_file_tries import RunningTry, enter, start
+from alphalattice.foundation.data_layer.history_file_tries import (
+    Claim,
+    Entered,
+    RunningTry,
+    enter,
+    entry_of,
+    start,
+)
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
@@ -113,18 +120,33 @@ def days_of(side: ListMarket) -> ListDays:
 
 def entered(folder: Path, side: ListMarket, file: str, **changed: str) -> RunningTry:
     """The try of a file over a market side's span, entered and started in a ledger of its own."""
+    return entry_and_start(folder, side, file, **changed)[1]()
+
+
+def entry_and_start(
+    folder: Path, side: ListMarket, file: str, claim: Claim | None = None, **changed: str
+) -> tuple[Entered, Callable[[], RunningTry]]:
+    """A file as it was entered over a market side's span, with what its publisher said of it, and
+    the step that starts it, in a ledger of its own."""
     window = {
         "universe": LIST,
         "valid_from": side.formation_sessions[0].isoformat(),
         "valid_to": side.points[-1].holding_end_session.isoformat(),
     }
-    entry = replace(FILE_ENTRY, file=file, window=FILE_ENTRY.window | window | changed)
+    whole = FILE_ENTRY.window | window | changed
+    entry = replace(FILE_ENTRY, file=file, window=whole, claim=claim)
     by, root = ("agent", "claude"), folder / f"data-{window['valid_to']}"
     create_data_root(root)
     with HostLog.open(root) as log:
         log.record("workspace.created", ("workspace", "w"), {"name": "w"})
         trial = enter(log, "w", entry, actor=by).trial_id
-        return start(log, "w", trial, file, judge=entry.judge, costs=entry.costs, actor=by)
+        asked = entry_of(log, trial)
+
+    def begin() -> RunningTry:
+        with HostLog.open(root) as log:
+            return start(log, "w", trial, file, judge=entry.judge, costs=entry.costs, actor=by)
+
+    return asked, begin
 
 
 def judged(source: str, folder: Path, rows: int = 168, rule: Answer | None = None) -> JudgedFile:

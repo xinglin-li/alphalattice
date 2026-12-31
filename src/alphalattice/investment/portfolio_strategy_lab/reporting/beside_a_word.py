@@ -36,6 +36,8 @@ class Since(NamedTuple):
     """The first day its bytes are known to have stood here as they are."""
     sessions: int
     """How many sessions have closed after that day."""
+    public: bool = False
+    """Whether that day is the one its publisher made it public on."""
 
 
 def at_costs(scorecard: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -65,6 +67,8 @@ def judged_since(
     first = since.written.isoformat()
     judged = sum(day > first for day in days)
     said = {"written": first, "sessions": since.sessions, "judged": judged, "needed": needed}
+    if since.public:
+        said["public"] = True
     return said, slice(len(days) - judged, None)
 
 

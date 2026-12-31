@@ -15,6 +15,7 @@ from alphalattice.foundation.data_layer.history_file_research import research
 from alphalattice.foundation.data_layer.history_file_tries import FileFault
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from tests._support.history_fixtures import FILE_ENTRY as ENTRY
+from tests.integration.data_layer.test_history_entries import goal
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/history_file_sets.py"
 
@@ -131,8 +132,9 @@ def test_every_version_is_held_to_the_bar_of_its_whole_set(log, compared):
 
 @pytest.mark.proves("data_layer.a_set_counts_whole_from_its_first_run")
 def test_what_never_began_leaves_the_count_when_a_set_is_ended(log):
-    """Those that began keep the bar they were given, and are what the end says ran; one that runs
-    later is a file like any other, and a set ended before any of it ran counts nothing."""
+    """Nor does the bar of those that began, which say what it counted first; one that runs later is
+    a file like any other. Read as of a moment before the end, or of a goal that had closed before,
+    the first bar stands, in the record too."""
     versions = [_version(name) for name in ("10", "20", "30")]
     set_id = _enter(log, *versions)
     first = _run(log, set_id, versions[0])
@@ -145,10 +147,35 @@ def test_what_never_began_leaves_the_count_when_a_set_is_ended(log):
     sets.end_set(log, "w1", set_id, actor=AGENT)
 
     assert sets.read_set(log, "w1", set_id).ended == {"ran": 2, "of": 3}
-    assert [tries.counted(log, one).files for one in (first, second, other)] == [3, 3, 3]
+    assert [tries.counted(log, one).files for one in (first, second, other)] == [2, 2, 3]
+    stood = sets.ran(log, sets.sets_of(log, "w1", None)[-1:])[set_id]
+    assert [(one.files_then, one.files_first) for one in stood.values()] == [
+        *[(2, 3)] * 2,
+        (None, None),
+    ]
+    then = {one.trial_id: one.files_then for one in research(log, "w1", None).tries}
+    assert (then[first], then[second], then[other]) == (2, 2, 3)
     assert tries.counted(log).files == 3
     sets.end_set(log, "w1", _enter(log, _version("50"), _version("60")), actor=AGENT)
     assert tries.counted(log, _alone(log, "30")).files == 4
+
+    for began in ((0, 2), (0,), (0, 1, 2)):  # the second never does, stopped after one, all do
+        asked, before = goal(log, str(uuid7()), f"{began}"), tries.counted(log).files
+        versions = [_version(f"{began}-{at}", goal=asked) for at in range(3)]
+        set_id = _enter(log, *versions, goal=asked)
+        for at in began:
+            assert tries.counted(log, _run(log, set_id, versions[at])).files == before + 3
+        ((moment,),) = log.read("SELECT max(recorded_us) FROM event")
+        log.record("goal.closed", ("goal", asked), {"state": "done"}, workspace="w1")
+        sets.end_set(log, "w1", set_id, actor=AGENT)
+        ran = sets.ran(log, sets.sets_of(log, "w1", asked))[set_id].values()
+        bars = {(one.files_then, one.files_first) for one in ran if one.began_us}
+        assert bars == {(before + len(began), before + 3 if len(began) < 3 else None)}
+        for how in ({"known_us": moment}, {"through_close": True}):
+            then = [one.files_then for one in research(log, "w1", asked, **how).tries]
+            assert [files for files in then if files] == [before + 3] * len(began)
+        (work,) = entries(log, workspace="w1", work=asked).entries
+        assert {one.held_to for one in work.tries if one.held_to} == {before + 3}
 
 
 @pytest.mark.proves("data_layer.a_set_counts_whole_from_its_first_run")
@@ -167,8 +194,8 @@ def test_a_result_that_came_after_a_set_was_ended_is_the_later_sets(log):
     ran = sets.ran(log, sets.sets_of(log, "w1", None))
     stands = {id_: [(one.state, one.files_then) for one in ran[id_].values()] for id_ in ran}
     assert stands == {
-        ended: [("running", 2), ("registered", None)],
-        again: [("failed", 2), ("failed", 2)],
+        ended: [("running", 1), ("registered", None)],
+        again: [("failed", 1), ("failed", 2)],
     }
     assert sets.read_set(log, "w1", ended).ended == {"ran": 1, "of": 2}
     rows = {one.subject: one for one in entries(log, workspace="w1").entries}
@@ -177,6 +204,33 @@ def test_a_result_that_came_after_a_set_was_ended_is_the_later_sets(log):
         again: ["failed"] * 2,
     }
     assert tried_for(log, "w1", first) == (again, "10")
+
+    # Each set says of its own ending alone what its bar counted, and counts.
+    before = tries.counted(log).files
+    shared, *others = [_version(name) for name in ("a", "b", "c", "d", "e")]
+    one = _enter(log, shared, others[0])
+    _run(log, one, shared)
+    earlier = _enter(log, shared, others[3])
+    _run(log, earlier, others[3])
+    sets.end_set(log, "w1", _enter(log, shared, others[3], others[2]), actor=AGENT)
+    sets.end_set(log, "w1", one, actor=AGENT)
+    two = _enter(log, shared, others[1], others[2])
+    _run(log, two, others[1])
+    sets.end_set(log, "w1", two, actor=AGENT)
+
+    assert sets.read_set(log, "w1", one).sealed == {"first": before + 2, "files": before + 1}
+    assert sets.read_set(log, "w1", two).sealed == {"first": before + 4, "files": before + 3}
+    held = sets.sets_of(log, "w1", None)
+    ran = sets.ran(log, held)
+    assert [(it.files_then, it.files_first) for it in ran[two].values()] == [
+        (before + 1, before + 2),
+        (before + 3, before + 4),
+        (None, None),
+    ]
+    assert next(iter(ran[held[1].set_id].values())).files_then == before + 2, (
+        "it ended before the first"
+    )
+    assert held[1].sealed is None
 
 
 @pytest.mark.proves("data_layer.a_set_is_one_entry_of_the_record")

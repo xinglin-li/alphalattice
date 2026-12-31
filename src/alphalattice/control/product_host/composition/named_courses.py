@@ -36,16 +36,20 @@ from alphalattice.control.product_host.composition.data_question import (
 from alphalattice.control.product_host.composition.day_facts import (
     book_cost,
     file_cost,
-    index_listing,
-    last_priced,
     listing_prices,
-    prepared_index,
-    replayed_days,
     settled_days,
     worth_at_opens,
 )
 from alphalattice.control.product_host.composition.record_operations import spoken
 from alphalattice.control.product_host.composition.task_kinds import PORTFOLIO_UPDATE_TASK_KIND
+from alphalattice.control.product_host.verdicts.index_days import (
+    index_listing,
+    judged_days,
+    last_priced,
+    prepared_index,
+    replayed_days,
+)
+from alphalattice.control.task_control.authored_file import file_name
 from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.register_asked import (
@@ -81,6 +85,9 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     PortfolioUpdatePublication,
     portfolio_update_positions,
+)
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard import (
+    on_todays_members,
 )
 from alphalattice.kernel.egress import sends_ending_by
 from alphalattice.markets import Market, asked_market, market
@@ -281,15 +288,24 @@ def of_a_list(name: str) -> bool:
     return name.upper() != INDEX and not is_company(name)
 
 
+def kind_of(name: str) -> Literal["BOOK", "SECTOR", "STRATEGY"]:
+    """What a name that only a prepared list answers for asks for, before anything of it is read."""
+    if is_sector(name):
+        return "SECTOR"
+    return "BOOK" if name.casefold() == BOOK else "STRATEGY"
+
+
 def courses(
     operations: _PortfolioOperationsCore,
     names: Sequence[str],
     *,
     beside: bool = False,
     outside: Collection[str] = (),
+    open_to: date | None = None,
     read_book: BookDelivery | None = None,
 ) -> tuple[Course, ...]:
     """What a dollar in each thing named came to, each on its own sessions and all on one clock.
+    Beside a file that was judged, no price is read after the last holding it was judged on.
 
     Args:
         operations: The Host's operations: its workspace, its saved books and its register.
@@ -297,6 +313,7 @@ def courses(
         beside: After them also SPY, where a price of it is here, and, where the first is a
             company, its Sector.
         outside: The symbols among them that no index list here holds.
+        open_to: The last day anything may be read to, where a later one stays closed.
 
     Raises:
         NotHeld: A name nothing here has, with the nearest that stand; a share the workspace
@@ -313,6 +330,8 @@ def courses(
             held[name] = _members(known, name, outside)
     # Before a price is read: one that is not here costs the others none of theirs.
     ran = {name: _run(known, name, read_book) for name in asked if name in runs}
+    closed = [day for day in (open_to, *(one.open_to for one in ran.values())) if day is not None]
+    open_to = min(closed, default=None)
     fund = index_listing(known.workspace)
     wanted = (*(() if fund is None else (fund,)), *(one for _, own in held.values() for one in own))
     apart = {one for name, own in held.values() if name in outside for one in own}
@@ -320,7 +339,8 @@ def courses(
     fetched = apart
     if fund is not None and prepared_index(known.workspace) is None:
         fetched = {*apart, fund}  # before a list is prepared, the index is one that was asked for
-    prices = listing_prices(known.workspace, asked_for, date.min, date.max, asked_for=fetched)
+    through = date.max if open_to is None else open_to
+    prices = listing_prices(known.workspace, asked_for, date.min, through, asked_for=fetched)
     if fund is None or fund not in prices:
         fund = None
         if any(name.upper() == INDEX for name in named):
@@ -331,16 +351,19 @@ def courses(
             raise NotHeld(
                 "analysis.share_not_held" if ran else "analysis.prices_not_held", asked=name
             )
-        return tuple(ran[name] for name in asked)
+        return tuple(replace(ran[name], open_to=open_to) for name in asked)
     at: Literal["CLOSE", "OPEN"] = "OPEN" if ran else "CLOSE"
     of_lists = [own.sessions[-1] for one, own in prices.items() if one not in apart]
     lists = max(of_lists or [own.sessions[-1] for own in prices.values()]).item()
     spy = None if fund is None else prices[fund]
     clock = _Clock(at, prices, spy, fund, _exchange(prices), lists, apart)
     return tuple(
-        replace(ran[name], index=clock.index(ran[name].sessions))
-        if name in ran
-        else _held(known, clock, name, held.get(name))
+        replace(
+            replace(ran[name], index=clock.index(ran[name].sessions))
+            if name in ran
+            else _held(known, clock, name, held.get(name)),
+            open_to=open_to,
+        )
         for name in asked
     )
 
@@ -646,12 +669,14 @@ def _strategy_words(package: str) -> set[str]:
 
 
 def _run(known: _Names, name: str, read_book: BookDelivery | None = None) -> Course:
-    """A strategy's own result, after its costs: its saved book's replay, and for the one at work
-    the days it has been held for real in their place. It reads no price: SPY is not beside it."""
+    """A strategy's own result, after its costs: its saved book's replay or, of a file of the
+    workspace, the days it was judged on, and for the one at work the days it has been held for
+    real in their place. It reads no price: SPY is not beside it."""
     from .strategy_board import book_series, saved_books  # lazy: for a strategy alone
 
     operations, at_work = known.operations, name.casefold() == BOOK
     settled: Sequence[Mapping[str, Any]] = ()
+    judged: Mapping[str, Any] | None = None
     next_requests: dict[str, dict[str, Any]] = {}
     if at_work:
         selected = _at_work(operations) if read_book is None else read_book()
@@ -670,23 +695,20 @@ def _run(known: _Names, name: str, read_book: BookDelivery | None = None) -> Cou
                 "task_id": str(body["task_id"]),
             }
     else:
-        asked, books = name[len(STRATEGY) :].strip().casefold(), saved_books(operations)
-        package = next((one for one in books if asked in _strategy_words(one)), "")
+        asked, books = name[len(STRATEGY) :].strip(), saved_books(operations)
+        package = next((one for one in books if asked.casefold() in _strategy_words(one)), "")
+        saved = books.get(package)
         if not package:
-            raise known.unknown(name, tuple(books))
-        saved = books[package]
+            package, judged = _judged(known, name, tuple(books))
     cost = file_cost() if saved is None else book_cost(operations, str(saved))
     replayed = () if saved is None else book_series(operations, saved)
+    through = None
+    if replayed or judged is not None:
+        through = last_priced(known.workspace)
+    tested = replayed_days(replayed, through) if judged is None else judged_days(judged, through)
     first = settled[0]["formation_session"] if settled else None
-    through = last_priced(known.workspace) if replayed else None
-    days = [
-        *(
-            day
-            for day in replayed_days(replayed, through)
-            if first is None or day["formation_session"] < first
-        ),
-        *settled,
-    ]
+    before = [day for day in tested if first is None or day["formation_session"] < first]
+    days = [*before, *settled]
     if not days:
         code = "analysis.strategy_without_a_day"
         if next_requests:
@@ -710,7 +732,30 @@ def _run(known: _Names, name: str, read_book: BookDelivery | None = None) -> Cou
         index=np.full(len(sessions), np.nan),
         lived=date.fromisoformat(settled[0]["entry_session"]) if settled else None,
         cost=cost,
+        # a saved book was run on its list as it stood when it was saved, a file as its card says
+        todays_members=bool(before) and (judged is None or on_todays_members(judged)),
+        judged=judged is not None,
+        open_to=None if judged is None else date.fromisoformat(days[-1]["holding_end_session"]),
     )
+
+
+def _judged(known: _Names, name: str, books: Sequence[str]) -> tuple[str, Mapping[str, Any]]:
+    """A strategy file of the workspace as it stands now, by its name, with its scorecard.
+
+    Raises:
+        NotHeld: No strategy here has the name, the file has no verdict as it stands, or it was
+            judged on another exchange's days.
+    """
+    from .strategy_judge_task import judged_file, strategy_files  # lazy: for a file alone
+
+    asked = file_name(name[len(STRATEGY) :].strip())
+    if asked not in (files := strategy_files(known.workspace)):
+        raise known.unknown(name, (*books, *files))
+    if (scorecard := judged_file(known.workspace, asked)) is None:
+        raise NotHeld("analysis.strategy_not_judged", asked=name)
+    if "venue" in scorecard:  # its days are another exchange's, and every course here keeps ours
+        raise NotHeld("analysis.strategy_on_another_exchange", asked=name)
+    return asked, scorecard
 
 
 def _at_work(

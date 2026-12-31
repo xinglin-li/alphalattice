@@ -324,7 +324,10 @@ class StrategyFileDays:
             day = read.on(read.own)
         else:
             named, judged_on, short = list_of_day(
-                *(workspace, catalog, of, through), now_us=known_us, across=running.ranks_across
+                *(workspace, catalog, of, through),
+                now_us=known_us,
+                across=running.ranks_across,
+                standing=running.ordered_listing_ids,
             )
             read = self._read(catalog, source, factors, through, known_us, named.union, of=of.venue)
             if short is not None:

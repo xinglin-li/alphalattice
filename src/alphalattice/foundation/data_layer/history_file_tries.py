@@ -44,7 +44,10 @@ CHANCE_OF: Final = {
     "model": ("ranking_above_zero", "The file's scores rank the returns that followed."),
 }
 """What an entry's chance is of, for each kind of file."""
-_LONGEST: Final = {"idea": 300, "label": 60, "why": 120, "change": 150, "considered": 110}
+_LONGEST: Final = {
+    **{"idea": 300, "label": 60, "why": 120, "change": 150, "considered": 110},
+    "claim": 200,
+}
 _MOST_ANSWERS: Final = 3
 _MOST_CONSIDERED: Final = 5
 _MOST_BYTES: Final = {"context": 2048, "event": ATTRS_CHARACTERS}
@@ -68,7 +71,8 @@ _IDEA: Final = (
 )
 _ENTERED: Final = (
     "SELECT s.workspace_id, t.state, r.params, t.selection_id, t.recipe_key,"
-    " u.name, s.valid_from, s.valid_to, s.spec FROM trial t"
+    " u.name, s.valid_from, s.valid_to, s.spec,"
+    " ifnull(json_extract(t.context, '$.claim'), '{}') FROM trial t"
     " JOIN selection s ON s.selection_id = t.selection_id"
     " JOIN definition_lineage u ON u.definition_id = s.universe_id"
     " JOIN recipe r ON r.recipe_key = t.recipe_key WHERE t.trial_id = ? AND r.method_id = ?"
@@ -77,12 +81,28 @@ _HELD: Final = (
     "SELECT json_group_array(t.trial_id) FROM trial t JOIN recipe r ON r.recipe_key = t.recipe_key"
     " WHERE r.method_id = ? AND t.trial_id IN (SELECT value FROM json_each(?))"
 )
-BACKUP_FILE_COUNT: Final = (
-    "(SELECT json_extract(b.attrs, '$.files_at_start.' || json_quote({trial})) FROM event b"
-    " WHERE b.type = 'record.brought'"
+SET_ENTERED: Final = "strategy_set.entered"
+SET_ENDED: Final = "strategy_set.ended"
+SEALED_AGAIN: Final = (
+    "(SELECT json_extract(z.attrs, '$.files') FROM event o JOIN event z"
+    f" ON z.type = '{SET_ENDED}' AND z.subject_id = json_extract(o.attrs, '$.set')"
+    " AND ({until} IS NULL OR z.seq <= {until})"
+    " WHERE o.type = 'trial' AND o.subject_id = {trial} AND o.phase = 'started'"
+    " ORDER BY z.seq LIMIT 1)"
+)
+"""How many files the bar of a set's version counts since the set was ended with versions that
+never began, which it counts no more (`bar_of_ended`). It is a fact of that moment: a reader as of
+the event `until` sees it once the set had ended by then, and `NULL` reads the log as it stands.
+Null for any other try."""
+_AT_START: Final = "json_extract(b.attrs, '$.files_at_start.' || json_quote({trial}))"
+_BROUGHT: Final = (
+    " FROM event b WHERE b.type = 'record.brought'"
     " AND json_type(b.attrs, '$.files_at_start.' || json_quote({trial})) = 'integer' LIMIT 1)"
 )
-"""A backed-up try's original count, stored outside its own sealed events on restore."""
+BACKUP_START_COUNT: Final = f"(SELECT {_AT_START}{_BROUGHT}"
+"""A backed-up try's count at its own start, stored outside its sealed events on restore."""
+BACKUP_FILE_COUNT: Final = f"(SELECT coalesce({SEALED_AGAIN}, {_AT_START}){_BROUGHT}"
+"""How many the bar of a backed-up try counts, as of `until` like any other's."""
 
 _STARTED: Final = (
     "SELECT seq, span_id, trace_id, occurred_us FROM event"
@@ -98,11 +118,10 @@ _TRIAL_VERSION_KEYS: Final = (
     " JOIN recipe r ON r.recipe_key = t.recipe_key"
     " JOIN selection s ON s.selection_id = t.selection_id"
 )
-SET_ENTERED: Final = "strategy_set.entered"
-SET_ENDED: Final = "strategy_set.ended"
 _START_COUNT: Final = (
-    f"SELECT seq, {BACKUP_FILE_COUNT.format(trial='?1')},"
-    " json_extract(attrs, '$.files') FROM event"
+    f"SELECT seq, {BACKUP_FILE_COUNT.format(trial='?1', until='NULL')},"
+    f" coalesce({SEALED_AGAIN.format(trial='?1', until='NULL')}, json_extract(attrs, '$.files'))"
+    " FROM event"
     " WHERE type = 'trial' AND subject_id = ?1 AND phase = 'started'"
 )
 FIRST_STARTS: Final = (
@@ -125,13 +144,18 @@ STARTS: Final = (
 """What a bar counts, by where it began: a file is one, and a try whose agent chose it among
 versions it compared in scripts of its own brings those too, as its agent said them; said with a
 file whose try stood already, they are counted where they were said."""
-HELD_TO: Final = (
+HELD_FIRST: Final = (
     "(SELECT json_extract(b.attrs, '$.files') FROM event b WHERE b.type = 'trial'"
     " AND b.subject_id = t.trial_id AND b.phase = 'started')"
 )
-"""How many files the bar of a try `t` counts where it was started as a version of a set: all that
+"""How many files the bar of a try `t` counted when it was started as a version of a set: all that
 had started by the first of the set, and the set whole (`_whole_set`). Null for a file judged by
 itself, whose bar counts those that had started by its own start."""
+HELD_TO: Final = (
+    f"coalesce({SEALED_AGAIN.format(trial='t.trial_id', until='{until}')}, {HELD_FIRST})"
+)
+"""How many it counts as of `until`: once the set was ended, its versions that never began are out
+of it."""
 _SET_BAR: Final = (
     "SELECT json_extract(b.attrs, '$.files') FROM event s, json_each(s.attrs, '$.tries') v"
     " JOIN event b ON b.type = 'trial' AND b.subject_id = v.value AND b.phase = 'started'"
@@ -164,14 +188,14 @@ _WORKS_FOR: Final = (
 )
 _VERSIONS: Final = (
     "SELECT t.trial_id, t.recipe_key, json_extract(t.context, '$.label') AS label,"
-    f" {_VERSION_KEY} AS version_key,"
+    f" {_VERSION_KEY} AS version_key, s.workspace_id,"
     " json_extract(e.attrs, '$.change') AS change,"
     " json_extract(e.attrs, '$.considered') AS considered"
     " FROM hypothesis h JOIN event e ON e.seq = h.stated_seq"
     " LEFT JOIN trial own ON own.hypothesis_id = h.hypothesis_id"
     " JOIN trial t ON t.trial_id = coalesce(own.trial_id, json_extract(e.attrs, '$.trial_id'))"
     " JOIN selection s ON s.selection_id = t.selection_id"
-    " JOIN recipe r ON r.recipe_key = t.recipe_key WHERE r.method_id = ? AND h.goal_id = ?"
+    " JOIN recipe r ON r.recipe_key = t.recipe_key WHERE r.method_id = ? AND h.goal_id IS ?"
 )
 """The files judged for a goal, each with what was said beside its idea there."""
 _REPEATED: Final = (
@@ -182,11 +206,11 @@ _REPEATED: Final = (
 _UNWEIGHED: Final = (
     f"WITH held AS ({_VERSIONS}) SELECT count(*) > 0 AND count(considered) = 0 FROM held"
 )
-_HOW_MANY: Final = (
-    f"WITH held AS ({_VERSIONS}) SELECT count(DISTINCT recipe_key) FROM held"
-    " WHERE ? IN (SELECT trial_id FROM held)"
+_SHOWN: Final = (
+    f"SELECT min(trial_id) FROM ({_VERSIONS} AND EXISTS (SELECT 1 FROM event b"
+    " WHERE b.type = 'trial' AND b.subject_id = t.trial_id AND b.phase = 'completed'"
+    " AND b.recorded_us <= ifnull(?, b.recorded_us))) GROUP BY version_key, workspace_id"
 )
-"""How many files a goal has, the asked one among them."""
 _LET_GO: Final = (
     "(NOT EXISTS (SELECT 1 FROM event b WHERE b.type = 'trial' AND b.subject_id = t.trial_id"
     " AND b.phase = 'started') AND (SELECT min(EXISTS (SELECT 1 FROM event x"
@@ -222,6 +246,24 @@ class Considered(NamedTuple):
 
     idea: str
     why: str
+
+
+class Claim(NamedTuple):
+    """What the one who published a strategy said of it. Only where it comes from is always known;
+    None is what was not said."""
+
+    source: str
+    public: str | None = None
+    """The day it was first public: its maker had not seen the days after it."""
+    yearly: float | None = None
+    """What it is said to earn a year."""
+    costs: float | None = None
+    """What a trade was charged in that figure, in basis points a side."""
+    first: str | None = None
+    last: str | None = None
+    """The days that figure is over."""
+    tried: int | None = None
+    """How many versions its maker says to have tried, this one among them."""
 
 
 class TableRead(NamedTuple):
@@ -264,6 +306,8 @@ class RunningTry:
     issued: InitVar[object]
     spec: Mapping[str, Any] = MappingProxyType({})
     """What the entry says of its list; nothing for the workspace's own."""
+    claim: Claim | None = None
+    """What its publisher said of it, for a strategy that was seen elsewhere."""
 
     def __post_init__(self, issued: object) -> None:
         """Refuse one that neither `start` nor `ended` gave."""
@@ -284,6 +328,7 @@ class Entered:
     first: str
     last: str
     spec: Mapping[str, Any] = MappingProxyType({})
+    claim: Claim | None = None
 
 
 class FilesTried(NamedTuple):
@@ -347,9 +392,14 @@ class FileEntry:
     """The requested name of a goal's file, even before that goal declares its search."""
     tables: Mapping[str, TableRead] = field(default_factory=dict)
     """The kept tables it is judged on: the same file on other rows is another try."""
+    claim: Claim | None = None
+    """What its publisher said of it. It is no part of what makes two tries the same, so a try that
+    stands keeps what was said when it was entered."""
 
     def __post_init__(self) -> None:
         """Refuse an entry the ledger could not read back as it was meant."""
+        if self.claim is not None:
+            _sentence("claim", self.claim.source, _LONGEST["claim"])
         for name in ("idea", "label"):
             _sentence(name, getattr(self, name), _LONGEST[name])
         if self.change is not None:
@@ -640,9 +690,11 @@ def require_room(entry: FileEntry) -> None:
     """Refuse an entry whose bytes, as they are written, pass what the log holds: a text within
     its characters can still take six bytes for one, a control character's escape."""
     written = registration(entry, **_UNMADE)
+    field = "answers" if entry.claim is None else "claim"
     for part, value in (("context", written["context"]), ("event", written)):
         if len(canonical(value)) > _MOST_BYTES[part]:
-            raise _invalid("answers", f"with the label at most {_MOST_BYTES[part]} bytes written")
+            beside = "the label" if entry.claim is None else "the label and the answers"
+            raise _invalid(field, f"with {beside} at most {_MOST_BYTES[part]} bytes written")
     ids = dict.fromkeys(("goal_id", "trial_id"), _UNMADE["hypothesis_id"])
     if len(canonical(stated(entry) | ids)) > _MOST_BYTES["event"]:
         raise _invalid(
@@ -683,10 +735,21 @@ def nothing_weighed(log: HostLog, goal: str) -> bool:
     return bool(unweighed)
 
 
-def versions(log: HostLog, goal: str, trial: str) -> int:
-    """How many files `goal` has, where `trial` is one of them; none where it is not."""
-    ((count,),) = log.read(_HOW_MANY, (log.lineage("method", METHOD), goal, trial))
-    return int(count)
+def is_version_of(log: HostLog, goal: str, trial: str) -> bool:
+    """Whether `trial` is one of the versions `goal` has, shown or not."""
+    asked = f"SELECT 1 FROM ({_VERSIONS}) WHERE trial_id = ? LIMIT 1"
+    return bool(log.read(asked, (log.lineage("method", METHOD), goal, trial)))
+
+
+def versions_shown(
+    log: HostLog, goal: str | None, *, known_us: int | None = None
+) -> frozenset[str]:
+    """The versions of `goal` that showed a result, by `known_us` where a moment is given, each by
+    its first try: what a person or an agent is told that a question has tried. One only entered,
+    refused before it began, still at work or stopped by its own file has shown none, and the same
+    version by another name or a later judge is one."""
+    rows = log.read(_SHOWN, (log.lineage("method", METHOD), goal, known_us))
+    return frozenset(trial for (trial,) in rows)
 
 
 def versions_held(log: HostLog, goal: str) -> set[VersionKey]:
@@ -724,6 +787,9 @@ def registration(entry: FileEntry, *, renews: str | None, **parts: str) -> dict[
         context["renews"] = renews
     if entry.parent is not None:
         context["parent"] = entry.parent
+    if entry.claim is not None:
+        said = entry.claim._asdict().items()
+        context["claim"] = {name: value for name, value in said if value is not None}
     if entry.answers:
         context["answers"] = [answer._asdict() for answer in entry.answers]
     if entry.scripts is not None:
@@ -777,6 +843,15 @@ def _whole_set(con: sqlite3.Connection, set_id: str) -> int:
     return int(started + con.execute(_NOT_BEGUN, (method, set_id)).fetchone()[0])
 
 
+def bar_of_ended(con: sqlite3.Connection, set_id: str) -> tuple[int, int] | None:
+    """How many files the bar of a set counted that is ended now, and how many it counts without
+    its versions that never began; None where all of them did or none has, so that it stays."""
+    first = con.execute(_SET_BAR, (set_id,)).fetchone()
+    method = project.lineage(con, "method", METHOD)
+    never = con.execute(_NOT_BEGUN, (method, set_id)).fetchone()[0]
+    return None if first is None or not never else (int(first[0]), int(first[0] - never))
+
+
 def entry_of(log: HostLog, trial: str) -> Entered:
     """A file's try as it was entered.
 
@@ -820,6 +895,7 @@ def _running(trial: str, file: str, entered: Entered) -> RunningTry:
         entered.params.get("tables", {}),
         _ISSUED,
         entered.spec,
+        entered.claim,
     )
 
 
@@ -937,9 +1013,11 @@ def _entered(con: sqlite3.Connection, trial: str) -> Entered | None:
     found = con.execute(_ENTERED, (trial, method)).fetchone()
     if found is None:
         return None
-    *entered, spec = map(str, found)
-    workspace, state, params, *binding = entered
-    return Entered(workspace, state, json.loads(params), *binding, spec=json.loads(spec))
+    workspace, state, params, *binding = map(str, found)
+    selection, recipe, universe, first, last, spec, said = binding
+    claim = Claim(**json.loads(said)) if said != "{}" else None
+    of = (selection, recipe, universe, first, last, json.loads(spec), claim)
+    return Entered(workspace, state, json.loads(params), *of)
 
 
 def _sentence(field: str, text: str, longest: int) -> None:

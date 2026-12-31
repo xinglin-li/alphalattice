@@ -1954,7 +1954,7 @@ Answers a question over one share, a few or the whole list in steps: describes a
   - `--keep-always` — With --save-as, keep the saved table indefinitely instead of seven days.
   - `<id>` — What the table begins from: the name of one kept here, a SELECT over the views `data show` lists with `symbol` and `day` among its columns, or the full path of a CSV or Parquet file.
   - `--save-as` — The name to keep the table under, for a later question to begin from.
-  - `--steps` — Steps in order: transform adds columns or declares a model with made_by, describe reads columns and optional expected keys, check reads data coverage and limitations without counting a look, sort groups by a signal, regress tests a numeric signal (on) against a forward return (outcome) with one to six controls (beside), and test compares outcomes or a sort spread by regime.
+  - `--steps` — Steps in order: transform adds columns or declares a model (made_by), describe reads columns, check reads coverage and counts no look, sort groups by a signal, regress tests a signal (on) against a forward return (outcome) with controls (beside), and test compares outcomes or a sort by regime.
 
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
@@ -2230,12 +2230,12 @@ Run the research strategy's required Alpha and Risk studies on the workspace's o
 
 ### strategy check
 
-Tries a strategy file on a few made-up days and says whether it runs, or what is wrong and how to mend it.
+Tries a strategy file on a few made-up days and says whether it runs or what to mend; with nothing named, says how to bring one seen elsewhere.
 
-Run a strategy's file on a few made-up days in its own guarded process: it passes, or the first fault names what is wrong and what to change.
+Run a strategy's file on a few made-up days in its own guarded process: it passes, or the first fault names what is wrong and what to change. Of a strategy seen elsewhere, say what to bring: words, code, positions by day or a curve.
 
 - `--output` — Save the full answer.
-- `<name>` — The strategy: its file's name in the workspace's strategies/, without .py.
+- `<name>` — The strategy: its file's name in the workspace's strategies/, without .py. The full path of a file somebody handed over says what kind of strategy it is and what to bring for it; left out, every kind's.
 
 - Use it — Check that a strategy file can load and run on a small guarded sample. On success, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.
 - Other cases — `strategy judge` to learn whether it is any good.
@@ -2355,19 +2355,20 @@ Judges a checked strategy or model file over the past and reads its scorecard.
 Judges a checked strategy or model file, or up to thirty versions of a strategy as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.
 
 - Required `<name>`.
-- Optional `--changed-from`, `--sentence`, `--search-overrun-reason`, `--change`, `--considered`, `--vary`, `--tried-in-scripts`.
+- Optional `--changed-from`, `--sentence`, `--search-overrun-reason`, `--change`, `--claim`, `--considered`, `--vary`, `--tried-in-scripts`.
 - `--idea`, `--label`, `--chance`. Supply all three to enter a new judgement. Omit all three to read or resume the latest judgement of the same file contents.
-  - `--changed-from` — Use the earlier try ID, or a strategy file name for the bytes it holds now.
-  - `--sentence` — The person's own sentence that asked for the work, as they typed it; never your wording.
-  - `--search-overrun-reason` — Why this goal's search needs one more version beyond its declared limit.
-  - `--chance` — The chance, from 0 to 1, that a strategy beats holding its list after costs, or that a model's scores rank what follows. from 0 to 1
-  - `--change` — The one thing changed from that try: what it is now and what it was before, in the language of the person's sentence; two versions of a research never share one.
-  - `--considered` — What was considered and not run, up to five ideas, each with why; an empty list says that nothing was.
+  - `--changed-from` — The earlier try's id, or a strategy file's name for what it holds now.
+  - `--sentence` — The person's own sentence that asked for it, as they typed it; never your wording.
+  - `--search-overrun-reason` — Why this search goes beyond the number of versions it declared.
+  - `--chance` — The chance that a strategy beats holding its list after costs, or that a model's scores rank what follows. from 0 to 1
+  - `--change` — The one thing changed from that try, what it is now and was before, in the language the person asked in; no two versions share one.
+  - `--claim` — What its publisher said of a strategy seen elsewhere: `source`, `public` (the day), `yearly` as a share, `costs` in basis points a side, `first`, `last`, `tried` versions.
+  - `--considered` — Up to five ideas considered and not run, each with why; an empty list for none.
   - `<name>` — The file to judge: its name, or its path under the workspace's strategies/ or models/.
-  - `--idea` — The idea a new file tries, in one sentence in the language of the person's own; written down before its first day.
-  - `--label` — A few words that name this version by what sets it apart, in the language of the person's sentence; two versions never share one.
-  - `--vary` — A line at the top of the one strategy named, and the values to try in it: `names=10,20,30`.
-  - `--tried-in-scripts` — How many versions your scripts compared before this file was chosen, 0 where they chose nothing. from 0 to 1000000
+  - `--idea` — The idea a new file tries, in one sentence in the language the person asked in; kept before its first day.
+  - `--label` — A few words for what sets this version apart, in the language the person asked in; no two versions share one.
+  - `--vary` — A line at the top of the one strategy named, with the values to try: `names=10,20,30`.
+  - `--tried-in-scripts` — How many versions your scripts compared to choose this file, 0 for none. from 0 to 1000000
 
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
@@ -2424,7 +2425,8 @@ Write a strategy's file that runs as it stands into the workspace's strategies f
 - `--output` — Save the full answer.
 - `<name>` — The strategy: its file's name in the workspace's strategies/, without .py.
 - `--like` — The working file to start from: a strategy of this workspace by its name, to change one thing in it, or one that ships: every name of the list held alike (hold-the-list), the 20 that rose most over a year in equal parts, the example a first use starts with (strongest-twenty), the 35, half in cash in rough times (momentum), or a ridge over every factor that learns each quarter (slow-ridge).
-- `--from-table` — Write the file from a rule instead: hold the names a kept table's column puts first. This names the table, and --score its column.
+- `--from-table` — Write the file over a kept table instead: hold the names its --score column puts first, or the shares its --weight column gives for each day.
+- `--weight` — With --from-table, the column of shares by day: positions somebody handed over, once `analyze table` laid them out with its `positions` step. The file holds just those, and no other option of a rule goes with it.
 - `--score` — With --from-table, the column to rank by, the highest first.
 - `--names` — With --from-table, how many names it holds; 20 when omitted.
 - `--keep` — With --from-table, a held name stays while it ranks within this many; half as many again as --names when omitted.

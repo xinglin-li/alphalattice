@@ -25,6 +25,7 @@ import numpy as np
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
+from alphalattice.control.product_host.verdicts.index_days import open_to, prepared_index
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.market_data_ops.runtime.asked_names import one_question
 from alphalattice.interface.local_application.cli_contract import refusal_words
@@ -79,7 +80,7 @@ from .data_question import (
     price_windows,
     said_once,
 )
-from .day_facts import day_ranks, prepared_index, price_history, study_record
+from .day_facts import day_ranks, price_history, study_record
 from .experience_read import kept_directions
 from .kept_forecasts import keep, said_ranges, session_after
 from .named_courses import (
@@ -90,6 +91,7 @@ from .named_courses import (
     compare_markets,
     courses,
     is_sector,
+    kind_of,
     last_filings,
     of_a_list,
     unknown_name,
@@ -316,6 +318,17 @@ def _worked_out(
             return answered | said_once(uses), not lacked
         if operation == "ANALYZE_TABLE":
             readers["say"] = partial(_said, tool)
+            open_courses = partial(_open_courses, operations, readers["courses"])
+            readers["courses"] = partial(
+                _taken,
+                open_courses,
+                ("SHARE", "INDEX"),
+                ask,
+                {},
+                operations,
+                read_book=read_book,
+                allow_missing_book=False,
+            )
             own = made_by(tool, named)
             readers["keep_table"] = partial(readers["keep_table"], blocks=own)
         answer: dict[str, object] = work.answer(**given, **readers)
@@ -375,6 +388,17 @@ def remake_table(
     )
 
 
+def _open_courses(
+    operations: Any, courses: Callable[..., tuple[Course, ...]], *asked: Any, **how: Any
+) -> tuple[Course, ...]:
+    """The courses beside what somebody hands over, with nothing of the latest year: its first day
+    is known once the index's prices are here, which this very question may have brought."""
+    until = open_to(operations.workspace_session.workspace)
+    if until is None:
+        raise NotHeld("analysis.prices_not_held")
+    return courses(*asked, **how, open_to=until)
+
+
 def _taken(
     courses: Callable[..., tuple[Course, ...]],
     kinds: tuple[str, ...],
@@ -403,6 +427,9 @@ def _taken(
     mentions_book = any(name.casefold() == BOOK for name in asks)
     if mentions_book and (not allow_missing_book or len(asks) == 1) and not read_book().in_use:
         raise NotHeld("analysis.nothing_at_work", asked=BOOK)
+    for name in filter(of_a_list, asks):  # known by its name, so no course is opened
+        if kind_of(name) not in kinds:
+            raise NotHeld("analysis.kind_not_taken", asked=name, takes=list(kinds))
     companies = [name for name in asks if is_company(name)]
     if prepared_index(operations.workspace_session.workspace) is None:
         if (of_lists := [*filter(of_a_list, asks)]) and not (

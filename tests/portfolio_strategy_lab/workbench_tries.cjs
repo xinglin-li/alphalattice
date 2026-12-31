@@ -59,6 +59,23 @@ run('workbench_tries',async()=>{
     const passed=await asked('try-3');assert.ok(parts(passed.body).includes(passed.use)&&words(passed.body).includes(passed.said('try-3')));assert.equal(markupNodes(passed.body).find(n=>n.attrs['data-action']==='copy-text').attrs['data-value'],passed.said('try-3'));
     for(const [card,answer] of [['try-3',{...BOOKS,at_work:true}],['try-2',BOOKS]]){const other=await asked(card,answer);assert.ok(!parts(other.body).includes(other.use),card);}
   });
+  await check('one that does not pass opens on what can be done, then on where a claimed return went, from the claim down to what is left here',async()=>{
+    const direction={short_by:0.05,causes:[{cause:'cash',points:-0.02}],changes:[{change:'stay_in',answers:'cash',tries:1}],in_words:['Money out of the market cost it 2.0 points a year.','Stay partly invested.']};
+    const step=(name,yearly_return,basis_points_a_side=5)=>({step:name,yearly_return,list:0.144,basis_points_a_side,first:SPAN.from,last:SPAN.to,sessions:2011});
+    const claim={source:'a post',public:'2025-06-02',yearly:0.21,priced_again:{steps:[step('judged',0.111),step('its_days',0.114),step('its_costs',0.12,0),step('at_the_close',0.105,0)],left_out:[],not_explained:0.105}};
+    const shown=async answer=>{const r=reader('#page=portfolio-studies&goal=winners&card=try-2',{'/api/workbench/try?':answer}),open=()=>r.in('LiveTries').opened(WHOLE_WINNERS,'try-2');await r.open();open();await settle();const {body,aside}=open();return {say:(key,slots)=>r.in('t')('workbench.page.tries_'+key,slots),body:String(body),aside};};
+    const {say,body,aside}=await shown({...BOOKS,direction,claim,judged_on:'names: SPY'}),here=parts(body);
+    assert.deepEqual(here.slice(0,2),[say('go_on'),say('claimed')]);
+    assert.ok([...direction.in_words,say('short_by',{part:'5.0%'})].every(said=>words(body).includes(said)));
+    const asked=markupNodes(body).find(n=>n.attrs['data-action']==='copy-text').attrs['data-value'];assert.ok(asked.includes('try-2'),asked);
+    const table=words(body),at=['claim_not_explained','claim_at_the_close','claim_its_costs','claim_its_days'].map(key=>table.indexOf(say(key,{bps:'5'})));
+    assert.ok(at.every((place,i)=>place>=0&&(!i||place>at[i-1])),String(at));assert.ok(['\u221210.5%','+1.5%','\u22120.6%','\u22120.3%','11.1%',say('claim_no_verdict')].every(said=>table.includes(said)),table);
+    const other=await shown({...BOOKS,claim:{...claim,priced_again:{steps:[step('judged',0.111),{...step('shared_days',0.114),first:'2019-01-02',last:'2025-06-27'},step('its_costs',0.12,0)],left_out:[{step:'at_the_close',why:'unpriced',rows:2}],not_compared:[{first:'2025-06-30',last:'2026-03-31'}]}}}),told=words(other.body);
+    assert.ok(['2025-06-30','2026-03-31',other.say('claim_shared_days',{first:'2019-01-02',last:'2025-06-27'}),'2 of its holdings have no close'].every(said=>told.includes(said)),told);assert.ok(!told.includes(say('claim_not_explained'))&&!told.includes('\u22120.3%'),'no part of the gap is laid to days that were not judged');
+    const about=Object.values(facts(aside)[say('about')]).join(' ');assert.ok(about.includes('a post')&&about.includes('SPY'),about);
+    const kept=await shown({...BOOKS,direction:{...direction,changes:[{change:'stop',answers:'none',tries:0}]}});assert.ok(!kept.body.includes('copy-text'));assert.ok(!parts(kept.body).includes(say('claimed')));
+    assert.ok(!parts((await shown({...BOOKS,direction:{short_by:0,causes:[],changes:[],in_words:[]}})).body).includes(say('go_on')));
+  });
   await check('a lead that earlier files had shown is no pass: it is counted apart with why, and opens on what is its own and whose the rest was',async()=>{
     const said='cannot be told from the files before it',one={...WHOLE_WINNERS,passed_today:0,tries:WHOLE_WINNERS.tries.map(x=>x.trial==='try-3'?{...x,word:said,word_today:said}:x)};
     const before={yearly:0.004,error:0.012,judged:9,against:8,shown_by:[{trial:'try-2',name:'Cheap names',yearly:0.05,better:true},{trial:'elsewhere',name:'Of another research',yearly:0.02,better:false}]};

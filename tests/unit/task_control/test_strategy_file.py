@@ -16,7 +16,7 @@ from alphalattice.control.task_control.strategy_file import (
     read_strategy,
     require_past_days,
 )
-from alphalattice.control.task_control.strategy_guard import StrategyRefused
+from alphalattice.control.task_control.strategy_guard import BORROWED, SHORT, StrategyRefused
 from alphalattice.control.task_control.strategy_learning import Learns
 from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import (
     cap_and_renormalise,
@@ -102,22 +102,42 @@ def test_only_the_bytes_that_were_kept_are_given_back(tmp_path: Path) -> None:
         pytest.param([("A", 0.5), ("Z", 0.1)], "Z is not on the list", id="not-listed"),
         pytest.param([(3, 0.5)], "3 is not on the list", id="a-row-number"),
         pytest.param([("A", 0.5), ("A", 0.1)], "A has two shares", id="twice"),
-        pytest.param([("A", -0.01)], "A's share is -0.01, below zero", id="below-zero"),
         pytest.param([("A", float("nan"))], "nan, not a finite number", id="missing"),
         pytest.param([("A", float("inf"))], "inf, not a finite number", id="endless"),
         pytest.param([("A", "a str")], "a str, not a number", id="no-number"),
-        pytest.param([("A", 0.7), ("B", 0.4)], "add up to 1.1", id="more-than-the-whole"),
         pytest.param([("L", 0.31)], "L has left the list: keep it or sell it", id="bought-late"),
     ],
 )
 def test_an_answer_that_is_no_share_of_each_name_is_refused(
     answer: list[tuple[object, object]], words: str
 ) -> None:
-    """The first name, or the sum, that is not what an answer may be is named."""
+    """The first name that is not what an answer may be is named."""
     with pytest.raises(StrategyRefused, match="strategy_answer_invalid") as refused:
         checked_shares(answer, ("A", "B"), {"B": 0.1, "L": 0.3})
 
     assert words in refused.value.detail
+
+
+@pytest.mark.proves("task_control.a_strategy_answers_a_share_for_each_listed_name")
+@pytest.mark.parametrize(
+    ("answer", "code", "words", "next_try"),
+    [
+        pytest.param(
+            [("A", -0.01)], SHORT, "A's share is -0.01", "the long half alone", id="short"
+        ),
+        pytest.param(
+            [("A", 0.7), ("B", 0.4)], BORROWED, "add up to 1.1", "by their sum", id="borrowed"
+        ),
+    ],
+)
+def test_what_no_account_here_can_hold_names_what_can_be_tested(
+    answer: list[tuple[object, object]], code: str, words: str, next_try: str
+) -> None:
+    """A short sale and borrowed money are refused by their own names, each with a next file."""
+    with pytest.raises(StrategyRefused, match=code) as refused:
+        checked_shares(answer, ("A", "B"), {})
+
+    assert words in refused.value.detail and next_try in STRATEGY.change[code]
 
 
 @pytest.mark.proves("task_control.a_strategy_answers_a_share_for_each_listed_name")

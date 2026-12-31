@@ -28,6 +28,7 @@ from alphalattice.interface.local_application.cli import main
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
+from devtools.architecture.answer_continuations import saved_offer_line
 from tests._support.alternative_evidence_desk_fixtures import (
     review_on_the_store as review_on_the_store,
 )
@@ -127,7 +128,7 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
             at = json.loads(saved.read_text(encoding="utf-8"))["retry_after_at"]
             clock[0] = datetime.fromisoformat(at) + timedelta(hours=1)
             return cli(
-                "request", "--from", str(saved), "--action", "resume", "--wait",
+                *saved_offer_line(saved, "resume"), "--wait",
                 "--output", str(answer),
             )[1]  # fmt: skip
 
@@ -156,7 +157,7 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
             _, read = cli("task", "show", task, "--output", str(read_at))
             assert read["data"]["next_requests"]["replan"]["recovery_task_id"] == task, read
             code, replanned = cli(
-                "request", "--from", str(read_at), "--action", "replan",
+                *saved_offer_line(read_at, "replan"),
                 "--output", str(replanned_at),
             )  # fmt: skip
             assert (code, replanned["data"]["status"]) == (0, "PLANNED"), replanned
@@ -184,7 +185,7 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
         provider.unavailable, provider.fetch_current_sector = False, limited
         clock[0] = datetime.fromisoformat(retry) + timedelta(minutes=1)
         code, resumed = cli(
-            "request", "--from", str(deferred_at), "--action", "resume", "--wait",
+            *saved_offer_line(deferred_at, "resume"), "--wait",
             "--output", str(second),
         )  # fmt: skip
         seen = with_lifecycle(resumed, registry, task)
@@ -208,7 +209,7 @@ def test_an_update_the_provider_defers_waits_with_it_and_resumes_once_due(
             bind_another()
             asked, again_at = len(provider.calls), resumed["data"]["retry_after_at"]
             clock[0] = datetime.fromisoformat(again_at) + timedelta(hours=1)
-            code, again = cli("request", "--from", str(second), "--action", "resume")
+            code, again = cli(*saved_offer_line(second, "resume"))
             assert (code, again["failure_code"]) == (2, "research_update.binding_changed"), again
             assert len(provider.calls) == asked
             return

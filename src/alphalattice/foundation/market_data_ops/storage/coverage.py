@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import date
 from typing import TYPE_CHECKING
 
+from alphalattice.foundation.market_data_ops.sources.manifest import id_of_ticker
+
 from . import listing_quality, market_snapshots, own_records, world_reads
+from .listing_ids import ASKED
 
 if TYPE_CHECKING:
     from alphalattice.foundation.market_data_ops.sources.manifest import (
@@ -40,13 +43,33 @@ def tickers(market: MarketDataRepository, manifest: UniverseManifest) -> dict[st
     return ever | {item.provider_symbol: item.listing_id for item in manifest.listings}
 
 
+def by_ticker(
+    names: Sequence[str],
+    market: MarketDataRepository,
+    manifest: UniverseManifest,
+    standing: Collection[str] = (),
+) -> dict[str, str]:
+    """The listing each of `names`, as a hand writes them, is held under: `tickers`', else the one
+    its prices stand under once they are asked for. A book that began on that one (`standing`, the
+    listings it is kept by) goes on with it, a list that takes the company in later or not."""
+    held = tickers(market, manifest)
+    apart = {name: ASKED + id_of_ticker(manifest.profile, name) for name in names}
+    return {
+        name: one if one in standing or name not in held else held[name]
+        for name, one in apart.items()
+    }
+
+
 def written_names(
-    names: Sequence[str], market: MarketDataRepository, manifest: UniverseManifest
+    names: Sequence[str],
+    market: MarketDataRepository,
+    manifest: UniverseManifest,
+    standing: Collection[str] = (),
 ) -> dict[str, str]:
     """The `names` a hand wrote, by the listing each is held under: the workspace's own list may
     not have them. Nothing is read for none."""
-    held = tickers(market, manifest) if names else {}
-    return {held[name]: name for name in names if name in held}
+    held = by_ticker(names, market, manifest, standing) if names else {}
+    return {listing: name for name, listing in held.items()}
 
 
 def written(market: MarketDataRepository) -> tuple[object, ...]:

@@ -147,7 +147,9 @@ class VersionsJudged(_Answer):
     `cut_short` in a set that was ended, or `unread`); of a judged one its `word`, its `lead` a
     year over holding the list with its error and the lead it needed, its deepest fall, its costs
     a year, its average cash, and when its prices were known. `files_counted` is the bar it is held
-    to, and `judged_before` marks one that had begun before the set and was not run again."""
+    to, `files_counted_first` the one it was given where the set was ended with versions that never
+    began, which are out of it since, and `judged_before` marks one that had begun before the set
+    and was not run again."""
 
 
 class TaskStatusAnswer(_Answer):
@@ -1423,6 +1425,28 @@ class StrategyJudgeAnswer(_Answer):
     """How many more sessions a span too short to tell needs before its lead gets a word."""
     files_tried: dict[str, Any] | None = None
     """How many files this machine had tried when it was judged and has now, and since when."""
+    claim: dict[str, Any] | None = None
+    """What the publisher of a strategy seen elsewhere said of it, as it was entered, and
+    `priced_again`: the `steps` from what the file earned here to how its publisher ran it, each
+    with the ones before it, what its list earned the same way, the steps `left_out` with why, and
+    how much of the publisher's figure is `not_explained`. Where that figure is over days that
+    were not judged here, `not_compared` names them and no part of the gap is laid to them. It is
+    no verdict."""
+    tries_borne: int | None = None
+    """For such a strategy, the most tries among which its lead would still pass: 0 where it does
+    not as the only one, and 100 for a hundred or more."""
+    direction: dict[str, Any] | None = None
+    """For a strategy: how far a year its lead is `short_by` of passing, the one or two `causes`
+    that hold it there, each with its points a year and the facts it was found by, the one or two
+    `changes` that answer them, the least work first, with the tries each costs, and all of it
+    `in_words`. No verdict is moved by it."""
+    go_on: dict[str, Any] | None = None
+    """While the question is open: how many `tries` it has and has `left`, and what to `ask` the
+    person before the next, unless they declared a search; once spent, the `nearest` try."""
+    beside_its_average: dict[str, Any] | None = None
+    """For a file that gives every share itself, what holding its own average shares all the time
+    earned, how much of the book that kept `invested`, its `lead` over that with the error, and how
+    many `changes` of what it held it made."""
     kept_shut: dict[str, str] | None = None
     """The last year, which it was not judged on: what of it anyone may read, whether its writer may
     have known it, and the day it was opened, once the person has put the file to work."""
@@ -1438,6 +1462,10 @@ class StrategyJudgeAnswer(_Answer):
     """The file's book: return, roughness, deepest fall, trading, costs and what it held."""
     held_list: dict[str, Any] | None = None
     """The same of holding its list in equal shares."""
+    sp500: dict[str, Any] | None = None
+    """The yearly return, the roughness and the deepest fall of an S&P 500 fund (SPY), dividends
+    included, over the same days. Where it has no price for some of them, `left_out` counts those,
+    and `strategy` and `list` are the same three over the `sessions` that are left."""
     years: list[dict[str, Any]] | None = None
     """Both returns in each calendar year, or a model's ranking in it."""
     learned: dict[str, Any] | None = None
@@ -1448,8 +1476,16 @@ class StrategyJudgeAnswer(_Answer):
     """On how many days the limit on one name cut what it asked for."""
     days_asked_again: int | None = None
     """How many days were asked again in another order and answered the same."""
-    costs: dict[str, int] | None = None
-    """What a trade cost."""
+    costs: dict[str, Any] | None = None
+    """What a trade cost, in `basis_points_a_side`. On another exchange, what that exchange charged
+    its paper book in all (`charges`) and the list held beside it (`list_charges`), the money it
+    began with (`paper_capital`), what whole board lots left of it as cash and its `currency`."""
+    venue: str | None = None
+    """The exchange of a list that is not a US one."""
+    index: str | None = None
+    """The fund that stands for that exchange's market, by its code."""
+    annual_sessions: float | None = None
+    """How many sessions a year has there, which its yearly figures are counted by."""
     members_without_a_price: dict[str, int] | None = None
     """Each member that could not be bought on some of its days, and on how many."""
     judged_on: dict[str, Any] | None = None

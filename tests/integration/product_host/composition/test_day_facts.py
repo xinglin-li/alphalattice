@@ -12,12 +12,20 @@ import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.portfolio_inputs.benchmark import build_portfolio_benchmark_surface
-from alphalattice.control.product_host.composition import day_facts, portfolio_result_context
+from alphalattice.control.product_host.composition import (
+    day_facts,
+    portfolio_result_context,
+)
 from alphalattice.control.product_host.composition.day_facts import (
-    index_returns,
-    replayed_days,
     result_beside_index,
     why_no_positions,
+)
+from alphalattice.control.product_host.verdicts import index_days
+from alphalattice.control.product_host.verdicts.index_days import (
+    index_beside_judged,
+    index_returns,
+    index_sessions,
+    replayed_days,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.storage import duckdb as market_store
@@ -80,12 +88,26 @@ def test_our_result_stands_against_the_index_over_the_same_settled_days(told):
     assert [point["ours"] for point in said["line"]] == pytest.approx(ours, abs=1e-6)
 
 
+@pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
+def test_a_judged_span_has_the_index_on_each_day_it_has_a_price_for(told):
+    """A day it was judged on is held from the next open to the one after, as an update's is. One
+    with no open after it takes no other with it."""
+    held = index_sessions(told)
+    formed = [day.isoformat() for day in held[-12:]]
+    judged, too_late = (
+        {"daily": {"sessions": of, "strategy": [0.0] * len(of)}} for of in (formed[:10], formed)
+    )
+    index = index_returns(told, _settled(held[-12:], [0.0] * 10))
+    assert index_beside_judged(told, judged) == index
+    assert index_beside_judged(told, too_late) == index  # no open stands after its last two
+
+
 @pytest.mark.proves("product_host.todays_first_read_loads_only_what_it_shows")
 def test_the_index_is_read_from_its_own_prices_alone(told, monkeypatch):
     """A page asks one fund's prices and no more: no feature input, whose read loads the
     catalogue, no manifest of every company, and no evidence hashed. Its figures are the sealed
     benchmark's own, to the bit."""
-    sessions = day_facts.index_sessions(told)[-12:]
+    sessions = index_days.index_sessions(told)[-12:]
     settled = _settled(sessions, [0.0] * 10)
     sealed = build_portfolio_benchmark_surface(workspace=told, formation_sessions=sessions[:10])
     asked = []
@@ -298,8 +320,8 @@ def test_a_workspace_without_a_price_store_has_no_index(tmp_path):
         "entry_session": "2026-12-15",
         "holding_end_session": "2026-12-16",
     }
-    assert day_facts.index_sessions(tmp_path) == ()
-    assert day_facts.index_returns(tmp_path, [settled]) == {}
+    assert index_days.index_sessions(tmp_path) == ()
+    assert index_days.index_returns(tmp_path, [settled]) == {}
     assert list(tmp_path.iterdir()) == []
 
 

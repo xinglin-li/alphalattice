@@ -32,7 +32,7 @@ from alphalattice.control.task_control.model_file import ModelFile
 from alphalattice.control.task_control.strategy_day import label_end
 from alphalattice.control.task_control.strategy_guard import ANSWER, StrategyRefused
 from alphalattice.foundation.data_layer.history_file_results import ScoresResult
-from alphalattice.foundation.data_layer.history_file_tries import RunningTry
+from alphalattice.foundation.data_layer.history_file_tries import Entered, RunningTry
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     StrategyDay,
     as_they_stood,
@@ -149,15 +149,16 @@ def judge_model(
     workspace: Path,
     catalog: FeatureCatalog,
     model: ModelFile,
-    trial: RunningTry,
+    entered: Entered,
+    begin: Callable[[], RunningTry],
     folder: Path,
     *,
     now_us: int,
     lived: Mapping[date, int],
     keep: Callable[[dict[str, Any]], str],
 ) -> dict[str, Any]:
-    """Judge a model under its running try, by the arguments and the kept answers `judge_try` has
-    for a strategy.
+    """Judge a model as it was `entered`, by the arguments and the kept answers `judge_try` has for
+    a strategy.
 
     Returns:
         The scorecard: how its scores ranked what followed, over the span and by month and year,
@@ -168,24 +169,26 @@ def judge_model(
         StrategyRefused: What the file did wrong, with the day it did it on; or that no day of
             its span could be read.
     """
-    if (trial.file, trial.universe) != (model.hash, model.universe):
+    if (entered.params["file"], entered.universe) != (model.hash, model.universe):
         raise ValueError("strategy_judge.another_try")
     versions = versions_of(catalog)
 
     def judged_from(kept: KeptAnswers) -> dict[str, Any]:
         known_us = kept.known_us
-        sessions = closed_sessions(trial.first, trial.last, known_us=known_us)
+        through = date.fromisoformat(entered.last)
+        sessions = closed_sessions(date.fromisoformat(entered.first), through, known_us=known_us)
         days = sessions[: -label_end(0, model.ahead)]
-        of = read_list(trial.universe)
+        of = read_list(entered.universe)
         over = days if of is None else sessions  # a named list was entered over its whole span
-        asked, on = days_asked(workspace, catalog, over, known_us, lived, trial)
+        asked, on = days_asked(workspace, catalog, over, known_us, lived, entered)
+        begin()
         stood = partial(as_they_stood, workspace, now_us=known_us, lived=lived)
         listings = tuple(sorted({name for day in days for name in asked.members[day]}))
         returns = open_returns(workspace, listings, sessions, known_us=known_us)
         followed = returns_that_followed(returns, 0, len(days), model.ahead)
         learning = learning_of(
             *(workspace, catalog, model, days, folder, known_us, lived),
-            across=by_the_whole(trial),
+            across=by_the_whole(entered),
             held_from=days[0] if days else None,
         )
         run = ModelRun(model, days, asked, kept, folder, child=model_child, learning=learning)
@@ -205,7 +208,7 @@ def judge_model(
         if of is not None and on is not None:
             lacks = lacking(workspace, catalog, on, known_us, lived)
             listed["judged_on"] = list_facts(of, on, lacks)
-        return facts(model, days, read, prices_through=trial.last) | {
+        return facts(model, days, read, prices_through=through) | {
             "file": model.hash,
             "judge": JUDGE,
             "prices_begin": sessions_held(workspace)[0].isoformat(),

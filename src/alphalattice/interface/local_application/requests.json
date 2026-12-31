@@ -148,6 +148,7 @@
    ],
    "tasks": [
     "compare the returns of two or more stocks, funds or an index since a date and test whether the difference is real",
+    "total return, volatility and maximum drawdown of several stocks since a date, dividends reinvested",
     "did A outperform B"
    ],
    "example": {
@@ -256,7 +257,7 @@
    ],
    "tasks": [
     "test whether the spread between two stocks converges again",
-    "pairs trading, cointegration and mean reversion of one pair"
+    "pairs trading: a cointegration test (Engle-Granger), the half-life and the mean reversion of one pair's spread"
    ],
    "example": {
     "fields": {
@@ -287,7 +288,8 @@
     "英伟达最近的波动比平时大吗？"
    ],
    "tasks": [
-    "one stock's returns, volatility, worst falls and growth of an amount since a date",
+    "one stock's total return, volatility and maximum drawdown this year or since a date",
+    "one stock's total return since a year, its worst falls and the growth of an amount",
     "how has a stock performed"
    ],
    "example": {
@@ -4029,8 +4031,8 @@
   },
   "strategy check": {
    "line": {
-    "en": "Tries a strategy file on a few made-up days and says whether it runs, or what is wrong and how to mend it.",
-    "zh": "用几天的模拟数据试运行策略文件，说明能否运行，或指出问题和改法。"
+    "en": "Tries a strategy file on a few made-up days and says whether it runs or what to mend; with nothing named, says how to bring one seen elsewhere.",
+    "zh": "用几天的模拟数据试运行策略文件，说明能否运行或怎样修改；不指定文件时，说明怎样检验在别处看到的策略。"
    },
    "en": [
     "Test my strategy file on a few made-up days.",
@@ -5155,7 +5157,7 @@
   "committee": "It discusses positions already published; prepare the risk officer's material with `bundle prepare`, and how much a book could lose is `portfolio risk`.",
   "cpu-budget": "It bounds computing, not disk: `storage cap`.",
   "curation": "It keeps factors a study has measured; to measure one, use `study plan`.",
-  "data": "It answers one question of the prices, companies, lists and filings here. How a name you give has done is `analyze look`; whether something predicts returns is `study plan`; whether a rule would have made money is `strategy judge`; newer prices are `data-update run`.",
+  "data": "It answers one query. Ready without one, dividends in: a name's return, swings and deepest fall `analyze look`, several names' `analyze compare`, a pair's gap `analyze gap`; what predicts `study plan`; a rule's past `strategy judge`; newer prices `data-update run`.",
   "data-update": "It fetches data and makes no positions: `research-update run`. To ask the data a question, use `data ask`.",
   "decision": "It lists and answers questions put to the person; a data problem's options are `issue list`.",
   "declaration": "It changes a file's format, not its content; what a study may choose is `study controls`.",
@@ -5252,8 +5254,7 @@
     "Where does my data stay?",
     "Is my data kept on my computer or in a cloud?",
     "Does it work offline?",
-    "Is everything local?",
-    "Who can see my portfolio?"
+    "Is everything local?"
    ],
    "guide/what-it-does#daily": [
     "Does it update every day by itself?",
@@ -5451,7 +5452,8 @@
     "How do I delete what was recorded?"
    ],
    "guide/handbook/privacy#who-can-see-my-portfolio-and-research-data": [
-    "What can my agent app's model see?"
+    "What can my agent app's model see?",
+    "Who can see my portfolio?"
    ],
    "reference/telemetry-configuration#optional-trace-export": [
     "How do I export traces to MLflow?",
@@ -5484,6 +5486,12 @@
    ],
    "guide/handbook/agent-apps#what-can-the-app-see-of-my-research": [
     "What does the agent app see of my research?"
+   ],
+   "research/outside": [
+    "Can you test a strategy I found online?",
+    "I saw a post that claims a high return. Is it real?",
+    "Can it check a backtest somebody else made?",
+    "Can I hand over code from another backtesting tool?"
    ],
    "guide/handbook/plugins#add-an-agent-app": [
     "How do I add support for my own agent app?"
@@ -5660,8 +5668,7 @@
     "我的数据保存在哪里？",
     "数据是存在本机还是云端？",
     "没有网络能用吗？",
-    "都是在本地跑的吗？",
-    "别人能看到我的持仓吗？"
+    "都是在本地跑的吗？"
    ],
    "guide/what-it-does#daily": [
     "它每天会自动更新吗？",
@@ -5866,7 +5873,8 @@
     "怎么删掉已经记录的内容？"
    ],
    "guide/handbook/privacy#who-can-see-my-portfolio-and-research-data": [
-    "智能体应用的模型能看到什么？"
+    "智能体应用的模型能看到什么？",
+    "别人能看到我的持仓吗？"
    ],
    "reference/telemetry-configuration#optional-trace-export": [
     "如何导出追踪到 MLflow？",
@@ -5902,6 +5910,13 @@
    ],
    "guide/handbook/agent-apps#what-can-the-app-see-of-my-research": [
     "智能体应用能看到我的研究数据吗？"
+   ],
+   "research/outside": [
+    "能检验网上看到的策略吗？",
+    "有篇帖子说收益很高，是真的吗？",
+    "别人的回测靠谱吗，能帮我验一验吗？",
+    "可以把其他回测工具的代码交给它吗？",
+    "可以把每天的持仓交给它检验吗？"
    ],
    "guide/handbook/plugins#add-an-agent-app": [
     "怎么让我自己的智能体应用支持它？"
@@ -7603,12 +7618,12 @@
     {
      "asks": "How has a stock, an industry, the market, a strategy or my book done, is it swinging more than usual, or what is my money in it worth now?",
      "route": "`alphalattice analyze look <names>`",
-     "note": "One to five names: a company by its symbol, or by its name once the SEC's file of companies is here, `SPY`, `book` (the strategy at work), `strategy:<name>` or `sector:<name>`. Add `--since <day>` and `--amount <dollars>`. With no day it counts the last 252 sessions, and `return_this_year` the year so far. The last 21 sessions' volatility is compared with earlier complete, non-overlapping windows. It answers in seconds, needs no goal and changes nothing. Give the person `sentence`, the days it covers and what `deceives` says; `lacks` names what the days cannot tell. For an unknown name, ask again with one of `nearest`. A company none of the lists holds is fetched as you ask, by `compare`, `relate` and `foretell` too: tell the person that no list holds it, since when it has prices and what `lacks` says of it. It is no advice and no forecast."
+     "note": "One to five names: a company by its symbol, or by its name once the SEC's file of companies is here, `SPY`, `book` (the strategy at work), `strategy:<name>` (a judged file by its name, or one that comes with AlphaLattice) or `sector:<name>`. Add `--since <day>` and `--amount <dollars>`. With no day it counts the last 252 sessions, and `return_this_year` the year so far. The last 21 sessions' volatility is compared with earlier complete, non-overlapping windows. It answers in seconds, needs no goal and changes nothing. Give the person `sentence`, the days it covers and what `deceives` says; `lacks` names what the days cannot tell. For an unknown name, ask again with one of `nearest`. A company none of the lists holds is fetched as you ask, by `compare`, `relate` and `foretell` too: tell the person that no list holds it, since when it has prices and what `lacks` says of it. It is no advice and no forecast."
     },
     {
      "asks": "Which of these did better, is my strategy really better than the S&P 500, or which swings more?",
      "route": "`alphalattice analyze compare <names>`",
-     "note": "Two to five names, as `look` takes them; each is set beside the first. With no day named, what each returned is of the last 252 sessions and the lead is of all the days they share; `--since <day>` counts both from that day. Give the person `sentence`: the lead, its give or take, and whether the two are told apart. `not told apart` is an answer, and never becomes \"slightly better\". Asked which swings more, tell `volatility_annualized`. Repeat what `deceives` says. Asked which of two yearly figures is better with nothing behind them, ask how long both ran. It is no advice."
+     "note": "Two to five names, as `look` takes them; each is set beside the first. With no day named, what each returned is of the last 252 sessions and the lead is of all the days they share; `--since <day>` counts both from that day. Give the person `sentence`: the lead, its give or take, and whether the two are told apart. `cannot be told` means the strategy ahead was tested on today's companies. A judged file beside `SPY` gets no word here: its verdict is its scorecard's. `not told apart` is an answer, and never becomes \"slightly better\". Asked which swings more, tell `volatility_annualized`. Repeat what `deceives` says. Asked which of two yearly figures is better with nothing behind them, ask how long both ran. It is no advice."
     },
     {
      "asks": "What does a stock or my strategy move with, how much does it fall when the market falls hard, or has that changed?",

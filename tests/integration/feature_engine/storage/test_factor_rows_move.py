@@ -9,7 +9,8 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import history
-from alphalattice.foundation.data_layer.store import CHOICES
+from alphalattice.foundation.data_layer.store import CHOICES, feature_table
+from alphalattice.foundation.data_layer.store_move import proved
 from alphalattice.foundation.feature_engine.storage import factor_rows_move
 from alphalattice.foundation.feature_engine.storage.value_store import (
     EVER,
@@ -63,13 +64,13 @@ def read(values):
 
 
 def brought(moving):
-    """Take the family over as the road does; whether it was proved first."""
+    """Take the family over as the road does; what its proof said first, None where it failed."""
     moving.folder.mkdir(exist_ok=True)
     factor_rows_move.carry(moving)
-    proved = all(old == new for old, new in factor_rows_move.proof(moving))
+    said = proved(factor_rows_move.moved_family(), moving)
     with moving.port().admitting(whole=True):
         factor_rows_move.take(moving)
-    return proved
+    return said
 
 
 @pytest.mark.proves("feature_engine.an_old_workspaces_factor_rows_are_read_in_the_lake")
@@ -80,7 +81,7 @@ def test_every_row_receipt_and_reason_comes_over_once(tmp_path, installed):
         built(store, FIRST, "B")
         built(store, SPLIT, "A", DAYS[1:], 2.0)
         with into(tmp_path, store) as moving:
-            assert brought(moving)
+            assert brought(moving) is not None
             values, wanted = values_of(moving, installed), {("A", DAYS[1]): 2.0}
             wanted |= {("A", DAYS[0]): 1.0} | {("B", day): 1.0 for day in DAYS}
             told = [one.began_us for one in builds_of(values.database)]
@@ -88,7 +89,7 @@ def test_every_row_receipt_and_reason_comes_over_once(tmp_path, installed):
             for day in DAYS:
                 said = values.without_values(["A", "B"], FACTORS, day).to_pylist()
                 assert [(one["listing_id"], one["reason"]) for one in said] == [("A", "short")]
-            assert brought(moving)
+            assert brought(moving) is not None
             assert (read(values), len(builds_of(values.database))) == (wanted, 2)
 
 
@@ -112,7 +113,7 @@ def test_an_input_frozen_before_is_read_from_its_own_file(tmp_path, installed):
             later = frozen_copy(tmp_path / "w", "2", SPLIT, store=bare)
             wanted = {("A", DAYS[0]): 1.0, ("A", DAYS[1]): 3.0} | {("B", day): 4.0 for day in DAYS}
             for _ in ("moved", "cleaned up"):
-                assert brought(moving)
+                assert brought(moving) is not None
                 own = FeatureValueStore(world_reads.placed(earlier), installed)
                 away = earlier.rename(earlier.with_name("away"))
                 with pytest.raises(DataError) as gone:
@@ -136,15 +137,25 @@ def test_an_input_frozen_before_is_read_from_its_own_file(tmp_path, installed):
 
 @pytest.mark.proves("feature_engine.an_old_workspaces_factor_rows_are_read_in_the_lake")
 def test_a_row_no_receipt_of_its_own_tells_of_comes_with_the_others(tmp_path, installed):
-    """One over another raw input spans its day and is not its receipt: the row is read with its
-    value and cutoffs, whoever asks for its receipt finds none, and the record counts it."""
+    """It is read with its value and cutoffs, whoever asks for its receipt finds none, and the proof
+    counts it, of rows whose digests and years are the store's alone."""
     with old_store() as store:
         built(store, FIRST, "A")
         built(store, FIRST, "B")
         built(store, LATE, "B", DAYS[1:], 3.0)
         store.execute("DELETE FROM feature_materialization_receipt WHERE receipt_hash = 'B1600'")
         with into(tmp_path, store) as moving:
-            assert brought(moving)
+            family, year = factor_rows_move.moved_family(), f"{feature_table(PART)}-{DAYS[0].year}"
+            assert brought(moving) == {"rows_without_receipt": 1}
+            laid = moving.kept(year)
+            at = laid.column_names.index("input_digest")
+            moving.keep(year, laid.set_column(at, "input_digest", laid["row_hash"]))
+            assert proved(family, moving) is None
+            moving.keep(year, laid)
+            assert proved(family, moving) == {"rows_without_receipt": 1}
+            moving.keep(f"{feature_table(PART)}-1999", laid)
+            assert proved(family, moving) is None
+            assert brought(moving) == {"rows_without_receipt": 1}
             values = values_of(moving, installed)
             assert read(values) == {
                 **{("A", day): 1.0 for day in DAYS},
@@ -164,14 +175,13 @@ def test_a_row_no_receipt_of_its_own_tells_of_comes_with_the_others(tmp_path, in
                 LATE,
                 FIRST,
             ]
-            assert factor_rows_move.told(moving) == {"rows_without_receipt": 1}
 
 
 @pytest.mark.proves("feature_engine.an_old_workspaces_factor_rows_are_read_in_the_lake")
 def test_a_workspace_that_was_never_built_brings_nothing(tmp_path):
     """Its store has none of the tables."""
     with old_store() as store, into(tmp_path, store) as moving:
-        assert brought(moving)
+        assert brought(moving) is not None
         port = history.store()
         assert port is not None
         found = port.lake.execute(

@@ -268,8 +268,9 @@ def _assert_the_guide_and_refusal_list_examples_can_be_ranked(
             selected = by_index(own, dict(zip(names, names, strict=True)), dated, None)
         elif named.form is Form.LARGEST:
             selected = NamedList(by_largest(own, (before, day), traded, named.count), {})
-        else:
-            selected = by_names(own, dict(zip(names, names, strict=True)), named.names, own)
+        else:  # a name on no list has prices of its own, asked for before it is judged
+            here = (*names, *named.names)
+            selected = by_names(own, dict(zip(here, here, strict=True)), named.names, {day: here})
         require_enough(selected)
 
 
@@ -277,10 +278,21 @@ def _assert_the_guide_and_refusal_list_examples_can_be_ranked(
 @pytest.mark.parametrize(
     ("line", "floor", "code", "said"),
     [
-        pytest.param("index: SP900", 3, "list_not_held", "holds no index 'SP900'", id="index"),
-        pytest.param("industry: Space", 3, "list_not_held", "no industry 'Space'", id="industry"),
-        pytest.param("names: AAA, BBB, CCC, ZZZ", 3, "list_not_prepared", "here: ZZZ.", id="names"),
-        pytest.param("largest: 5", 6, "list_too_short", "has 5 names on 20", id="short"),
+        pytest.param(
+            *("index: SP900", 3, "strategy_judge.list_not_held", "holds no index 'SP900'"),
+            id="index",
+        ),
+        pytest.param(
+            *("industry: Space", 3, "strategy_judge.list_not_held", "no industry 'Space'"),
+            id="industry",
+        ),
+        pytest.param(
+            *("names: AAA, BBB, CCC, ZZZ", 3, "asked_names.source_lacks_history", "ZZZ: This"),
+            id="names",
+        ),
+        pytest.param(
+            *("largest: 5", 6, "strategy_judge.list_too_short", "has 5 names on 20"), id="short"
+        ),
     ],
 )
 def test_a_list_that_cannot_be_judged_is_refused_before_a_try_is_entered(
@@ -298,12 +310,12 @@ def test_a_list_that_cannot_be_judged_is_refused_before_a_try_is_entered(
     monkeypatch.setattr(file_lists, "LEAST_NAMES", floor)
     entered = ledger()[0].read("SELECT count(*) FROM trial")
 
-    answer = judge(live, on(live, f"refused-{code}-{floor}-{len(line)}", line), **ENTRY)
+    answer = judge(live, on(live, f"refused-{floor}-{len(line)}", line), **ENTRY)
 
-    assert (answer["status"], answer["failure_code"]) == ("REFUSED", f"strategy_judge.{code}")
+    assert (answer["status"], answer["failure_code"]) == ("REFUSED", code)
     assert said in answer["detail"] and len(told) == line.startswith("index")
     assert ledger()[0].read("SELECT count(*) FROM trial") == entered
-    if code == "list_too_short":
+    if code == "strategy_judge.list_too_short":
         token = cli_contract.ANSWER_LANGUAGE.set("zh")
         try:
             detail = cli_contract.envelope(
@@ -312,8 +324,8 @@ def test_a_list_that_cannot_be_judged_is_refused_before_a_try_is_entered(
         finally:
             cli_contract.ANSWER_LANGUAGE.reset(token)
         day = answer["detail"].split()[6].rstrip(",")
-        assert detail.startswith(f"{day} 的名单只有 5 家公司")
-        assert f"排名要求每天至少有 {floor} 家" in detail
+        assert detail.startswith(f"{day} 的名单只有 5 个名称")
+        assert f"每天至少需要 {floor} 个" in detail
         with monkeypatch.context() as limits:
             _assert_the_guide_and_refusal_list_examples_can_be_ranked(limits)
 

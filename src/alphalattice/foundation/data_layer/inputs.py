@@ -28,7 +28,7 @@ import os
 import shutil
 from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -589,8 +589,8 @@ class FrozenInput:
     """The active workspace that holds it."""
     home: Path | None
     """That workspace's folder, as the log records it."""
-    asked: dict[str, bool] = field(default_factory=dict, compare=False, repr=False)
-    """What was asked of its own file already, so an answer asks it once."""
+    store: str | None
+    """The digest its member list names its copy of the store by; None where it lists none."""
 
     @property
     def moment_us(self) -> int:
@@ -648,7 +648,7 @@ def frozen(
     if (sealed := _SEALED.get(key)) is None:
         copied = door if place not in (None, holder) else None
         sealed = _SEALED[key] = _sealed(root, read, binding_hash, manifest, place, copied)
-    chosen, panel = sealed
+    chosen, panel, store = sealed
     cutoffs = read(_CHOSEN, (chosen, holder, binding_hash))
     held = min((int(at) for at, _ in cutoffs), default=None)
     hours = [] if held is None else [held]
@@ -666,6 +666,7 @@ def frozen(
         panel=panel,
         workspace=holder if status == "active" else None,
         home=Path(folder) if folder else None,
+        store=store,
     )
 
 
@@ -677,9 +678,10 @@ def _not_kept(binding_hash: str) -> DataError:
 
 def _sealed(
     root: Path, read: Any, binding_hash: str, manifest: str, place: str | None, door: Path | None
-) -> tuple[str | None, Mapping[str, Any]]:
-    """The market selection an input's own document names, and the document of its Panel. Each is
-    proved in the stage under the slot its other readers prove it by, so none is hashed twice."""
+) -> tuple[str | None, Mapping[str, Any], str | None]:
+    """The market selection an input's own document names, the document of its Panel, and the
+    digest of its copy of the store. Each document is proved in the stage under the slot its other
+    readers prove it by, so none is hashed twice."""
     name = blake3_filename(binding_hash)
 
     def document(digest: str | None, slot: str, of: str | None) -> Any:
@@ -708,11 +710,12 @@ def _sealed(
         cited = dict(bundle.get("files", ())).get(relative.removeprefix("source/"))
         if panel is None and cited is not None and _document(read, cited) is not None:
             panel = json.loads(arrays.read_packed(root, read, cited, packed_only=True).tobytes())
-    return bundle.get("market_selection_id"), panel or {}
+    store = members.get(f"{name}/source/market-data.duckdb")
+    return bundle.get("market_selection_id"), panel or {}, store
 
 
-_SEALED: BoundedMemo[tuple[str, str], tuple[str | None, Mapping[str, Any]]] = BoundedMemo(
-    capacity=8, cache_id="data_layer.input_documents"
+_SEALED: BoundedMemo[tuple[str, str], tuple[str | None, Mapping[str, Any], str | None]] = (
+    BoundedMemo(capacity=8, cache_id="data_layer.input_documents")
 )
 """What the documents of the inputs last read say, by the data root and the digest of the
 binding's member list, which names each document by its own digest: they never change."""

@@ -180,6 +180,27 @@ def test_a_name_the_other_parts_already_fill_is_cut_in_the_sample(
 
 
 @pytest.mark.proves("task_control.a_new_strategy_passes_its_check_as_it_stands")
+@pytest.mark.parametrize("names", [("SPY",), ("BRK-B", "GLD", "SPY")], ids=["one", "three"])
+def test_a_list_written_by_hand_is_on_every_made_up_day(
+    tmp_path: Path, names: tuple[str, ...]
+) -> None:
+    """The file asks for each name it wrote, by that name, on every day it is asked."""
+    path = tmp_path / "strategies" / "mine.py"
+    path.parent.mkdir()
+    path.write_text(
+        f'name = "Mine"\nuniverse = "names: {", ".join(names)}"\n'
+        "parts = 1\nlargest_name = 1.0\n\n\n"
+        "def positions(day):\n"
+        f"    return {{name: 1 / {len(names)} for name in {names!r} if day.returns[name].size}}\n",
+        encoding="utf-8",
+    )
+
+    answer = _check(tmp_path, "mine")
+
+    assert (answer["status"], answer["sample"]["names_held"]) == ("PASSED", len(names)), answer
+
+
+@pytest.mark.proves("task_control.a_new_strategy_passes_its_check_as_it_stands")
 def test_the_momentum_file_picks_as_half_of_the_shipped_strategy_does() -> None:
     """Ranked by the same numbers, with what it held, it names the 35 the shipped half names."""
     child = Here(STARTS["momentum"].encode(), Path())

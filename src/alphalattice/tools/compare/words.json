@@ -68,6 +68,14 @@
     "en": "worse, by more than luck does",
     "zh": "差异显著，表现更差"
   },
+  "judged_apart": {
+    "en": "its own judge has said, over its own list, whether the lead of {title} is more than luck",
+    "zh": "{title}的超额收益是否显著，以其自身名单的评估结论为准"
+  },
+  "cannot_be_told": {
+    "en": "that cannot be told, since a strategy that seems ahead was tested on today's companies read back over the past",
+    "zh": "无法判断是否更好，因为看似领先的策略是按当前成分股回测的"
+  },
   "too_short": {
     "en": "too few sessions to tell",
     "zh": "区间过短，无法判断"
@@ -116,6 +124,14 @@
       "by": "bps",
       "en": "All of {title}'s days are a backtest, after costs of {bps} basis point a side; none was held for real."
     }
+  },
+  "closed": {
+    "en": "Read to {day}, since the latest year stays closed until the strategy is put to work.",
+    "zh": "数据截至 {day}：最近一年的行情在策略投入使用前不公开。"
+  },
+  "todays_members": {
+    "en": "{title} was tested on today's companies in years before some of them joined its list, and those that left are missing, so its past looks better than it was.",
+    "zh": "{title}按当前成分股回测，计入了部分公司入选之前的年份，也缺少已退出的公司，因此历史表现偏高。"
   },
   "over_all": {
     "en": "Over all {days} sessions they share, from {first}: {said}",

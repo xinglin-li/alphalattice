@@ -8,8 +8,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
-from threading import Event, Lock
+from threading import Event, Lock, local
 from time import monotonic
+from types import SimpleNamespace
 from typing import Literal
 
 import pytest
@@ -38,6 +39,7 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import sanitiz
 from alphalattice.foundation.market_data_ops.storage import world, world_reads
 from alphalattice.foundation.market_data_ops.storage.action_audit import ActionAuditObservation
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.kernel.egress import request_leaves
 
 TEST_SOURCE = "src/alphalattice/foundation/market_data_ops/runtime/asked_names.py"
 PROFILE = Path("config/market-profiles/us-current-index-research.yaml")
@@ -84,6 +86,7 @@ class Source:
         self, *, listing_id: str, provider_symbol: str, start: date, end: date
     ) -> HydrationEvidence:
         self.asked.append((provider_symbol, start))
+        request_leaves()
         self.reached.set()
         if self.hold is not None:
             assert self.hold.wait(60)
@@ -243,6 +246,19 @@ class _Turn:
         self.lock.release()
 
 
+class _Clock:
+    """The clock a question's time is read on, which stands until a case moves it."""
+
+    def __init__(self) -> None:
+        self.now, self.of = 0.0, local()
+
+    def __call__(self) -> float:
+        now, read = self.now, getattr(self.of, "read", None)
+        if read is not None:
+            read.set()  # this thread's ask has ended, at `now`
+        return now
+
+
 CUT = asked_names.ANSWER_INCOMPLETE, "data.empty_payload"
 _LOST = asked_names.SOURCE_UNREACHED, "data.provider_timeout"
 _SLOW = asked_names.NOT_IN_TIME, "data.provider_timeout"
@@ -350,6 +366,8 @@ def test_a_question_of_twenty_companies_ends_in_its_time(
 ) -> None:
     """What has come is kept, in the asked order. The others are told of as not in time, whoever
     held the turn, and the next question asks for them alone."""
+    clock = _Clock()
+    monkeypatch.setattr(asked_names, "monotonic", clock)
     monkeypatch.setattr(asked_names, "ANSWER_WITHIN", 2.0)
     names, source, open_ = [f"AAA{one:02}" for one in range(20)], Source(), Event()
     download = source.fetch_hydration
@@ -366,7 +384,8 @@ def test_a_question_of_twenty_companies_ends_in_its_time(
             began = monotonic()
             with asked_names.one_question():
                 told = asked.fetch(names, source, through=FRIDAY, observed_at=NOW)
-                asked.fetch(names[8:], source, through=FRIDAY, observed_at=NOW)  # none is left
+                clock.now = 2.0  # none is left
+                asked.fetch(names[8:], source, through=FRIDAY, observed_at=NOW)
             assert monotonic() - began < 30.0
             assert [one for one, each in told.items() if each.fetched] == names[:8]
             assert {(told[one].failure_code, told[one].again) for one in names[8:]} == {late}
@@ -383,6 +402,176 @@ def test_a_question_of_twenty_companies_ends_in_its_time(
         assert all(each.last == FRIDAY for each in again.values())
         assert {one for one, _ in source.asked} >= {*names[12:]}
         assert not {one for one, _ in source.asked} & {*names[:8]}
+
+
+@pytest.mark.proves("market_data_ops.a_question_ends_in_its_time")
+def test_only_what_ended_in_time_is_written_after_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A write outlasts the question. A read that ended before its last moment is written next, in
+    the same turn, and one that ended in the write but after that moment is not."""
+    clock = _Clock()
+    monkeypatch.setattr(asked_names, "monotonic", clock)
+    source, writing, over = Source(), Event(), Event()
+    in_time, late = Event(), Event()
+    download, check, written = source.fetch_hydration, asked_names.sanitize_payload, []
+
+    def answers(**how) -> HydrationEvidence:
+        waits, came = {"KO": (None, None), "PEP": (writing, in_time), "MDLZ": (over, late)}[
+            how["provider_symbol"]
+        ]
+        if waits is not None:
+            assert waits.wait(60)
+        found = download(**how)
+        clock.of.read = came
+        return found
+
+    def outlasts(manifest, provider, rows, symbols):
+        assert asked_names._turns[asked.path].locked()
+        if symbols == ("KO",):
+            writing.set()
+            assert in_time.wait(60)
+            clock.now = ends
+            over.set()
+            assert late.wait(60)
+        written.extend(symbols)
+        return check(manifest, provider, rows, symbols)
+
+    monkeypatch.setattr(source, "fetch_hydration", answers)
+    monkeypatch.setattr(asked_names, "sanitize_payload", outlasts)
+    with _opened(tmp_path) as asked, asked_names.one_question() as ends:
+        told = asked.fetch(("KO", "PEP", "MDLZ"), source, through=FRIDAY, observed_at=NOW)
+    assert written == ["KO", "PEP"]
+    assert [each.fetched for each in told.values()] == [True, True, False]
+    assert (told["MDLZ"].failure_code, told["MDLZ"].again) == (asked_names.NOT_IN_TIME, True)
+
+
+@pytest.mark.proves("market_data_ops.a_question_ends_in_its_time")
+def test_a_question_that_ends_says_nothing_of_what_it_never_asked_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One that waited for it and has time left asks for that company itself, and is told of the
+    one its source did not answer for."""
+    monkeypatch.setattr(asked_names, "AT_ONCE", 1)
+    monkeypatch.setattr(asked_names, "monotonic", _Clock())
+    monkeypatch.setattr(asked_names, "ANSWER_WITHIN", 2.0)
+    source, names = Source(), ("KO", "PEP")
+    source.hold = Event()
+    with _opened(tmp_path) as asked, ThreadPoolExecutor(2) as people:
+        turn = _Turn()
+        monkeypatch.setitem(asked_names._turns, asked.path, turn)
+        first = people.submit(asked.fetch, names, source, through=FRIDAY, observed_at=NOW)
+        assert source.reached.wait(60)
+        monkeypatch.setattr(asked_names, "ANSWER_WITHIN", 60.0)
+        second = people.submit(asked.fetch, names, source, through=FRIDAY, observed_at=NOW)
+        assert turn.second.wait(60)
+        late = asked_names.NOT_IN_TIME
+        assert [each.failure_code for each in first.result().values()] == [late, late]
+        source.hold.set()
+        told = second.result()
+    assert [each.failure_code for each in told.values()] == [late, None]
+    assert told["PEP"].fetched and [symbol for symbol, _ in source.asked] == ["KO", "PEP"]
+
+
+@pytest.mark.proves("market_data_ops.a_question_ends_in_its_time")
+def test_a_request_held_back_to_its_question_s_end_is_not_the_source_s_silence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its host is held by a slower source, so it never leaves. One that waited for the same
+    company asks for it once the host is free."""
+    from alphalattice.kernel.egress import EgressTimeout, Pace, yahoo, yahoo_session
+
+    held, sent, source = Pace(), [], Source()
+    host, download = "query1.finance.yahoo.com", source.fetch_hydration
+    held.take(host, lambda: None, seconds=9_000.0)
+    monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
+    monkeypatch.setattr(yahoo, "PACE", held)
+
+    def answered(_method: str, url: str, **_: object) -> SimpleNamespace:
+        sent.append(url)
+        return SimpleNamespace(url=url, status_code=200, headers={})
+
+    session = yahoo_session(lambda: SimpleNamespace(request=answered))
+    with _opened(tmp_path) as asked, ThreadPoolExecutor(2) as people:
+        turn = _Turn()
+
+        def through_the_gate(**how) -> HydrationEvidence:
+            assert turn.second.wait(60)
+            try:
+                session.request("GET", f"https://{host}/v8/finance/chart/KO")
+            except EgressTimeout as late:
+                monkeypatch.setattr(yahoo, "PACE", Pace())
+                raise ProviderFetchError("data.provider_timeout", "late", retryable=True) from late
+            return download(**how)
+
+        monkeypatch.setattr(source, "fetch_hydration", through_the_gate)
+        monkeypatch.setitem(asked_names._turns, asked.path, turn)
+        first, second = (
+            people.submit(asked.fetch, ("KO",), source, through=FRIDAY, observed_at=NOW)
+            for _ in range(2)
+        )
+        told = [each.result()["KO"] for each in (first, second)]
+    assert sorted(each.failure_code or "" for each in told) == ["", asked_names.NOT_IN_TIME]
+    assert len(sent) == 1
+
+
+@pytest.mark.proves("market_data_ops.a_question_ends_in_its_time")
+def test_the_second_source_keeps_the_whole_replies_of_a_question_that_ends(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reply that is still coming ends with the question, and its first lines are no prices."""
+    from functools import partial
+
+    from alphalattice.foundation.market_data_ops.sources import market_history
+    from alphalattice.kernel.egress import HttpEgress, Pace
+
+    clock, asked_for = _Clock(), []
+    bar = b'{"timestamp": "2026-08-03T00:00:00Z", "close": 104}\n'
+
+    class Line:
+        """A connection whose first reply is whole, and whose second goes on in drops."""
+
+        reads = 0
+
+        def get_extra_info(self, _: str) -> None:
+            return None
+
+        def start_tls(self, **_: object) -> Line:
+            return self
+
+        def write(self, data: bytes, timeout: float) -> None:
+            if data.startswith(b"GET "):
+                asked_for.append(data)
+                self.reads = 0
+
+        def read(self, _: int, timeout: float) -> bytes:
+            self.reads += 1
+            if self.reads == 1:
+                size = len(bar) if len(asked_for) == 1 else 9000
+                return b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % size + bar
+            clock.now += 4.0
+            return b" " if self.reads < 100 else b""
+
+        def close(self) -> None:
+            return None
+
+    monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
+    monkeypatch.setattr("httpcore.SyncBackend.connect_tcp", lambda *_, **__: Line())
+    monkeypatch.setattr("alphalattice.kernel.egress.http.time", SimpleNamespace(monotonic=clock))
+    monkeypatch.setattr(asked_names, "monotonic", clock)
+    egress = partial(HttpEgress, pace=Pace(clock), per_second=1000.0, sleep=lambda _: None)
+    monkeypatch.setattr(market_history, "HttpEgress", egress)
+    with _opened(tmp_path) as asked:
+        found = asked.secondary(("KO", "PEP"), through=MONDAY, admitted=lambda: True)
+        workspace = history.kept_file_workspace(tmp_path / "workspace")
+        assert workspace is not None
+        kept = [
+            history.read_kept_file(workspace, f"asked-names/market-history/{one}.json")
+            for one in ("KO", "PEP")
+        ]
+    assert [one.symbol for one in found] == ["KO"] and len(asked_for) == 2
+    assert asked_names.ANSWER_WITHIN <= clock.now < asked_names.ANSWER_WITHIN + 4.0
+    assert kept == [found[0].kept(), None]
 
 
 def _served(symbol: str) -> int:

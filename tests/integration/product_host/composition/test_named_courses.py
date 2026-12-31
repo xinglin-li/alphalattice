@@ -199,6 +199,29 @@ def test_beside_a_strategy_a_share_is_counted_from_open_to_open(host, monkeypatc
 
 
 @pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
+def test_beside_a_judged_file_nothing_after_its_last_holding_is_read(host, monkeypatch):
+    """The latest year stays closed to every other thing asked with it, and each says so."""
+    from alphalattice.control.product_host.composition import strategy_board, strategy_judge_task
+
+    asked, read = [], named_courses.listing_prices
+
+    def prices(workspace, wanted, first, through, *, asked_for):
+        asked.append(through)
+        return read(workspace, wanted, first, through, asked_for=asked_for)
+
+    days = {"sessions": [str(DAYS[0])], "strategy": [0.1]}
+    judged = {"daily": days, "span": {"todays_members": False}}
+    monkeypatch.setattr(strategy_board, "saved_books", lambda _operations: {})
+    monkeypatch.setattr(strategy_judge_task, "strategy_files", lambda _workspace: ("mine",))
+    monkeypatch.setattr(strategy_judge_task, "judged_file", lambda *_: judged)
+    monkeypatch.setattr(named_courses, "listing_prices", prices)
+    share, own = named_courses.courses(host, ["NVDA", "strategy:mine"])
+    assert asked == [date(2026, 12, 18)]
+    assert {share.open_to, own.open_to} == {date(2026, 12, 18)}
+    assert (share.judged, own.judged) == (False, True)
+
+
+@pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
 @pytest.mark.parametrize("fund", [None, "spy"], ids=["no-index", "an-index-without-a-price"])
 def test_a_held_book_gives_its_own_figures_without_the_index(host, monkeypatch, fund):
     """It stands on no price. What needs one is refused by its name, so the book is still told."""

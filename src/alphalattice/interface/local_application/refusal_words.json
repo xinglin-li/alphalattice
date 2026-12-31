@@ -23,21 +23,25 @@
   "detail": "This is a word of our own for a strategy, its book or an industry, and none of them has a price to fetch. `analyze look` tells how one has done; to bring prices, name a company or a fund by its symbol.",
   "next_action": "NAME_A_COMPANY_BY_ITS_SYMBOL"
  },
- "asked_names.answer_incomplete": {
-  "detail": "Yahoo's answer for this company is incomplete just now, which says nothing of the company. Nothing half read was kept; ask again in five minutes.",
-  "next_action": "ASK_AGAIN_IN_FIVE_MINUTES"
- },
- "asked_names.check_refused": {
-  "detail": "A check of ours, `{subject}`, refused what Yahoo gave of this company just now, so nothing of it was kept. It says nothing of the company; ask again in five minutes.",
-  "next_action": "ASK_AGAIN_IN_FIVE_MINUTES"
- },
- "asked_names.not_in_time": {
-  "detail": "Yahoo did not answer for this company in time. Nothing half read was kept; ask again in five minutes, and what has come by then is not asked for twice.",
-  "next_action": "ASK_AGAIN_IN_FIVE_MINUTES"
- },
- "asked_names.source_unreached": {
-  "detail": "This computer cannot reach Yahoo just now, so nothing is known of this company's prices yet. Check the network connection and ask again in a few minutes.",
-  "next_action": "CHECK_THE_NETWORK_AND_ASK_AGAIN"
+  "asked_names.neither_fund_nor_company": {
+   "detail": "A list written by hand holds US-listed companies and exchange-traded funds, which can be held from a session's open. By what its source says, this name is something else, such as a mutual fund, an index or a share of another market: name a US-listed fund that holds the same, then ask again.",
+   "next_action": "NAME_AN_EXCHANGE_TRADED_FUND"
+  },
+  "asked_names.answer_incomplete": {
+   "detail": "Yahoo's answer for this company is incomplete just now, which says nothing of the company. Nothing half read was kept; ask again in five minutes.",
+   "next_action": "ASK_AGAIN_IN_FIVE_MINUTES"
+  },
+  "asked_names.check_refused": {
+   "detail": "A check of ours, `{subject}`, refused what Yahoo gave of this company just now, so nothing of it was kept. It says nothing of the company; ask again in five minutes.",
+   "next_action": "ASK_AGAIN_IN_FIVE_MINUTES"
+  },
+  "asked_names.not_in_time": {
+   "detail": "Yahoo did not answer for this company in time. Nothing half read was kept; ask again in five minutes, and what has come by then is not asked for twice.",
+   "next_action": "ASK_AGAIN_IN_FIVE_MINUTES"
+  },
+  "asked_names.source_unreached": {
+   "detail": "This computer cannot reach Yahoo just now, so nothing is known of this company's prices yet. Check the network connection and ask again in a few minutes.",
+   "next_action": "CHECK_THE_NETWORK_AND_ASK_AGAIN"
  },
  "asked_names.no_prices": {
   "detail": "Yahoo has no daily prices under this symbol. Check it; the same symbol is asked for again only after the next session closes.",
@@ -221,6 +225,10 @@
  "strategy.table_column_unknown": {"detail": "The strategy names a column its table does not have, or one that holds no numbers.", "next_action": "NAME_A_COLUMN_OF_NUMBERS"},
  "strategy.table_too_large": {"detail": "The strategy reads more of kept tables than a day hands over: at most five tables, twenty columns together and 1 MB.", "next_action": "NAME_FEWER_TABLES_OR_COLUMNS"},
  "strategy.table_looks_ahead": {"detail": "The column runs over sessions after its row, so it is an outcome and not a score.", "next_action": "NAME_A_COLUMN_KNOWN_ON_ITS_DAY"},
+ "strategy.table_too_many_names": {
+  "detail": "The table holds more names than a file can list.",
+  "next_action": "KEEP_THE_LARGEST_POSITIONS"
+ },
  "strategy.table_known_unsaid": {"detail": "Nothing says when the column was known, so no day may use it.", "next_action": "SAY_WHEN_IT_WAS_KNOWN"},
  "strategy.table_rows_twice": {"detail": "The table has two rows of one company on one day.", "next_action": "KEEP_ONE_ROW_A_COMPANY_A_DAY"},
  "strategy.table_moved": {"detail": "The table has other rows now than the strategy was checked on.", "next_action": "CHECK_THE_FILE"},
@@ -233,7 +241,7 @@
  "strategy.table_not_of_the_day": {"detail": "The table has no row for this day, so the strategy's day waits.", "next_action": "SEE_WHY_THE_TABLE_STOPS"},
  "strategy.table_changed_its_past": {"detail": "The table made again for the day has other rows for days the strategy was judged on, so its day waits and the table stays as it was. Make the table again, then check the file and judge it on the new rows.", "next_action": "CHECK_AND_JUDGE_ON_THE_NEW_ROWS"},
  "strategy_new.rule_invalid": {"detail": "The rule cannot hold anything as given: `--names` is 1 to 1,000, `--keep` at least `--names`, `--largest` above 0 and at most 1, and `--cash` from 0 to below 1.", "next_action": "CORRECT_THE_RULE"},
- "strategy_new.score_needed": {"detail": "`--from-table` and `--score` go together: the table and its column to rank by. The rule's other options need both, and `--like` stands alone.", "next_action": "NAME_THE_TABLE_AND_ITS_COLUMN"},
+ "strategy_new.score_needed": {"detail": "Name a kept table with `--from-table`, and one column of it: `--score` to rank by, which the rule's other options go with, or `--weight` for shares given by day, which stands alone. `--like` goes with neither.", "next_action": "NAME_THE_TABLE_AND_ITS_COLUMN"},
  "strategy_file.not_checked": {"detail": "The file has changed since its last passed check, or was never checked.", "next_action": "CHECK_THE_FILE"},
  "strategy_check.file_absent": {"detail": "There is no such file in the workspace's strategies folder.", "next_action": "WRITE_IT_WITH_STRATEGY_NEW"},
  "model_check.file_absent": {"detail": "There is no such file in the workspace's models folder.", "next_action": "WRITE_IT_WITH_MODEL_NEW"},
@@ -254,6 +262,9 @@
  "strategy_judge.search_overrun_reason_required": {"detail": "This version exceeds the declared search limit. Give the reason with --search-overrun-reason.", "next_action": "GIVE_SEARCH_OVERRUN_REASON"},
  "strategy_judge.changed_from_unknown": {"detail": "Use the earlier try ID, or a strategy file name for the bytes it holds now.", "next_action": "NAME_AN_EARLIER_STRATEGY_TRY"},
  "strategy_judge.changed_from_self": {"detail": "A strategy file cannot name itself as the source of its change.", "next_action": "NAME_AN_EARLIER_STRATEGY_TRY"},
+ "strategy_judge.claim_of_one_file": {"detail": "What a publisher said belongs to one strategy's file: judge that file by itself with `--claim`, and the others without it.", "next_action": "JUDGE_THAT_FILE_ALONE"},
+ "strategy_judge.claim_public_late": {"detail": "The day it was made public is after the day these very bytes were first tried here, or has not come yet. Check the day at the source, or leave `public` out where nobody knows it.", "next_action": "CHECK_THE_DAY_IT_WAS_PUBLIC"},
+ "strategy_judge.claim_days_turned": {"detail": "The days its figure is over end before they begin: `first` comes before `last`.", "next_action": "CHECK_THE_DAYS_OF_ITS_FIGURE"},
  "strategy_judge.entry_needed": {"detail": "A file is entered before its first day: give its idea, a label and the chance you give it.", "next_action": "GIVE_IDEA_LABEL_AND_CHANCE"},
  "strategy_judge.file_ambiguous": {"detail": "Both workspace folders have this name. Give one of the full names in files.", "next_action": "NAME_ONE_FILE"},
  "strategy_watch.not_at_work": {"detail": "No strategy of this name is at work.", "next_action": "READ_THE_STRATEGIES_AT_WORK"},
@@ -3244,6 +3255,38 @@
   "detail": "On the days these shares have in common, the two in `asked` move alike, or one of them never moves, so neither can be said to move first. Leave one of them out.",
   "next_action": "LEAVE_ONE_OF_THEM_OUT"
  },
+ "table.positions_first": {
+  "detail": "`rows` rows stand on days the exchange was shut, and the step before left them out. Ask for `positions` first, which puts such a day's shares on the next session.",
+  "next_action": "ASK_FOR_POSITIONS_FIRST"
+ },
+ "table.positions_not_numbers": {
+  "detail": "`asked` holds something that is no share of the money. Give a column of numbers, 0.05 for five hundredths.",
+  "next_action": "GIVE_A_COLUMN_OF_SHARES"
+ },
+ "table.positions_short": {
+  "detail": "`asked` has a share below zero on `day`, and `rows` rows do: a short position, which nothing here can hold yet. Test the long half alone: keep the shares above zero, and say that it is the half.",
+  "next_action": "TEST_THE_LONG_HALF_ALONE"
+ },
+ "table.curve_not_one": {
+  "detail": "`asked` has rows of `names` names, and a curve is of one account. For the shares held by day, ask for `positions`.",
+  "next_action": "ASK_FOR_POSITIONS_INSTEAD"
+ },
+ "table.curve_not_worth": {
+  "detail": "`asked` has a value that is no worth above zero. Give what the account was worth on each day: multiply returns up from 1, and add 1 to a curve that starts at 0.",
+  "next_action": "GIVE_WHAT_THE_ACCOUNT_WAS_WORTH"
+ },
+ "table.curve_closed": {
+  "detail": "Every day of this curve is after `to`. The latest year of prices stays closed until a strategy is put to work, so it is set beside nothing. Bring a curve that begins earlier, or its rules, which can be judged.",
+  "next_action": "BRING_AN_EARLIER_CURVE_OR_ITS_RULES"
+ },
+ "table.curve_unpriced": {
+  "detail": "No price of `asked` is held here for the days of this curve. Set it beside a fund or an index this workspace holds; left out, it is SPY.",
+  "next_action": "SET_IT_BESIDE_WHAT_IS_HELD_HERE"
+ },
+ "table.positions_empty": {
+  "detail": "No row of `asked` is a share above zero, so nothing was ever held.",
+  "next_action": "GIVE_A_COLUMN_OF_SHARES"
+ },
  "table.rows_twice": {
   "detail": "`asked` has two rows on `day`, and a table holds a share once a day. Group them first, or keep one.",
   "next_action": "KEEP_ONE_ROW_A_SHARE_A_DAY"
@@ -3303,6 +3346,14 @@
  "analysis.nothing_at_work": {
   "detail": "No strategy is at work, so there is no book to look at. Name a saved one as `strategy:<name>`, or put one to work.",
   "next_action": "NAME_A_SAVED_STRATEGY"
+ },
+ "analysis.strategy_not_judged": {
+  "detail": "The strategy file in `asked` has no verdict as it stands now, so there are no tested days to set beside anything. Judge it with `strategy judge`, then ask again.",
+  "next_action": "JUDGE_THE_FILE"
+ },
+ "analysis.strategy_on_another_exchange": {
+  "detail": "The strategy file in `asked` was judged on another exchange's days, and what is set beside it here keeps the days of the US market, so a lead over them would be wrong. Its own scorecard sets it beside its list and that market's fund: read it with `strategy judge`.",
+  "next_action": "READ_ITS_SCORECARD"
  },
  "analysis.strategy_without_a_day": {
   "detail": "The strategy in `asked` has no finished day beside the S&P 500 yet, so there is nothing to tell of it.",

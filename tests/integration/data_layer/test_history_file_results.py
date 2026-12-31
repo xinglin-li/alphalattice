@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -23,10 +24,13 @@ from alphalattice.foundation.data_layer.history_file_results import (
     ScoresResult,
     file_result,
     judged,
+    open_year,
     record_failure,
     record_result,
     strategy_entries,
     strategy_sources,
+    year_opened,
+    year_seen,
 )
 from alphalattice.foundation.data_layer.log import HostLog, define_in
 from tests._support.history_fixtures import FILE_ENTRY as ENTRY
@@ -117,6 +121,31 @@ def test_a_result_is_read_back_with_the_files_tried_then_and_now(log: HostLog) -
         ('{"book":"strategy","year":2025}', -0.02),
         ('{"book":"strategy"}', 0.1),
     ]
+
+
+@pytest.mark.proves("data_layer.a_year_opened_is_seen_by_the_whole_family")
+def test_a_year_opened_for_one_version_is_seen_by_every_other(log: HostLog) -> None:
+    """The file it was changed from, one changed from the same, and the same bytes judged over a
+    later span were all shown it, each once; the one it was opened for has its own mark, and a file
+    of another line has seen nothing."""
+    first = begun(log, "first")
+    second = begun(log, "second", parent=first, change="a longer line")
+    beside = begun(log, "beside", parent=first, change="a shorter line")
+    other = begun(log, "other")
+    assert year_seen(log, first) is None
+
+    record_result(log, "w1", second, RESULT, actor=AGENT)
+    span = {"after": date(2025, 12, 19), "through": date(2026, 12, 21)}
+    open_year(log, "w1", second, **span, actor=AGENT)
+    later = replace(ENTRY, file="blake3:second", label="second", parent=None)
+    later = replace(later, window=ENTRY.window | {"valid_to": "2026-01-20"})
+    again = tries.enter(log, "w1", later, actor=AGENT).trial_id
+    assert again != second
+
+    for kin in (first, beside, again):
+        assert year_opened(log, kin) is None
+        assert year_seen(log, kin) == (year_opened(log, second), span["through"])
+    assert year_seen(log, second) is None and year_seen(log, other) is None
 
 
 @pytest.mark.proves("data_layer.a_judged_file_has_its_measures_when_its_try_ends")

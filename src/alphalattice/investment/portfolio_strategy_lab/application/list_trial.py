@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -75,6 +76,7 @@ def entered_list(
     """
     sessions = closed_sessions(first, last, known_us=now_us, of=of.venue)
     named = _read(workspace, catalog, of, sessions, now_us, lived, model=model)
+    named = replace(named, ranked=named.ranked or model)
     require_whole(named, lacking(workspace, catalog, named, now_us, lived))
     many = len(named.members[sessions[0]]) >= BY_INDUSTRY_FROM and of.form is not Form.INDUSTRY
     ranks = "industry" if many else "list"
@@ -170,6 +172,7 @@ def list_facts(of: FileList, named: NamedList, lacks: Lacks) -> dict[str, Any]:
         "names_a_day": {"fewest": min(counts), "most": max(counts)},
         "ranks": "list" if named.across else "industry",
         "chosen_today": of.chosen_today,
+        **({"companies": list(named.companies)} if of.form is Form.NAMES else {}),
         "known_from": None if named.known_from is None else named.known_from.isoformat(),
         "stood_in": named.stood_in,
         "roster_held": named.roster_held,
@@ -227,6 +230,7 @@ def lacking(
             [listings],
         ).fetchnumpy()
     symbols = dict(zip(held["listing_id"], held["display_symbol"], strict=True))
+    symbols |= named.called
     counts = zip(listings, np.count_nonzero(gone, axis=1).tolist(), strict=True)
     found = Counter({name: count for name, count in counts if count})
     if unpriced is None:
@@ -244,7 +248,9 @@ def require_whole(named: NamedList, lacks: Lacks) -> None:
     if missing := too_many_lacking(named, lacks):
         raise DataError(
             f"more than a tenth of the list has no price or no factor here: {missing}. Take them"
-            " off the line, or judge the file in a workspace whose own list has them",
+            " off the line, or judge the file in a workspace whose own list has them. A fund that"
+            f" began after {min(named.members).isoformat()}, the first day judged, has no years to"
+            " be judged on: name an older one that follows the same thing",
             code="strategy_judge.list_not_prepared",
         )
     require_enough(named)

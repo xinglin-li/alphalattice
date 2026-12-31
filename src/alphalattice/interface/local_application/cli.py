@@ -985,7 +985,9 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
                 "--asked", help="With --confirm, the question as asked to the person."
             )
     elif (arguments := STRATEGY_FILE_ARGUMENTS.get((noun, verb))) is not None:
-        child.add_argument("plugin_name", metavar="NAME", help=arguments["<name>"])
+        # A check of nothing named says what each kind of strategy needs.
+        seen: dict[str, Any] = {"nargs": "?"} if verb == "check" else {}
+        child.add_argument("plugin_name", metavar="NAME", help=arguments["<name>"], **seen)
         if "--like" in arguments:
             child.add_argument("--like", dest="start", metavar="FILE", help=arguments["--like"])
             for option, how in RULE_OPTIONS.items():

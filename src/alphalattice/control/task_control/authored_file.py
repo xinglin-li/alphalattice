@@ -26,7 +26,7 @@ from types import MappingProxyType
 from typing import Any, NamedTuple, TypeGuard
 from uuid import uuid4
 
-from alphalattice.control.task_control.file_list import read_list
+from alphalattice.control.task_control.file_list import LEAST_NAMES, read_list
 from alphalattice.control.task_control.plugin_child import NEXT
 from alphalattice.control.task_control.strategy_child import NO_ROOM, SLOW, UNANSWERED, UNHELD
 from alphalattice.control.task_control.strategy_guard import (
@@ -138,6 +138,9 @@ class Kind[F: AuthoredFile]:
     may_say: Mapping[str, str | None] = MappingProxyType({})
     """What its top may say besides. One that names what `day` then has is read only of a file
     that asks `day` for it, so a name of a file's own keeps its meaning."""
+    fewest: int = LEAST_NAMES
+    """The fewest names a list by hand has: a kind that is judged by how it ranks them needs
+    `LEAST_NAMES`."""
 
     @property
     def absent(self) -> str:
@@ -228,7 +231,7 @@ def read_top(source: bytes, kind: Kind[Any]) -> Top:
         raise wrong("name", "a line of at most 80 characters", _COMMON["name"])
     if isinstance(universe, str) and ":" in universe:
         try:
-            named = read_list(universe)
+            named = read_list(universe, least=kind.fewest)
         except ValueError as error:
             raise StrategyRefused(INVALID, f"`universe` {error}") from error
         assert named is not None  # it has a colon

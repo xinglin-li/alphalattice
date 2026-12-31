@@ -821,6 +821,7 @@
     "alphalattice.foundation.feature_engine.catalog.papers": "Name the shipped factors only when a sentence is asked of the product, not with every command.",
     "alphalattice.foundation.feature_engine.catalog.contracts": "Name the factors a file's day gives only when a strategy or a model is written or checked.",
     "alphalattice.interface.local_application.message_catalog": "Say what each factor is only when a strategy or a model is written or checked.",
+    "alphalattice.control.task_control.handed_over": "Say what a strategy seen elsewhere needs only when strategy check runs.",
     "alphalattice.control.task_control.strategy_authoring": "Write or check a strategy's file only when strategy new or strategy check runs.",
     "alphalattice.control.task_control.model_authoring": "Write or check a model's file only when model new or model check runs.",
     "alphalattice.control.task_control.child": "Take a kept worker only after the installed capability is verified for dispatch.",

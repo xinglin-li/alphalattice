@@ -1475,6 +1475,7 @@ FLAGS: Final[dict[str, str]] = {
     "strategy_trial": "trial",
     "strategy_change": "change",
     "strategy_considered": "considered",
+    "strategy_claim": "claim",
     "search_overrun_reason": "search-overrun-reason",
     "agent_role": "role",
     "agent_session": "session-id",

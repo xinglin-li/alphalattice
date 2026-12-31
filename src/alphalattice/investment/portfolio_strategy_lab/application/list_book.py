@@ -25,6 +25,9 @@ import numpy.typing as npt
 import pyarrow as pa
 
 from alphalattice.capabilities.alpha_modeling.contracts import alpha_model_array_content_hashes
+from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
+    TRADING_SESSIONS_PER_YEAR,
+)
 from alphalattice.capabilities.portfolio_backtesting.clocks import ScoredFormationClock
 from alphalattice.capabilities.portfolio_backtesting.contracts import (
     PortfolioBacktestWorkspace,
@@ -138,6 +141,13 @@ class ListMarket:
     def formation_sessions(self) -> tuple[date, ...]:
         """The sessions at whose closes the book decides or holds."""
         return tuple(point.formation_session for point in self.points)
+
+    @property
+    def annual_sessions(self) -> float:
+        """How many sessions a figure a year is measured by: those of its exchange."""
+        if self.paper is None:
+            return TRADING_SESSIONS_PER_YEAR
+        return float(self.paper.venue.session_count("annual_sessions"))
 
     @property
     def equal_weight_sector_exposure(self) -> FloatArray:
@@ -432,7 +442,7 @@ class BookPath:
     native_charges: Decimal | None = None
     cash_left_by_lots: Decimal | None = None
 
-    def net_simple_returns(self, bps_per_side: int) -> FloatArray:
+    def net_simple_returns(self, bps_per_side: Decimal | int) -> FloatArray:
         """The returns after costs, on the convention every strategy is measured by."""
         if self.net_native is not None:
             return self.net_native
@@ -462,26 +472,36 @@ class HeldList:
     """Each member that could not be bought on some of its days, and on how many."""
 
 
-def _equal_shares(market: ListMarket) -> PortfolioDecisionProvider:
-    """Every member that can be traded in equal shares of what is not stuck in a name without a
-    bar; on any other day the book as it is."""
+def _renewed_to(aim: Callable[[int, FloatArray], FloatArray]) -> PortfolioDecisionProvider:
+    """A book that goes to what `aim` answers for a renewal's row and what it holds by then, and
+    on any other day stays as it is."""
 
     def decide(
         *,
         formation_index: int,
         pretrade_weights: FloatArray,
         decision_mode: Literal["REBALANCE", "HOLD"],
-        **_unread: FloatArray,  # what the book was worth, which equal shares never ask
+        **_unread: FloatArray,  # what the book was worth, which no such book asks
     ) -> PortfolioTargetDecision:
-        target = pretrade_weights
-        if decision_mode == "REBALANCE":
-            tradable = market.tradable[formation_index]
-            wanted = market.member[formation_index] & tradable
-            target = np.where(tradable, 0.0, pretrade_weights)
-            target[wanted] = (1.0 - float(target.sum())) / np.count_nonzero(wanted)
+        renews = decision_mode == "REBALANCE"
+        target = aim(formation_index, pretrade_weights) if renews else pretrade_weights
         return PortfolioTargetDecision(target, None, decision_mode, requires_risk_forecast=False)
 
     return decide
+
+
+def _equal_shares(market: ListMarket) -> PortfolioDecisionProvider:
+    """Every member that can be traded in equal shares of what is not stuck in a name without a
+    bar."""
+
+    def aim(row: int, held: FloatArray) -> FloatArray:
+        tradable = market.tradable[row]
+        wanted = market.member[row] & tradable
+        target = np.where(tradable, 0.0, held)
+        target[wanted] = (1.0 - float(target.sum())) / np.count_nonzero(wanted)
+        return target
+
+    return _renewed_to(aim)
 
 
 def hold_the_list(market: ListMarket) -> HeldList:
@@ -492,14 +512,7 @@ def hold_the_list(market: ListMarket) -> HeldList:
         ListBookRefused: A renewal finds nobody to hold, or a name the book would hold has a bar
             that cannot be read; the first such day and name are said before any day is walked.
     """
-    sessions = market.formation_sessions
-    renewals = tuple(
-        row
-        for row, day in enumerate(sessions)
-        if not row
-        or (day.year, day.month) != (sessions[row - 1].year, sessions[row - 1].month)
-        or bool((market.member[row] != market.member[row - 1]).any())
-    )
+    sessions, renewals = market.formation_sessions, _renewals(market)
     _require_inputs(market, frozenset(renewals))
     clock, shares = ScoredFormationClock(renewals), _equal_shares(market)
     held, exits = walk_with_exits(market, shares, clock)
@@ -519,6 +532,35 @@ def hold_the_list(market: ListMarket) -> HeldList:
             if count
         },
     )
+
+
+def _renewals(market: ListMarket) -> tuple[int, ...]:
+    """The rows a list is renewed on: the first session of each month, and each change of it."""
+    sessions = market.formation_sessions
+    return tuple(
+        row
+        for row, day in enumerate(sessions)
+        if not row
+        or (day.year, day.month) != (sessions[row - 1].year, sessions[row - 1].month)
+        or bool((market.member[row] != market.member[row - 1]).any())
+    )
+
+
+def hold_shares(market: ListMarket, shares: FloatArray) -> BookPath:
+    """Hold each name at one share of the book all the time, the rest in cash, renewed when the
+    list is: what a book that never chose a day would have been. A name that cannot be traded at a
+    renewal keeps what is held of it, and its share waits in cash until it can."""
+
+    def aim(row: int, held: FloatArray) -> FloatArray:
+        tradable = market.tradable[row]
+        target = np.where(tradable, shares, held)
+        room = 1.0 - float(target[~tradable].sum())
+        if (asked := float(target[tradable].sum())) > room:
+            target = np.where(tradable, target * (room / asked), target)
+        return target
+
+    path, _ = walk_with_exits(market, _renewed_to(aim), ScoredFormationClock(_renewals(market)))
+    return path
 
 
 def _require_inputs(market: ListMarket, renewals: Collection[int]) -> None:

@@ -124,6 +124,24 @@ def test_a_lead_of_the_average_day_may_leave_its_holder_with_less() -> None:
 
 
 @pytest.mark.proves("tools.a_difference_is_told_with_how_sure_it_is")
+def test_a_lead_shown_on_todays_companies_cannot_be_told() -> None:
+    """Whichever is named first. Behind the index, the same list makes the word no kinder."""
+    fund = _course("SPY", SWING, kind="INDEX")
+    ahead, behind = (
+        _course("strategy:x", by + SWING, kind="STRATEGY", cost="5", todays_members=True)
+        for by in (0.001, -0.001)
+    )
+    for pair in ((fund, ahead), (ahead, fund)):
+        told = _compare(*pair)
+        assert told.subjects[1].facts["verdict"] == "cannot be told"
+        assert "cannot_be_told()" in told.sentence and "todays_members(strategy:x)" in told.deceives
+        assert not told.following
+    assert _compare(fund, behind).subjects[1].facts["verdict"] == "worse"
+    its_own = replace(ahead, todays_members=False)
+    assert _compare(fund, its_own).subjects[1].facts["verdict"] == "better"
+
+
+@pytest.mark.proves("tools.a_difference_is_told_with_how_sure_it_is")
 def test_one_thing_by_two_names_leads_itself_by_nothing() -> None:
     """What rounding leaves between them is no lead."""
     ours = _course("book", 0.001 + SWING, kind="BOOK", cost="5", lived=date(2026, 12, 1))

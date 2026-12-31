@@ -136,8 +136,31 @@ const LiveTries = (() => {
   function opened(one, key, toned = true) {
     const x = one.tries.find((y) => y.trial === key);
     if (!x || waits(x)) return null;
-    const short = kindOf(x) === 'short' ? note(say('too_short')) : UNTOLD.has(kindOf(x)) ? note(untoldOf(x)) : '', {value: v, error} = judged(x) ? Researches.tried(x.trial) : {}, body = ranks(x) ? short : !judged(x) ? broken(x) : error ? notRead(say('try_not_read'), error, '', btn(t('Try again'), 'researches-again')) : html`${short}${returns(x, v)}${byYear(v)}`;
+    const short = kindOf(x) === 'short' ? note(say('too_short')) : UNTOLD.has(kindOf(x)) ? note(untoldOf(x)) : '', {value: v, error} = judged(x) ? Researches.tried(x.trial) : {}, body = ranks(x) ? short : !judged(x) ? broken(x) : error ? notRead(say('try_not_read'), error, '', btn(t('Try again'), 'researches-again')) : html`${short}${onward(x, v)}${claimed(v)}${returns(x, v)}${byYear(v)}`;
     return {kind: stateOf(x), name: nameOf(x), measures: judged(x) || ranks(x) ? measures(x, v, toned) : [], body: html`${body}${toUse(x, v)}${changed(one, x, v)}${v ? html`${byMonth(x, v)}${lastBook(x, v)}` : ''}${x.failed ? html`${Panel.section(say('go_on'), toAsk(say('ask_again', {name: nameOf(x), id: x.trial.slice(-8)})), {ic: 'play'})}${others(one)}` : ''}`, aside: about(one, x, v || (ranks(x) ? Researches.tried(x.trial).value : null))};
+  }
+  /* What can be done with one that does not pass, before anything else of it: how far it is from passing, what holds it there and what
+   * answers that, as its judge says them; and where a change is worth a try, what to say in the conversation to go on with it. */
+  function onward(x, v) {
+    const told = v?.direction;
+    if (!told?.changes.length) return '';
+    const held = Math.max(told.causes.length, 1), joined = (all) => html`<p class="page-said">${all.join(I18N.zh ? '' : ' ')}</p>`;
+    const goes = told.changes.some((one) => one.tries) && toAsk(...[x.trial.slice(-8), x.trial].map((id) => say('onward_ask', {name: nameOf(x), id})));
+    return Panel.section(say('go_on'), html`${told.short_by ? Board.led(say('short_by', {part: plain(told.short_by)})) : ''}${joined(told.in_words.slice(0, held))}${joined(told.in_words.slice(held))}${goes || ''}`, {ic: 'play'});
+  }
+  /* Where a publisher's figure went: from the return it was shown with to the one judged here, a row for each way it was run apart from
+   * its judge, the last of them the judge's own. */
+  function claimed(v) {
+    const {yearly, priced_again: again} = v?.claim || {};
+    if (yearly === undefined || !again) return '';
+    const {steps, not_explained: rest, not_compared: apart = [], left_out: left = []} = again, judge = steps[0], rate = judge.basis_points_a_side, bps = fmt(rate, 0);
+    const why = left.filter((one) => one.why === 'not_judged' || one.step === 'at_the_close'), shared = steps.find((one) => one.step === 'shared_days'), told = (key, slots) => t('report.strategy.claim_' + key, slots);
+    const went = steps.slice(1).map((step, i) => ({name: step.step === 'its_costs' && rate === undefined ? say('claim_its_costs_native') : say('claim_' + step.step, {bps, first: step.first, last: step.last}), change: step.step === 'shared_days' ? null : steps[i].yearly_return - step.yearly_return, after: steps[i].yearly_return}));
+    /* A figure over days that were not all judged here is of another period: the gap is laid to no choice of days. */
+    const rows = [...went, ...(rest === undefined ? [] : [{name: say('claim_not_explained'), change: -rest, after: steps.at(-1).yearly_return}])].reverse(), bar = Chart.cells(rows.map((row) => row.change || 0));
+    const notes = [...(shared ? [told('shared_days', {days: apart.map((one) => told('stretch', one)).join(I18N.zh ? '、' : ', '), first: shared.first, last: shared.last, earned: plain(shared.yearly_return), listed: plain(shared.list)})] : []), ...why.map((one) => told('left_' + one.step, {rows: fmt(one.rows, 0)})), say('claim_no_verdict')];
+    return Panel.section(say('claimed'), html`${Board.led(say('claim_to', {claimed: plain(yearly), left: plain(judge.yearly_return)}), say('claim_list', {list: plain(judge.list)}))}${DataTable.render('try-claimed', {label: say('claimed'), rows, key: (row) => row.name, plain: true,
+      columns: [{key: 'name', word: say('claim_step'), say: (row) => row.name}, {key: 'change', word: say('claim_change'), width: 'bar', say: (row) => row.change === null ? '' : bar(row.change, html`<span class="${Board.toneOf(share(row.change))}">${share(row.change)}</span>`, row.change < 0 ? 'loss' : 'gain')}, {key: 'after', word: say('claim_after'), width: 'figures', say: (row) => plain(row.after)}]})}${notes.map((words) => html`<p class="page-note">${words}</p>`)}`, {ic: 'swap'});
   }
   /* One that passes today and does not run: what to say in the conversation to put it to work. What is copied has its whole id. */
   const toUse = (x, v) => v && !v.at_work && Researches.kindOf(x) === 'passed' ? Panel.section(say('use'), toAsk(...[x.trial.slice(-8), x.trial].map((id) => say('use_ask', {name: nameOf(x), id}))), {ic: 'play'}) : '';
@@ -162,7 +185,7 @@ const LiveTries = (() => {
   }
   const note = (words) => html`<p class="try-note">${icon('warning')}<span>${words}</span></p>`;
   /* Why one did not run, in a sentence by what stopped it; the line its file stopped at is the agent's to read. */
-  const STOPS = {strategy_failed: 'failed_line', strategy_answer_invalid: 'failed_answer', strategy_memory: 'failed_room', strategy_no_room: 'failed_room', strategy_too_slow: 'failed_time'};
+  const STOPS = {strategy_failed: 'failed_line', strategy_answer_invalid: 'failed_answer', strategy_sells_short: 'failed_short', strategy_borrows: 'failed_borrowed', strategy_memory: 'failed_room', strategy_no_room: 'failed_room', strategy_too_slow: 'failed_time'};
   const whyNot = ({failed}) => failed ? say(STOPS[failed.code.split('.').at(-1)] || 'failed_reach') : '', broken = (x) => x.failed ? Panel.section(say('why_not'), html`<p>${whyNot(x)}</p>`, {ic: 'info'}) : '';
 
   /* A book's figures, each with how it is said. */
@@ -239,7 +262,7 @@ const LiveTries = (() => {
     const {mark, today} = scoreOf(x), {says} = v || {}, held = (rows) => rows.filter(([, value]) => !isBlank(value));
     const stood = (word, of, tries) => { const kind = Researches.endedAs(word); return html`${Board.state(kind, t('workbench.page.judged_' + kind))}${of === undefined ? '' : html`<small>${[say('mark', {mark: two(of)}), tries].filter(Boolean).join(' \u00b7 ')}</small>`}`; };
     return [
-      {title: say('about'), rows: held([[t('workbench.page.record_id'), hashCell(x.trial, Infinity)], [say('at'), exactly(x.asked_at)], [t('workbench.page.record_list'), Window.listsNow().name], [say('span'), x.from && html`<span data-tip="${t('workbench.page.judged_span', {from: x.from, to: x.to})}">${Researches.months(x.from, x.to)}</span>${Researches.biased(x).map((word) => html`<small>${word}</small>`)}`]])},
+      {title: say('about'), rows: held([[t('workbench.page.record_id'), hashCell(x.trial, Infinity)], [say('at'), exactly(x.asked_at)], [say('claim_source'), v?.claim && html`${v.claim.source}${v.claim.public ? html`<small>${say('claim_public', {day: dayOf(v.claim.public)})}</small>` : ''}`], [t('workbench.page.record_list'), v?.judged_on ? v.judged_on.replace(/^names: /, '') : Window.listsNow().name], [say('span'), x.from && html`<span data-tip="${t('workbench.page.judged_span', {from: x.from, to: x.to})}">${Researches.months(x.from, x.to)}</span>${Researches.biased(x).map((word) => html`<small>${word}</small>`)}`]])},
       {title: say('trades'), rows: held([[say('costs'), v?.basis_points_a_side ? say('a_side', {n: fmt(v.basis_points_a_side, 0)}) : ''], [say('parts'), says?.parts > 1 ? say('in_parts', {n: count(says.parts)}) : ''], [say('names'), figure(v?.strategy, 'names')], [say('largest'), figure(v?.strategy, 'largest')], [say('most'), says?.largest_name ? plain(says.largest_name, 0) : ''], [say('cash'), showsCash(v) ? figure(v.strategy, 'cash') : '']])},
       {title: say('verdict'), rows: judged(x) || ranks(x) ? held([[say('then'), stood(x.word, mark)], [say('now'), stood(x.word_today, today, t('workbench.page.tries_of_all', {n: count(one.files_tried_in_all)}))]]) : []},
       {title: say('earlier'), rows: judged(x) ? beside(one, v) : []},

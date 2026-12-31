@@ -51,15 +51,15 @@ _TRIES: Final = (
     " 'ended_us', (SELECT ended.recorded_us FROM event ended WHERE ended.seq = t.ended_seq),"
     " 'search_name', json_extract(e.attrs, '$.search_name'),"
     " 'search_overrun_reason', json_extract(e.attrs, '$.search_overrun_reason'),"
-    f" 'files_from_backup', {BACKUP_FILE_COUNT.format(trial='t.trial_id')},"
+    f" 'files_from_backup', {BACKUP_FILE_COUNT.format(trial='t.trial_id', until='?4')},"
     " 'started_seq', (SELECT min(b.seq) FROM event b WHERE b.type = 'trial'"
     " AND b.subject_id = t.trial_id AND b.phase = 'started'),"
-    f" 'held_to', {HELD_TO}))"
+    f" 'held_to', {HELD_TO.format(until='?4')}))"
     " FROM hypothesis h JOIN event e ON e.seq = h.stated_seq JOIN event_text x ON x.seq = e.seq"
     " LEFT JOIN trial own ON own.hypothesis_id = h.hypothesis_id"
     " JOIN trial t ON t.trial_id = coalesce(own.trial_id, json_extract(e.attrs, '$.trial_id'))"
     " JOIN recipe r ON r.recipe_key = t.recipe_key"
-    " WHERE h.goal_id IS ? AND e.workspace_id = ? AND r.method_id = ? AND e.seq <= ?"
+    " WHERE h.goal_id IS ?1 AND e.workspace_id = ?2 AND r.method_id = ?3 AND e.seq <= ?4"
 )
 
 

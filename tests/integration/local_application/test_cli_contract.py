@@ -67,6 +67,7 @@ from alphalattice.kernel.door import (
     request_bytes,
 )
 from alphalattice.kernel.door import port as door_port
+from devtools.architecture.answer_continuations import request_line
 from devtools.evaluation.forms import Scenario
 from tests._support.history_fixtures import recording_history as recording_history
 from tests._support.identity_fixtures import fixture_digest
@@ -714,13 +715,11 @@ def test_every_answer_is_one_envelope_and_exits_by_its_outcome(
     code, body, _ = _inprocess_cli(live.workspace, "task", "list", "--hepl", capsys=capsys)
     assert (code, body["outcome"]) == (1, "INVALID_INPUT") and not body["next_requests"]
     for value in ("-", "@-"):
-        code, body, _ = _inprocess_cli(live.workspace, "request", f"--flie={value}", capsys=capsys)
+        code, body, _ = _inprocess_cli(
+            live.workspace, "goal", "open", f"--flie={value}", capsys=capsys
+        )
         assert (code, body["outcome"]) == (1, "INVALID_INPUT") and not body["next_requests"]
-    saved = tmp_path / "tasks.json"
-    saved.write_text('{"operation":"TASKS"}', encoding="utf-8")
     for line in (
-        ("request", "--flie", str(saved)),
-        ("request", f"--flie={saved}"),
         ("tas", "list"),
         ("task", "lsit"),
     ):
@@ -732,18 +731,16 @@ def test_every_answer_is_one_envelope_and_exits_by_its_outcome(
         assert (retried, accepted["operation"], accepted["outcome"]) == (0, "TASKS", "OK")
         correction = refusal["next_requests"]["correct"]
         assert correction == {"operation": "TASKS"}
-        saved.write_text(json.dumps(correction), encoding="utf-8")
         code, accepted, _ = _inprocess_cli(
-            live.workspace, "request", "--file", str(saved), capsys=capsys
+            live.workspace, *request_line(correction, tmp_path / "tasks.json"), capsys=capsys
         )
         assert (code, accepted["operation"], accepted["outcome"]) == (0, "TASKS", "OK")
-    saved.write_text('{"operation":"DATA_UPDATE_RUN"}', encoding="utf-8")
-    code, body, _ = _inprocess_cli(live.workspace, "request", "--flie", str(saved), capsys=capsys)
+    saved = tmp_path / "goal.json"
+    saved.write_text("{", encoding="utf-8")
+    code, body, _ = _inprocess_cli(
+        live.workspace, "goal", "open", "--flie", str(saved), capsys=capsys
+    )
     assert (code, body["outcome"]) == (1, "INVALID_INPUT") and not body["next_requests"]
-    saved.write_text('{"update_task_id":"?"}', encoding="utf-8")
-    code, body, _ = _inprocess_cli(live.workspace, "request", "--file", str(saved), capsys=capsys)
-    assert (code, body["outcome"]) == (2, "REFUSED") and ["operation"] in body["data"]["fields"]
-    assert "schema_command" not in body["data"]
 
 
 @pytest.mark.parametrize(
@@ -801,8 +798,16 @@ def test_a_missing_or_invalid_selector_offers_an_admitted_discovery_read(
         request[field] = "?"
     if field == "strategy_package_id" and not missing:
         request[field] = "NOT_AN_INSTALLED_PACKAGE"
-    saved.write_text(json.dumps(request), encoding="utf-8")
-    code, refusal, _ = _cli(read_only_live.workspace, "request", "--file", str(saved))
+    line = request_line(request, saved)
+    code, refusal, _ = _cli(read_only_live.workspace, *line)
+    if refusal["failure_code"] == "local_client.usage_invalid":
+        assert (code, refusal["outcome"]) == (1, "INVALID_INPUT")
+        assert field not in request or operation == "COMMITTEE_SUBMIT"
+        assert refusal["card"]["command"] == " ".join(line[:2])
+        assert field in refusal["card"].get("needs", {}) or field in refusal["card"].get(
+            "fields", {}
+        )
+        return
     assert (code, refusal["outcome"]) == (2, "REFUSED")
     assert [field] in refusal["data"]["fields"]
     assert field in refusal["data"]["reasons"] and refusal["detail"]
@@ -812,13 +817,9 @@ def test_a_missing_or_invalid_selector_offers_an_admitted_discovery_read(
         "operation": "OPERATION_LIST",
         "schema_operation": operation,
     }
-    saved.write_text(json.dumps(refusal), encoding="utf-8")
-    code, form, _ = _cli(
-        read_only_live.workspace, "request", "--from", str(saved), "--action", "schema"
-    )
-    assert code == 0 and field in form["data"]["operation_schema"]["properties"]
-    saved.write_text(json.dumps(request), encoding="utf-8")
-    _, chinese, _ = _cli(read_only_live.workspace, "--lang", "zh", "request", "--file", str(saved))
+    code, form, _ = _cli(read_only_live.workspace, "schema", "show", operation)
+    assert code == 0 and field in form["data"]["properties"]
+    _, chinese, _ = _cli(read_only_live.workspace, "--lang", "zh", *line)
     assert chinese["detail"] != refusal_words("local_client.request_invalid")["detail"]
     assert any("一" <= char <= "鿿" for char in chinese["detail"])
     offer = refusal["next_requests"]["valid_values"]
@@ -831,13 +832,16 @@ def test_a_missing_or_invalid_selector_offers_an_admitted_discovery_read(
         if field.endswith("task_id")
         else {"operation": "ACTIVITY_LIST", "limit": 200}
     )
-    saved.write_text(json.dumps(offer), encoding="utf-8")
-    code, accepted, _ = _cli(read_only_live.workspace, "request", "--file", str(saved))
-    assert (code, accepted["outcome"], accepted["operation"]) == (0, "OK", offer["operation"])
+    code, accepted, _ = _cli(
+        read_only_live.workspace, *request_line(offer, tmp_path / "discovery.json")
+    )
+    expected = "SCHEMA" if offer["operation"] == "OPERATION_LIST" else offer["operation"]
+    assert (code, accepted["outcome"], accepted["operation"]) == (0, "OK", expected)
     if field == "strategy_package_id":
         package = accepted["data"]["installed_strategies"][0]["strategy_id"]
-        saved.write_text(json.dumps({"operation": "CONTROLS", "strategy_package_id": package}))
-        code, controls, _ = _cli(read_only_live.workspace, "request", "--file", str(saved))
+        code, controls, _ = _cli(
+            read_only_live.workspace, "strategy-book", "controls", "--package", package
+        )
         assert (code, controls["data"]["strategy_package_id"]) == (0, package)
 
 
@@ -977,13 +981,17 @@ def test_an_empty_document_file_is_refused_by_its_own_code(
         assert "references" in body["detail"] and "cannot be read" not in body["detail"]
     else:
         missing = tmp_path / "copies" / "01-controls.json"
-        code, body, _ = _inprocess_cli(tmp_path, "request", "--file", str(missing), capsys=capsys)
+        code, body, _ = _inprocess_cli(
+            tmp_path, "goal", "open", "--file", str(missing), capsys=capsys
+        )
         assert (code, body["failure_code"]) == (1, "local_client.document_missing"), body
         assert body["document_location"] == {"file": str(missing), "expected": "an existing file"}
         assert body["next_action"] == "CHECK_THE_FILE_PATH" and "schema" not in body["detail"]
         broken = tmp_path / "broken.json"
         broken.write_bytes(b"\xff\xfe not utf-8")
-        code, body, _ = _inprocess_cli(tmp_path, "request", "--file", str(broken), capsys=capsys)
+        code, body, _ = _inprocess_cli(
+            tmp_path, "goal", "open", "--file", str(broken), capsys=capsys
+        )
         assert (code, body["failure_code"]) == (1, "local_client.document_unreadable"), body
         assert body["document_location"]["file"] == str(broken)
         refusal = client_refusal("local_client.document_unreadable")
@@ -991,14 +999,18 @@ def test_an_empty_document_file_is_refused_by_its_own_code(
         assert refusal.next_action == "CORRECT_THE_DOCUMENT_WHERE_READING_STOPPED"
         assert "JSON;" not in client_refusal("local_client.document_missing").detail
         assert fake_host.sent == []
-        assert body["next_requests"] == {"schema": {"operation": "OPERATION_LIST"}}, body
+        assert body["next_requests"] == {
+            "schema": {"operation": "OPERATION_LIST", "schema_operation": "GOAL_OPEN"}
+        }, body
         saved = tmp_path / "refusal.json"
         saved.write_text(json.dumps(body), encoding="utf-8")
+        offered = json.loads(saved.read_text("utf-8"))["next_requests"]["schema"]
         code, recovered, _ = _inprocess_cli(
-            tmp_path, "request", "--from", str(saved), "--action", "schema", capsys=capsys
+            tmp_path, *request_line(offered, tmp_path / "schema-request.json"), capsys=capsys
         )
         assert code == 0 and recovered["outcome"] == "OK", recovered
-        assert fake_host.sent == [{"operation": "OPERATION_LIST"}]
+        assert recovered["data"]["operation"] == "GOAL_OPEN"
+        assert fake_host.sent == []
         return
     assert fake_host.sent == []
 
@@ -1181,20 +1193,21 @@ def test_an_unknown_operation_is_answered_with_the_nearest_names(
     a summary of stdin input names its own line with an unused --output."""
     if form == "stdin-summary":
         monkeypatch.chdir(tmp_path)
-        monkeypatch.setattr(sys, "stdin", io.StringIO('{"operation": "WORKSPACE_SHOW"}'))
+        declaration = '{"title": "A goal", "objective": "Read the record."}'
         (tmp_path / "answer.json").write_bytes(b"{}")  # taken: the next free name is offered
-        line = ["--workspace", str(tmp_path), "--view", "summary", "request", "--file", "-"]
-        with pytest.raises(SystemExit):
-            main(line, serve=lambda _: 99)
-        answer = json.loads(capsys.readouterr().out)
-        tail = ["request", "--file", "-", "--output", str(tmp_path / "answer-1.json")]
-        assert answer["next_commands"]["correct"].endswith(join(tail, shell())), answer
-        # regression (a lead's Daily): an offered request piped under the summary view named no
-        # --output, so the lead's next step was this refusal; it is offered corrected.
-        run = {"operation": "RUN", "spec": {"strategy_package_id": "P", "weight_rule": "ew"}}
+        run = {"operation": "GOAL_OPEN", "goal_declaration": declaration}
         prefix = ("alphalattice", "--workspace", str(tmp_path), "--view", "summary")
-        offered = str(command(run, prefix=prefix, quoting="powershell"))
-        assert offered.endswith(f"{join(tail, 'powershell')}; }}"), offered
+        offered = str(command(run, prefix=prefix, quoting="posix", include_text=True))
+        input_line, separator, invocation = offered.partition(" | ")
+        assert separator
+        printer, format_string, payload = shlex.split(input_line)
+        assert (printer, format_string, payload) == ("printf", "%s", declaration)
+        monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
+        with pytest.raises(SystemExit):
+            main(shlex.split(invocation)[1:], serve=lambda _: 99)
+        answer = json.loads(capsys.readouterr().out)
+        tail = ["goal", "open", "--file", "-", "--output", str(tmp_path / "answer-1.json")]
+        assert answer["next_commands"]["correct"].endswith(join(tail, shell())), answer
         return
     if form == "duplicate":
         from alphalattice.interface.local_application.cli_profile import LocalCommand, compose
@@ -1590,7 +1603,6 @@ def _assert_bundle_diagnosis_leaves_hosts_stopped(
         ),
         "review",
         "bundle",
-        "request",
         "choices",
         "bundle-from",
         "linked-outside",
@@ -1794,7 +1806,7 @@ def _assert_unproved_review_folder_refused(
 
     monkeypatch.setattr(Path, "open", read)
     prefix = ["--workspace", str(workspace)]
-    if action in {"request", "choices", "bundle-from"}:
+    if action in {"choices", "bundle-from"}:
         offer = tmp_path / "offer.json"
         offer.write_text(
             json.dumps(
@@ -1810,12 +1822,10 @@ def _assert_unproved_review_folder_refused(
             ),
             encoding="utf-8",
         )
-        command = (
-            ["bundle", "submit"] if action == "bundle-from" else ["request", "--action", "submit"]
-        )
         args = [
             *prefix,
-            *command,
+            "bundle",
+            "submit",
             "--from",
             str(offer),
             "--choices" if action == "choices" else "--file",
@@ -1911,16 +1921,7 @@ def _assert_absent_workspace_recovery(
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     monkeypatch.setenv("CODEX_THREAD_ID" if host == "codex" else "CLAUDE_CODE_SESSION_ID", lead)
     if source == "piped":
-        document = {
-            "operation": "NETWORK_ACCESS_SET",
-            "enabled": True,
-            "person_confirmation": {
-                "words": request[7],
-                "question": request[9] + ' O\'Brien wrote "daily" (资料).',
-                "question_code": request[11],
-                "question_id": request[13],
-            },
-        }
+        document = {"detail": 'O\'Brien wrote "daily" (资料).'}
         monkeypatch.setattr(sys, "stdin", TextIOWrapper(BytesIO(json.dumps(document).encode())))
         request = [
             "--goal",
@@ -1929,9 +1930,11 @@ def _assert_absent_workspace_recovery(
             "full",
             "--request-timeout",
             "27",
-            "request",
-            "--file",
-            "-",
+            "road",
+            "propose",
+            "decline",
+            "--road-inputs",
+            "@-",
             "--output",
             str(tmp_path / "out.json"),
         ]
@@ -2515,7 +2518,12 @@ def test_a_compact_answer_holds_its_next_requests_to_the_read(
     fake_host.answer = {"status": "COMMITTEE_MESSAGE_ACCEPTED", "message_id": "M7"}
     assert (
         cli.main(
-            ["--workspace", str(tmp_path), "request", "--file", str(correction)], serve=lambda _: 99
+            [
+                "--workspace",
+                str(tmp_path),
+                *request_line(printed["next_templates"]["corrected"], correction),
+            ],
+            serve=lambda _: 99,
         )
         == 0
     )
@@ -2657,7 +2665,7 @@ def test_a_compact_answer_holds_its_next_requests_to_the_read(
     stream = TextIOWrapper(BytesIO(b'{"operation":"TASKS"}'))
     monkeypatch.setattr(sys, "stdin", stream)
     sent = len(fake_host.sent)
-    for args in (("request", "--file", "-"), ("goal", "open", "--file", "-")):
+    for args in (("goal", "open", "--file", "-"),):
         with pytest.raises(SystemExit) as stop:
             cli.main(["--view", "summary", *args], serve=lambda _: 99)
         refusal = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
@@ -2912,14 +2920,14 @@ def test_an_offered_request_reads_its_operation_document_from_file(
     }[case]
     if case == "no_document":
         arguments = [
-            "request",
+            "task",
+            "list",
             "--from",
             str(saved),
-            "--action",
-            "preview",
             "--file",
             str(declaration),
         ]
+        expected = "local_client.usage_invalid"
     if case == "twice":
         choices.write_text(json.dumps({"spec": {}}), encoding="utf-8")
         arguments += ["--choices", str(choices)]
@@ -3100,35 +3108,62 @@ def test_exclusive_read_selectors_are_refused_before_a_request_is_sent(
 
 @pytest.mark.proves("local_application.a_lead_refusal_names_its_exact_recovery")
 def test_a_goal_shown_with_its_saved_declaration_completes_from_that_file(
-    tmp_path: Path, capsys: Any, fake_host: Any
+    tmp_path: Path, capsys: Any, fake_host: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Its `complete` is the saved declaration sent from its file, not a request cut from text."""
     saved = tmp_path / "goal-completion.yaml"
-    complete = {"operation": "GOAL_SUBMIT", "goal_id": "G", "goal_submission": {"outcome": None}}
+    revision = fixture_digest("completion revision")
+    complete = {
+        "operation": "GOAL_SUBMIT",
+        "goal_id": "G",
+        "goal_hash": revision,
+        "goal_submission": {"outcome": None},
+    }
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
     fake_host.answer = {
         "status": "GOAL_SHOW",
-        "yaml": "operation: GOAL_SUBMIT\ngoal_id: G\n",
+        "yaml": f"operation: GOAL_SUBMIT\ngoal_id: G\ngoal_hash: {revision}\n",
         "next_requests": {"complete": complete},
     }
     code, body, _ = _inprocess_cli(
         tmp_path, "goal", "show", "G", "--save-declaration", str(saved), capsys=capsys
     )
     assert code == 0 and saved.is_file(), body
-    sent = ["request", "--file", str(saved.resolve())]
-    assert body["next_commands"]["complete"].endswith(join(sent, shell())), body
+    sent = shlex.split(body["next_commands"]["complete"])
+    assert "goal submit" in " ".join(sent)
+    assert revision in sent and str(saved.resolve()) in sent
     # A file of the submission alone, its goal named by `--goal` (12-22: refused for no goal id).
     alone = tmp_path / "submission.json"
     alone.write_text('{"outcome": "ACHIEVED"}', encoding="utf-8")
     fake_host.sent.clear()
     fake_host.answer = {"status": "COMPLETE", "goal_id": "G"}
     code, body, _ = _inprocess_cli(
-        tmp_path, "goal", "submit", "--goal", "G", "--file", str(alone), capsys=capsys
+        tmp_path,
+        "goal",
+        "submit",
+        "--goal",
+        "G",
+        "--revision",
+        revision,
+        "--file",
+        str(alone),
+        capsys=capsys,
     )
     assert code == 0, body
     assert fake_host.sent == [{**complete, "goal_submission": {"outcome": "ACHIEVED"}}]
     fake_host.sent.clear()
     code, body, _ = _inprocess_cli(
-        tmp_path, "goal", "submit", "H", "--goal", "G", "--file", str(alone), capsys=capsys
+        tmp_path,
+        "goal",
+        "submit",
+        "H",
+        "--goal",
+        "G",
+        "--revision",
+        revision,
+        "--file",
+        str(alone),
+        capsys=capsys,
     )
     assert (code, body["failure_code"]) == (1, "local_client.field_given_twice:goal_id"), body
     assert fake_host.sent == []
@@ -3141,7 +3176,7 @@ def test_a_declaration_and_choices_never_give_one_field_twice(
     declaration = tmp_path / "goal.yaml"
     fake_host.answer = {"status": "AVAILABLE", "template": {"title": "A goal"}}
     code, _, _ = _inprocess_cli(
-        tmp_path, "goal", "schema", "--save-declaration", str(declaration), capsys=capsys
+        tmp_path, "schema", "show", "goal", "--save-declaration", str(declaration), capsys=capsys
     )
     assert code == 0
     fake_host.sent.clear()

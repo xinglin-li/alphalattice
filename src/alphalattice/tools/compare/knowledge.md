@@ -24,7 +24,7 @@ What each came to is told for the last 252 sessions, as every tool here tells it
 
 `lead_a_year` is the mean of the daily differences from the first name, as a yearly rate. Its error is how far that mean would move had the same months come in another order: days that follow each other are kept together, 21 at a time, as a strategy file's verdict does it. Under 252 sessions the lead is told for its days and never as a yearly rate.
 
-The word says whether luck alone could have made the lead. It is `better` or `worse` when the lead is larger than `lead_needed`, whichever way it goes, and `lead_needed` aims at luck calling any of the names either five times in a hundred. With more names each needs a larger lead, since one of five looks good by luck more often than one of two. What was asked before is not counted. Under 504 sessions there is no word: `too short`.
+The word says whether luck alone could have made the lead. It is `better` or `worse` when the lead is larger than `lead_needed`, whichever way it goes, and `lead_needed` aims at luck calling any of the names either five times in a hundred. With more names each needs a larger lead, since one of five looks good by luck more often than one of two. What was asked before is not counted. Under 504 sessions there is no word: `too short`. Where the one ahead is a strategy tested on today's companies, the word is `cannot be told`, as its own scorecard says it.
 
 `more_years` is how long it would take to tell the two apart if the lead and the swings stay as they are. An error halves when the years are four times as many, so a small lead takes decades. Of 470 large companies over ten years, 94 pairs in 100 are not told apart, and that is a finding, not a failure.
 
@@ -35,5 +35,8 @@ Two yearly returns with nothing behind them, such as "A made 18% and B 15%", can
 - **A thing chosen for its past.** A share is often asked about because it rose. Its lead was picked from many, so it is larger than it will be, and the word does not know it.
 - **The average day beside the money.** A lead is of the average day. Of two with the same average, the one that swings more leaves its holder with less, so a small lead and the returns can disagree. The answer says when they do.
 - **An error narrower than it should be.** When one thing leads for a year or more and then trails, months kept together do not hold all of it, and luck is called better two to three times too often.
+- **A strategy tested on today's companies.** They stand in years before they joined the list, and those that left are missing, so its past looks better than it was. The answer says so.
+- **A judged strategy file beside the index.** It gets what each returned, how much it swung and how far it fell, and no word: its own judge has said, over its own list, whether it beats luck, and a second word over another list would be another answer to the same question.
+- **The closed year.** Beside a judged file everything is read to the last day it was judged on, since the latest year stays closed until it is put to work. The answer names the day.
 - **A Sector.** Its return is that of equal parts bought once and left; its lead is of equal parts each day. A company with no price on a session stands at its last one until the next, as in every index.
 - **What it leaves out.** A lead does not say why, nor that it goes on, nor what a person should hold.

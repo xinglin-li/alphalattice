@@ -611,9 +611,9 @@ def test_a_method_is_opened_by_whatever_a_person_calls_it(asked: str) -> None:
         getattr(METHODS["value-at-risk"].name, language),
     )
     (use,) = USED["value-at-risk"]
-    assert first["given_by"] == [
-        {"command": "alphalattice portfolio risk", "fields": [*use.fields]}
-    ]
+    (given,) = first["given_by"]
+    assert given["command"] == "alphalattice portfolio risk"
+    assert given["fields"] == [*use.fields]
     assert first["also"] == ["risk-model-check"] and first["sources"]
     assert first["formulas"] and first["checked"], "whole, where it has room"
     assert "family" in _told("is the return high", ("command", "study run"))["found"][0]
@@ -701,6 +701,31 @@ def test_a_method_names_the_command_that_gives_its_result(
     assert given["alphalattice study summary"] == ["result"]
     assert given["alphalattice trial show"] == ["comparison"]
     assert "alphalattice study plan" not in given
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+def test_a_method_comes_with_a_call_only_where_the_nearest_command_gives_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Where the nearest command works the method out and has no room of its own, its call stands in
+    the method's answer. That a command gives the method is no reason alone: one stock's drawdown
+    is no comparison, and a command the sentence bans is never called."""
+    long = {"kind": "guide", "excerpt": "The library's own words. " * 40}
+    monkeypatch.setattr(library_guides, "references", lambda _name, _question: (long,))
+    fall = ("method", "maximum-drawdown")
+    one = "\u4e00\u53ea\u80a1\u7968\u4eca\u5e74\u4ee5\u6765\u7684\u6700\u5927\u56de\u64a4"
+    banned = "Show volatility_over_the_span for AAPL. Do not call analyze foretell."
+    for asked, method, nearest, called in (
+        (one, fall, "analyze look", ["analyze look"]),
+        ("Which fell further, JPM or BAC?", fall, "analyze compare", ["analyze compare"]),
+        (one, fall, "storage show", []),
+        ("open maximum-drawdown", fall, "analyze look", []),
+        (banned, ("method", "ewma-volatility"), "analyze foretell", []),
+    ):
+        first = _told(asked, method, ("command", nearest))["found"][0]
+        calls = [row["example"]["read"]["command"] for row in first["given_by"] if "example" in row]
+        assert calls == called, asked
+        assert called or "library_reference" in first, asked
 
 
 @pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")

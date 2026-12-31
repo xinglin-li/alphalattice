@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Any
 
@@ -57,8 +58,10 @@ KEPT: dict[str, Any] = {
         "deepest_fall": -0.31,
         "traded_a_year": 3.14,
         "costs_a_year": 0.0031,
+        "cash": 0.0,
+        "names_held": 20.0,
     },
-    "held_list": {"yearly_return": 0.082, "deepest_fall": -0.34},
+    "held_list": {"yearly_return": 0.082, "deepest_fall": -0.34, "costs_a_year": 0.0004},
     "failed": {"what": "2017-01-03: it returned a number", "change": "answer with shares"},
     "daily": {"sessions": [], "strategy": [], "list": []},
     "days_cut": 3,
@@ -75,18 +78,27 @@ def read(
     sessions: int = 2250,
     error: float | None = 0.015,
     locale: str = "en",
+    since: Since = Since(date(2025, 12, 19), 1),  # noqa: B008 - a value that never changes
+    heard: dict[str, dict[str, Any]] | None = None,
     **kept: Any,
 ) -> dict[str, Any]:
+    """A scorecard as it reads, and in `heard` the facts each of its sentences was given."""
     error = None if lead is None or sessions < 22 else error
     chance = Chance(0.4, None, None, NOT_RUN if lead is None else TOO_SHORT)
     if lead is not None and sessions == 2250:
         chance = Chance(0.4, lead > 0, 0.36 if lead > 0 else 0.16, None)
+
+    def say(key: str, **slots: Any) -> str:
+        if heard is not None:
+            heard[key] = slots
+        return filled(f"report.strategy.{key}", slots, locale=locale)
+
     return read_scorecard(
         KEPT | {"span": KEPT["span"] | {"sessions": sessions}} | kept,
         StandingResult("blake3:a", lead, error, then, now, DAY, chance),
         KeptShut(date(2026, 12, 21), exported=exported, opened=None),
-        Since(date(2025, 12, 19), 1),
-        say=lambda key, **slots: filled(f"report.strategy.{key}", slots, locale=locale),
+        since,
+        say=say,
     )
 
 
@@ -154,6 +166,186 @@ def test_a_verdict_on_a_named_list_says_first_which_and_whom_today_chose(
     assert len(chinese) == 1 + flattered and not any(" the " in one for one in chinese)
 
 
+def claimed(**said: Any) -> dict[str, Any]:
+    """What a publisher said, priced again: 20 points between the two figures."""
+    steps = [("judged", 0.112, 0.082, 5.0), ("its_days", 0.172, 0.13, 5.0)]
+    steps += [("its_costs", 0.182, 0.131, 0.0), ("at_the_close", 0.262, 0.12, 0.0)]
+    days = {"first": "2019-01-02", "last": "2024-12-31", "sessions": 1500}
+    told = [
+        {"step": step, "yearly_return": ours, "list": listed, "basis_points_a_side": cost, **days}
+        for step, ours, listed, cost in steps
+    ]
+    again = {"steps": told, "left_out": [{"step": "todays_list", "why": "not_held"}]}
+    return {"source": "a post", "yearly": 0.312, **said} | {
+        "priced_again": again | {"not_explained": 0.05}
+    }
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize("locale", ["en", "zh-CN"])
+def test_a_claimed_figure_is_followed_down_to_the_judged_one(locale: str) -> None:
+    """Each part has its points, they add up to what is missing, and none of it moves the word."""
+    heard: dict[str, dict[str, Any]] = {}
+    said = read(0.03, then=1, now=1, claim=claimed(), locale=locale, heard=heard)
+
+    assert heard["claim"] == {"claimed": "31.2%", "earned": "11.2%", "listed": "8.2%"}
+    names = ("not_explained", "its_days", "its_costs_none", "at_the_close")
+    parts = [heard[f"claim_{name}"]["points"] for name in names]
+    assert [float(re.match(r"[+-][\d.]+", part)[0]) for part in parts] == [5.0, 6.0, 1.0, 8.0]
+    assert sum((5.0, 6.0, 1.0, 8.0)) == pytest.approx(31.2 - 11.2)
+    assert "claim_left_todays_list" in heard and "claim_its_costs" not in heard
+    assert said["word"] == read(0.03, then=1, now=1)["word"]
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize("locale", ["en", "zh-CN"])
+def test_a_claim_over_other_days_is_told_without_a_cause(locale: str) -> None:
+    """The days both have and those left out are said; the gap is laid neither to them nor to
+    nothing, and a step no price tells says how many holdings lack one."""
+    heard: dict[str, dict[str, Any]] = {}
+    claim = claimed()
+    again = claim["priced_again"]
+    again["steps"][1]["step"] = "shared_days"
+    del again["steps"][3], again["not_explained"]
+    again["not_compared"] = [{"first": "2025-01-02", "last": "2025-12-31"}]
+    again["left_out"] = [
+        {"step": step, "why": "unpriced", "rows": 1200} for step in ("at_the_close", "todays_list")
+    ]
+    read(0.03, then=1, now=1, claim=claim, locale=locale, heard=heard)
+
+    days = heard["claim_shared_days"]
+    assert days["earned"] == "17.2%" and "2025-12-31" in days["days"]
+    assert heard["claim_left_at_the_close"] == {"rows": "1,200"}
+    assert "claim_judged_steps" in heard and "claim_left_todays_list_unpriced" in heard
+    assert not {"claim_its_days", "claim_not_explained", "claim_steps"} & heard.keys()
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize("locale", ["en", "zh-CN"])
+@pytest.mark.parametrize(
+    ("index", "said"),
+    [
+        pytest.param({}, "index_same_days", id="every-day"),
+        pytest.param({"sessions": 1498, "left_out": 2}, "index_shared_days", id="some"),
+        pytest.param({"sessions": 40, "left_out": 1460}, "index_too_few_days", id="too-few"),
+    ],
+)
+def test_the_index_is_told_with_the_days_it_has(locale: str, index: Any, said: str) -> None:
+    """Where some days are left out, all three figures are of the days that are left."""
+    figures = {"yearly_return": 0.1, "yearly_volatility": 0.2, "deepest_fall": -0.3}
+    if said != "index_too_few_days":
+        index = index | figures | {"strategy": figures, "list": figures}
+    heard: dict[str, dict[str, Any]] = {}
+    read(0.03, then=1, now=1, sp500=index, locale=locale, heard=heard)
+    assert [name for name in heard if name.startswith("index_")] == [said]
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+def test_the_tries_a_publisher_tells_raise_the_mark_of_his_file_alone() -> None:
+    """The files counted here stay what they were; a lead that passes as the first file does not
+    as one of the forty its publisher tried, and says how many it would bear."""
+    heard: dict[str, dict[str, Any]] = {}
+    alone = read(0.04, then=1, now=3, claim=claimed())
+    told = read(0.04, then=1, now=3, claim=claimed(tried=40), heard=heard)
+    assert (alone["word"], told["word"]) == ("better", "cannot be told from luck")
+    assert alone["files_tried"] == told["files_tried"]
+    assert (told["files_tried"]["when_judged"], told["files_tried"]["now"]) == (1, 3)
+    borne = alone["tries_borne"]
+    assert borne == told["tries_borne"] and 1 <= borne < 40
+    within, beyond = (
+        read(0.04, then=1, now=1, claim=claimed(tried=n))["word"] for n in (borne, borne + 1)
+    )
+    assert (within, beyond) == ("better", "cannot be told from luck")
+    assert (heard["claim_borne"]["borne"], heard["claim_tried"]["tried"]) == (borne, "40")
+    assert (heard["bar_told"]["number"], heard["bar_told"]["told"]) == ("1", "39")
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+def test_a_lead_on_todays_members_bears_no_number_of_tries() -> None:
+    """What flatters it is the list, so no count of tries is said; nor is one where the file was
+    not seen elsewhere."""
+    todays = KEPT["span"] | {"todays_members": True}
+    flattered = read(0.04, then=1, now=1, claim=claimed(), span=todays)
+    assert flattered["word"] == "cannot be told on this list" and "tries_borne" not in flattered
+    assert "tries_borne" not in read(0.04, then=1, now=1)
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize(
+    ("public", "said"),
+    [
+        pytest.param(date(2026, 3, 2), "since_all_shut", id="this-year"),
+        pytest.param(date(2025, 10, 1), "since_short", id="a-few-judged"),
+    ],
+)
+def test_the_days_since_a_strategy_was_public_are_told_after_its_costs(
+    public: date, said: str
+) -> None:
+    """Most posts are younger than the year kept shut, and the answer says that none of their days
+    has spoken yet; a post that showed no figure is asked for none."""
+    days = [str(day) for day in np.arange("2023-01-02", "2025-12-20", dtype="datetime64[D]")]
+    ours, listed = np.random.default_rng(3).normal(0.0004, 0.01, (2, len(days)))
+    daily = {"sessions": days, "strategy": [*ours], "list": [*listed]}
+    daily["traded_more"] = [0.01] * len(days)
+    claim = claimed() | {"yearly": None}
+    heard: dict[str, dict[str, Any]] = {}
+    read(
+        *(0.04, 1, 1),
+        **{"daily": daily, "costs": {"basis_points_a_side": 5.0}, "claim": claim},
+        since=Since(public, 200, public=True),
+        heard=heard,
+    )
+    assert heard["since_public"] == {"written": str(public), "sessions": "200"}
+    assert {"cost_levels", said} <= heard.keys() and not {"since", "claim"} & heard.keys()
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize(
+    ("changes", "error", "few"),
+    [
+        pytest.param(74, 0.021, False, id="many"),
+        pytest.param(14, 0.021, True, id="some"),
+        pytest.param(1, None, True, id="one-in-a-short-span"),
+    ],
+)
+def test_a_file_that_times_a_fund_is_told_beside_its_own_average(
+    changes: int, error: float | None, few: bool
+) -> None:
+    """A book that was only less invested did not choose its days, and says how often it chose."""
+    beside = {"yearly_return": 0.07, "invested": 0.62, "changes": changes}
+    beside["lead"] = {"yearly": 0.013, "error": error}
+    heard: dict[str, dict[str, Any]] = {}
+    read(0.03, then=1, now=1, beside_its_average=beside, heard=heard)
+    told = heard["average" if error else "average_short"]
+    assert (told["invested"], told["lead"]) == ("62%", "1.3 points")
+    assert heard["average_changes"]["changes"] == str(changes)
+    assert ("average_few" in heard) is few
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize(
+    ("companies", "most", "first", "chinese"),
+    [
+        pytest.param([], 1, "It names funds alone", "均为基金", id="a-fund"),
+        pytest.param(["NVDA"], 1, "It names one company", "只有一家公司", id="a-company"),
+        pytest.param(["NVDA"], 2, "Its names were chosen today", "当前信息", id="and-a-fund"),
+        pytest.param(None, 1, "Its names were chosen today", "当前信息", id="judged-before"),
+    ],
+)
+def test_names_by_hand_are_said_by_what_was_known_of_them(
+    companies: list[str] | None, most: int, first: str, chinese: str
+) -> None:
+    """A fund kept the companies that left it; one company was known to have lasted; any other
+    list lacks those that did not, and so is a scorecard from before the kinds were told."""
+    listed = {"form": "names", "names_a_day": {"fewest": 1, "most": most}, "not_held": []}
+    listed |= {"lacking": [], "roster_held": True, "chosen_today": True}
+    card = {"judged_on": listed if companies is None else listed | {"companies": companies}}
+
+    assert list_words(card)[0].startswith(first)
+    said = list_words(card, lambda key, **by: filled(f"report.strategy.{key}", by, locale="zh-CN"))
+    assert chinese in said[0]
+
+
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
 def test_a_lead_of_two_errors_is_better_as_the_first_file_and_not_once_ten_were_tried() -> None:
     """Two errors pass the first file's 1.66 and not the tenth's 2.61; both words are shown."""
@@ -181,6 +373,21 @@ def test_a_lead_of_two_errors_is_better_as_the_first_file_and_not_once_ten_were_
     assert said["files_tried"] == {"when_judged": 1, "now": 10, "counted_since": "2025-12-19"}
     assert (said["days_cut"], "daily" in said, "opened_outside" in said) == (3, False, False)
     assert said["kept_shut"]["after"] == "2025-12-23"
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+def test_the_index_stands_after_the_span_it_was_read_over() -> None:
+    """The lead is over the file's own list, and a person asks after the market."""
+    index = {"yearly_return": 0.136, "yearly_volatility": 0.18, "deepest_fall": -0.24}
+    alone, said = read(0.03, then=1, now=10), read(0.03, then=1, now=10, sp500=index)
+    opening, *rest = alone["in_words"]
+    assert said["sp500"] == index and "sp500" not in alone
+    assert said["in_words"] == [
+        opening,
+        "Over the same days an S&P 500 fund (SPY), dividends included, earned 13.6% a year and at"
+        " its deepest fell 24%.",
+        *rest,
+    ]
 
 
 def before(yearly: float, *better: bool, error: float = 0.004) -> dict[str, Any]:

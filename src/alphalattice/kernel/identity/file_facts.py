@@ -225,18 +225,20 @@ def verified_install_file(path: Path, checksum: str, size: int) -> bool:
 def _matches_install_file(path: Path, stamp: Stamp, checksum: str) -> bool:
     """Reuse the comparison for this exact file observation and external checksum. A link made
     meanwhile moves the change time alone, and so does a write in the write time's tick: where
-    that time moved, the bytes are read once more and prove themselves by the checksum. The
-    caller opens the path again, so the path must still name the file that was read."""
+    that time moved, the bytes are read once more, and prove themselves by the checksum where it
+    then stayed. The caller opens the path again, so the path must still name the file read."""
     with path.open("rb") as stream:
         for _ in range(2):
             if integrity_sha256_install_record(stream) != checksum:
                 return False
-            now = handle_stamp(stream)
-            if now == stamp:
+            seen, stamp = stamp, handle_stamp(stream)
+            if stamp == seen:
                 break
-            if not FileDigestTrust.same_version(now, stamp):
+            if not FileDigestTrust.same_version(stamp, seen):
                 return False
             stream.seek(0)
+        else:
+            return False
         named = path.lstat()
         return (named.st_dev, named.st_ino) == stamp[:2]
 

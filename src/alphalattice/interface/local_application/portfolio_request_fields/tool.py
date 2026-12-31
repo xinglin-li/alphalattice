@@ -31,12 +31,13 @@ class RequestFields(RequestFieldModel):
     steps: tuple[dict[str, Any], ...] | None = Field(
         default=None,
         description=(
-            "Steps in order: transform adds columns or declares a model with "
-            "made_by, describe reads columns and optional expected keys, check "
-            "reads data coverage and limitations without counting a look, sort "
-            "groups by a signal, regress tests a numeric signal (on) against a "
-            "forward return (outcome) with one to six controls (beside), and test "
-            "compares outcomes or a sort spread by regime."
+            "Steps in order: transform adds columns or declares a model "
+            "(made_by), describe reads columns, check reads coverage and counts "
+            "no look, sort groups by a signal, regress tests a signal (on) "
+            "against a forward return (outcome) with controls (beside), and test "
+            "compares outcomes or a sort by regime. Asked first, positions lays "
+            "out shares held by day (of), and curve sets an account's worth (of) "
+            "beside a fund."
         ),
         max_length=20,
     )

@@ -26,6 +26,7 @@ from alphalattice.interface.local_application.cli_contract import (
     command,
     command_table,
     entry,
+    model_judgment_fields,
 )
 from alphalattice.interface.local_application.portfolio_research import full_request_document
 from tests.portfolio_strategy_lab.cli_support import _assert_commands_parse
@@ -388,7 +389,12 @@ def test_every_printed_command_reads_back_as_the_request_it_came_from(
             arguments[arguments.index(placeholder)] = str(declaration)
         read += 1
         back = request_of(arguments[1:])
-        if _same(back) != _same(request):
+        expected = (
+            model_judgment_fields(request)
+            if request["operation"] == "STRATEGY_JUDGE" and request.get("file_kind") == "model"
+            else request
+        )
+        if _same(back) != _same(expected):
             misread.append((line, back))
         for group in table["alternatives"].get(request["operation"], []):
             if all(request.get(field) is not None for field in group):

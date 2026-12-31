@@ -1534,7 +1534,7 @@ alphalattice portfolio show 01a2bfb2-020
 
 ### strategy check
 
-用几天的模拟数据试运行策略文件，说明能否运行，或指出问题和改法。
+用几天的模拟数据试运行策略文件，说明能否运行或怎样修改；不指定文件时，说明怎样检验在别处看到的策略。
 
 在受限的独立进程中，用几天虚构的日期运行一个策略文件。通过则结束；否则由第一个故障指出问题所在，以及需要修改的内容。
 
@@ -1626,7 +1626,7 @@ alphalattice strategy deploy low-swings-30
 对已检查的策略或模型文件做检验，或把某策略的至多 30 个版本作为一组检验。不带参数地重复执行时，读取最新的检验结果；中断后会接着继续；有一个月的新数据时也会继续。
 
 - 必填：`<strategy-file>`。
-- 可选：`--changed-from`、`--sentence`、`--search-overrun-reason`、`--change`、`--considered`、`--vary`、`--tried-in-scripts`。
+- 可选：`--changed-from`、`--sentence`、`--search-overrun-reason`、`--change`、`--claim`、`--considered`、`--vary`、`--tried-in-scripts`。
 - `--idea`, `--label`, `--chance`. 新评估须提供全部三项。三项均省略时可读取或继续同一文件内容的最近一次评估。
 
 - 适用情形 — 提交已检查的策略进行评估，或读取现有评估。首次返回策略评估时，tried_before 的名单范围、排序和省略数量与 strategy check 相同。若无法找到改动来源，返回结果可列出最多三个相近的试验，并给出已填好第一个试验编号的重试命令。请用早先的试验编号，或者用策略文件名指向该文件当前的内容。
@@ -1669,7 +1669,7 @@ alphalattice strategy limits
 
 写入一个可直接运行的策略文件，放入工作区的 strategies 文件夹。之后由作者编写每天持有的内容。
 
-- 可选：`<name>`、`--like`、`--from-table`、`--score`、`--names`、`--keep`、`--days`、`--largest`、`--cash`。
+- 可选：`<name>`、`--like`、`--from-table`、`--weight`、`--score`、`--names`、`--keep`、`--days`、`--largest`、`--cash`。
 
 - 适用情形 — 新建可编辑的策略文件，可从现有模板开始，也可按已保存表格的一列打分生成。
 - 后续步骤 — 改好规则后，用 `strategy check` 检查。

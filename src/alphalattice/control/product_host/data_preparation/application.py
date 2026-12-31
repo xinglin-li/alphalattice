@@ -110,7 +110,7 @@ from alphalattice.control.task_control.contracts import (
     TaskReplan,
     WorkItemDefinition,
 )
-from alphalattice.control.task_control.file_list import FileList, read_list
+from alphalattice.control.task_control.file_list import LEAST_NAMES, FileList, read_list
 from alphalattice.control.task_control.runner import (
     StageDisposition,
     StageExecutionResult,
@@ -1195,7 +1195,7 @@ class WorkspacePreparationApplication:
             named = self._stored_plan(recovery).named
         elif list_names is not None:
             try:
-                named = read_list(f"names: {list_names}")
+                named = read_list(f"names: {list_names}", least=LEAST_NAMES)
             except ValueError as error:  # too few, one that is no ticker, or of two markets
                 raise ValueError("workspace_preparation.named_market_missing") from error
         venue = None if named is None else named.venue

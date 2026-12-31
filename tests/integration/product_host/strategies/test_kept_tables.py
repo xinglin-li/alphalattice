@@ -235,6 +235,32 @@ def test_a_check_refuses_a_company_under_two_symbols_as_the_judge_does(
     assert refused.value.failure.code == "strategy.table_rows_twice"
 
 
+@pytest.mark.parametrize(
+    ("exchange", "listed"),
+    [("XHKG", "names: 0005.HK, 0700.HK"), ("XNYS", "names: BRK-B, SPY")],
+)
+def test_a_table_of_positions_names_a_holding_as_its_exchange_does(
+    host: Any, exchange: str, listed: str
+) -> None:
+    """A Hong Kong name keeps its suffix, and a share class its dash."""
+    _, root, workspace = opened()
+    rows = agent_tables.rows_of(host, "SELECT * FROM price")
+    names = np.resize(
+        ["00700.HK", "0005.HK"] if exchange == "XHKG" else ["BRK.B", "SPY"],
+        len(rows.columns["symbol"].values),
+    )
+    given = TableColumn(np.ones(len(names)))
+    kept(host, "Seen", symbol=TableColumn(names), weight=given, given=given)
+    folder = host.workspace_session.workspace
+    folder.mkdir(exist_ok=True)
+    made = kept_tables.new_by_positions(
+        folder, "seen", {}, "Seen", "weight", root=root, ident=workspace
+    )
+    assert made["status"] == "WRITTEN", made
+    written = read_strategy((folder / STRATEGY.shown("seen")).read_bytes())
+    assert written.universe == listed
+
+
 def listed(day: str, **symbols: str) -> dict[str, Any]:
     """A version of the workspace's list as it is registered: each company with its symbol."""
     listings = [

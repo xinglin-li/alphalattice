@@ -240,7 +240,7 @@ def test_a_book_that_would_have_lost_everything_is_said_to_have():
     listed = hold_the_list(side)
     last = LastBook(side.formation_sessions[-1], 40, ({},), (1.0,), {})
     judged = JudgedFile(
-        side, listed.held, listed.if_worthless, listed.exits, listed, pa.table({}), 0, 0, last
+        side, listed.held, listed.if_worthless, listed.exits, listed, pa.table({}), 0, 0, 0, last
     )
 
     said = facts(judged, bps_per_side=0)

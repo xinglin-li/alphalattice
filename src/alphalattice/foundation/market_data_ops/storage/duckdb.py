@@ -166,6 +166,7 @@ from alphalattice.foundation.market_data_ops.storage.list_work import (
     Moved,
     PutOff,
 )
+from alphalattice.foundation.market_data_ops.storage.listing_ids import ASKED
 from alphalattice.foundation.market_data_ops.storage.rebase import (
     RawBarRebase,
     ex_date_deltas,
@@ -6957,54 +6958,68 @@ class MarketDataRepository(WorkspaceRepository):
 
         The caller's frozen Panel/holding authority supplies the scope. Data
         resolves identifiers only within the bound market/provider; it does not
-        manufacture a larger current Universe manifest to make a consumer pass.
+        manufacture a larger current Universe manifest to make a consumer pass. A name that was
+        asked about is resolved in the store of its own, under the id its prices stand by.
         """
         requested = tuple(sorted(set(listing_ids)))
         known = {item.listing_id: item for item in manifest.listings}
-        missing = tuple(item for item in requested if item not in known)
-        if missing:
-            connection = self._connect(read_only=True)
-            try:
-                with (
-                    closing(
-                        connection.sql(
-                            """
-                    SELECT l.listing_id, l.display_symbol, l.mic, l.issuer_external_id,
-                           p.provider_symbol
-                    FROM listing l JOIN provider_symbol_mapping p ON p.listing_id = l.listing_id
-                    WHERE l.market_profile_id = ? AND p.provider = ?
-                      AND l.listing_id IN (SELECT unnest(?))
-                    QUALIFY row_number() OVER (
-                        PARTITION BY l.listing_id ORDER BY p.effective_from DESC
-                    ) = 1
-                    """,
-                            params=[
-                                manifest.profile.market_profile_id,
-                                manifest.profile.provider,
-                                missing,
-                            ],
-                        )
-                    ) as relation,
-                    relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
-                ):
-
-                    def publish(row: tuple[Any, ...]) -> ManifestListing:
-                        return ManifestListing(
-                            listing_id=str(row[0]),
-                            symbol=str(row[1]),
-                            mic=str(row[2]),
-                            issuer_external_id=str(row[3]) if row[3] is not None else None,
-                            provider_symbol=str(row[4]),
-                        )
-
-                    known.update(
-                        (item.listing_id, item) for item in _read_market_records(reader, publish)
-                    )
-            finally:
-                connection.close()
+        missing = [item for item in requested if item not in known]
+        apart = [item.removeprefix(ASKED) for item in missing if item.startswith(ASKED)]
+        if own := [item for item in missing if not item.startswith(ASKED)]:
+            known |= {item.listing_id: item for item in self._identities(manifest, own)}
+        store = WorkspaceDatabase(self.path.parent, filename=ASKED_NAMES_DATABASE_FILENAME)
+        if apart and (asked := market_store(MarketDataRepository(store))) is not None:
+            named = (
+                replace(item, listing_id=ASKED + item.listing_id)
+                for item in asked._identities(manifest, apart)
+            )
+            known |= {item.listing_id: item for item in named}
         if not requested or set(requested) - known.keys():
             raise ValueError("market_data.covered_listing_identity_unavailable")
         return tuple(known[item] for item in requested)
+
+    def _identities(
+        self, manifest: UniverseManifest, listing_ids: Sequence[str]
+    ) -> list[ManifestListing]:
+        """Those of these listings this store holds of the manifest's market and provider, each by
+        its newest symbol."""
+        connection = self._connect(read_only=True)
+        try:
+            with (
+                closing(
+                    connection.sql(
+                        """
+                SELECT l.listing_id, l.display_symbol, l.mic, l.issuer_external_id,
+                       p.provider_symbol
+                FROM listing l JOIN provider_symbol_mapping p ON p.listing_id = l.listing_id
+                WHERE l.market_profile_id = ? AND p.provider = ?
+                  AND l.listing_id IN (SELECT unnest(?))
+                QUALIFY row_number() OVER (
+                    PARTITION BY l.listing_id ORDER BY p.effective_from DESC
+                ) = 1
+                """,
+                        params=[
+                            manifest.profile.market_profile_id,
+                            manifest.profile.provider,
+                            tuple(listing_ids),
+                        ],
+                    )
+                ) as relation,
+                relation.to_arrow_reader(_RAW_BAR_READ_ROWS) as reader,
+            ):
+
+                def publish(row: tuple[Any, ...]) -> ManifestListing:
+                    return ManifestListing(
+                        listing_id=str(row[0]),
+                        symbol=str(row[1]),
+                        mic=str(row[2]),
+                        issuer_external_id=str(row[3]) if row[3] is not None else None,
+                        provider_symbol=str(row[4]),
+                    )
+
+                return list(_read_market_records(reader, publish))
+        finally:
+            connection.close()
 
     def execution_source_watermark(
         self,

@@ -21,6 +21,7 @@ from numpy.typing import NDArray
 from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
+from alphalattice.control.product_host.verdicts.index_days import project_held_prices
 from alphalattice.control.task_control.file_list import OWN_LIST
 from alphalattice.control.workspace_runtime.storage.capacity import free_floor_shortfall
 from alphalattice.foundation.data_layer import (
@@ -52,7 +53,7 @@ from alphalattice.kernel.clock import utc_now
 from alphalattice.protocols.plugin_contract import readers
 
 from .data_question import INDEX, factors_here, told
-from .day_facts import listing_prices, project_held_prices
+from .day_facts import listing_prices
 
 if TYPE_CHECKING:
     from .portfolio_operations_core import _PortfolioOperationsCore

@@ -705,7 +705,7 @@
       "location": "workspace-file",
       "bytes": null,
       "writers": [
-        "product_host.strategies.kept_tables:new_by_rule",
+        "product_host.strategies.kept_tables:_new_over",
         "product_host.verdicts.strategy_set:_keep_all",
         "task_control.authored_file:_written",
         "task_control.file_exam:write_new",

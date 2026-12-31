@@ -13,10 +13,12 @@ from .http import (
     HttpSource,
     SentKey,
     direct_session,
+    request_leaves,
     require_address,
     require_network,
     seconds_left,
     sends_ending_by,
+    whole_wait,
 )
 from .network import OFFLINE_SWITCH, held_offline, offline, running_held_offline
 from .pace import PACE, Pace
@@ -42,10 +44,12 @@ __all__ = [
     "direct_session",
     "held_offline",
     "offline",
+    "request_leaves",
     "require_address",
     "require_network",
     "running_held_offline",
     "seconds_left",
     "sends_ending_by",
+    "whole_wait",
     "yahoo_session",
 ]

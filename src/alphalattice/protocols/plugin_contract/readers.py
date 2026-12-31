@@ -349,6 +349,14 @@ class Course:
     """The market's last session here. A share that stopped trading ends before it."""
     listed: bool = True
     """Whether an index list here holds a share; of one that none holds no Sector is known."""
+    todays_members: bool = False
+    """Whether a strategy was tested on its list as it is today, read back over the past."""
+    judged: bool = False
+    """Whether a strategy's days are those its own judge gave its one verdict on."""
+    open_to: date | None = None
+    """The last day it is read to, where the latest year stays closed until a strategy is put to
+    work: beside a file that was judged and is not at work, or a curve somebody hands over. None
+    where every day held is read."""
 
     def known(self) -> NDArray[np.bool_]:
         """The sessions it has a price on, of a Sector one of its companies."""
@@ -472,6 +480,8 @@ class Together:
                 hidden.append(("shorter", {"asked": since, "day": str(begun)}))
         if late := further(found, ended):
             hidden.append(("late", {"day": str(ended), **late}))
+        if closed := [one.open_to for one in found if one.open_to is not None]:
+            hidden.append(("closed", {"day": str(min(closed))}))
         if self.left_out:
             hidden.append(("left_out", {"days": self.left_out}))
         if any(one.kind == "SECTOR" for one in found):
@@ -481,6 +491,8 @@ class Together:
                 whose = {"title": one.title, "bps": one.cost}
                 lived = {} if one.lived is None else {"day": str(one.lived)}
                 hidden.append(("lived" if lived else "replayed", whose | lived))
+                if one.todays_members:
+                    hidden.append(("todays_members", {"title": one.title}))
         return hidden
 
     def last(self, count: int) -> Together:

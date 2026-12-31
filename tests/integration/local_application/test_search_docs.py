@@ -832,6 +832,30 @@ def test_the_right_family_is_among_the_first_three(
         assert {"study", "feature"} & named, asked
 
 
+@pytest.mark.proves("local_application.a_task_leads_to_its_command_as_agents_say_it")
+@pytest.mark.parametrize("store", ["the run's", "none"])
+def test_one_name_asked_about_is_not_led_to_a_comparison(
+    store: str, request: pytest.FixtureRequest
+) -> None:
+    """A comparison takes two names or more: what one stock has done is its own command's, by the
+    commands told and by each call a method's answer carries."""
+    if store == "none":
+        request.getfixturevalue("no_model")
+    for asked in (
+        "What is the maximum drawdown of AAPL this year?",
+        "maximum drawdown TSLA",
+        "SPY total return since 2020",
+        "\u82f1\u4f1f\u8fbe\u4eca\u5e74\u4ee5\u6765\u7684\u6700\u5927\u56de\u64a4",
+    ):
+        found = search_docs.answer(asked, cli.needs)["found"]
+        told = [row["command"] for one in found for row in one.get("commands", ())]
+        called = [
+            use["command"] for one in found for use in one.get("given_by", ()) if "example" in use
+        ]
+        assert told[:1] == ["alphalattice analyze look"], (asked, told)
+        assert "alphalattice analyze compare" not in called, asked
+
+
 AGENTS_ASKED = Path(__file__).with_name("agents_asked.tsv")
 """What agents put to the search while they worked: whether the ranking was `tried` on it or it was
 `kept` apart until that was done, what answers it and the sentence, word for word. The `own` are
@@ -995,16 +1019,15 @@ the sections or the commands that tell it, and the sentence."""
 @pytest.mark.parametrize(
     ("store", "least"),
     [
-        pytest.param("the run's", {"words and meaning": 89, "words alone": 88}, id="as-installed"),
-        pytest.param("none", {"words alone": 88}, id="words-alone"),
+        pytest.param("the run's", {"words and meaning": 92, "words alone": 94}, id="as-installed"),
+        pytest.param("none", {"words alone": 94}, id="words-alone"),
     ],
 )
 def test_a_question_about_the_product_is_told_its_page(
     store: str, least: dict[str, int], request: pytest.FixtureRequest
 ) -> None:
-    """Of ninety-six questions by a writer who saw no page, eighty-nine are told the page that
-    answers them, eighty-eight where no model is installed, most of them first; so is one that only
-    a page answers."""
+    """The page that answers a newcomer's question is told in no fewer of the 96 than before: the
+    ranking was tried on them, so these are floors against a regression, no measure of others."""
     if store == "none":
         request.getfixturevalue("no_model")
     exam = [line.split(" | ", 1) for line in PRODUCT.splitlines()]

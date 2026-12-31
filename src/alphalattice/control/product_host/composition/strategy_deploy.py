@@ -78,6 +78,8 @@ class FileTerms:
     opened: date | None = Field(default=None, exclude=True)
     """The day an earlier yes opened them. The question says it and it is no term: the start's
     own opening comes before the terms are read again."""
+    seen: date | None = Field(default=None, exclude=True)
+    """The last session of them another version of the file was shown, said as `opened` is."""
 
 
 @dataclass(frozen=True, config=ConfigDict(extra="forbid"))
@@ -198,6 +200,7 @@ def deploy_terms(
             year=opening.year,
             judged_on=opening.judged_on,
             opened=opening.opened,
+            seen=opening.seen,
         ),
     )
 
@@ -241,6 +244,11 @@ def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str,
             if opened is None
             else ("strategy_deploy.the_year_is_open",)
         ),
+        *(
+            ()
+            if year is None or file is None or file.seen is None
+            else ("strategy_deploy.the_year_was_seen",)
+        ),
         "strategy_deploy.replaces_nothing"
         if not terms.replaces
         else "strategy_deploy.replaces_or_beside"
@@ -269,6 +277,7 @@ def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str,
             "after": year and year[0].isoformat(),
             "through": year and year[1].isoformat(),
             "opened": opened and opened.isoformat(),
+            "seen": file and file.seen and file.seen.isoformat(),
         }
         if judged_on is not None:
             out = sorted({*judged_on.not_held, *judged_on.lacking})

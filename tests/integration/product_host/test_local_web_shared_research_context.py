@@ -40,6 +40,7 @@ from alphalattice.control.product_host.storage.plan_previews import (
 )
 from alphalattice.interface.local_application.cli import main
 from alphalattice.kernel.identity import blake3_filename
+from devtools.architecture.answer_continuations import saved_offer_line
 from tests._support.identity_fixtures import fixture_digest
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
@@ -267,7 +268,7 @@ def test_competing_previews_expiry_and_restart_keep_every_plan_addressable(
     saved = tmp_path / "expired-a.json"
     code, _body = _cli(host, "study", "show", "--plan", hash_a, "--output", str(saved))
     assert code == 0 and saved.is_file()
-    code, replanned = _cli(host, "request", "--from", str(saved), "--action", "replan")
+    code, replanned = _cli(host, *saved_offer_line(saved, "replan"))
     assert code == 0 and replanned["data"]["status"] == "PLANNED"
     assert replanned["data"]["plan_hash"] == hash_a  # the same exact plan, re-created explicitly
     assert _preview(host, hash_a)["status"] == "AVAILABLE"

@@ -30,9 +30,9 @@ from alphalattice.control.product_host.composition.strategy_judge_task import (
     StrategyJudgeCommand,
     checked_entry,
     file_refused,
-    index_unsettled,
     judge_of,
     lists_stand,
+    lists_unsettled,
     predecessor_of,
     search_for,
     sent_to_its_task,
@@ -412,7 +412,9 @@ class StrategySetCommand(StrategyJudgeCommand):
             last = ends_by(held.set_id, tries, utc_now().timestamp() * 1e6) if goes_on else None
             said["ends_at"] = ends_at = None if last is None else _moment(last)
         return said | {
-            "in_words": came_to(rows, came, better, ends_at, held.ended, one_list=len(lists) < 2),
+            "in_words": came_to(
+                *(rows, came, better, ends_at, held.ended, held.sealed), one_list=len(lists) < 2
+            ),
             "notes": notes(rows),
             "lines": {line: line_named(line) for one in rows for line in one["varies"]},
             "rows": rows,
@@ -438,6 +440,8 @@ class StrategySetCommand(StrategyJudgeCommand):
             return said | {"state": "refused", "failed": one.refused}
         if stood.files_then is not None:
             said["files_counted"] = stood.files_then
+        if stood.files_first is not None:
+            said["files_counted_first"] = stood.files_first
         if stood.began_us is not None and stood.of_set != held.set_id:
             said["judged_before"] = True
         if stood.result is None:
@@ -519,6 +523,8 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
     workspace = operations.workspace_session.workspace
     if request.file_kind is not None:
         return refused("strategy_set.strategies_only")
+    if request.strategy_claim is not None:
+        return refused("strategy_judge.claim_of_one_file")
     shown = STRATEGY.shown(names[0])
     try:
         if request.strategy_vary is None:
@@ -568,7 +574,7 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
                 return unknown
             files = {file: _strategy_in(named[file].source) for file in order}
             read = [one for one in files.values() if one is not None]
-            if (unsettled := index_unsettled(operations, read)) is not None:
+            if (unsettled := lists_unsettled(call, read)) is not None:
                 return unsettled
             rows = {file: _rows_held(one) for file, one in files.items()}
             plan, over = None if goal is None else goal.declaration.search, None

@@ -19,12 +19,7 @@ from alphalattice.capabilities.portfolio_backtesting.metrics import (
     evaluate_net_simple_return_path,
 )
 from alphalattice.control.product_host.composition import strategy_documents
-from alphalattice.control.product_host.composition.day_facts import (
-    index_returns,
-    last_priced,
-    replayed_days,
-    result_beside_index,
-)
+from alphalattice.control.product_host.composition.day_facts import result_beside_index
 from alphalattice.control.product_host.composition.local_web_query import _optional
 from alphalattice.control.product_host.composition.plain_refusals import (
     refused,
@@ -45,6 +40,11 @@ from alphalattice.control.product_host.composition.task_kinds import (
 )
 from alphalattice.control.product_host.research_authoring.timing import binding_temporal_scope
 from alphalattice.control.product_host.strategies.started import StartedFile, started_files
+from alphalattice.control.product_host.verdicts.index_days import (
+    index_returns,
+    last_priced,
+    replayed_days,
+)
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
 from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.strategy_authoring import example

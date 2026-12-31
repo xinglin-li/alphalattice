@@ -4,14 +4,14 @@ brought under the workspace's own network setting."""
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from threading import Event
-from types import SimpleNamespace
-from typing import Any
+from types import MappingProxyType, SimpleNamespace
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -22,6 +22,7 @@ from alphalattice.control.product_host.composition import company_reports, data_
 from alphalattice.control.product_host.composition.operation_route_families import (
     WorkspaceOperationCall,
 )
+from alphalattice.control.product_host.maintenance.data_update import WorkspaceDataUpdateApplication
 from alphalattice.control.workspace_runtime.network_access import CONTROL_PATH, set_network_access
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
 from alphalattice.evidence.alternative_evidence.sources import admission
@@ -38,6 +39,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     ProviderAdjustedClosePoint,
 )
+from alphalattice.foundation.market_data_ops.sources.manifest import COMPANY, FUND
 from alphalattice.foundation.market_data_ops.sources.providers import (
     HydrationEvidence,
     YFinanceMarketDataProvider,
@@ -197,6 +199,109 @@ def test_a_questions_companies_are_told_each_by_itself(
     again = _fetch(host, *asked)
     assert not source.asked and not any(one.get("fetched_now") for one in again["companies"])
     assert again["companies"][3]["why"] == "asked_names.no_prices"
+
+
+class Told(Source):
+    """A source that says what each of its names is; of one it does not know, nothing."""
+
+    KINDS: Mapping[str, str] = MappingProxyType(
+        {"SPY": "ETF", "RKLB": "EQUITY", "VFIAX": "MUTUALFUND"}
+    )
+
+    def fetch_hydration(
+        self, *, listing_id: str, provider_symbol: str, start: date, end: date
+    ) -> HydrationEvidence:
+        found = super().fetch_hydration(
+            listing_id=listing_id, provider_symbol=provider_symbol, start=start, end=end
+        )
+        return replace(found, instrument_type=self.KINDS.get(provider_symbol))
+
+
+@pytest.mark.proves("product_host.a_questions_companies_bring_their_prices")
+def test_the_names_a_file_wrote_are_brought_once_each_as_a_fund_or_a_company(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A list's own name is not asked for; the others are once, and again only where the file goes
+    to work on a later session. Whoever may only read is refused by name."""
+    listed = _list_of(("KO",))
+    _hydrated(MarketDataRepository(workspace), listed)
+    monkeypatch.setattr(data_question, "workspace_manifest", lambda _market: listed)
+    source, friday, monday = Told(), date(2026, 7, 31), date(2026, 8, 3)
+    host = _host(workspace, source)
+    host.goals.clock = lambda: NOW - timedelta(days=3)
+
+    def bring(*names: str, caller: str = "HUMAN", **through: date) -> dict[str, object] | None:
+        return data_question.bring_written(names, host, caller, **through)
+
+    held = data_question.asked_names(workspace)
+    assert bring("KO", "SPY", "RKLB", "WHO") is None
+    assert held.kinds(("SPY", "RKLB", "WHO")) == {"SPY": FUND, "RKLB": COMPANY, "WHO": COMPANY}
+    assert bring("KO", "SPY", "RKLB", "WHO") is None
+    assert sorted(symbol for symbol, _ in source.asked) == ["RKLB", "SPY", "WHO"]
+
+    source.asked.clear()
+    assert bring("SPY", caller="SERVICE_AUTOMATION") is None, "it stands here, so none is sent for"
+    refused = bring("SPY", "VTI", caller="SERVICE_AUTOMATION")
+    assert refused is not None and refused["failure_code"] == "asked_names.session_reads_only"
+    assert "VTI" in str(refused["command"]) and "SPY" not in str(refused["command"])
+    assert not source.asked
+
+    host.goals.clock = lambda: NOW
+    assert held.held(("SPY",))["SPY"].last == friday
+    assert bring("SPY") is None and not source.asked, "a judgement reads what stands"
+    assert bring("SPY", through=monday) is None
+    assert source.asked == [("SPY", friday + timedelta(days=1))]
+
+
+@pytest.mark.proves("product_host.a_questions_companies_bring_their_prices")
+@pytest.mark.parametrize(
+    ("name", "code"),
+    [
+        pytest.param("VFIAX", "asked_names.neither_fund_nor_company", id="a mutual fund"),
+        pytest.param("QQQ", "asked_names.source_busy", id="a busy source"),
+        pytest.param("NOPE", "asked_names.no_prices", id="no prices"),
+    ],
+)
+def test_a_name_a_file_wrote_that_cannot_be_brought_is_refused_by_name(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, name: str, code: str
+) -> None:
+    listed = _list_of(("KO",))
+    MarketDataRepository(workspace).bootstrap(listed)
+    monkeypatch.setattr(data_question, "workspace_manifest", lambda _market: listed)
+    source = Told()
+    source.busy.add("QQQ")
+
+    refused = data_question.bring_written(("SPY", name), _host(workspace, source), "HUMAN")
+
+    assert refused is not None and refused["failure_code"] == code
+    assert str(refused["detail"]).startswith(f"{name}: ")
+
+
+@pytest.mark.proves("product_host.a_questions_companies_bring_their_prices")
+def test_a_days_update_brings_the_names_a_running_file_wrote(workspace: Path) -> None:
+    """They come up to the update's own session, and a second run of it asks for none again. A
+    busy source stops the update by name; a name it has no price of since does not."""
+    source, running = Source(), ["VTI"]
+    thursday, friday, monday = date(2026, 7, 30), date(2026, 7, 31), date(2026, 8, 3)
+    owner = object.__new__(WorkspaceDataUpdateApplication)
+    owner.session = cast(Any, SimpleNamespace(workspace=workspace))
+    owner.clock = lambda: NOW
+    owner._bring_names_apart(thursday, source)
+    assert not source.asked, "nothing runs on such a name"
+
+    owner.names_apart = lambda: tuple(running)
+    for day in (thursday, thursday, friday, friday):
+        owner._bring_names_apart(day, source)
+    asked = [start for _, start in source.asked]
+    held = data_question.asked_names(workspace).held(running)["VTI"]
+    assert len(asked) == 2 and asked[1] == held.last == friday
+
+    source.halted.add("VTI")
+    owner._bring_names_apart(monday, source)
+    source.busy.add("QQQ")
+    running.append("QQQ")
+    with pytest.raises(ValueError, match=r"^workspace_data_update.held_valuation_unavailable$"):
+        owner._bring_names_apart(monday, source)
 
 
 @pytest.mark.proves("product_host.a_questions_companies_bring_their_prices")
@@ -659,6 +764,26 @@ def test_a_question_sends_nothing_while_a_run_holds_offline_or_who_asks_may_only
     nobody = _fetch(host, "NOPE")
     assert nobody["companies"][0]["why"] == "asked_names.no_prices"
     assert "network_use" not in nobody
+
+
+@pytest.mark.proves("composition.a_question_asked_is_the_yes_to_its_public_data")
+def test_a_name_a_file_wrote_is_no_question_and_its_refusal_names_the_one_that_brings_it(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Where the person set nothing, a file's names send for nothing; asked about by the command
+    the refusal gives, they come, and the file is judged on them."""
+    monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
+    monkeypatch.setattr(data_question, "bring_reports", lambda *_a, **_k: {})
+    listed = _list_of(("KO",))
+    MarketDataRepository(workspace).bootstrap(listed)
+    monkeypatch.setattr(data_question, "workspace_manifest", lambda _market: listed)
+    host = _host(workspace, source := Shipped())
+    refused = data_question.bring_written(("RKLB",), host, "HUMAN")
+    assert refused is not None and refused["failure_code"] == _OFF
+    assert (refused["command"], source.asked) == ("alphalattice data fetch RKLB", [])
+    assert _fetch(host, "RKLB")["network_use"]["under"] == "ASKED"
+    assert data_question.bring_written(("RKLB",), host, "HUMAN") is None
+    assert len(source.asked) == 1
 
 
 @pytest.mark.proves("product_host.a_questions_companies_bring_their_prices")

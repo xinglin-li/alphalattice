@@ -56,6 +56,12 @@ research-table:
   code: src/alphalattice/tools/table/work.py
   test: tests/unit/tools/table/test_work.py::test_a_question_is_answered_in_one_call_and_its_table_begins_the_next
   since: 0.3.2
+research-outside:
+  page: research/outside.md
+  commands: [strategy check, strategy judge]
+  code: src/alphalattice/control/task_control/handed_over.py
+  test: tests/unit/task_control/test_handed_over.py::test_nothing_named_says_what_every_kind_needs_and_an_own_file_is_checked
+  since: 0.3.4
 research-strategy:
   page: research/strategy.md
   commands: [strategy new, strategy check, strategy judge, strategy watch]

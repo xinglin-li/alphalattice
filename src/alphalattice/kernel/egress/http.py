@@ -195,17 +195,26 @@ class EgressEnded(EgressTransportError):
 
 
 _ENDS: ContextVar[float] = ContextVar("the_moment_every_send_ends_by", default=math.inf)
+_LEFT: ContextVar[Callable[[], object] | None] = ContextVar("who_is_told_of_a_send", default=None)
 
 
 @contextmanager
-def sends_ending_by(moment: float) -> Iterator[None]:
+def sends_ending_by(moment: float, left: Callable[[], object] | None = None) -> Iterator[None]:
     """Until it is left, whatever this thread sends ends by `moment` on `time.monotonic`: each
-    redirect, each wait for a turn and each read takes what is left of it."""
-    token = _ENDS.set(moment)
+    redirect, each wait for a turn and each read takes what is left of it. `left` is called as a
+    request leaves, and never for one that is refused before."""
+    ends, told = _ENDS.set(moment), _LEFT.set(left)
     try:
         yield
     finally:
-        _ENDS.reset(token)
+        _LEFT.reset(told)
+        _ENDS.reset(ends)
+
+
+def request_leaves() -> None:
+    """Tell whoever bounds this thread's sends that a request leaves now."""
+    if (left := _LEFT.get()) is not None:
+        left()
 
 
 def seconds_left(most: float) -> float:
@@ -218,6 +227,17 @@ def seconds_left(most: float) -> float:
     if left <= 0.0:
         raise EgressTimeout("the time to ask in is over")
     return min(most, left)
+
+
+def whole_wait(seconds: float) -> float:
+    """`seconds`, the wait for a request's turn, where this thread's sends may still leave after it.
+
+    Raises:
+        EgressTimeout: Its turn comes too late, so it is told of now.
+    """
+    if seconds_left(seconds) < seconds:
+        raise EgressTimeout("the turn to ask comes after the time to ask in")
+    return seconds
 
 
 def require_network(source: HttpSource) -> None:
@@ -332,9 +352,10 @@ class HttpEgress:
         request.extensions["timeout"] = {
             of: most if most is None else seconds_left(most) for of, most in bounds.items()
         }
+        request_leaves()
 
     def _wait(self, seconds: float) -> object:
-        return self._sleep(seconds_left(seconds))
+        return self._sleep(whole_wait(seconds))
 
     def _permitted(self) -> None:
         """Refuse a request that may not leave now, whatever held when it was asked for."""
@@ -343,6 +364,7 @@ class HttpEgress:
         require_network(self._source)
         if self._admitted is not None and not self._admitted():
             raise EgressRefusal("egress.network_disabled", self._source.name)
+        seconds_left(0.0)  # last, since its owner's yes takes time to read
 
     @contextmanager
     def stream(
@@ -369,8 +391,9 @@ class HttpEgress:
 
     def _watch(self, event: str, info: Mapping[str, Any]) -> None:
         """Hold each connection's socket as it opens, for `end`; one that opened after it sends
-        nothing."""
+        nothing. Each read and write of it takes what is left of its thread's time."""
         if event in ("connection.connect_tcp.complete", "connection.start_tls.complete"):
+            _keep_to_the_time(info["return_value"])
             held = info["return_value"].get_extra_info("socket")
             if held is not None:
                 self._sockets.append(held)
@@ -404,6 +427,20 @@ class HttpEgress:
     def __exit__(self, *_: object) -> None:
         """Release the session after the caller leaves its scope."""
         self.close()
+
+
+def _keep_to_the_time(line: Any) -> None:
+    """Bound each wait of a connection by `seconds_left` as it starts: the backend's own bound is
+    for one read, and an answer comes in many."""
+
+    def kept(wait: Callable[..., Any]) -> Callable[..., Any]:
+        def within(*of: Any, timeout: float | None = None, **how: Any) -> Any:
+            return wait(*of, timeout=None if timeout is None else seconds_left(timeout), **how)
+
+        return within
+
+    for name in ("read", "write", "start_tls"):
+        setattr(line, name, kept(getattr(line, name)))
 
 
 def _keyed(transport: Any, key: SentKey) -> Any:

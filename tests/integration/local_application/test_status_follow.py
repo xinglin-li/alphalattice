@@ -85,7 +85,9 @@ from alphalattice.protocols.actor_execution.bundles import (
     bundle_directory_key,
     bundle_slot,
 )
+from devtools.architecture.answer_continuations import request_line
 from tests._support.goal_stores import goal_store
+from tests._support.identity_fixtures import fixture_digest
 
 
 @pytest.mark.parametrize("wait", [0, -1, 20.5, True, "5"])
@@ -565,13 +567,13 @@ def _a_resumed_run_waits_past_the_incident_of_its_previous_stop(
     )
     monkeypatch.setattr(client_module, "LocalResearchClient", lambda *_a, **_k: host)
     monkeypatch.setattr(client_module, "utc_now", lambda: run_at)
-    request = tmp_path / "resume.json"
-    request.write_text(json.dumps({"operation": "RUN", "task_id": task}), encoding="utf-8")
-
-    main(
-        ["--workspace", str(tmp_path), "request", "--file", str(request), "--wait"],
-        serve=lambda _: pytest.fail("no serve"),
-    )
+    request = {
+        "operation": "RUN",
+        "spec": {"strategy_package_id": "fixture"},
+        "recovery_task_id": task,
+    }
+    line = request_line(request, tmp_path / "resume.json")
+    main(["--workspace", str(tmp_path), *line, "--wait"], serve=lambda _: pytest.fail("no serve"))
 
     final = json.loads(capsys.readouterr().out)["data"]
     assert final["wait_event"]["event"] == "INCIDENT"
@@ -1141,17 +1143,14 @@ def test_a_pending_plan_explains_validation_once_without_changing_json_stdout(
         )
 
     monkeypatch.setattr(client_module, "Timer", timer)
-    request = tmp_path / "plan-request.json"
-    request.write_text(json.dumps({"operation": operation, "spec": {}}), encoding="utf-8")
+    line = request_line({"operation": operation, "spec": {}}, tmp_path / "plan-request.json")
     main(
         [
             "--workspace",
             str(live.workspace),
             "--lang",
             language,
-            "request",
-            "--file",
-            str(request),
+            *line,
         ],
         serve=lambda _: 99,
     )
@@ -1194,10 +1193,8 @@ def _wait_with_output(
     stub = _Admitting(admitted, answers, tmp_path)
     monkeypatch.setattr(client_module, "LocalResearchClient", lambda *a, **k: stub)
     monkeypatch.setattr(client_module.time, "sleep", lambda _s: None)
-    document = tmp_path / "request.json"
-    document.write_text(json.dumps({"operation": "EXPERIMENT_RUN"}), encoding="utf-8")
     output = tmp_path / "answer.json"
-    argv = ["--workspace", str(tmp_path), "request", "--file", str(document)]
+    argv = ["--workspace", str(tmp_path), "study", "run", "--plan", fixture_digest("p")]
     if wait:
         argv.append("--wait")
     client_main([*argv, "--output", str(output)], serve=lambda _: pytest.fail("no serve"))
@@ -4464,7 +4461,7 @@ def test_a_line_the_host_ran_whole_goes_again_when_its_answer_is_late(
     ("line", "given"),
     [
         (["--goal", "g", "task", "show", "t"], None),
-        (["request", "--file", "-"], '{"operation": "TASKS"}'),
+        (["goal", "open", "--file", "-"], '{"title": "A retry", "objective": "Open this goal."}'),
     ],
     ids=["read", "with-its-input"],
 )
