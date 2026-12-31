@@ -933,9 +933,13 @@ def _root_held(workspace: Path, seconds: float) -> HostStartOutcome:
             serving = Path(record["workspace"]).resolve()
             answer.update(
                 workspace=str(serving),
-                stop_command=stop_command(serving),
                 next_action="USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT",
-                detail=str(worded("host.contact.occupied")),
+                detail=str(
+                    worded(
+                        "host.start.data_root_served",
+                        slots={"root": data_root(), "workspace": serving},
+                    )
+                ),
             )
             if contact.status == "SERVING":
                 del answer["failure_code"], answer["next_action"]

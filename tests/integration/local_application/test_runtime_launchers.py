@@ -1343,8 +1343,8 @@ def _assert_held_root_reply(tmp_path, monkeypatch, capsys, end):
     assert closed == ([True] if same_workspace else [])
     if not same_workspace:
         assert answer["failure_code"] == refused["failure_code"]
-        assert str(serving) in answer["stop_command"]
-        assert answer["stop_command"].endswith("host stop")
+        # the holder may be an older build of this very workspace, and nobody asked to stop it
+        assert "stop" not in json.dumps(answer) or end == "occupied-other"
 
 
 def _detached_spawns(monkeypatch, escape: str, *, real: bool) -> SimpleNamespace:

@@ -7174,6 +7174,16 @@
         "zh-CN": "用 --output 保存完整用时分析；所有显示模式的标准输出都有长度上限。"
       }
     },
+    "host.start.data_root_served": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["workspace", "root"],
+      "words": {
+        "en": "An AlphaLattice Host already serves the workspace {workspace} from the data root {root}, and a data root has one Host. Ask in that workspace. For work apart from it, set ALPHALATTICE_DATA_ROOT to another folder.",
+        "zh-CN": "已有一个 AlphaLattice Host 从数据根目录 {root} 服务工作区 {workspace}，而一个数据根目录只有一个 Host。请在该工作区中提问；如果要做与它分开的工作，请把 ALPHALATTICE_DATA_ROOT 设为另一个文件夹。"
+      },
+      "description": "The refusal of a start whose data root a verified Host holds: it names that Host's workspace and offers no stop, which the start was not asked for."
+    },
     "host.start.data_root_held": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
