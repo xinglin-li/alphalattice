@@ -48,7 +48,9 @@ MAC_SCRATCH = re.compile(r"\bmktemp\b(?![^\n;|&)]*X{3})|\bmktemp\b[^\n;|&)]*\s-\
 """A Mac's `mktemp` keeps to the account's scratch, whatever TMPDIR says, unless told a place."""
 WINDOWS = os.name == "nt"
 ROOTS = (
-    r"(?:[A-Za-z]:(?:/|\\+(?![nrt]\b))|/[A-Za-z]/(?=[\w.-]{2}))" if WINDOWS else r"/(?=[\w.-]+/)"
+    r"(?:[A-Za-z]:(?:/|\\+(?![nrt]\b))|/[A-Za-z]/(?=(?:\w/)?[\w.-]{2}))"
+    if WINDOWS
+    else r"/(?=[\w.-]+/)"
 )
 """How a whole path begins: a drive's, or as Git's shell writes one; elsewhere from the root."""
 QUOTED = re.compile(rf"[\"']({ROOTS}[^\"'\n]+)[\"']")
