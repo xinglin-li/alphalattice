@@ -57,8 +57,8 @@ companies. The answer says so, and tells you how to get one in the same folder.<
 <p>With no agent, type the question <a href="../install/#in-a-terminal">in a terminal</a>:</p>
 <pre class="highlight"><code class="language-text">alphalattice analyze look RKLB</code></pre>
 <h2 id="first-preparation">First preparation<a class="headerlink" href="#first-preparation" title="Permanent link">#</a></h2>
-<p>For research positions on a day, name the day:</p>
-<pre class="highlight say"><code class="language-text">Positions for December 22, 2026, reviewed.</code></pre>
+<p>For research positions, name the list and the day:</p>
+<pre class="highlight say"><code class="language-text">Use AlphaLattice to build a Nasdaq-100 portfolio and show its positions for the latest trading day, reviewed.</code></pre>
 <ol>
 <li>Your agent prepares the Nasdaq-100's data and runs one short strategy file, which you can open, ask
    about and change. For some 500 companies and two trained models, ask for the S&amp;P 500.</li>
@@ -142,9 +142,11 @@ even where the workspace allows access. Research computes offline.
 <a href="../privacy/#workspace-network-and-consent">Privacy</a> gives the exact words of consent, what is shown of each
 access and how to stop it.</p>
 <h2 id="measured-preparation-and-cpu-budget">Measured preparation and CPU budget<a class="headerlink" href="#measured-preparation-and-cpu-budget" title="Permanent link">#</a></h2>
-<p>In 0.3.3's measured runs on the Nasdaq-100, first use reached the committee's
-report in 9.6 minutes with Claude Code and Haiku and 17.0 minutes with Codex and
-GPT-6 Luna; the <a href="../release-notes/#033">0.3.3 release notes</a> hold the table.</p>
+<p>In 0.3.4's measured runs on the Nasdaq-100, on a desktop whose processors other
+work kept about 95% busy, first use reached the committee's report in 13.4 minutes
+with Claude Code and Haiku and 18.4 minutes with Codex and GPT-6 Luna. With 0.3.3
+it took 9.6 and 17.0 minutes; the <a href="../release-notes/#033">0.3.3 release notes</a> hold
+the table.</p>
 <pre class="highlight"><code class="language-powershell">alphalattice cpu-budget show
 alphalattice cpu-budget set --cores 8
 alphalattice cpu-budget set --cores auto</code></pre>

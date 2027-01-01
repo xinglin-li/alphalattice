@@ -27,10 +27,10 @@ alphalattice analyze look RKLB
 
 ## First preparation
 
-For research positions on a day, name the day:
+For research positions, name the list and the day:
 
 ```text
-Positions for December 22, 2026, reviewed.
+Use AlphaLattice to build a Nasdaq-100 portfolio and show its positions for the latest trading day, reviewed.
 ```
 
 1. Your agent prepares the Nasdaq-100's data and runs one short strategy file, which you can open, ask
@@ -136,9 +136,11 @@ access and how to stop it.
 
 ## Measured preparation and CPU budget
 
-In 0.3.3's measured runs on the Nasdaq-100, first use reached the committee's
-report in 9.6 minutes with Claude Code and Haiku and 17.0 minutes with Codex and
-GPT-6 Luna; the [0.3.3 release notes](release-notes.md#033) hold the table.
+In 0.3.4's measured runs on the Nasdaq-100, on a desktop whose processors other
+work kept about 95% busy, first use reached the committee's report in 13.4 minutes
+with Claude Code and Haiku and 18.4 minutes with Codex and GPT-6 Luna. With 0.3.3
+it took 9.6 and 17.0 minutes; the [0.3.3 release notes](release-notes.md#033) hold
+the table.
 
 ```powershell
 alphalattice cpu-budget show
