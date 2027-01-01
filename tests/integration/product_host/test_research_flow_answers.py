@@ -1016,6 +1016,9 @@ def test_an_overtaken_dated_plan_offers_the_update_that_published_its_positions(
         SCHEMA,
         DecisionAdvancementApplication,
     )
+    from alphalattice.control.product_host.composition.portfolio_operations_plans import (
+        PortfolioOperationsPlans,
+    )
     from alphalattice.control.product_host.composition.portfolio_operations_recovery import (
         PortfolioOperationsRecovery,
     )
@@ -1062,6 +1065,7 @@ def test_an_overtaken_dated_plan_offers_the_update_that_published_its_positions(
         research_updates=owner,
         dispatcher=SimpleNamespace(clock=clock),
     )
+    operations._inputs_way = lambda body: PortfolioOperationsPlans._inputs_way(operations, body)
     request = PortfolioResearchOperationRequest(
         operation="RESEARCH_UPDATE_PLAN", strategy_package_id="p", positions_date=trade.isoformat()
     )

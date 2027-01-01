@@ -180,7 +180,7 @@ class TrialPreparation(preparation.WorkspacePreparationApplication):
             try:
                 outcome = runner.run(
                     observed_at=self.clock(),
-                    minimum_target_listings=len(TRYOUT_LISTINGS),
+                    minimum_target_listings=TRYOUT_STANDARD.minimum_factor_listings,
                     checkpoint=checkpoint,
                 )
             except (TrialFetchInterrupted, DataTargetSessionLag):

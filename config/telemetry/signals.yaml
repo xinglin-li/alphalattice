@@ -120,6 +120,18 @@ attributes:
   type: string
   brief: The selection inherited by a worker span returned to its Host.
   stability: development
+- key: price_read_first
+  type: string
+  brief: The first session whose prices this request read; it stays in the local log and is never exported.
+  stability: development
+- key: price_read_last
+  type: string
+  brief: The last session whose prices this request read; it stays in the local log and is never exported.
+  stability: development
+- key: price_read_tracked
+  type: string
+  brief: Set where the sessions a request read are recorded, so one that names none read none; it stays in the local log and is never exported.
+  stability: development
 - key: links
   type: string[]
   brief: The previous CLI call's trace and span identifiers, joined by a hyphen, for a call made in the same agent conversation; at most one entry, absent when there is none.
@@ -137,6 +149,12 @@ spans:
   - ref: operation
     requirement_level: required
   - ref: route
+    requirement_level: recommended
+  - ref: price_read_first
+    requirement_level: recommended
+  - ref: price_read_last
+    requirement_level: recommended
+  - ref: price_read_tracked
     requirement_level: recommended
   requirement_level: recommended
 - type: worker.call

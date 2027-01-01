@@ -8407,8 +8407,8 @@
         "why"
       ],
       "words": {
-        "en": "Only a terminal can do this: {why}. Give the person the line in `next_command` to run there.",
-        "zh-CN": "此操作只能在终端中进行：{why}。请把 `next_command` 中的命令行交给用户，在终端中运行。"
+        "en": "Only a terminal can do this: {why}. Run the line in `next_command` in your own shell. Give it to the person where you have none, or where it holds its terminal.",
+        "zh-CN": "此操作只能在终端中进行：{why}。请在自己的终端中运行 `next_command` 中的命令行。没有终端，或该命令会一直占用终端时，请交给用户运行。"
       }
     },
     "local_client.mcp_call_with_a_deadline": {

@@ -30,6 +30,9 @@
 | `goal_id` | string | The goal inherited by a recorded CLI or worker span. |
 | `links` | string[] | The previous CLI call's trace and span identifiers, joined by a hyphen, for a call made in the same agent conversation; at most one entry, absent when there is none. |
 | `operation` | string | The product operation or request route. |
+| `price_read_first` | string | The first session whose prices this request read; it stays in the local log and is never exported. |
+| `price_read_last` | string | The last session whose prices this request read; it stays in the local log and is never exported. |
+| `price_read_tracked` | string | Set where the sessions a request read are recorded, so one that names none read none; it stays in the local log and is never exported. |
 | `route` | string | The request method and matched route. |
 | `selection_id` | string | The selection inherited by a worker span returned to its Host. |
 | `source` | string | The telemetry source path for the Task. |

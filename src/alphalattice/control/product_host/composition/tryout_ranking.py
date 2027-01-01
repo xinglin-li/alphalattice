@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from alphalattice.capabilities.data.calendar import materialize_calendar_schedule
 from alphalattice.capabilities.domain_contracts.identity import canonical_json
-from alphalattice.control.data_platform.tryout_readiness import too_new_listings
+from alphalattice.control.data_platform.tryout_readiness import left_out_listings
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
     read_research_workspace_manifest,
@@ -172,7 +172,8 @@ def read_trial_momentum(
     hashes of the price rows and corporate actions it was computed from.
 
     The Feature's owner computes a value from that listing's stored prices up to that close, on
-    the market's own sessions. A listing it finds too few prices for is left out, never filled.
+    the market's own sessions. A listing with too few prices for it, or with none at that close, is
+    left out, never filled.
     """
     materializer = BaseFeatureMaterializer(FeatureCatalog.load())
     start = formation - TRYOUT_WINDOW
@@ -193,6 +194,8 @@ def read_trial_momentum(
             frame = feature_source_frame(source, sessions=sessions)
         except ValueError as error:
             raise TryoutRuleError("tryout.prices_not_ready") from error
+        if not isfinite(frame["provider_adjusted_close"].iloc[-1]):
+            continue  # it did not trade at the formation's close
         block = materializer.materialize_listing(
             listing_id=listing_id,
             projected_bars=frame,
@@ -233,7 +236,7 @@ def publish_prepared_tryout_ranking(
     ranked = rank_tryout(values)
     symbols = {row.listing_id: row.symbol for row in universe.listings}
     unranked = {symbol for listing_id, symbol in symbols.items() if listing_id not in values}
-    unranked.update(too_new_listings(market, profile, universe))
+    unranked.update(left_out_listings(market, profile, universe))
     result: dict[str, object] = {
         "kind": "TryoutRanking",
         "purpose": manifest.purpose,

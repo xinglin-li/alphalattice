@@ -1602,13 +1602,17 @@ def _prepare_recorded_tryout(
     from math import log
     from time import perf_counter
 
-    from alphalattice.control.data_platform.tryout_readiness import too_new_listings
+    from alphalattice.control.data_platform.tryout_readiness import left_out_listings
     from alphalattice.control.product_host.composition import entry
     from alphalattice.control.product_host.composition.tryout_ranking import read_trial_momentum
     from alphalattice.control.task_control.runner import StageDisposition
     from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
     from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import history_floor
-    from alphalattice.foundation.market_data_ops.sources.providers import ProviderFetchError
+    from alphalattice.foundation.market_data_ops.sources.providers import (
+        INCOMPLETE,
+        ProviderFetchError,
+        no_such_symbol,
+    )
     from alphalattice.foundation.market_data_ops.sources.tryout import (
         TRYOUT_LISTINGS,
         TRYOUT_SOURCE,
@@ -1631,8 +1635,13 @@ def _prepare_recorded_tryout(
     short, hole, interrupted = (
         scope == name for name in ("tryout-short", "tryout-hole", "tryout-resume")
     )
-    affected = "MSFT"
-    late = {recent, *names[:21]} if short else {recent}  # one stock under the floor of 80
+    affected, gone, behind = "MSFT", "WBD", "WMT"  # the second left the market, the third lags
+    late = {recent, *names[:20]} if short else {recent}  # one stock under the floor of 80
+    cut = no_such_symbol(gone) if interrupted else None  # its source's word, or a cut answer
+    if short or hole:
+        cut = ProviderFetchError(
+            "data.empty_payload", "Recorded cut answer", retryable=False, answer=INCOMPLETE
+        )
 
     def fetch_prices(symbols, *, start, end):
         """Fail one unfinished request, or leave a hole in it; the late listings begin late."""
@@ -1644,8 +1653,12 @@ def _prepare_recorded_tryout(
             if hole:
                 rows = original(symbols, start=start, end=end)[affected]
                 return {affected: (*rows[:100], *rows[140:])}
+        if cut is not None and symbols == (gone,):
+            raise cut
         if late.issuperset(symbols):
             start = max(start, end - timedelta(days=60))
+        if hole and symbols == (behind,):
+            end -= timedelta(days=7)
         return original(symbols, start=start, end=end)
 
     monkeypatch.setattr(provider, "fetch_daily", fetch_prices)
@@ -1703,9 +1716,14 @@ def _prepare_recorded_tryout(
 
         run_data(admitted.task_id)
         stopped = app.readback(admitted.task_id)
-        if short or hole:
+        if short:  # eighty with the one whose answer was cut: it is asked for again
+            assert stopped["failure_code"] == "tryout.fetch_incomplete", stopped
+            cut, late = None, {*late, gone}
+            retry = app.confirm(confirm["preparation_plan_hash"], caller="HUMAN")
+            run_data(retry.task_id)
+            stopped = app.readback(retry.task_id)
             assert stopped["failure_code"] == "tryout.insufficient_listings", stopped
-            assert stopped["progress"]["quality_eligible"] == (79 if short else len(names) - 2)
+            assert stopped["progress"]["quality_eligible"] == 79
             refused = command(outcome="REFUSED")
             assert refused["goal_id"] == opened["goal_id"]
             assert refused["failure_code"] == stopped["failure_code"]
@@ -1716,6 +1734,13 @@ def _prepare_recorded_tryout(
             return provider, captures
         if not interrupted:
             assert stopped["status"] == "SUCCEEDED", stopped
+            if hole:  # the rest is ranked without the ones that have no whole prices
+                prepared = store.current_quality_filtered_research_manifest(
+                    market_profile_id=profile
+                )
+                left = {recent, affected, gone}
+                assert set(left_out_listings(store, profile, prepared)) == left
+                assert set(command()["tryout_ranking"]["unranked"]) == {*left, behind}
             return provider, captures
         assert stopped["failure_code"] == "tryout.fetch_incomplete", stopped
         assert 0 < stopped["progress"]["quality_eligible"] < len(names)
@@ -1739,16 +1764,16 @@ def _prepare_recorded_tryout(
         assert captures == []
         prepared = store.current_quality_filtered_research_manifest(market_profile_id=profile)
         assert prepared is not None
-        assert {item.symbol for item in prepared.listings} == set(names) - {recent}
+        assert {item.symbol for item in prepared.listings} == set(names) - {recent, gone}
         assert prepared.universe_components == ("NASDAQ100",)
-        assert too_new_listings(store, profile, prepared) == (recent,)
+        assert set(left_out_listings(store, profile, prepared)) == {recent, gone}
         assert app.readback(retry.task_id)["status"] == "SUCCEEDED"
         end = date.fromisoformat(plan["target_session"])
         with monkeypatch.context() as published:  # another workspace prepared a later day since
             later = (end - TRYOUT_WINDOW, end + timedelta(days=1))
             published.setattr(MarketDataRepository, "manifest_raw_range", lambda *_, **__: later)
             ranking = command()["tryout_ranking"]
-        assert ranking["unranked"] == [recent] and ranking["feature_id"] == "mom_252_21"
+        assert ranking["unranked"] == [recent, gone] and ranking["feature_id"] == "mom_252_21"
         assert ranking["formation_date"] == plan["target_session"]
         shown = {row["symbol"]: row["momentum"] for row in ranking["ranking"]}
         for name in shown:  # twelve months to a month ago, from the provider's own closes
@@ -1757,7 +1782,7 @@ def _prepare_recorded_tryout(
             )
             closes = [point.adjusted_close for point in points]
             assert shown[name] == pytest.approx(log(closes[-22] / closes[-253]))
-        assert set(shown) == set(names) - {recent}
+        assert set(shown) == set(names) - {recent, gone}
         assert list(shown.values()) == sorted(shown.values(), reverse=True)
         rule, read = tryout_ranking_declaration(), FeatureStateRepository
         inputs = {

@@ -9,6 +9,9 @@ from typing import Any
 
 from alphalattice.foundation.market_data_ops.sources.providers import (
     DEFERRED_PROVIDER_CODES,
+    INCOMPLETE,
+    NO_SUCH,
+    REFUSED,
     HistoricalHydrationProvider,
     HydrationEvidence,
     MarketDataProvider,
@@ -29,6 +32,7 @@ from .universe_onboarding import (
     CurrentUniverseOnboardingStatus,
     _Acquired,
     _onboarding_id,
+    listing_outcome_category,
 )
 
 _ListingFailure = tuple[CurrentUniverseOnboardingListing, ProviderFetchError]
@@ -45,6 +49,12 @@ class TrialFetchInterrupted(ProviderFetchError):
         )
 
 
+def _settles(error: ProviderFetchError) -> bool:
+    """Whether the run itself settles this failure: a deferral, or an answer that came and gives
+    this one share no whole prices. Where no answer came, the trial waits for another attempt."""
+    return error.code in DEFERRED_PROVIDER_CODES or error.answer in {NO_SUCH, INCOMPLETE, REFUSED}
+
+
 class _TrialProvider:
     """Keep provider interruptions eligible for the next confirmed trial attempt."""
 
@@ -59,7 +69,7 @@ class _TrialProvider:
         try:
             return self.provider.fetch_daily(symbols, start=start, end=end)
         except ProviderFetchError as error:
-            if error.code in DEFERRED_PROVIDER_CODES:
+            if _settles(error):
                 raise
             raise TrialFetchInterrupted from error
 
@@ -67,7 +77,7 @@ class _TrialProvider:
         try:
             return self.provider.fetch_action_history(**request)
         except ProviderFetchError as error:
-            if error.code in DEFERRED_PROVIDER_CODES:
+            if _settles(error):
                 raise
             raise TrialFetchInterrupted from error
 
@@ -75,7 +85,7 @@ class _TrialProvider:
         try:
             return self.provider.fetch_adjusted_close_history(**request)
         except ProviderFetchError as error:
-            if error.code in DEFERRED_PROVIDER_CODES:
+            if _settles(error):
                 raise
             raise TrialFetchInterrupted from error
 
@@ -88,13 +98,14 @@ class _HydratingTrialProvider(_TrialProvider):
         try:
             return provider.fetch_hydration(**request)
         except ProviderFetchError as error:
-            if error.code in DEFERRED_PROVIDER_CODES:
+            if _settles(error):
                 raise
             raise TrialFetchInterrupted from error
 
 
 class TrialUniverseOnboarding(CurrentUniverseOnboarding):
-    """Hold the trial's list and require each listing old enough to rank for publication."""
+    """Hold the trial's list, and publish it without the listings that have no whole prices to
+    rank by while its floor of others is ready."""
 
     def __post_init__(self) -> None:
         """Bind onboarding to the whole list and its acquisition manifest."""
@@ -192,20 +203,32 @@ class TrialUniverseOnboarding(CurrentUniverseOnboarding):
     ) -> None:
         if getattr(code, "code", code) == TRYOUT_FETCH_INCOMPLETE:
             raise TrialFetchInterrupted()
+        if isinstance(code, ProviderFetchError) and code.answer == INCOMPLETE:
+            code = "data.provider_fetch_failed"  # a cut answer, empty or not, is no word on a share
         super()._record_listing_failure(listing, code=code, observed_at=observed_at, state=state)
 
     def _close_run(
         self, now: datetime, *, minimum_target_listings: int | None = None
     ) -> CurrentUniverseOnboardingOutcome:
         units = self.store.current_universe_onboarding_listings(self.onboarding_id)
-        if not any(unit.state in {"PENDING", "RAW_READY", "QUALITY_ELIGIBLE"} for unit in units):
-            outcome = self._outcome(
+        waiting = any(unit.state in {"PENDING", "RAW_READY", "QUALITY_ELIGIBLE"} for unit in units)
+        ready = sum(unit.state == "FEATURE_READY" for unit in units)
+        if not waiting and ready < TRYOUT_STANDARD.minimum_factor_listings:
+            unanswered = [
+                unit
+                for unit in units
+                if listing_outcome_category(unit.state, failure_code=unit.failure_code)
+                == "ACQUISITION_FAILURE"
+                and unit.failure_code != "data.empty_payload"  # the source has none of it
+            ]
+            if len(unanswered) + ready >= TRYOUT_STANDARD.minimum_factor_listings:
+                for unit in unanswered:  # a busy source: the next attempt asks for them again
+                    self._mark_listing(unit, state="PENDING", observed_at=now, origin=None)
+                raise TrialFetchInterrupted()
+            self.store.set_current_universe_onboarding_lifecycle(
+                self.onboarding_id, lifecycle="BLOCKED", observed_at=now
+            )
+            return self._outcome(
                 CurrentUniverseOnboardingStatus.BLOCKED, failure_code=TRYOUT_INSUFFICIENT_LISTINGS
             )
-            ready, too_new = outcome.feature_ready, outcome.exclusion_counts["history_ineligible"]
-            if ready < TRYOUT_STANDARD.minimum_factor_listings or ready + too_new != len(units):
-                self.store.set_current_universe_onboarding_lifecycle(
-                    self.onboarding_id, lifecycle="BLOCKED", observed_at=now
-                )
-                return outcome
         return super()._close_run(now, minimum_target_listings=minimum_target_listings)

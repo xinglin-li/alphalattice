@@ -29,11 +29,11 @@ from .readiness import (
 )
 
 
-def too_new_listings(
+def left_out_listings(
     market_data: MarketDataRepository, market_profile_id: str, prepared: UniverseManifest
 ) -> tuple[str, ...]:
-    """The trial's listed symbols its prepared data leaves out: publication admits no other gap
-    than a history that began inside the trial's window."""
+    """The trial's listed symbols its prepared data leaves out: the ones without whole prices over
+    the trial's window, whether too new, delisted or answered with a hole."""
     record = market_data.readiness.load(market_profile_id)
     if record is None or record.active_candidate_manifest_document is None:
         raise ValueError("workspace readiness has no completed trial")

@@ -1718,8 +1718,8 @@
  },
  "local_client.terminal_only": {
   "message_id": "local_client.terminal_only.detail",
-  "detail": "Only a terminal can do this: {why}. Give the person the line in `next_command` to run there.",
-  "next_action": "GIVE_THE_PERSON_THE_LINE"
+  "detail": "Only a terminal can do this: {why}. Run the line in `next_command` in your own shell. Give it to the person where you have none, or where it holds its terminal.",
+  "next_action": "RUN_THE_LINE_IN_A_SHELL"
  },
  "local_client.workspace_one_of_two": {"message_id": "local_client.workspace_one_of_two.detail", "detail": "This change names no workspace, and it could mean either of two, so nothing was sent: this server started {served}, and the project's own is {recorded}. Send the line that binds this session to the one you mean, then send the change again; or name the workspace on the call.", "next_action": "BIND_THE_WORKSPACE_YOU_MEAN"},
  "local_client.workspace_replaced": {"message_id": "local_client.workspace_replaced.detail", "detail": "This change names no workspace, and the folder this server started, {served}, no longer holds the workspace it held then, so nothing was sent. The project's own is {recorded}. Send the line that binds this session to the one you mean, then send the change again; or name the workspace on the call.", "next_action": "BIND_THE_WORKSPACE_YOU_MEAN"},
