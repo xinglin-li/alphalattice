@@ -37,7 +37,7 @@
     "en": "What is made as small as it can be",
     "zh": "求最小值的目标"
    },
-   "tex": "\\min_{\\beta_0, \\beta, \\tau} \\sum_{i=1}^{N} \\left( \\tau + \\tau\\, \\varphi\\!\\left( \\frac{y_i - \\beta_0 - \\sum_j \\beta_j x_{i,j}}{\\tau} \\right) \\right) + \\lambda \\sum_{j} \\beta_j^2, \\qquad \\varphi(u) = \\begin{cases} u^2 & |u| < \\varepsilon \\\\ 2 \\varepsilon |u| - \\varepsilon^2 & |u| \\ge \\varepsilon \\end{cases}",
+   "tex": "\\begin{aligned} & \\min_{\\beta_0, \\beta, \\tau} \\sum_{i=1}^{N} \\left( \\tau + \\tau\\, \\varphi(u_i) \\right) + \\lambda \\sum_{j} \\beta_j^2 \\\\ & u_i = \\frac{y_i - \\beta_0 - \\sum_j \\beta_j x_{i,j}}{\\tau} \\\\ & \\varphi(u) = \\begin{cases} u^2 & |u| < \\varepsilon \\\\ 2 \\varepsilon |u| - \\varepsilon^2 & |u| \\ge \\varepsilon \\end{cases} \\end{aligned}",
    "where": {
     "en": "$y_i$ is the return that followed row $i$, one stock on one day, and $x_{{i,j}}$ its factor $j$. $\\beta_0$ is the intercept and $\\beta_j$ the weight of factor $j$. $\\tau$ is the usual size of an error, found together with the weights. $\\varphi$ counts an error $u$ of so many times that size: squared up to $\\varepsilon$, in a straight line beyond it. $\\lambda$ is a small penalty on the weights.",
     "zh": "一行对应某只股票的某一天。$y_i$ 为第 $i$ 行之后的收益率，$x_{{i,j}}$ 为其第 $j$ 个因子。$\\beta_0$ 为截距，$\\beta_j$ 为因子 $j$ 的权重。$\\tau$ 为误差的一般大小，与权重一同求出。$\\varphi$ 为误差的计入方式，$u$ 是误差相当于 $\\tau$ 的倍数：小于 $\\varepsilon$ 时取平方，超出后按直线增长。$\\lambda$ 为对权重的轻微惩罚。"
