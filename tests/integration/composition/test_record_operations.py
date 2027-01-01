@@ -21,6 +21,11 @@ from weakref import ref
 
 import pytest
 
+from alphalattice.capabilities.domain_contracts.page_frame import (
+    DOCUMENT_OPEN_SLOT,
+    TITLE_SLOT,
+    page_content,
+)
 from alphalattice.capabilities.domain_contracts.telemetry_names import SPAN_PRODUCT_OPERATION
 from alphalattice.capabilities.validation.chance import bar
 from alphalattice.control.product_host.composition import record_operations as record
@@ -1682,6 +1687,10 @@ def test_every_work_has_a_report_in_one_form(worked: Bench, name: str, says: lis
     answer: dict[str, Any] = record.show(worked.host, row["id"], export=True)
 
     page = answer["html"].partition("</main>")[0]
+    assert "{{" not in answer["html"]  # the record inside brings no unfilled opening
+    said = f"<h1>Compare {DOCUMENT_OPEN_SLOT} with {TITLE_SLOT}</h1>"  # and keeps its own words
+    inner = f"{DOCUMENT_OPEN_SLOT}<head>{TITLE_SLOT}Goal</title></head><body>{said}</body></html>"
+    assert page_content(inner) == said
     asked = {"loose": "asked_file", "First use": "asked_day"}.get(name, "asked")
     form = [asked, *FORM[1:]]
     places = [page.index(f"<h2>{entry_word(part, 'en')}</h2>") for part in form]

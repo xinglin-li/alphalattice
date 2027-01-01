@@ -385,11 +385,19 @@ class ShardWatch:
                             self.observe(event)
 
     def expired(self, now, *, cutoff, alive):
-        """Select the expired process phase or the shard's last admissible time."""
-        running = sorted(
-            (phase.until, owner, phase)
+        """Select the expired process phase or the shard's last admissible time. A worker that is
+        done waits for the others: its shutdown counts from the last one's, never from its own."""
+        standing = {
+            owner: phase
             for owner, phase in self.phases.items()
-            if phase.until is not None and (phase.pid is None or alive(phase.pid))
+            if phase.pid is None or alive(phase.pid)
+        }
+        leaving = [one.until for one in standing.values() if one.name == "worker shutdown"]
+        testing = len(leaving) < sum(owner != "controller" for owner in standing)
+        running = sorted(
+            (max(leaving) if phase.name == "worker shutdown" else phase.until, owner, phase)
+            for owner, phase in standing.items()
+            if phase.until is not None and not (testing and phase.name == "worker shutdown")
         )
         if running and (running[0][0] <= now or now >= cutoff):
             _, owner, phase = running[0]

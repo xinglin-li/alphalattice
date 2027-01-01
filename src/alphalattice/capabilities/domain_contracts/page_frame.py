@@ -33,8 +33,9 @@ def document_open_slot(language: str) -> str:
 
 
 def page_content(document: str) -> str:
-    """A framed page's content, to show inside another page: all it says, without its frame."""
-    return _FRAME.sub("", document)
+    """A page's content, framed or not yet, to show inside another page: all it says, without its
+    frame. The slots of its own opening are filled first, so the same marks in its words stay."""
+    return _FRAME.sub("", "".join(_document_title(document)))
 
 
 def _document_title(document: str) -> tuple[str, str, str]:

@@ -73,6 +73,7 @@ Give your agent a rule from a post, a table of positions by day, or a curve of r
 - AlphaLattice could not start inside an app's sandbox that forbids it to lower its own priority.
 - It did not start either where a sandbox closes the system's temporary folder. A start that fails now says what was refused and how to allow it.
 - A public source that is slow to connect is tried again before the answer says it cannot be reached.
+- The five-minute trial stopped before its ranking once a company on its list had left the market, in 0.3.3.1 too. A company without complete prices is now left out, and the answer names it.
 
 **Upgrading from 0.3.3.1**
 
