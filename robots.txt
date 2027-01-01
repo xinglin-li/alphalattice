@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+Sitemap: https://alphalattice.dev/sitemap.xml
+Sitemap: https://alphalattice.dev/docs/sitemap.xml
