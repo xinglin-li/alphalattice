@@ -282,6 +282,7 @@ def test_a_wake_no_session_read_is_sent(desk: _Desk, monkeypatch: pytest.MonkeyP
 
     desk.live.stop()
     desk.live.start()
+    desk.watch()
     desk.live.activity.drain_wakes()
     desk.pass_time(61)
     assert sorted(desk.sent[1:]) == [("held", "held"), ("held", "road")]
@@ -333,6 +334,7 @@ def test_a_wake_no_session_read_is_sent(desk: _Desk, monkeypatch: pytest.MonkeyP
         }
     )
     assert registered["status"] == "WAKE_REGISTERED", registered
+    assert desk.answered[thread].wait(30)  # the Host stamps the session's last request as it ends
     assert reached == [(vendor, thread)]
     desk.pass_time(61)
     desk.end("both")

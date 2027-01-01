@@ -208,11 +208,11 @@ WORKED: dict[str, tuple[tuple[str, Callable[[np.random.Generator], Pair]], ...]]
     "huber-regression": (
         (
             (
-                r"\min_{\beta_0, \beta, \tau} \sum_{i=1}^{N} \left( \tau + \tau\, "
-                r"\varphi\!\left( \frac{y_i - \beta_0 - \sum_j \beta_j x_{i,j}}{\tau} \right) "
-                r"\right) + \lambda \sum_{j} \beta_j^2, \qquad \varphi(u) = \begin{cases} u^2 & "
-                r"|u| < \varepsilon \\ 2 \varepsilon |u| - \varepsilon^2 & |u| \ge \varepsilon "
-                r"\end{cases}"
+                r"\begin{aligned} & \min_{\beta_0, \beta, \tau} \sum_{i=1}^{N} \left( \tau + "
+                r"\tau\, \varphi(u_i) \right) + \lambda \sum_{j} \beta_j^2 \\ & u_i = \frac{y_i "
+                r"- \beta_0 - \sum_j \beta_j x_{i,j}}{\tau} \\ & \varphi(u) = \begin{cases} u^2 "
+                r"& |u| < \varepsilon \\ 2 \varepsilon |u| - \varepsilon^2 & |u| \ge "
+                r"\varepsilon \end{cases} \end{aligned}"
             ),
             _huber,
         ),
