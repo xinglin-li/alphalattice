@@ -56,7 +56,7 @@
 ```
 
 ```text
-给我 2026 年 12 月 22 日的持仓，要复核过的。
+用 AlphaLattice 从纳斯达克 100 帮我建一个投资组合，给我看最近一个交易日的持仓和复核结果。
 ```
 
 **Codex**
@@ -72,7 +72,7 @@
 安装完成后，请在**同一文件夹内开启新会话**。插件方式无需将文件夹设为受信任。若采用项目配置，请按 Codex 提示操作。随后发送持仓请求。
 
 ```text
-给我 2026 年 12 月 22 日的持仓，要复核过的。
+用 AlphaLattice 从纳斯达克 100 帮我建一个投资组合，给我看最近一个交易日的持仓和复核结果。
 ```
 
 首次使用只需确认一项决定，即是否启用每日更新。获准后，AlphaLattice 在规定上限内下载行情及公告，最多由三个辅助智能体并行阅读公告。智能体用量计入你的账号。首次研究结束后，AlphaLattice 运行期间可在每个交易日自动更新。此项设置可随时更改。
@@ -124,7 +124,7 @@ curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alpha
 uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.4 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
 ```
 
-3. **End your turn as soon as you see `LOCAL_DECLARATIONS_VALIDATED`**, regardless of any other steps offered. The guide, specialists and local server load only at session startup. Tell the user to open a new session in the same folder, trust the folder if prompted and paste their request there. Provide the request ready to paste, with their date and in their language. The report uses that language. For example, `Positions for December 22, 2026, reviewed.` or `给我 2026 年 12 月 22 日的持仓，要复核过的。`
+3. **End your turn as soon as you see `LOCAL_DECLARATIONS_VALIDATED`**, regardless of any other steps offered. The guide, specialists and local server load only at session startup. Tell the user to open a new session in the same folder, trust the folder if prompted and paste their request there. Provide the request ready to paste in their language, with the list and the day they named, if they named any. The report uses that language. For example, `Use AlphaLattice to build a Nasdaq-100 portfolio and show its positions for the latest trading day, reviewed.` or `用 AlphaLattice 从纳斯达克 100 帮我建一个投资组合，给我看最近一个交易日的持仓和复核结果。`
 4. In the new session, read the project’s `AGENTS.md` in full and follow it. Pass the user’s request and date through unchanged.
 5. The first use asks the user one question: whether to keep the workspace up to date each day. Pass on their own answer. Never answer for them.
 6. In that session, if a command is refused, read what the refusal says. Where it offers a command, run that one.
@@ -135,7 +135,7 @@ uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3
 ### 查询经复核的持仓
 
 ```text
-给我 2026 年 12 月 22 日的持仓，要复核过的。
+用 AlphaLattice 从纳斯达克 100 帮我建一个投资组合，给我看最近一个交易日的持仓和复核结果。
 ```
 
 首份持仓为纳斯达克 100 中的二十家公司，采用等权配置。选股规则位于一个简短的 Python 文件中，可查看或修改。若指定标普 500，则由两个已训练的模型从约 500 家公司中选出一百余家。报告列明各股权重、较前一交易日的变动，以及需要关注的公司。
@@ -302,11 +302,11 @@ Claude Code 和 Codex 桌面应用可在对话旁的内置浏览器中打开工�
 
 ## 时间和费用
 
-以下为同一台 Windows 台式机的单次测量结果，运行时机器上亦有其他工作。前两项测于 0.3.3，最后一项沿用 0.3.0 的结果，本轮未复测。费用按服务商公布的价格折算。
+以下均为同一台 Windows 台式机的单次测量结果。第一项于 2027 年 1 月 1 日用 0.3.4 测得，当时其他工作占用了约 95% 的处理器；第二项测于 0.3.3，最后一项测于 0.3.0，此后未复测。在空文件夹中，从说出第一句话到得到第一个回答，连同安装，Claude Code 在 0.3.4 上用时 106 秒。费用按服务商公布的价格折算。
 
 | 任务 | Claude Code（Haiku） | Codex（GPT-6 Luna） |
 | --- | --- | --- |
-| 首次研究，含投委会报告（纳斯达克 100） | 9.6 分钟，$0.48 | 17.0 分钟，$0.15 |
+| 首次研究，含投委会报告（纳斯达克 100） | 13.4 分钟，$0.35 | 18.4 分钟，$0.11 |
 | 日常更新，含持仓复核 | 2.7 分钟，$0.26 | 5.9 分钟，$0.07 |
 | 同一问题下检验八个策略版本 | 11.4 分钟，$0.32 | 14.9 分钟，$0.05 |
 

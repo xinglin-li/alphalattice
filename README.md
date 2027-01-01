@@ -56,7 +56,7 @@ Send these three messages in order. If Claude Code gives you a terminal command 
 /alphalattice:start
 ```
 ```text
-Positions for December 22, 2026, reviewed.
+Use AlphaLattice to build a Nasdaq-100 portfolio and show its positions for the latest trading day, reviewed.
 ```
 
 **Codex**
@@ -72,7 +72,7 @@ In the Codex terminal or the ChatGPT desktop app, you can [install the plugin](d
 Once Codex confirms setup, **start a new session in the same folder**. The plugin needs no folder trust. For project configuration, follow Codex's prompt. Then send the following request.
 
 ```text
-Positions for December 22, 2026, reviewed.
+Use AlphaLattice to build a Nasdaq-100 portfolio and show its positions for the latest trading day, reviewed.
 ```
 
 The first run asks you one question: whether to keep the workspace up to date each day. A yes lets AlphaLattice download prices and filings within a set budget, and lets up to three helpers of your agent read the filings on your own plan. After the first run, AlphaLattice then updates the workspace by itself each trading day while it is running. You can change any part later.
@@ -122,7 +122,7 @@ curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alpha
 uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.4 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
 ```
 
-3. **End your turn as soon as you see `LOCAL_DECLARATIONS_VALIDATED`**, regardless of any other steps offered. The guide, specialists and local server load only at session startup. Tell the user to open a new session in the same folder, trust the folder if prompted and paste their request there. Provide the request ready to paste, with their date and in their language. The report uses that language. For example, `Positions for December 22, 2026, reviewed.` or `给我 2026 年 12 月 22 日的持仓，要复核过的。`
+3. **End your turn as soon as you see `LOCAL_DECLARATIONS_VALIDATED`**, regardless of any other steps offered. The guide, specialists and local server load only at session startup. Tell the user to open a new session in the same folder, trust the folder if prompted and paste their request there. Provide the request ready to paste in their language, with the list and the day they named, if they named any. The report uses that language. For example, `Use AlphaLattice to build a Nasdaq-100 portfolio and show its positions for the latest trading day, reviewed.` or `用 AlphaLattice 从纳斯达克 100 帮我建一个投资组合，给我看最近一个交易日的持仓和复核结果。`
 4. In the new session, read the project’s `AGENTS.md` in full and follow it. Pass the user’s request and date through unchanged.
 5. The first use asks the user one question: whether to keep the workspace up to date each day. Pass on their own answer. Never answer for them.
 6. In that session, if a command is refused, read what the refusal says. Where it offers a command, run that one.
@@ -133,7 +133,7 @@ uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3
 ### Ask for a portfolio
 
 ```text
-Positions for December 22, 2026, reviewed.
+Use AlphaLattice to build a Nasdaq-100 portfolio and show its positions for the latest trading day, reviewed.
 ```
 
 Your first portfolio holds twenty companies of the Nasdaq-100 in equal parts, chosen by one short Python file you can open and change. Ask for the S&P 500 instead, and two trained models choose just over a hundred companies from about 500. The report shows each weight, its change since the previous day and the companies to watch.
@@ -302,11 +302,11 @@ Run `alphalattice --workspace "<workspace>" workbench link` for a fresh link. Wi
 
 ## Time and cost
 
-The first two rows were measured with 0.3.3, once each, on one Windows desktop beside other work. The last row was measured with 0.3.0 and not again since. Costs use each provider’s published rates.
+Each row was measured once with each app, on one Windows desktop. The first was measured with 0.3.4 on January 1, 2027, while other work kept the processors about 95% busy; the second with 0.3.3 and the last with 0.3.0, and not again since. From the first sentence in an empty folder to the first answer, with the installation, Claude Code took 106 seconds on 0.3.4. Costs use each provider’s published rates.
 
 | Task | Claude Code with Haiku | Codex with GPT-6 Luna |
 | --- | --- | --- |
-| First portfolio and committee report, Nasdaq-100 | 9.6 min, $0.48 | 17.0 min, $0.15 |
+| First portfolio and committee report, Nasdaq-100 | 13.4 min, $0.35 | 18.4 min, $0.11 |
 | Daily update and review | 2.7 min, $0.26 | 5.9 min, $0.07 |
 | One question, eight strategies judged | 11.4 min, $0.32 | 14.9 min, $0.05 |
 
