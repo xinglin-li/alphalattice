@@ -741,15 +741,6 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
     from alphalattice.interface.local_application import dispatcher
     from alphalattice.kernel import storage
 
-    before = live.dispatcher._last_needed
-    ticks = [before + 100]
-    monkeypatch.setattr(dispatcher, "monotonic", lambda: ticks[0])
-    assert _json(live, "/api/session")["workspace_id"] == live.workspace_manifest.workspace_id
-    client.LocalResearchClient(live.workspace).request({"operation": "OPERATION_LIST"})
-    assert live.dispatcher._last_needed == before
-    trim = getattr(live, "trim_idle", None)
-    assert callable(trim)
-
     def served() -> None:
         """Wait out the last request's serving scope, which ends after its client has the answer:
         a trim judges the Host idle only once it ends, as the resident launcher's deadline does."""
@@ -758,6 +749,16 @@ def test_read_routes_and_registered_read_requests_do_not_refresh_activity(live, 
             timeout=20,
             what="the served request's scope to end",
         )
+
+    served()  # the start's own last call marks its end by the clock that is moved next
+    before = live.dispatcher._last_needed
+    ticks = [before + 100]
+    monkeypatch.setattr(dispatcher, "monotonic", lambda: ticks[0])
+    assert _json(live, "/api/session")["workspace_id"] == live.workspace_manifest.workspace_id
+    client.LocalResearchClient(live.workspace).request({"operation": "OPERATION_LIST"})
+    assert live.dispatcher._last_needed == before
+    trim = getattr(live, "trim_idle", None)
+    assert callable(trim)
 
     lease, address = live.session.writer_lease, live.url
     store = live.workspace / "qa-resident-trim.duckdb"

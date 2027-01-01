@@ -178,7 +178,10 @@ def answer(
     late = further(found, shared[-1])
     return Told(
         sentence=ending_first(
-            say, _sentence(own, subjects, base, asked, say), shared[-1].item(), until
+            say,
+            _sentence(own, subjects, base, asked, say, bounded=until is not None),
+            shared[-1].item(),
+            until,
         ),
         basis="OPEN_TO_OPEN" if opens else "CLOSE_TO_CLOSE",
         subjects=subjects,
@@ -640,19 +643,28 @@ def _percent(value: float, signed: bool = True) -> str:
 
 
 def _sentence(
-    own: Sequence[Course], told: Sequence[Subject], base: int, asked: np.datetime64 | None, say: Say
+    own: Sequence[Course],
+    told: Sequence[Subject],
+    base: int,
+    asked: np.datetime64 | None,
+    say: Say,
+    *,
+    bounded: bool,
 ) -> str:
     """Each one's return and its swing, and the index's return, as one sentence. The days a swing
-    is taken over are said once where the return is over the same."""
+    is taken over are said once where the return is over the same, as it is between two asked days.
+    Between two days close together a yearly swing tells nothing of what is usual, so it stays
+    among the figures, with its count and its error."""
     sessions = own[0].sessions
     days = len(sessions) - 1 - base
-    same = "_in_them" if asked is None and days == YEAR else ""
+    same = "_in_them" if bounded or (asked is None and days == YEAR) else ""
+    swings = not bounded or days >= FEW
 
     def said(title: str, figures: Mapping[str, Figure], came: str) -> str:
         words = {"title": title}
         if came in figures:
             words["came"] = _percent(figures[came].value)
-        if "deepest_fall" in figures and came == "return":
+        if swings and "deepest_fall" in figures and came == "return":
             words["swing"] = _percent(figures["volatility_annualized"].value, signed=False)
             words["fall"] = _percent(figures["deepest_fall"].value)
         key = "one_" + "_".join([*words][1:] or ["untold"])

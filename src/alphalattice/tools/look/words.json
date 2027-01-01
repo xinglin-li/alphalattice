@@ -91,6 +91,10 @@
     "en": "{title} had a volatility of {swing} and a maximum drawdown of {fall} over the last 252 sessions",
     "zh": "{title}近 252 个交易日年化波动率 {swing}、最大回撤 {fall}"
   },
+  "one_swing_fall_in_them": {
+    "en": "{title} had a volatility of {swing} and a maximum drawdown of {fall} over the days it has a price for",
+    "zh": "{title}在有行情的交易日内年化波动率 {swing}、最大回撤 {fall}"
+  },
   "one_untold": {
     "en": "{title} has too few days for a return or a volatility",
     "zh": "{title}交易日不足，无法计算收益率和波动率"

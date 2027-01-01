@@ -460,6 +460,12 @@ def test_a_historical_look_uses_the_requested_span_for_every_figure() -> None:
     weekend = _look(one, since=first.isoformat(), until="2026-01-04")
     assert weekend.subjects[0].figures["return"].last == date(2026, 1, 2)
     assert weekend.sentence.startswith("through_previous_close(2026-01-02, 2026-01-04)")
+    # a swing over the asked days is never told as the last 252 sessions', nor of a few days at all
+    assert "one_came(Coca-Cola, +20.0%)" in told.sentence
+    longer = _look(one, since="2025-06-02", until="2026-03-31").sentence
+    assert "one_came_swing_fall_in_them(Coca-Cola, +20.0%, " in longer
+    younger = _look(one, since="2025-01-02", until="2026-03-31").sentence
+    assert "no_price_by(2025-01-02, one_swing_fall_in_them(Coca-Cola, " in younger
 
 
 @pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
