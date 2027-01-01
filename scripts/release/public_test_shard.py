@@ -337,6 +337,7 @@ class ShardWatch:
     def __init__(self, began):
         self.phases = {"controller": Phase("pytest startup", began, began + HANG_SECONDS)}
         self.last_event = began
+        self.leaving = began  # the last worker's own deadline to be gone, once it is done
         self.failures = {}
         self._offsets = {}
 
@@ -355,6 +356,8 @@ class ShardWatch:
                 self.phases[owner] = Phase(
                     event["phase"], tick, event["until"], event["node"], event["pid"]
                 )
+                if event["phase"] == "worker shutdown":
+                    self.leaving = max(self.leaving, event["until"])
         elif kind == "test phase":
             previous = self.phases.get(event["owner"])
             if previous is not None and previous.node == event["node"] and tick >= previous.tick:
@@ -392,10 +395,10 @@ class ShardWatch:
             for owner, phase in self.phases.items()
             if phase.pid is None or alive(phase.pid)
         }
-        leaving = [one.until for one in standing.values() if one.name == "worker shutdown"]
-        testing = len(leaving) < sum(owner != "controller" for owner in standing)
+        done = {"worker shutdown", "worker disconnected"}
+        testing = any(one.name not in done for who, one in standing.items() if who != "controller")
         running = sorted(
-            (max(leaving) if phase.name == "worker shutdown" else phase.until, owner, phase)
+            (self.leaving if phase.name == "worker shutdown" else phase.until, owner, phase)
             for owner, phase in standing.items()
             if phase.until is not None and not (testing and phase.name == "worker shutdown")
         )

@@ -1666,9 +1666,12 @@ def test_a_shard_timeout_names_the_process_phase(phase, node, expected):
         other = dict(event="phase", owner="gw1", node=None, pid=3)
         watch.observe({**other, "phase": "collection", "tick": 11, "until": 100})
         assert watch.expired(50, cutoff=200, alive=lambda _pid: True) is None
+        lost = dict(phase="worker disconnected", owner="gw2", pid=None, tick=12, until=None)
+        watch.observe({**other, **lost})  # one that crashed is waited for by nobody
         watch.observe({**other, "phase": phase, "tick": 60, "until": 70})
-        assert watch.expired(69, cutoff=200, alive=lambda _pid: True) is None
-        assert watch.expired(70, cutoff=200, alive=lambda _pid: True) == expected
+        for alive in (lambda _pid: True, lambda pid: pid != 3):  # the last one here, or gone
+            assert watch.expired(69, cutoff=200, alive=alive) is None
+            assert watch.expired(70, cutoff=200, alive=alive) == expected
 
 
 @pytest.mark.proves("pipeline.public_worker_timeout_diagnostic")

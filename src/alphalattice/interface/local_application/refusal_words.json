@@ -1081,7 +1081,7 @@
  },
  "tryout.committee_report_required": {
   "message_id": "tryout.committee_report_required.detail",
-  "detail": "Read this five-minute trial's closed committee report and cite it for the review criteria.",
+  "detail": "Read this five-minute trial's closed committee report and cite it for the review criteria by its `operation` and `update_task_id` alone, with no committee role and no key.",
   "next_action": "READ_THE_TRIAL_COMMITTEE_REPORT"
  },
  "research_workspace.purpose_immutable": {

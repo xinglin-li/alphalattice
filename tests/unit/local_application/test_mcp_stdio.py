@@ -536,7 +536,8 @@ def test_the_first_words_of_the_introduction_say_what_it_is_for() -> None:
     """Codex shows its first line alone, and has cut it at 190 characters; Claude Code cuts the
     whole at 4,096."""
     whole, line = mcp_stdio.INTRODUCTION, mcp_stdio.INTRODUCTION.splitlines()[0]
-    assert len(whole) <= 2_050 and len(line) <= 250
+    assert len(whole) <= 2_250 and len(line) <= 250
+    assert 'five-minute trial" asks' in whole and '"command": "tryout run"' in whole
     first = line[:190].partition(". ")[0]
     for said in ("Prices", "US-listed stocks and funds", "filings", "strategy"):
         assert said in first

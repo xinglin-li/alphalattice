@@ -7471,8 +7471,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "Read this five-minute trial's closed committee report and cite it for the review criteria.",
-        "zh-CN": "请读取本次五分钟试用已结束的委员会报告，并引用该报告来说明审查条件是否满足。"
+        "en": "Read this five-minute trial's closed committee report and cite it for the review criteria by its `operation` and `update_task_id` alone, with no committee role and no key.",
+        "zh-CN": "请读取本次五分钟试用已结束的委员会报告，并引用该报告来说明审查条件是否满足。引用时只写 `operation` 和 `update_task_id`，不写委员会角色和密钥。"
       }
     },
     "committee.one_pass.detail": {

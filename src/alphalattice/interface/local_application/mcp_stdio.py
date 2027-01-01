@@ -460,6 +460,8 @@ INTRODUCTION: Final = (
     "- data_ask: any other figure held here, by one SELECT.\n"
     "- search_docs: asked in a sentence, what AlphaLattice can do, the command for a wish, "
     "the way out of a refusal.\n"
+    '- "Show me a five-minute trial" asks for one thing made for it, no round of these tools: '
+    'run({"command": "tryout run", "fields": {"objective": "THEIR WORDS"}}).\n'
     "- If a question seems to rest on something from before, there is a long-term memory: "
     "direction list has what the person said and settled, record list the work done here. When "
     "they settle, drop or put off a thing, direction keep leaves it there word for word, for the "

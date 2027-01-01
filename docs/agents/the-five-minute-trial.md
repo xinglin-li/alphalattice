@@ -15,6 +15,14 @@ and starts its prices. Wait on the Task it names, then run the same command agai
 ranking and offers the review. Follow each offered step as printed, down to the closed goal: the
 sources, one Analyst brief, one committee pass. Take no bundle or seat the Host does not offer.
 
+A trial has a committee. When the Analyst's answer is accepted, wait on the Task its receipt names:
+`alphalattice activity wait --task <task>` then offers `committee open`, and each member answers
+from its own folder, as the Analyst did. After the verdict, write out what the goal still asks for:
+`alphalattice goal show <goal> --save-declaration "<workspace>/output/<session>/goal.json"`. Give
+every criterion the committee's read as its reference, `COMMITTEE_READ` with that same Task and
+nothing else, no role, no key, and send the file:
+`alphalattice goal submit <goal> --file "<workspace>/output/<session>/goal.json"`.
+
 Show the report as an illustration, never positions to hold, and offer the full first use in one
 line; start that only when they ask.
 
